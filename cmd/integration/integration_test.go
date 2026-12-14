@@ -2067,10 +2067,14 @@ func TestZRangeStore(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), count)
 
-	// ZRANGESTORE with LIMIT
-	result, err = sharedClient.Do(ctx, "ZRANGESTORE", "dstzset4", "srczset", "0", "4", "LIMIT", "0", "2").Result()
+	// ZRANGESTORE with BYSCORE + LIMIT（LIMIT 必须与 BYSCORE/BYLEX 同用，同 Redis）
+	result, err = sharedClient.Do(ctx, "ZRANGESTORE", "dstzset4", "srczset", "0", "4", "BYSCORE", "LIMIT", "0", "2").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), result)
+
+	// LIMIT 不带 BYSCORE/BYLEX 必须报语法错误（Redis 兼容）
+	_, err = sharedClient.Do(ctx, "ZRANGESTORE", "dstzset6", "srczset", "0", "4", "LIMIT", "0", "2").Result()
+	assert.Error(t, err)
 
 	// ZRANGESTORE on empty source
 	result, err = sharedClient.Do(ctx, "ZRANGESTORE", "dstzset5", "emptyzset", "1", "10").Result()
