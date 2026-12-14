@@ -510,12 +510,21 @@ func (b *ClusterBus) ApplyGossipPayloadFrom(reporterID string, payload *GossipPa
 		}
 	}
 
-	// Clear migration state for slots that are now owned by the current node
-	// via gossip. This handles IMPORTING on the target node and stale MIGRATING on the source.
+	// Clear migration state only when the slot's owner in the map above is
+	// consistent with the claim (i.e. epoch arbitration actually moved it to
+	// the claiming peer for MIGRATING, or to us for IMPORTING). A payload
+	// merely listing a claim — e.g. a freshly-started peer that also thinks
+	// it owns every slot at the same epoch — must not wipe an in-flight
+	// MIGRATING fence: that would let writers slip through mid-migration
+	// (TestClusterMigrateSlotUnderLoad regression).
 	for _, entry := range payload.SlotOwners {
 		if entry.NodeID == b.cluster.Myself.ID {
 			for _, r := range entry.Ranges {
 				for slot := r.Start; slot <= r.End; slot++ {
+					owner := b.cluster.Slots[slot]
+					if owner == nil || owner.ID != b.cluster.Myself.ID {
+						continue
+					}
 					if b.cluster.Myself.IsImportingSlot(slot) {
 						b.cluster.Myself.ClearSlotMigration(slot)
 						logger.Logger.Debug().
@@ -527,6 +536,10 @@ func (b *ClusterBus) ApplyGossipPayloadFrom(reporterID string, payload *GossipPa
 		} else {
 			for _, r := range entry.Ranges {
 				for slot := r.Start; slot <= r.End; slot++ {
+					owner := b.cluster.Slots[slot]
+					if owner == nil || owner.ID == b.cluster.Myself.ID {
+						continue
+					}
 					if b.cluster.Myself.IsMigratingSlot(slot) {
 						b.cluster.Myself.ClearSlotMigration(slot)
 						logger.Logger.Debug().

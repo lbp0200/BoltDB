@@ -687,3 +687,46 @@ func TestApplyGossipPayloadStalePongNoRecovery(t *testing.T) {
 		assert.Equal(t, cluster.Myself, cluster.Slots[i])
 	}
 }
+
+// TestApplyGossipPayloadPreservesMigrationOnUnownedClaim 回归：
+// 对端在同一 epoch 也自称拥有全部槽位（新启动节点默认如此）时，它的 gossip
+// 不能清掉本节点正在进行的 MIGRATING 状态——否则迁移期间写围栏失效，
+// 并发写会覆盖 seed 并被 Phase-1 拷到目标节点（TestClusterMigrateSlotUnderLoad）。
+func TestApplyGossipPayloadPreservesMigrationOnUnownedClaim(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+
+	bus := NewClusterBus(cluster, context.Background())
+
+	peer := NewNode("peer", "127.0.0.1:6380")
+	cluster.Nodes["peer"] = peer
+
+	const slot = uint32(1234)
+	cluster.SetSlotMigrating(slot, "peer")
+	assert.True(t, cluster.IsMigratingSlot(slot))
+
+	// 同 epoch 的“对端拥有全部槽位”声明：仲裁不通过（owner 不变），不得清 MIGRATING
+	dirty := bus.ApplyGossipPayloadFrom("peer", &GossipPayload{
+		SlotOwners: []SlotOwnerEntry{{
+			NodeID: "peer",
+			Epoch:  0,
+			Ranges: []SlotOwnerRange{{Start: 0, End: SlotCount - 1}},
+		}},
+	})
+	assert.False(t, dirty)
+	assert.True(t, cluster.IsMigratingSlot(slot))
+
+	// 更高 epoch 真正改变 owner 的声明：仍应清掉 MIGRATING
+	peer.SetEpoch(5)
+	dirty = bus.ApplyGossipPayloadFrom("peer", &GossipPayload{
+		SlotOwners: []SlotOwnerEntry{{
+			NodeID: "peer",
+			Epoch:  5,
+			Ranges: []SlotOwnerRange{{Start: slot, End: slot}},
+		}},
+	})
+	assert.True(t, dirty)
+	assert.Equal(t, peer, cluster.Slots[slot])
+	assert.False(t, cluster.Myself.IsMigratingSlot(slot))
+}
