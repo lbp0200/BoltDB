@@ -875,16 +875,16 @@ func TestGensearchstoreMutationKill_CountZero(t *testing.T) {
 		[]byte("gs_z"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
 	}, "127.0.0.1:12345")
 
-	// COUNT 0 — verify the return is a valid Integer (not an error)
+	// COUNT 0 is rejected by Redis ("COUNT must be > 0").
 	resp := handler.executeCommand(state, "GEOSEARCHSTORE", [][]byte{
 		[]byte("gs_zd"), []byte("gs_z"),
 		[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
 		[]byte("BYRADIUS"), []byte("1000"), []byte("km"),
 		[]byte("COUNT"), []byte("0"),
 	}, "127.0.0.1:12345")
-	integer, ok := resp.(*proto.Integer)
+	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, int64(*integer) >= 0)
+	assert.True(t, strings.Contains(string(*errResp), "COUNT must be > 0"))
 }
 
 // ---------- Mock types ----------

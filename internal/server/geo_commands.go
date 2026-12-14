@@ -3,12 +3,52 @@ package server
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
 	"github.com/lbp0200/BoltDB/internal/store"
 )
+
+const (
+	geoLatMin = -85.05112878
+	geoLatMax = 85.05112878
+)
+
+// parseGeoCoord validates a longitude/latitude pair like Redis'
+// extractLongLatOrReply (range check + NaN rejection).
+func parseGeoCoord(lonArg, latArg string) (float64, float64, string) {
+	lon, err1 := strconv.ParseFloat(lonArg, 64)
+	lat, err2 := strconv.ParseFloat(latArg, 64)
+	if err1 != nil || err2 != nil || math.IsNaN(lon) || math.IsNaN(lat) ||
+		lon < -180 || lon > 180 || lat < geoLatMin || lat > geoLatMax {
+		return 0, 0, fmt.Sprintf("ERR invalid longitude,latitude pair %s,%s", lonArg, latArg)
+	}
+	return lon, lat, ""
+}
+
+// parseGeoDistance validates a non-negative distance/width/height value
+// (Redis rejects NaN and negative values).
+func parseGeoDistance(arg string) (float64, string) {
+	v, err := strconv.ParseFloat(arg, 64)
+	if err != nil || math.IsNaN(v) {
+		return 0, "ERR need numeric radius"
+	}
+	if v < 0 {
+		return 0, "ERR radius cannot be negative"
+	}
+	return v, ""
+}
+
+// normalizeGeoUnit validates the distance unit (Redis: M, KM, FT, MI).
+func normalizeGeoUnit(unit string) (string, bool) {
+	switch strings.ToUpper(unit) {
+	case "M", "KM", "FT", "MI":
+		return strings.ToLower(unit), true
+	}
+	return "", false
+}
 
 // handleGEOADD 实现 GEOADD 命令
 func (h *Handler) handleGEOADD(state *connState, args [][]byte, remoteAddr string) proto.RESP {
@@ -45,10 +85,9 @@ parseOpts:
 	}
 
 	for ; i+2 < len(args); i += 3 {
-		lon, err1 := strconv.ParseFloat(string(args[i]), 64)
-		lat, err2 := strconv.ParseFloat(string(args[i+1]), 64)
-		if err1 != nil || err2 != nil {
-			return proto.NewError("ERR value is not a valid float")
+		lon, lat, coordErr := parseGeoCoord(string(args[i]), string(args[i+1]))
+		if coordErr != "" {
+			return proto.NewError(coordErr)
 		}
 		members = append(members, store.GeoMember{
 			Lat:    lat,
@@ -163,7 +202,11 @@ func (h *Handler) handleGEODIST(state *connState, args [][]byte, remoteAddr stri
 	member2 := string(args[2])
 	unit := "m"
 	if len(args) >= 4 {
-		unit = string(args[3])
+		var unitOK bool
+		unit, unitOK = normalizeGeoUnit(string(args[3]))
+		if !unitOK {
+			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
+		}
 	}
 	dist, err := h.Db.GeoDist(key, member1, member2, unit)
 	if err != nil {
@@ -192,19 +235,18 @@ func (h *Handler) handleGEORADIUS(state *connState, args [][]byte, remoteAddr st
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	lon, err := strconv.ParseFloat(string(args[1]), 64)
-	if err != nil {
-		return proto.NewError("ERR value is not a valid float")
+	lon, lat, coordErr := parseGeoCoord(string(args[1]), string(args[2]))
+	if coordErr != "" {
+		return proto.NewError(coordErr)
 	}
-	lat, err := strconv.ParseFloat(string(args[2]), 64)
-	if err != nil {
-		return proto.NewError("ERR value is not a valid float")
+	radius, distErr := parseGeoDistance(string(args[3]))
+	if distErr != "" {
+		return proto.NewError(distErr)
 	}
-	radius, err := strconv.ParseFloat(string(args[3]), 64)
-	if err != nil {
-		return proto.NewError("ERR value is not a valid float")
+	unit, unitOK := normalizeGeoUnit(string(args[4]))
+	if !unitOK {
+		return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
 	}
-	unit := strings.ToLower(string(args[4]))
 	return h.geoRadiusCommon(state, key, lon, lat, radius, unit, args[5:])
 }
 
@@ -227,11 +269,14 @@ func (h *Handler) handleGEORADIUSBYMEMBER(state *connState, args [][]byte, remot
 	if len(positions) == 0 || (positions[0][0] == 0 && positions[0][1] == 0) {
 		return proto.NewError("ERR could not decode query zset member")
 	}
-	radius, err := strconv.ParseFloat(string(args[2]), 64)
-	if err != nil {
-		return proto.NewError("ERR value is not a valid float")
+	radius, distErr := parseGeoDistance(string(args[2]))
+	if distErr != "" {
+		return proto.NewError(distErr)
 	}
-	unit := strings.ToLower(string(args[3]))
+	unit, unitOK := normalizeGeoUnit(string(args[3]))
+	if !unitOK {
+		return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
+	}
 	return h.geoRadiusCommon(state, key, positions[0][1], positions[0][0], radius, unit, args[4:])
 }
 
@@ -266,6 +311,7 @@ func (h *Handler) handleGEORADIUSBYMEMBER_RO(state *connState, args [][]byte, re
 // 支持 STORE key / STOREDIST key（Redis 语义：结果写入 zset，返回写入数量）。
 func (h *Handler) geoRadiusCommon(state *connState, key string, lon, lat, radius float64, unit string, opts [][]byte) proto.RESP {
 	var count int
+	var countGiven bool
 	var withDist, withHash, withCoord bool
 	var storeKey string
 	storeDist := false
@@ -290,8 +336,17 @@ func (h *Handler) geoRadiusCommon(state *connState, key string, lon, lat, radius
 			if err != nil {
 				return proto.NewError("ERR value is not an integer")
 			}
+			if c < 1 {
+				return proto.NewError("ERR COUNT must be > 0")
+			}
 			count = c
+			countGiven = true
 			i += 2
+		case "ANY":
+			if !countGiven {
+				return proto.NewError("ERR syntax error")
+			}
+			i++
 		case "ASC", "DESC":
 			i++
 		case "STORE":
@@ -408,6 +463,7 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 	var radius, boxHeight float64
 	var unit string
 	var count int
+	var countGiven bool
 	var withDist, withHash, withCoord bool
 	searchByBox := false
 
@@ -428,11 +484,10 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 		if i+2 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
-		var err1, err2 error
-		centerLon, err1 = strconv.ParseFloat(string(args[i+1]), 64)
-		centerLat, err2 = strconv.ParseFloat(string(args[i+2]), 64)
-		if err1 != nil || err2 != nil {
-			return proto.NewError("ERR value is not a valid float")
+		var coordErr string
+		centerLon, centerLat, coordErr = parseGeoCoord(string(args[i+1]), string(args[i+2]))
+		if coordErr != "" {
+			return proto.NewError(coordErr)
 		}
 		i += 3
 	} else {
@@ -446,28 +501,36 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 		if i+2 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
-		var err error
-		radius, err = strconv.ParseFloat(string(args[i+1]), 64)
-		if err != nil {
-			return proto.NewError("ERR value is not a valid float")
+		var distErr string
+		radius, distErr = parseGeoDistance(string(args[i+1]))
+		if distErr != "" {
+			return proto.NewError(distErr)
 		}
-		unit = string(args[i+2])
+		var unitOK bool
+		unit, unitOK = normalizeGeoUnit(string(args[i+2]))
+		if !unitOK {
+			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
+		}
 		i += 3
 	} else if strings.ToUpper(string(args[i])) == "BYBOX" {
 		if i+3 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
-		width, err := strconv.ParseFloat(string(args[i+1]), 64)
-		if err != nil {
-			return proto.NewError("ERR value is not a valid float")
+		width, wErr := parseGeoDistance(string(args[i+1]))
+		if wErr != "" {
+			return proto.NewError(wErr)
 		}
-		height, err := strconv.ParseFloat(string(args[i+2]), 64)
-		if err != nil {
-			return proto.NewError("ERR value is not a valid float")
+		height, hErr := parseGeoDistance(string(args[i+2]))
+		if hErr != "" {
+			return proto.NewError(hErr)
 		}
-		unit = string(args[i+3])
-		// Redis accepts 0 or non-positive width/height for BYBOX (empty result).
-		if width <= 0 || height <= 0 {
+		var unitOK bool
+		unit, unitOK = normalizeGeoUnit(string(args[i+3]))
+		if !unitOK {
+			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
+		}
+		// Redis accepts 0 width/height for BYBOX (empty result).
+		if width == 0 || height == 0 {
 			return &proto.Array{Args: [][]byte{}}
 		}
 		radius = width
@@ -491,8 +554,17 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 			if err != nil {
 				return proto.NewError("ERR value is not an integer")
 			}
+			if c < 1 {
+				return proto.NewError("ERR COUNT must be > 0")
+			}
 			count = c
+			countGiven = true
 			i += 2
+		case "ANY":
+			if !countGiven {
+				return proto.NewError("ERR syntax error")
+			}
+			i++
 		case "WITHCOORD":
 			withCoord = true
 			i++
@@ -575,6 +647,7 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 	var radius, boxHeight float64
 	var unit string
 	var count int
+	var countGiven bool
 	var storeDist bool
 	searchByBox := false
 
@@ -595,11 +668,10 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 		if i+2 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
-		var err1, err2 error
-		centerLon, err1 = strconv.ParseFloat(string(args[i+1]), 64)
-		centerLat, err2 = strconv.ParseFloat(string(args[i+2]), 64)
-		if err1 != nil || err2 != nil {
-			return proto.NewError("ERR value is not a valid float")
+		var coordErr string
+		centerLon, centerLat, coordErr = parseGeoCoord(string(args[i+1]), string(args[i+2]))
+		if coordErr != "" {
+			return proto.NewError(coordErr)
 		}
 		i += 3
 	}
@@ -611,28 +683,36 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 		if i+2 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
-		var err error
-		radius, err = strconv.ParseFloat(string(args[i+1]), 64)
-		if err != nil {
-			return proto.NewError("ERR value is not a valid float")
+		var distErr string
+		radius, distErr = parseGeoDistance(string(args[i+1]))
+		if distErr != "" {
+			return proto.NewError(distErr)
 		}
-		unit = string(args[i+2])
+		var unitOK bool
+		unit, unitOK = normalizeGeoUnit(string(args[i+2]))
+		if !unitOK {
+			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
+		}
 		i += 3
 	} else if strings.ToUpper(string(args[i])) == "BYBOX" {
 		if i+3 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
-		width, err := strconv.ParseFloat(string(args[i+1]), 64)
-		if err != nil {
-			return proto.NewError("ERR value is not a valid float")
+		width, wErr := parseGeoDistance(string(args[i+1]))
+		if wErr != "" {
+			return proto.NewError(wErr)
 		}
-		height, err := strconv.ParseFloat(string(args[i+2]), 64)
-		if err != nil {
-			return proto.NewError("ERR value is not a valid float")
+		height, hErr := parseGeoDistance(string(args[i+2]))
+		if hErr != "" {
+			return proto.NewError(hErr)
 		}
-		unit = string(args[i+3])
-		// Redis accepts 0 or non-positive width/height for BYBOX (empty result).
-		if width <= 0 || height <= 0 {
+		var unitOK bool
+		unit, unitOK = normalizeGeoUnit(string(args[i+3]))
+		if !unitOK {
+			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
+		}
+		// Redis accepts 0 width/height for BYBOX (empty result).
+		if width == 0 || height == 0 {
 			return proto.NewInteger(0)
 		}
 		radius = width
@@ -656,8 +736,17 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 			if err != nil {
 				return proto.NewError("ERR value is not an integer")
 			}
+			if c < 1 {
+				return proto.NewError("ERR COUNT must be > 0")
+			}
 			count = c
+			countGiven = true
 			i += 2
+		case "ANY":
+			if !countGiven {
+				return proto.NewError("ERR syntax error")
+			}
+			i++
 		case "STOREDIST":
 			storeDist = true
 			i++
