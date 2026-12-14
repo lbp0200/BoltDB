@@ -790,7 +790,8 @@ WAIT/INFO/GETACK/monitor 迁移 + 回滚开关 feedLoop）——见附 8「阶�
 阶段 1 落点修正（FULLRESYNC ts 移入写锁 `5a3fb51`）+ **区分守卫已补**
 （`ea09aae`——`fullresync_ts_double_apply_test.go`——post-fix 绿 ctr=5==K /
 pre-fix e5dc482 worktree 红 ctr=10==2K——区分能力实测）。阶段 2（删环）gate 1
-（部署内字节从侧退役）未满足——删除面审计与实施蓝图见 TODO §2（bcfa8da 入册）。
+（部署内字节从侧退役）已满足——删除面审计与实施蓝图已收口（`bcfa8da` 入册；
+`476d6d9`/`f48c449` 落地，见 TODO「已收口」索引 A4 阶段 2）。
 
 **阶段 1 全链实施（2026-09-05 晚间——offset 水位改 ts 源——附 8 阶段 1 实施状态）**：
 - 主体 `7c273e4`（GetMasterReplOffset 改 ts 源 + GetBacklogCurrentOffset 字节直读面
@@ -829,7 +830,7 @@ StartsAtCommandBoundary 字节边界不参与——悖论结构性消失——�
 **阶段 2 实施蓝图（2026-09-05）**：`bcfa8da`——删除面 6 项审计（CatchUpAndEnableSlave
 /SendBacklogData/psync 字节分支/BacklogWAL/环 + GetBacklogCurrentOffset/GetMasterReplOffset
 字节回退）+ 关键设计点（FULLRESYNC 后 ts 域激活替代字节 catch-up）+ 实施顺序
-（gate 1 部署 → gate 2/3 核验 → 改造 → 删除 → 守卫 → 回归）——见 TODO §2。
+（gate 1 部署 → gate 2/3 核验 → 改造 → 删除 → 守卫 → 回归）——已收口，见 TODO「已收口」索引。
 
 **删环后修正链（2026-09-11——`0931b6b`——main CI 红 `34206190847` 定位修复）**：
 删环把 `PropagateCommand` 变为 feed-only 排水触发（参数丢弃）后暴露三连缺陷——
@@ -848,4 +849,4 @@ StartsAtCommandBoundary 字节边界不参与——悖论结构性消失——�
 strict soak（35s 精确收敛 `mo=12726 slaveAppliedTS=12726` 零分歧）+
 `cmd/integration` 全包（271s）+ `internal/... -short` 全绿 + lint 0。
 遗留：EXPIRE 相对 TTL 同病（handler 规范化已死——从侧漂移 lag 量级——workload 长 TTL
-无爆点）→ TODO §8 待做。
+无爆点）→ 已于 2026-09-11 收口（`df7d5d6`，见 TODO「已收口」索引 §8）。

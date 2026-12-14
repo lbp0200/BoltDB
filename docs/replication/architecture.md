@@ -108,7 +108,7 @@ replica before live push takes over.
 History: the lock used to be held through the RDB **send** because releasing it let
 concurrent writes wrap the 1 MB backlog ring past `snapshotOffset` (`offset too old`
 FULLRESYNC loop under load — `TestRegressionConcurrentFullresyncWriteStorm`). The
-backlog ring was retired in S2 (TODO §2); the replication log is now persisted in
+backlog ring was retired in S2 (TODO「已收口」索引——A4 阶段 2); the replication log is now persisted in
 Badger (`REPLLOG_` keys) and is not trimmed except by FLUSHDB/FLUSHALL, so sending
 without the lock no longer has a wrap/`offset too old` failure mode. A FLUSH during a
 slow send can drop log frames and forces a clean FULLRESYNC retry.
