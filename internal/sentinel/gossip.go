@@ -144,11 +144,9 @@ func (gp *GossipProtocol) acceptConnections() {
 			continue
 		}
 
-		gp.wg.Add(1)
-		go func(c net.Conn) {
-			defer gp.wg.Done()
-			gp.handleConnection(c)
-		}(conn)
+		gp.wg.Go(func() {
+			gp.handleConnection(conn)
+		})
 	}
 }
 
@@ -445,10 +443,9 @@ func (gp *GossipProtocol) BroadcastSdown(masterName string, sdownCount int) {
 
 	// SDOWN 线协议格式：SDOWN <masterName> <sourceRunID>\n
 	message := "SDOWN " + masterName + " " + gp.sentinel.runID + "\n"
-	gp.wg.Add(len(addrs))
 	for _, addr := range addrs {
-		go func(peerAddr string) {
-			defer gp.wg.Done()
+		gp.wg.Go(func() {
+			peerAddr := addr
 			conn, err := net.DialTimeout("tcp", peerAddr, 5*time.Second)
 			if err != nil {
 				return
@@ -462,7 +459,7 @@ func (gp *GossipProtocol) BroadcastSdown(masterName string, sdownCount int) {
 			if err := gp.sendMessage(conn, message); err != nil {
 				logger.Logger.Warn().Err(err).Msg("Failed to broadcast SDOWN message")
 			}
-		}(addr)
+		})
 	}
 }
 

@@ -158,10 +158,9 @@ func main() {
 	sem := make(chan struct{}, *concurrency)
 	for i := 0; i < totalKeys; i += batchSize {
 		sem <- struct{}{}
-		wg.Add(1)
-		go func(keyStart int) {
-			defer wg.Done()
+		wg.Go(func() {
 			defer func() { <-sem }()
+			keyStart := i
 
 			end := min(keyStart+batchSize, totalKeys)
 
@@ -201,7 +200,7 @@ func main() {
 					completed.Add(int64(len(keys)))
 				}
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()

@@ -179,12 +179,9 @@ func (s *Sentinel) Start() {
 	s.mu.RUnlock()
 
 	for _, master := range masters {
-		s.wg.Add(1)
-		m := master
-		go func() {
-			defer s.wg.Done()
-			m.StartMonitoring(s)
-		}()
+		s.wg.Go(func() {
+			master.StartMonitoring(s)
+		})
 	}
 
 	// 启动gossip协程

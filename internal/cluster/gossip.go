@@ -56,9 +56,8 @@ func (g *Gossiper) Start() {
 		return
 	}
 	g.started.Store(true)
-	g.wg.Add(2)
-	go g.gossipLoop()
-	go g.cleanupLoop()
+	g.wg.Go(g.gossipLoop)
+	g.wg.Go(g.cleanupLoop)
 	logger.Logger.Info().Msg("cluster gossip started")
 }
 
@@ -75,7 +74,6 @@ func (g *Gossiper) Stop() {
 
 // gossipLoop periodically sends PINGs to random peers.
 func (g *Gossiper) gossipLoop() {
-	defer g.wg.Done()
 	ticker := time.NewTicker(g.pingInterval)
 	defer ticker.Stop()
 
@@ -91,7 +89,6 @@ func (g *Gossiper) gossipLoop() {
 
 // cleanupLoop periodically removes stale nodes and checks failure detection.
 func (g *Gossiper) cleanupLoop() {
-	defer g.wg.Done()
 	ticker := time.NewTicker(cleanupInterval)
 	defer ticker.Stop()
 

@@ -162,8 +162,7 @@ func (sr *SlaveReconnector) GetReconnectCount() int64 {
 }
 
 func (sr *SlaveReconnector) Start() {
-	sr.wg.Add(1)
-	go sr.reconnectLoop()
+	sr.wg.Go(sr.reconnectLoop)
 }
 
 func (sr *SlaveReconnector) Stop() {
@@ -179,8 +178,6 @@ func (sr *SlaveReconnector) Stop() {
 }
 
 func (sr *SlaveReconnector) reconnectLoop() {
-	defer sr.wg.Done()
-
 	retries := 0
 
 	for {

@@ -127,8 +127,7 @@ func (h *Handler) handlePSyncWithRDB(args [][]byte, remoteAddr string, conn net.
 			Msg("发送FULLRESYNC, RDB和REPLLOG增量到从节点")
 
 		// 启动goroutine处理从节点的复制连接（接收REPLCONF ACK等）
-		h.wg.Add(1)
-		go h.handleSlaveReplicationConnection(h.Ctx, slaveConn)
+		h.wg.Go(func() { h.handleSlaveReplicationConnection(h.Ctx, slaveConn) })
 
 		// 返回复制接管信号，主handler不会关闭连接
 		return ReplicationTakeoverSignal{}
@@ -165,8 +164,7 @@ func (h *Handler) handlePSyncWithRDB(args [][]byte, remoteAddr string, conn net.
 			Msg("发送CONTINUE和ts域增量到从节点")
 
 		// 启动goroutine处理从节点的复制连接
-		h.wg.Add(1)
-		go h.handleSlaveReplicationConnection(h.Ctx, slaveConn)
+		h.wg.Go(func() { h.handleSlaveReplicationConnection(h.Ctx, slaveConn) })
 
 		// 返回复制接管信号
 		return ReplicationTakeoverSignal{}
@@ -179,7 +177,6 @@ func (h *Handler) handlePSyncWithRDB(args [][]byte, remoteAddr string, conn net.
 // 2. 保持连接打开，直到从节点断开
 // 3. 负责关闭连接
 func (h *Handler) handleSlaveReplicationConnection(ctx context.Context, slave *replication.SlaveConnection) {
-	defer h.wg.Done()
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Logger.Error().

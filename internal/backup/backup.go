@@ -52,25 +52,21 @@ func (bm *BackupManager) Save() error {
 // Wait() 会等待 Save 实际完成后才返回，保证 db.Close() 时没有
 // 其他 goroutine 在访问数据库。
 func (bm *BackupManager) BGSave(ctx context.Context) error {
-	bm.wg.Add(2)
-	go func() {
-		defer bm.wg.Done()
-
+	bm.wg.Go(func() {
 		done := make(chan struct{})
-		go func() {
-			defer bm.wg.Done()
+		bm.wg.Go(func() {
 			if err := bm.Save(); err != nil {
 				logger.Logger.Error().Err(err).Msg("BGSAVE failed")
 			}
 			close(done)
-		}()
+		})
 
 		select {
 		case <-done:
 		case <-ctx.Done():
 			logger.Logger.Warn().Msg("BGSAVE cancelled during shutdown, waiting for Save to finish...")
 		}
-	}()
+	})
 	return nil
 }
 

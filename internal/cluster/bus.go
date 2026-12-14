@@ -145,8 +145,7 @@ func (b *ClusterBus) Start(host string, dataPort int) error {
 	b.addr = ln.Addr().String()
 
 	logger.Logger.Info().Str("addr", b.addr).Msg("cluster bus: listening")
-	b.wg.Add(1)
-	go b.acceptLoop()
+	b.wg.Go(b.acceptLoop)
 	return nil
 }
 
@@ -165,7 +164,6 @@ func (b *ClusterBus) Stop() {
 }
 
 func (b *ClusterBus) acceptLoop() {
-	defer b.wg.Done()
 	for {
 		conn, err := b.listener.Accept()
 		if err != nil {
@@ -178,8 +176,7 @@ func (b *ClusterBus) acceptLoop() {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		b.wg.Add(1)
-		go b.handleBusConn(conn, "")
+		b.wg.Go(func() { b.handleBusConn(conn, "") })
 	}
 }
 
@@ -201,8 +198,7 @@ func (b *ClusterBus) Connect(peerAddr, peerID string) error {
 
 	logger.Logger.Info().Str("peer", peerID).Str("addr", peerAddr).Msg("cluster bus: connected")
 
-	b.wg.Add(1)
-	go b.handleBusConn(conn, peerID)
+	b.wg.Go(func() { b.handleBusConn(conn, peerID) })
 
 	payload := b.BuildGossipPayload()
 	if err := writeBusMsg(conn, "PING", b.cluster.Myself.ID, payload); err != nil {
@@ -212,7 +208,6 @@ func (b *ClusterBus) Connect(peerAddr, peerID string) error {
 }
 
 func (b *ClusterBus) handleBusConn(conn net.Conn, knownPeerID string) {
-	defer b.wg.Done()
 	defer func() { _ = conn.Close() }()
 
 	reader := bufio.NewReader(conn)
