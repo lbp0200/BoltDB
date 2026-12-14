@@ -4,6 +4,7 @@ package proto
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -210,7 +211,7 @@ func ReadRESP(r *bufio.Reader) (*Array, error) {
 
 	if len(line) == 0 {
 		logger.Logger.Debug().Msg("ReadRESP 收到空行")
-		return nil, fmt.Errorf("empty line")
+		return nil, errors.New("empty line")
 	}
 
 	logger.Logger.Debug().
@@ -221,7 +222,7 @@ func ReadRESP(r *bufio.Reader) (*Array, error) {
 	switch line[0] {
 	case '*': // Array
 		if len(line) == 1 {
-			return nil, fmt.Errorf("invalid array prefix")
+			return nil, errors.New("invalid array prefix")
 		}
 		n, err := strconv.Atoi(string(line[1:]))
 		if err != nil || n < 0 {
@@ -237,7 +238,7 @@ func ReadRESP(r *bufio.Reader) (*Array, error) {
 				return nil, err
 			}
 			if len(line) == 0 {
-				return nil, fmt.Errorf("empty element in array")
+				return nil, errors.New("empty element in array")
 			}
 			switch line[0] {
 			case '$':
@@ -275,13 +276,13 @@ func ReadRESP(r *bufio.Reader) (*Array, error) {
 		// 所以 line[1:] 就是内容
 		// 不需要再次调用 readLine，因为 readLine 已经读取了整行
 		if len(line) < 2 {
-			return nil, fmt.Errorf("invalid simple string format")
+			return nil, errors.New("invalid simple string format")
 		}
 		// 将简单字符串转换为单元素数组
 		return &Array{Args: [][]byte{line[1:]}}, nil
 	case '-': // Error
 		if len(line) < 2 {
-			return nil, fmt.Errorf("invalid error format")
+			return nil, errors.New("invalid error format")
 		}
 		return &Array{Args: [][]byte{line[1:]}}, nil
 	case '$': // Bulk String (单独发送，redis-benchmark 不使用)
@@ -317,12 +318,12 @@ func ReadRESP(r *bufio.Reader) (*Array, error) {
 func parseInlineCommand(line []byte) (*Array, error) {
 	cmdStr := strings.TrimSpace(string(line))
 	if cmdStr == "" {
-		return nil, fmt.Errorf("empty inline command")
+		return nil, errors.New("empty inline command")
 	}
 
 	parts := parseInlineArgs(cmdStr)
 	if len(parts) == 0 {
-		return nil, fmt.Errorf("empty inline command")
+		return nil, errors.New("empty inline command")
 	}
 
 	args := make([][]byte, len(parts))

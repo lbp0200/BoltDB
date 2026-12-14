@@ -314,7 +314,8 @@ func (c *Cluster) RemoveSlot(slot uint32) error {
 		for _, r := range c.Myself.GetSlotRanges() {
 			if slot < r.Start || slot > r.End {
 				updated = append(updated, r)
-			} else if slot == r.Start && slot == r.End {
+			} else if r.Start == r.End {
+				// 单槽区间，直接移除
 				continue
 			} else if slot == r.Start {
 				updated = append(updated, SlotRange{Start: slot + 1, End: r.End})
@@ -347,7 +348,7 @@ func (c *Cluster) GetClusterNodes() []string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	var result []string
+	result := make([]string, 0, len(c.Nodes))
 	for _, node := range c.Nodes {
 		line := c.formatNodeLine(node)
 		result = append(result, line)
@@ -361,9 +362,11 @@ func (c *Cluster) formatNodeLine(node *Node) string {
 	flags := ""
 	if len(node.Flags) > 0 {
 		flags = node.Flags[0]
+		var flagsSb365 strings.Builder
 		for i := 1; i < len(node.Flags); i++ {
-			flags += "," + node.Flags[i]
+			flagsSb365.WriteString("," + node.Flags[i])
 		}
+		flags += flagsSb365.String()
 	}
 
 	masterID := "-"
@@ -376,7 +379,7 @@ func (c *Cluster) formatNodeLine(node *Node) string {
 		slotStrs := []string{}
 		for _, r := range node.Slots {
 			if r.Start == r.End {
-				slotStrs = append(slotStrs, fmt.Sprintf("%d", r.Start))
+				slotStrs = append(slotStrs, strconv.FormatUint(uint64(r.Start), 10))
 			} else {
 				slotStrs = append(slotStrs, fmt.Sprintf("%d-%d", r.Start, r.End))
 			}

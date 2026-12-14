@@ -479,7 +479,7 @@ func (sr *SlaveReconnector) readCommandLoop(mc *MasterConnection) error {
 
 		// 处理 REPLCONF GETACK — 响应 REPLCONF ACK <offset>，防止主节点超时断连
 		if cmd == "REPLCONF" && len(req.Args) >= 3 &&
-			strings.ToUpper(string(req.Args[1])) == "GETACK" {
+			strings.EqualFold(string(req.Args[1]), "GETACK") {
 			offset := sr.lastOffset.Load()
 			ackTS := sr.lastAppliedTS.Load()
 			ackResp := EncodeReplconfAck(offset, ackTS)
@@ -495,7 +495,7 @@ func (sr *SlaveReconnector) readCommandLoop(mc *MasterConnection) error {
 		// send_drop/apply_skip 计数），返回错误强制重连，PSYNC CONTINUE
 		// 会从 lastOffset 重放缺失区间。
 		if cmd == "REPLCONF" && len(req.Args) >= 3 &&
-			strings.ToUpper(string(req.Args[1])) == "ACK" {
+			strings.EqualFold(string(req.Args[1]), "ACK") {
 			if masterOffset, err := strconv.ParseInt(string(req.Args[2]), 10, 64); err == nil {
 				sr.masterWater.Store(masterOffset)
 				// S2 ACK-ts 双轨（向后兼容 len 判定）：第 4 参为主侧 currentTS。

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -183,7 +184,8 @@ func (s *BotreonStore) recordUpdateLatency(d time.Duration) {
 
 // setKey 方法用于生成存储在 Badger 数据库中的键
 func (s *BotreonStore) setKey(key string, parts ...string) string {
-	base := []string{KeyTypeSet, key}
+	base := make([]string, 0, 2+len(parts))
+	base = append(base, KeyTypeSet, key)
 	base = append(base, parts...)
 	return strings.Join(base, ":")
 }
@@ -505,7 +507,7 @@ func (s *BotreonStore) SPop(key string) (string, error) {
 
 			targetFromEnd := int(count) - 1 - targetIndex
 			// Seek 到 prefix + 0xFF 即最后一个可能的 key
-			endKey := append(prefixBytes, 0xFF)
+			endKey := append(slices.Clone(prefixBytes), 0xFF)
 			currentFromEnd := 0
 			for iter.Seek(endKey); iter.ValidForPrefix(prefixBytes); iter.Next() {
 				if currentFromEnd == targetFromEnd {

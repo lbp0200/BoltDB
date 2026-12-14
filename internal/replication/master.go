@@ -115,7 +115,7 @@ func (mc *MasterConnection) ReadResponse() (proto.RESP, error) {
 
 	if len(line) == 0 {
 		logger.Logger.Error().Msg("Master connection read empty line - connection may be closed")
-		return nil, fmt.Errorf("empty response")
+		return nil, errors.New("empty response")
 	}
 
 	// 根据响应类型解析
@@ -202,7 +202,7 @@ func (mc *MasterConnection) ReadBulkString() ([]byte, error) {
 	}
 
 	if len(line) == 0 || line[0] != '$' {
-		return nil, fmt.Errorf("invalid bulk string format")
+		return nil, errors.New("invalid bulk string format")
 	}
 
 	// 检查是否是 EOF-aware 格式 (Redis 8+): $EOF:<checksum>

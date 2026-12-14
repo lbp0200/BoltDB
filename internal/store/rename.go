@@ -21,7 +21,7 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 		typeKey := TypeOfKeyGet(key)
 		item, err := txn.Get(typeKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
-			return fmt.Errorf("no such key")
+			return errors.New("no such key")
 		}
 		if err != nil {
 			return err

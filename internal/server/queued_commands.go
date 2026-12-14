@@ -617,37 +617,37 @@ func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL boo
 		case "EX":
 			i++
 			if i >= len(opts) {
-				return 0, false, false, false, false, fmt.Errorf("syntax error")
+				return 0, false, false, false, false, errors.New("syntax error")
 			}
 			sec, parseErr := strconv.Atoi(string(opts[i]))
 			if parseErr != nil {
-				return 0, false, false, false, false, fmt.Errorf("value is not an integer or out of range")
+				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
 			}
 			if sec <= 0 {
-				return 0, false, false, false, false, fmt.Errorf("invalid expire time in 'set' command")
+				return 0, false, false, false, false, errors.New("invalid expire time in 'set' command")
 			}
 			ttl = time.Duration(sec) * time.Second
 		case "PX":
 			i++
 			if i >= len(opts) {
-				return 0, false, false, false, false, fmt.Errorf("syntax error")
+				return 0, false, false, false, false, errors.New("syntax error")
 			}
 			ms, parseErr := strconv.ParseInt(string(opts[i]), 10, 64)
 			if parseErr != nil {
-				return 0, false, false, false, false, fmt.Errorf("value is not an integer or out of range")
+				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
 			}
 			if ms <= 0 {
-				return 0, false, false, false, false, fmt.Errorf("invalid expire time in 'set' command")
+				return 0, false, false, false, false, errors.New("invalid expire time in 'set' command")
 			}
 			ttl = time.Duration(ms) * time.Millisecond
 		case "EXAT":
 			i++
 			if i >= len(opts) {
-				return 0, false, false, false, false, fmt.Errorf("syntax error")
+				return 0, false, false, false, false, errors.New("syntax error")
 			}
 			ts, parseErr := strconv.ParseInt(string(opts[i]), 10, 64)
 			if parseErr != nil {
-				return 0, false, false, false, false, fmt.Errorf("value is not an integer or out of range")
+				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
 			}
 			remaining := ts - time.Now().Unix()
 			if remaining < 0 {
@@ -660,11 +660,11 @@ func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL boo
 		case "PXAT":
 			i++
 			if i >= len(opts) {
-				return 0, false, false, false, false, fmt.Errorf("syntax error")
+				return 0, false, false, false, false, errors.New("syntax error")
 			}
 			ts, parseErr := strconv.ParseInt(string(opts[i]), 10, 64)
 			if parseErr != nil {
-				return 0, false, false, false, false, fmt.Errorf("value is not an integer or out of range")
+				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
 			}
 			remaining := ts - time.Now().UnixMilli()
 			if remaining < 0 {
@@ -674,11 +674,11 @@ func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL boo
 				ttl = time.Duration(remaining) * time.Millisecond
 			}
 		default:
-			return 0, false, false, false, false, fmt.Errorf("syntax error")
+			return 0, false, false, false, false, errors.New("syntax error")
 		}
 	}
 	if nx && xx {
-		return 0, false, false, false, false, fmt.Errorf("syntax error")
+		return 0, false, false, false, false, errors.New("syntax error")
 	}
 	return
 }

@@ -330,7 +330,7 @@ func (s *BotreonStore) getIntValue(txn *badger.Txn, key string) (int64, error) {
 	}
 	intVal, err := strconv.ParseInt(string(val), 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("value is not an integer")
+		return 0, errors.New("value is not an integer")
 	}
 	return intVal, nil
 }
@@ -382,10 +382,10 @@ func (s *BotreonStore) INCRBY(key string, increment int64) (int64, error) {
 		}
 		// Check for overflow/underflow
 		if increment > 0 && oldValue > math.MaxInt64-increment {
-			return fmt.Errorf("increment overflow")
+			return errors.New("increment overflow")
 		}
 		if increment < 0 && oldValue < math.MinInt64-increment {
-			return fmt.Errorf("increment overflow")
+			return errors.New("increment overflow")
 		}
 		newValue = oldValue + increment
 		return s.setIntValue(txn, key, newValue)
@@ -430,7 +430,7 @@ func (s *BotreonStore) INCRBYFLOAT(key string, increment float64) (float64, erro
 		}
 		newValue = oldFloat + increment
 		if math.IsInf(newValue, 0) || math.IsNaN(newValue) {
-			return fmt.Errorf("increment would produce NaN or Infinity")
+			return errors.New("increment would produce NaN or Infinity")
 		}
 		newValueStr = strconv.FormatFloat(newValue, 'f', -1, 64)
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
@@ -512,7 +512,7 @@ func (s *BotreonStore) StrLen(key string) (int, error) {
 		if err != nil {
 			return err
 		}
-		length = len(string(val))
+		length = len(val)
 		return nil
 	})
 	return length, err
@@ -708,7 +708,7 @@ func (s *BotreonStore) BitCountWithUnit(key string, start, end int, unit string)
 			return nil
 		}
 		// BIT 单位：把位索引转换为字节索引（按 8 位对齐）
-		if strings.ToUpper(unit) == "BIT" {
+		if strings.EqualFold(unit, "BIT") {
 			if start < 0 {
 				start = len(data)*8 + start
 			}
@@ -872,7 +872,7 @@ func (s *BotreonStore) BitPosWithUnit(key string, bit int, start, end int, unit 
 			return nil
 		}
 		// BIT 单位：start/end 是位索引，负数按位长度换算
-		if strings.ToUpper(unit) == "BIT" {
+		if strings.EqualFold(unit, "BIT") {
 			if start < 0 {
 				start = max(len(data)*8+start, 0)
 			}
@@ -1020,9 +1020,9 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 		i++
 
 		// OVERFLOW <WRAP|SAT|FAIL> 选项：作用于其后的 INCRBY 操作
-		if strings.ToUpper(opName) == "OVERFLOW" {
+		if strings.EqualFold(opName, "OVERFLOW") {
 			if i >= len(operations) {
-				return nil, fmt.Errorf("BITFIELD: missing OVERFLOW mode")
+				return nil, errors.New("BITFIELD: missing OVERFLOW mode")
 			}
 			mode := strings.ToUpper(operations[i])
 			i++
@@ -1107,7 +1107,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 			if bitOffset < 0 {
 				bitOffset = int64(len(data))*8 + bitOffset
 				if bitOffset < 0 {
-					return fmt.Errorf("BITFIELD: offset out of range")
+					return errors.New("BITFIELD: offset out of range")
 				}
 			}
 
@@ -1182,7 +1182,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 					if overflowed {
 						switch op.overflow {
 						case "FAIL":
-							return fmt.Errorf("BITFIELD: overflow detected")
+							return errors.New("BITFIELD: overflow detected")
 						case "SAT":
 							if op.value > 0 {
 								newValue = maxVal
@@ -1229,7 +1229,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 						if overflowed {
 							switch op.overflow {
 							case "FAIL":
-								return fmt.Errorf("BITFIELD: overflow detected")
+								return errors.New("BITFIELD: overflow detected")
 							case "SAT":
 								if op.value > 0 {
 									uNew = math.MaxUint64
@@ -1265,7 +1265,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 						if overflowed {
 							switch op.overflow {
 							case "FAIL":
-								return fmt.Errorf("BITFIELD: overflow detected")
+								return errors.New("BITFIELD: overflow detected")
 							case "SAT":
 								if op.value > 0 {
 									newValue = maxVal

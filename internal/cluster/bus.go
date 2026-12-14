@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/gob"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net"
@@ -667,7 +668,7 @@ func marshalGossipPayloadBinary(payload *GossipPayload) ([]byte, error) {
 // The first byte indicates the format: 'J' = JSON, 'G' = gob binary.
 func unmarshalGossipPayload(data []byte) (*GossipPayload, error) {
 	if len(data) == 0 {
-		return nil, fmt.Errorf("empty gossip payload")
+		return nil, errors.New("empty gossip payload")
 	}
 
 	var payload GossipPayload

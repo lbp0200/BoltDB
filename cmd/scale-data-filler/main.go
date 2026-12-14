@@ -76,7 +76,8 @@ func main() {
 	// Verify cluster health
 	err := rdb.Ping(ctx).Err()
 	if err != nil {
-		log.Fatalf("cluster ping failed: %v", err)
+		_ = rdb.Close()
+		log.Fatalf("cluster ping failed: %v", err) //nolint:gocritic // CLI: 进程即将退出，defer 无需执行
 	}
 	log.Printf("Cluster healthy (%d nodes)", len(nodes))
 
@@ -85,10 +86,12 @@ func main() {
 	// header for why ClusterClient pipeline is not used).
 	slotOwners, err := fetchSlotOwners(ctx, nodes[0])
 	if err != nil {
-		log.Fatalf("failed to fetch CLUSTER SLOTS: %v", err)
+		_ = rdb.Close()
+		log.Fatalf("failed to fetch CLUSTER SLOTS: %v", err) //nolint:gocritic // CLI: 进程即将退出，defer 无需执行
 	}
 	if len(slotOwners) == 0 {
-		log.Fatal("CLUSTER SLOTS returned no ranges — are slots assigned?")
+		_ = rdb.Close()
+		log.Fatal("CLUSTER SLOTS returned no ranges — are slots assigned?") //nolint:gocritic // CLI: 进程即将退出，defer 无需执行
 	}
 	log.Printf("Cluster slots: %d ranges across %d nodes", len(slotOwners), countOwnerAddrs(slotOwners))
 

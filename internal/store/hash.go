@@ -247,11 +247,12 @@ func (s *BotreonStore) HLen(key string) (uint64, error) {
 		}
 		countKey := s.hashCountKey(key)
 		item, err := txn.Get(countKey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
+		switch {
+		case errors.Is(err, badger.ErrKeyNotFound):
 			count = 0
-		} else if err != nil {
+		case err != nil:
 			return err
-		} else {
+		default:
 			val, err := item.ValueCopy(nil)
 			if err != nil {
 				return fmt.Errorf("HLen: failed to get count value: %v", err)
@@ -651,7 +652,7 @@ func (s *BotreonStore) HIncrBy(key, field string, increment int64) (int64, error
 			// 尝试解析为整数（支持字符串格式的整数）
 			intVal, err := strconv.ParseInt(string(val), 10, 64)
 			if err != nil {
-				return fmt.Errorf("HIncrBy: value is not an integer or out of range")
+				return errors.New("HIncrBy: value is not an integer or out of range")
 			}
 			currentValue = intVal
 		}
@@ -738,7 +739,7 @@ func (s *BotreonStore) HIncrByFloat(key, field string, increment float64) (float
 			// 尝试解析为浮点数（支持字符串格式的浮点数）
 			floatVal, err := strconv.ParseFloat(string(val), 64)
 			if err != nil {
-				return fmt.Errorf("HIncrByFloat: value is not a valid float")
+				return errors.New("HIncrByFloat: value is not a valid float")
 			}
 			currentValue = floatVal
 		}
@@ -1038,7 +1039,7 @@ func (s *BotreonStore) HScan(key string, cursor uint64, pattern string, count in
 		if err != nil {
 			return err
 		}
-		if string(val) != "" && string(val) != KeyTypeHash {
+		if len(val) != 0 && string(val) != KeyTypeHash {
 			return ErrWrongType
 		}
 

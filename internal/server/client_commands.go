@@ -49,7 +49,7 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 		return proto.NewInteger(1)
 	case "KILL":
 		// CLIENT KILL TYPE <type> — kill by connection type
-		if len(args) >= 3 && strings.ToUpper(string(args[1])) == "TYPE" {
+		if len(args) >= 3 && strings.EqualFold(string(args[1]), "TYPE") {
 			killType := strings.ToUpper(string(args[2]))
 			var killed int
 			switch killType {

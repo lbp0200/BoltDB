@@ -390,7 +390,7 @@ func (s *BotreonStore) PFInfo(key string) (map[string]int64, error) {
 		typeKey := TypeOfKeyGet(key)
 		_, err := txn.Get(typeKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
-			return fmt.Errorf("key does not exist")
+			return errors.New("key does not exist")
 		}
 		if err != nil {
 			return err
@@ -400,7 +400,7 @@ func (s *BotreonStore) PFInfo(key string) (map[string]int64, error) {
 		hllKey := []byte(fmt.Sprintf("%s%s", HyperLogLogPrefix, key))
 		item, err := txn.Get(hllKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
-			return fmt.Errorf("key does not exist")
+			return errors.New("key does not exist")
 		}
 		if err != nil {
 			return err

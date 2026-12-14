@@ -1,7 +1,7 @@
 package store
 
 import (
-	"fmt"
+	"errors"
 	"slices"
 	"strconv"
 
@@ -41,7 +41,7 @@ func (s *BotreonStore) LSet(key string, index int64, value string) error {
 			return err
 		}
 		if nodeID == "" {
-			return fmt.Errorf("index out of range")
+			return errors.New("index out of range")
 		}
 		nodeKey := s.listKey(key, nodeID)
 		return txn.Set([]byte(nodeKey), []byte(value))

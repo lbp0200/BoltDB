@@ -47,7 +47,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				switch opt {
 				case "EX":
 					if i+1 >= len(args) {
-						return fmt.Errorf("invalid SET EX: missing seconds")
+						return errors.New("invalid SET EX: missing seconds")
 					}
 					sec, secErr := strconv.ParseInt(string(args[i+1]), 10, 64)
 					if secErr != nil {
@@ -58,7 +58,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					i += 2
 				case "PX":
 					if i+1 >= len(args) {
-						return fmt.Errorf("invalid SET PX: missing milliseconds")
+						return errors.New("invalid SET PX: missing milliseconds")
 					}
 					ms, msErr := strconv.ParseInt(string(args[i+1]), 10, 64)
 					if msErr != nil {
@@ -69,7 +69,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					i += 2
 				case "EXAT":
 					if i+1 >= len(args) {
-						return fmt.Errorf("invalid SET EXAT: missing timestamp")
+						return errors.New("invalid SET EXAT: missing timestamp")
 					}
 					ts, tsErr := strconv.ParseInt(string(args[i+1]), 10, 64)
 					if tsErr != nil {
@@ -84,7 +84,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					i += 2
 				case "PXAT":
 					if i+1 >= len(args) {
-						return fmt.Errorf("invalid SET PXAT: missing timestamp")
+						return errors.New("invalid SET PXAT: missing timestamp")
 					}
 					ts, tsErr := strconv.ParseInt(string(args[i+1]), 10, 64)
 					if tsErr != nil {
@@ -307,7 +307,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					return nil
 				}
 			}
-			if len(args) >= 3 && strings.ToUpper(string(args[2])) == "PERSIST" {
+			if len(args) >= 3 && strings.EqualFold(string(args[2]), "PERSIST") {
 				_, gErr := s.Get(key)
 				if gErr != nil {
 					if isMissingKeyErr(gErr) {
@@ -499,11 +499,11 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 		if len(args) >= 4 {
 			numKeys, err := strconv.Atoi(string(args[2]))
 			if err != nil || numKeys < 1 || 3+numKeys > len(args) {
-				return fmt.Errorf("BLMPOP: invalid numkeys")
+				return errors.New("BLMPOP: invalid numkeys")
 			}
-			fromLeft := strings.ToUpper(string(args[3+numKeys])) != "RIGHT"
+			fromLeft := !strings.EqualFold(string(args[3+numKeys]), "RIGHT")
 			count := 1
-			if len(args) >= 5+numKeys && strings.ToUpper(string(args[4+numKeys])) == "COUNT" && len(args) >= 6+numKeys {
+			if len(args) >= 5+numKeys && strings.EqualFold(string(args[4+numKeys]), "COUNT") && len(args) >= 6+numKeys {
 				if c, err := strconv.Atoi(string(args[5+numKeys])); err == nil && c > 0 {
 					count = c
 				}
@@ -860,7 +860,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			_, err = s.ZIncrBy(key, member, delta)
 			return err
 		}
-		return fmt.Errorf("ZINCRBY: missing args")
+		return errors.New("ZINCRBY: missing args")
 
 	case "ZREM":
 		if len(args) >= 3 {
@@ -916,7 +916,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			return nil
 		}
 		count := 1
-		if len(args) >= 4+numKeys && strings.ToUpper(string(args[3+numKeys])) == "COUNT" {
+		if len(args) >= 4+numKeys && strings.EqualFold(string(args[3+numKeys]), "COUNT") {
 			if c, cErr := strconv.Atoi(string(args[4+numKeys])); cErr == nil && c > 0 {
 				count = c
 			}
@@ -941,7 +941,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			return nil
 		}
 		count := 1
-		if len(args) >= 4+numKeys && strings.ToUpper(string(args[3+numKeys])) == "COUNT" {
+		if len(args) >= 4+numKeys && strings.EqualFold(string(args[3+numKeys]), "COUNT") {
 			if c, cErr := strconv.Atoi(string(args[4+numKeys])); cErr == nil && c > 0 {
 				count = c
 			}
@@ -999,7 +999,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				}
 			}
 			if gOpts.NX && gOpts.XX {
-				return fmt.Errorf("ERR XX and NX options at the same time are not compatible")
+				return errors.New("ERR XX and NX options at the same time are not compatible")
 			}
 			members := make([]GeoMember, 0, (len(args)-i)/3)
 			for ; i+2 < len(args); i += 3 {
@@ -1200,7 +1200,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					idx += 1 + numKeys
 				case "AGGREGATE":
 					if idx+1 >= len(args) {
-						return fmt.Errorf("invalid ZUNIONSTORE AGGREGATE: missing mode")
+						return errors.New("invalid ZUNIONSTORE AGGREGATE: missing mode")
 					}
 					aggregate = strings.ToUpper(string(args[idx+1]))
 					idx += 2
@@ -1244,7 +1244,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					idx += 1 + numKeys
 				case "AGGREGATE":
 					if idx+1 >= len(args) {
-						return fmt.Errorf("invalid ZINTERSTORE AGGREGATE: missing mode")
+						return errors.New("invalid ZINTERSTORE AGGREGATE: missing mode")
 					}
 					aggregate = strings.ToUpper(string(args[idx+1]))
 					idx += 2
@@ -1351,7 +1351,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			switch tok {
 			case "COUNT":
 				if i+1 >= len(args) {
-					return fmt.Errorf("invalid XREADGROUP COUNT: missing count")
+					return errors.New("invalid XREADGROUP COUNT: missing count")
 				}
 				var cErr error
 				count, cErr = strconv.ParseInt(string(args[i+1]), 10, 64)
@@ -1746,9 +1746,9 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			var storeDist bool
 			searchByBox := false
 			i := 3
-			if i < len(args) && strings.ToUpper(string(args[i])) == "FROMMEMBER" {
+			if i < len(args) && strings.EqualFold(string(args[i]), "FROMMEMBER") {
 				if i+1 >= len(args) {
-					return fmt.Errorf("invalid GEOSEARCHSTORE FROMMEMBER: missing member")
+					return errors.New("invalid GEOSEARCHSTORE FROMMEMBER: missing member")
 				}
 				member := string(args[i+1])
 				positions, gpErr := s.GeoPos(srcKey, member)
@@ -1765,9 +1765,9 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				centerLon = positions[0][1]
 				centerLat = positions[0][0]
 				i += 2
-			} else if i < len(args) && strings.ToUpper(string(args[i])) == "FROMLONLAT" {
+			} else if i < len(args) && strings.EqualFold(string(args[i]), "FROMLONLAT") {
 				if i+2 >= len(args) {
-					return fmt.Errorf("invalid GEOSEARCHSTORE FROMLONLAT: missing coordinates")
+					return errors.New("invalid GEOSEARCHSTORE FROMLONLAT: missing coordinates")
 				}
 				var parseErr error
 				centerLon, parseErr = strconv.ParseFloat(string(args[i+1]), 64)
@@ -1783,11 +1783,11 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				return fmt.Errorf("invalid GEOSEARCHSTORE: expected FROMMEMBER or FROMLONLAT at arg %d", i)
 			}
 			if i >= len(args) {
-				return fmt.Errorf("invalid GEOSEARCHSTORE: missing BYRADIUS/BYBOX clause")
+				return errors.New("invalid GEOSEARCHSTORE: missing BYRADIUS/BYBOX clause")
 			}
-			if strings.ToUpper(string(args[i])) == "BYRADIUS" {
+			if strings.EqualFold(string(args[i]), "BYRADIUS") {
 				if i+2 >= len(args) {
-					return fmt.Errorf("invalid GEOSEARCHSTORE BYRADIUS: missing radius/unit")
+					return errors.New("invalid GEOSEARCHSTORE BYRADIUS: missing radius/unit")
 				}
 				var parseErr error
 				radius, parseErr = strconv.ParseFloat(string(args[i+1]), 64)
@@ -1796,9 +1796,9 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				}
 				unit = string(args[i+2])
 				i += 3
-			} else if strings.ToUpper(string(args[i])) == "BYBOX" {
+			} else if strings.EqualFold(string(args[i]), "BYBOX") {
 				if i+3 >= len(args) {
-					return fmt.Errorf("invalid GEOSEARCHSTORE BYBOX: missing width/height/unit")
+					return errors.New("invalid GEOSEARCHSTORE BYBOX: missing width/height/unit")
 				}
 				var parseErr error
 				width, parseErr := strconv.ParseFloat(string(args[i+1]), 64)
@@ -1828,7 +1828,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					i++
 				case "COUNT":
 					if i+1 >= len(args) {
-						return fmt.Errorf("invalid GEOSEARCHSTORE COUNT: missing count")
+						return errors.New("invalid GEOSEARCHSTORE COUNT: missing count")
 					}
 					var parseErr error
 					count, parseErr = strconv.Atoi(string(args[i+1]))
@@ -2148,7 +2148,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 
 	case "TS.CREATERULE":
 		// TS.CREATERULE source dest AGGREGATION aggregator bucketDuration
-		if len(args) >= 6 && strings.ToUpper(string(args[3])) == "AGGREGATION" {
+		if len(args) >= 6 && strings.EqualFold(string(args[3]), "AGGREGATION") {
 			sourceKey := string(args[1])
 			destKey := string(args[2])
 			aggregator := string(args[4])
@@ -2160,7 +2160,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 		}
 
 	case "TS.DELETERULE":
-		if len(args) >= 6 && strings.ToUpper(string(args[3])) == "AGGREGATION" {
+		if len(args) >= 6 && strings.EqualFold(string(args[3]), "AGGREGATION") {
 			sourceKey := string(args[1])
 			destKey := string(args[2])
 			aggregator := string(args[4])
@@ -2183,11 +2183,11 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				mode = next
 				idsStart = 4
 			}
-			if idsStart >= len(args) || strings.ToUpper(string(args[idsStart])) != "IDS" {
+			if idsStart >= len(args) || !strings.EqualFold(string(args[idsStart]), "IDS") {
 				return fmt.Errorf("invalid XACKDEL: expected IDS clause at arg %d", idsStart)
 			}
 			if idsStart+1 >= len(args) {
-				return fmt.Errorf("invalid XACKDEL: missing ID count after IDS")
+				return errors.New("invalid XACKDEL: missing ID count after IDS")
 			}
 			numIDs, nErr := strconv.Atoi(string(args[idsStart+1]))
 			if nErr != nil || numIDs < 1 || idsStart+2+numIDs > len(args) {
@@ -2309,7 +2309,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				return nil
 			}
 			count := 1
-			if len(args) >= 5+numKeys && strings.ToUpper(string(args[4+numKeys])) == "COUNT" {
+			if len(args) >= 5+numKeys && strings.EqualFold(string(args[4+numKeys]), "COUNT") {
 				if c, cErr := strconv.Atoi(string(args[5+numKeys])); cErr == nil && c > 0 {
 					count = c
 				}
@@ -2361,7 +2361,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			// 旧格式：RESTORE key serializedData [REPLACE]
 			serializedData := string(args[2])
 			for i := 3; i < len(args); i++ {
-				if strings.ToUpper(string(args[i])) == "REPLACE" {
+				if strings.EqualFold(string(args[i]), "REPLACE") {
 					replace = true
 				}
 			}

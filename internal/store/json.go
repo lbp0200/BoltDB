@@ -763,7 +763,7 @@ func getValueByPath(root any, path string) (any, error) {
 		case '[':
 			end := strings.IndexByte(path[i:], ']')
 			if end == -1 {
-				return nil, fmt.Errorf("invalid path: unmatched '['")
+				return nil, errors.New("invalid path: unmatched '['")
 			}
 			idxStr := path[i+1 : i+end]
 			idx, err := strconv.Atoi(idxStr)

@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/dgraph-io/badger/v4"
@@ -111,7 +111,7 @@ func (s *BotreonStore) LMove(source, destination, sourceDirection, destinationDi
 	case "RIGHT":
 		fromLeft = false
 	default:
-		return "", fmt.Errorf("ERR wrong source direction argument")
+		return "", errors.New("ERR wrong source direction argument")
 	}
 	switch destinationDirection {
 	case "LEFT":
@@ -119,7 +119,7 @@ func (s *BotreonStore) LMove(source, destination, sourceDirection, destinationDi
 	case "RIGHT":
 		toLeft = false
 	default:
-		return "", fmt.Errorf("ERR wrong destination direction argument")
+		return "", errors.New("ERR wrong destination direction argument")
 	}
 
 	unlock := s.lockListKeysOrdered(source, destination)

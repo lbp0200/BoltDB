@@ -871,7 +871,7 @@ func (s *BotreonStore) TSAddRule(sourceKey, destKey, aggregator string, bucketDu
 		return fmt.Errorf("ERR unknown aggregator '%s'", aggregator)
 	}
 	if bucketDuration <= 0 {
-		return fmt.Errorf("ERR bucket duration must be positive")
+		return errors.New("ERR bucket duration must be positive")
 	}
 
 	key := tsRuleKey(sourceKey, destKey)

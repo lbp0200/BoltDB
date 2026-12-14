@@ -181,7 +181,7 @@ func cleanupOrphanedListData(txn *badger.Txn) error {
 	iter := txn.NewIterator(badger.DefaultIteratorOptions)
 	defer iter.Close()
 
-	prefix := []byte(fmt.Sprintf("%s:", KeyTypeList))
+	prefix := []byte(KeyTypeList + ":")
 	for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
 		item := iter.Item()
 		keyBytes := item.KeyCopy(nil)
@@ -214,7 +214,7 @@ func cleanupOrphanedHashData(txn *badger.Txn) error {
 	iter := txn.NewIterator(badger.DefaultIteratorOptions)
 	defer iter.Close()
 
-	prefix := []byte(fmt.Sprintf("%s:", KeyTypeHash))
+	prefix := []byte(KeyTypeHash + ":")
 	for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
 		item := iter.Item()
 		keyBytes := item.KeyCopy(nil)
@@ -246,7 +246,7 @@ func cleanupOrphanedSetData(txn *badger.Txn) error {
 	iter := txn.NewIterator(badger.DefaultIteratorOptions)
 	defer iter.Close()
 
-	prefix := []byte(fmt.Sprintf("%s:", KeyTypeSet))
+	prefix := []byte(KeyTypeSet + ":")
 	for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
 		item := iter.Item()
 		keyBytes := item.KeyCopy(nil)

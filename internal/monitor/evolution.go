@@ -787,7 +787,7 @@ func (r EvolutionReport) ComputeDrift(windowSize int) DriftReport {
 			} else if lastBasinOrder < prevOrder {
 				drift.BasinDrift = fmt.Sprintf("%s → %s ✓", window[0].Basin, last.Basin)
 			} else {
-				drift.BasinDrift = fmt.Sprintf("%s (stable)", last.Basin)
+				drift.BasinDrift = last.Basin + " (stable)"
 			}
 		}
 	}

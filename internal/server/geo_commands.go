@@ -468,7 +468,7 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 	searchByBox := false
 
 	i := 1
-	if strings.ToUpper(string(args[i])) == "FROMMEMBER" {
+	if strings.EqualFold(string(args[i]), "FROMMEMBER") {
 		if i+1 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
@@ -480,7 +480,7 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 		centerLon = positions[0][1]
 		centerLat = positions[0][0]
 		i += 2
-	} else if strings.ToUpper(string(args[i])) == "FROMLONLAT" {
+	} else if strings.EqualFold(string(args[i]), "FROMLONLAT") {
 		if i+2 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
@@ -497,7 +497,7 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 	if i >= len(args) {
 		return proto.NewError("ERR syntax error")
 	}
-	if strings.ToUpper(string(args[i])) == "BYRADIUS" {
+	if strings.EqualFold(string(args[i]), "BYRADIUS") {
 		if i+2 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
@@ -512,7 +512,7 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
 		}
 		i += 3
-	} else if strings.ToUpper(string(args[i])) == "BYBOX" {
+	} else if strings.EqualFold(string(args[i]), "BYBOX") {
 		if i+3 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
@@ -652,7 +652,7 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 	searchByBox := false
 
 	i := 2
-	if i < len(args) && strings.ToUpper(string(args[i])) == "FROMMEMBER" {
+	if i < len(args) && strings.EqualFold(string(args[i]), "FROMMEMBER") {
 		if i+1 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
@@ -664,7 +664,7 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 		centerLon = positions[0][1]
 		centerLat = positions[0][0]
 		i += 2
-	} else if i < len(args) && strings.ToUpper(string(args[i])) == "FROMLONLAT" {
+	} else if i < len(args) && strings.EqualFold(string(args[i]), "FROMLONLAT") {
 		if i+2 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
@@ -679,7 +679,7 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 	if i >= len(args) {
 		return proto.NewError("ERR syntax error")
 	}
-	if strings.ToUpper(string(args[i])) == "BYRADIUS" {
+	if strings.EqualFold(string(args[i]), "BYRADIUS") {
 		if i+2 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
@@ -694,7 +694,7 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
 		}
 		i += 3
-	} else if strings.ToUpper(string(args[i])) == "BYBOX" {
+	} else if strings.EqualFold(string(args[i]), "BYBOX") {
 		if i+3 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}

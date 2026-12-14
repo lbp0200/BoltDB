@@ -22,7 +22,7 @@ func (s *BotreonStore) XGroupCreate(key, group, startID string) error {
 			if copyErr != nil {
 				return copyErr
 			}
-			if string(typeVal) != "" && string(typeVal) != KeyTypeStream {
+			if len(typeVal) != 0 && string(typeVal) != KeyTypeStream {
 				return ErrWrongType
 			}
 		} else if !errors.Is(err, badger.ErrKeyNotFound) {
@@ -200,7 +200,7 @@ func (s *BotreonStore) XGroupRestore(key string, group *StreamGroup) error {
 			if copyErr != nil {
 				return copyErr
 			}
-			if string(typeVal) != "" && string(typeVal) != KeyTypeStream {
+			if len(typeVal) != 0 && string(typeVal) != KeyTypeStream {
 				return ErrWrongType
 			}
 		} else if !errors.Is(err, badger.ErrKeyNotFound) {

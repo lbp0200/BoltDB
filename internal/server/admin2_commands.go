@@ -155,8 +155,8 @@ func (h *Handler) handleTIME(state *connState, args [][]byte, remoteAddr string)
 		return wrapStoreError(err)
 	}
 	return &proto.Array{Args: [][]byte{
-		[]byte(fmt.Sprintf("%d", sec)),
-		[]byte(fmt.Sprintf("%d", usec)),
+		[]byte(strconv.FormatInt(sec, 10)),
+		[]byte(strconv.FormatInt(usec, 10)),
 	}}
 }
 
@@ -323,7 +323,7 @@ func (h *Handler) handleMEMORY(state *connState, args [][]byte, remoteAddr strin
 		// 可选 SAMPLES count：Redis 语义下影响近似采样数；BoltDB 的
 		// MemoryUsage 为精确估算，SAMPLES 不改变结果，但必须校验格式。
 		if len(args) > 2 {
-			if strings.ToUpper(string(args[2])) != "SAMPLES" || len(args) < 4 {
+			if !strings.EqualFold(string(args[2]), "SAMPLES") || len(args) < 4 {
 				return proto.NewError("ERR syntax error")
 			}
 			if _, err := strconv.Atoi(string(args[3])); err != nil {
@@ -462,7 +462,7 @@ func (h *Handler) handleDEBUG(state *connState, args [][]byte, remoteAddr string
 			return proto.NewError("ERR wrong number of arguments for 'DEBUG ERROR' command")
 		}
 		message := string(args[1])
-		return proto.NewError(fmt.Sprintf("ERR %s", message))
+		return proto.NewError("ERR " + message)
 	case "SET-ACTIVE-EXPIRE":
 		// DEBUG SET-ACTIVE-EXPIRE <0|1> — enable/disable active expiration (testing only)
 		return proto.OK

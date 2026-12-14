@@ -36,12 +36,12 @@ func (bbm *BadgerBackupManager) Backup(backupDir string) (string, error) {
 
 	// 生成备份文件名
 	timestamp := time.Now().Format("20060102_150405")
-	backupFile := filepath.Join(backupDir, fmt.Sprintf("badger_backup_%s", timestamp))
+	backupFile := filepath.Join(backupDir, "badger_backup_"+timestamp)
 
 	// 验证路径不包含遍历符
 	cleanFile := filepath.Clean(backupFile)
 	if !strings.HasPrefix(cleanFile, filepath.Clean(backupDir)) {
-		return "", fmt.Errorf("invalid backup path: path traversal detected")
+		return "", errors.New("invalid backup path: path traversal detected")
 	}
 
 	// 创建备份文件
@@ -104,12 +104,12 @@ func (bbm *BadgerBackupManager) IncrementalBackup(backupDir string, since uint64
 
 	// 生成备份文件名
 	timestamp := time.Now().Format("20060102_150405")
-	backupFile := filepath.Join(backupDir, fmt.Sprintf("badger_backup_inc_%s", timestamp))
+	backupFile := filepath.Join(backupDir, "badger_backup_inc_"+timestamp)
 
 	// 验证路径不包含遍历符
 	cleanFile := filepath.Clean(backupFile)
 	if !strings.HasPrefix(cleanFile, filepath.Clean(backupDir)) {
-		return "", fmt.Errorf("invalid backup path: path traversal detected")
+		return "", errors.New("invalid backup path: path traversal detected")
 	}
 
 	// 创建备份文件

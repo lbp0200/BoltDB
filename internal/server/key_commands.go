@@ -194,7 +194,7 @@ func (h *Handler) handleRESTORE(state *connState, args [][]byte, remoteAddr stri
 	// 旧格式：key, serializedData, [REPLACE]
 	serializedData := string(args[1])
 	for i := 2; i < len(args); i++ {
-		if strings.ToUpper(string(args[i])) == "REPLACE" {
+		if strings.EqualFold(string(args[i]), "REPLACE") {
 			replace = true
 			break
 		}
@@ -709,7 +709,7 @@ func (h *Handler) handleSHUTDOWN(state *connState, args [][]byte, remoteAddr str
 		case "NOSAVE", "SAVE", "NOW", "FORCE", "ABORT":
 			// 接受的选项（语义等价：触发优雅关闭）
 		default:
-			return proto.NewError(fmt.Sprintf("ERR Unknown option %s", opt))
+			return proto.NewError("ERR Unknown option " + opt)
 		}
 	}
 	logger.Logger.Warn().Str("remote_addr", remoteAddr).Msg("SHUTDOWN command received, initiating graceful shutdown")
@@ -759,10 +759,10 @@ func (h *Handler) handleSCAN(state *connState, args [][]byte, remoteAddr string)
 			return proto.NewError("ERR invalid cursor")
 		}
 	}
-	if len(args) >= 3 && strings.ToUpper(string(args[1])) == "MATCH" {
+	if len(args) >= 3 && strings.EqualFold(string(args[1]), "MATCH") {
 		pattern = string(args[2])
 	}
-	if len(args) >= 5 && strings.ToUpper(string(args[3])) == "COUNT" {
+	if len(args) >= 5 && strings.EqualFold(string(args[3]), "COUNT") {
 		var err error
 		count, err = strconv.Atoi(string(args[4]))
 		if err != nil {
@@ -805,7 +805,7 @@ func (h *Handler) handleRANDOMKEY(state *connState, args [][]byte, remoteAddr st
 // handleSORT_RO 实现 SORT_RO 命令（只读变体，禁止 STORE 选项）。
 func (h *Handler) handleSORT_RO(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	for _, a := range args[1:] {
-		if strings.ToUpper(string(a)) == "STORE" {
+		if strings.EqualFold(string(a), "STORE") {
 			return proto.NewError("ERR syntax error")
 		}
 	}

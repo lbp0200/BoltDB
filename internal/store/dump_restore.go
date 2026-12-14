@@ -15,12 +15,13 @@ import (
 
 // writeRDBLength 写入 RDB 长度编码
 func writeRDBLength(buf *bytes.Buffer, length uint64) {
-	if length < 0x40 {
+	switch {
+	case length < 0x40:
 		buf.WriteByte(byte(length))
-	} else if length < 0x4000 {
+	case length < 0x4000:
 		buf.WriteByte(byte(((length >> 8) & 0x3F) | 0x40))
 		buf.WriteByte(byte(length & 0xFF))
-	} else {
+	default:
 		buf.WriteByte(0x80)
 		// #nosec G115 - length is bounded by practical RDB size limits
 		_ = binary.Write(buf, binary.LittleEndian, uint32(length))
@@ -47,7 +48,7 @@ func (s *BotreonStore) Dump(key string) ([]byte, error) {
 		typeKey := TypeOfKeyGet(key)
 		item, err := txn.Get(typeKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
-			return fmt.Errorf("ERR no such key")
+			return errors.New("ERR no such key")
 		}
 		if err != nil {
 			return err
@@ -278,20 +279,21 @@ func (s *BotreonStore) Dump(key string) ([]byte, error) {
 // readRDBLength 读取 RDB 长度编码
 func readRDBLength(buf *bytes.Buffer) (uint64, error) {
 	if buf.Len() == 0 {
-		return 0, fmt.Errorf("unexpected end of buffer")
+		return 0, errors.New("unexpected end of buffer")
 	}
 	b := buf.Next(1)[0]
-	if b&0x80 == 0 {
+	switch {
+	case b&0x80 == 0:
 		return uint64(b & 0x3F), nil
-	} else if b&0x40 == 0 {
+	case b&0x40 == 0:
 		if buf.Len() < 1 {
-			return 0, fmt.Errorf("unexpected end of buffer")
+			return 0, errors.New("unexpected end of buffer")
 		}
 		b2 := buf.Next(1)[0]
 		return uint64(((uint64(b) & 0x3F) << 8) | uint64(b2)), nil
-	} else {
+	default:
 		if buf.Len() < 4 {
-			return 0, fmt.Errorf("unexpected end of buffer")
+			return 0, errors.New("unexpected end of buffer")
 		}
 		var length uint32
 		if err := binary.Read(buf, binary.LittleEndian, &length); err != nil {
@@ -308,7 +310,7 @@ func readRDBString(buf *bytes.Buffer) (string, error) {
 		return "", err
 	}
 	if buf.Len() < int(length) {
-		return "", fmt.Errorf("unexpected end of buffer")
+		return "", errors.New("unexpected end of buffer")
 	}
 	return string(buf.Next(int(length))), nil
 }
@@ -320,7 +322,7 @@ func readRDBBytes(buf *bytes.Buffer) ([]byte, error) {
 		return nil, err
 	}
 	if buf.Len() < int(length) {
-		return nil, fmt.Errorf("unexpected end of buffer")
+		return nil, errors.New("unexpected end of buffer")
 	}
 	return buf.Next(int(length)), nil
 }
@@ -364,7 +366,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		return err
 	}
 	if exists && !replace {
-		return fmt.Errorf("ERR target key already exists")
+		return errors.New("ERR target key already exists")
 	}
 
 	// 删除已存在的键
@@ -417,7 +419,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 
 	// 读取类型
 	if buf.Len() == 0 {
-		return fmt.Errorf("ERR invalid RDB format: unexpected end")
+		return errors.New("ERR invalid RDB format: unexpected end")
 	}
 	typeByte, _ := buf.ReadByte()
 
@@ -786,7 +788,7 @@ func (s *BotreonStore) restoreLegacy(key string, serializedData []byte, ttl time
 	dataStr := string(serializedData)
 	before, after, ok := strings.Cut(dataStr, ":")
 	if !ok {
-		return fmt.Errorf("ERR invalid serialized data")
+		return errors.New("ERR invalid serialized data")
 	}
 
 	keyType := before

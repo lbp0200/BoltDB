@@ -1,6 +1,7 @@
 package sentinel
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -49,7 +50,7 @@ func (fm *FailoverManager) StartFailover(masterName string) error {
 	newMaster := fm.selectNewMaster(master)
 	if newMaster == nil {
 		master.SetState("odown")
-		return fmt.Errorf("no suitable slave found for failover")
+		return errors.New("no suitable slave found for failover")
 	}
 
 	logger.Logger.Info().

@@ -88,17 +88,17 @@ func (h *Handler) handleLCS(state *connState, args [][]byte, remoteAddr string) 
 			var matchElems []proto.RESP
 			if withMatchLen {
 				matchElems = make([]proto.RESP, 5)
-				matchElems[0] = proto.NewBulkString([]byte(fmt.Sprintf("%d", m.StartA)))
-				matchElems[1] = proto.NewBulkString([]byte(fmt.Sprintf("%d", m.EndA)))
-				matchElems[2] = proto.NewBulkString([]byte(fmt.Sprintf("%d", m.StartB)))
-				matchElems[3] = proto.NewBulkString([]byte(fmt.Sprintf("%d", m.EndB)))
-				matchElems[4] = proto.NewBulkString([]byte(fmt.Sprintf("%d", m.MatchLen)))
+				matchElems[0] = proto.NewBulkString([]byte(strconv.Itoa(m.StartA)))
+				matchElems[1] = proto.NewBulkString([]byte(strconv.Itoa(m.EndA)))
+				matchElems[2] = proto.NewBulkString([]byte(strconv.Itoa(m.StartB)))
+				matchElems[3] = proto.NewBulkString([]byte(strconv.Itoa(m.EndB)))
+				matchElems[4] = proto.NewBulkString([]byte(strconv.Itoa(m.MatchLen)))
 			} else {
 				matchElems = make([]proto.RESP, 4)
-				matchElems[0] = proto.NewBulkString([]byte(fmt.Sprintf("%d", m.StartA)))
-				matchElems[1] = proto.NewBulkString([]byte(fmt.Sprintf("%d", m.EndA)))
-				matchElems[2] = proto.NewBulkString([]byte(fmt.Sprintf("%d", m.StartB)))
-				matchElems[3] = proto.NewBulkString([]byte(fmt.Sprintf("%d", m.EndB)))
+				matchElems[0] = proto.NewBulkString([]byte(strconv.Itoa(m.StartA)))
+				matchElems[1] = proto.NewBulkString([]byte(strconv.Itoa(m.EndA)))
+				matchElems[2] = proto.NewBulkString([]byte(strconv.Itoa(m.StartB)))
+				matchElems[3] = proto.NewBulkString([]byte(strconv.Itoa(m.EndB)))
 			}
 
 			na := &proto.NestedArray{Elems: matchElems}
@@ -107,8 +107,8 @@ func (h *Handler) handleLCS(state *connState, args [][]byte, remoteAddr string) 
 
 		// Add [len_a, len_b] at the end
 		lenArr := &proto.Array{Args: [][]byte{
-			[]byte(fmt.Sprintf("%d", len(val1))),
-			[]byte(fmt.Sprintf("%d", len(val2))),
+			[]byte(strconv.Itoa(len(val1))),
+			[]byte(strconv.Itoa(len(val2))),
 		}}
 		elems = append(elems, lenArr)
 

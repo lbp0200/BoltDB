@@ -2,6 +2,7 @@ package sentinel
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -44,14 +45,14 @@ func (cp *ConfigProvider) GetMasters() []map[string]string {
 			"last-ping-sent":          "0",
 			"last-ok-ping-reply":      "0",
 			"last-ping-reply":         "0",
-			"down-after-milliseconds": fmt.Sprintf("%d", master.downAfter.Milliseconds()),
+			"down-after-milliseconds": strconv.FormatInt(master.downAfter.Milliseconds(), 10),
 			"info-refresh":            "0",
 			"role-reported":           "master",
 			"role-reported-time":      "0",
-			"config-epoch":            fmt.Sprintf("%d", cp.sentinel.GetConfigEpoch()),
-			"num-slaves":              fmt.Sprintf("%d", len(master.GetSlaves())),
-			"num-other-sentinels":     fmt.Sprintf("%d", len(master.sentinels)),
-			"quorum":                  fmt.Sprintf("%d", master.quorum),
+			"config-epoch":            strconv.FormatInt(cp.sentinel.GetConfigEpoch(), 10),
+			"num-slaves":              strconv.Itoa(len(master.GetSlaves())),
+			"num-other-sentinels":     strconv.Itoa(len(master.sentinels)),
+			"quorum":                  strconv.Itoa(master.quorum),
 			"failover-timeout":        "180000",
 			"parallel-syncs":          "1",
 		}
@@ -92,7 +93,7 @@ func (cp *ConfigProvider) GetSlaves(masterName string) []map[string]string {
 			"master-host":             strings.Split(master.GetAddr(), ":")[0],
 			"master-port":             strings.Split(master.GetAddr(), ":")[1],
 			"slave-priority":          "100",
-			"slave-repl-offset":       fmt.Sprintf("%d", slave.GetOffset()),
+			"slave-repl-offset":       strconv.FormatInt(slave.GetOffset(), 10),
 		}
 		result = append(result, info)
 	}

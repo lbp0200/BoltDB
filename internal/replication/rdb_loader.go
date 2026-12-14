@@ -3,6 +3,7 @@ package replication
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc64"
 	"io"
@@ -55,7 +56,7 @@ func (dec *RDBDecoder) DecodeHeader() error {
 // readLength 读取长度编码
 func (dec *RDBDecoder) readLength() (uint64, error) {
 	if dec.buf.Len() == 0 {
-		return 0, fmt.Errorf("unexpected end of buffer")
+		return 0, errors.New("unexpected end of buffer")
 	}
 
 	b := dec.buf.Next(1)[0]
@@ -65,14 +66,14 @@ func (dec *RDBDecoder) readLength() (uint64, error) {
 	} else if b&0x80 == 0 {
 		// 14位长度 (01xxxxxx)
 		if dec.buf.Len() < 1 {
-			return 0, fmt.Errorf("unexpected end of buffer")
+			return 0, errors.New("unexpected end of buffer")
 		}
 		b2 := dec.buf.Next(1)[0]
 		return uint64(((uint64(b) & 0x3F) << 8) | uint64(b2)), nil
 	} else {
 		// 32位长度 (10xxxxxx)
 		if dec.buf.Len() < 4 {
-			return 0, fmt.Errorf("unexpected end of buffer")
+			return 0, errors.New("unexpected end of buffer")
 		}
 		var length uint32
 		if err := binary.Read(dec.buf, binary.LittleEndian, &length); err != nil {
@@ -89,7 +90,7 @@ func (dec *RDBDecoder) readString() (string, error) {
 		return "", err
 	}
 	if dec.buf.Len() < int(length) {
-		return "", fmt.Errorf("unexpected end of buffer")
+		return "", errors.New("unexpected end of buffer")
 	}
 	return string(dec.buf.Next(int(length))), nil
 }
@@ -101,7 +102,7 @@ func (dec *RDBDecoder) readBytes() ([]byte, error) {
 		return nil, err
 	}
 	if dec.buf.Len() < int(length) {
-		return nil, fmt.Errorf("unexpected end of buffer")
+		return nil, errors.New("unexpected end of buffer")
 	}
 	return dec.buf.Next(int(length)), nil
 }
@@ -109,7 +110,7 @@ func (dec *RDBDecoder) readBytes() ([]byte, error) {
 // readExpireTime 读取过期时间
 func (dec *RDBDecoder) readExpireTime() (int64, error) {
 	if dec.buf.Len() == 0 {
-		return 0, fmt.Errorf("unexpected end of buffer")
+		return 0, errors.New("unexpected end of buffer")
 	}
 
 	expireType := dec.buf.Next(1)[0]
@@ -575,7 +576,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 
 	// 先消费 0xFF 结束符（loop 只检查未消费）
 	if dec.buf.Len() == 0 {
-		return fmt.Errorf("RDB file truncated: missing 0xFF end-of-file marker")
+		return errors.New("RDB file truncated: missing 0xFF end-of-file marker")
 	}
 	marker, err := dec.buf.ReadByte()
 	if err != nil {

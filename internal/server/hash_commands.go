@@ -439,7 +439,7 @@ func (h *Handler) handleHRANDFIELD(state *connState, args [][]byte, remoteAddr s
 	}
 	// 检查是否有 WITHVALUES 选项
 	for i := 1; i < len(args); i++ {
-		if strings.ToUpper(string(args[i])) == "WITHVALUES" {
+		if strings.EqualFold(string(args[i]), "WITHVALUES") {
 			withValues = true
 		}
 	}

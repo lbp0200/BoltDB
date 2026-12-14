@@ -47,7 +47,7 @@ func (s *BotreonStore) XAdd(key string, opts StreamXAddOptions, id string, field
 			if copyErr != nil {
 				return copyErr
 			}
-			if string(typeVal) != "" && string(typeVal) != KeyTypeStream {
+			if len(typeVal) != 0 && string(typeVal) != KeyTypeStream {
 				return ErrWrongType
 			}
 		} else if !errors.Is(typeErr, badger.ErrKeyNotFound) {

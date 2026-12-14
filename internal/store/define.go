@@ -937,7 +937,7 @@ func isUUIDFormat(s string) bool {
 // can invoke it repeatedly.
 func (s *BotreonStore) RunValueLogGC(discardRatio float64) (int, error) {
 	if s == nil || s.db == nil {
-		return 0, fmt.Errorf("store not open")
+		return 0, errors.New("store not open")
 	}
 	if discardRatio < 0 || discardRatio > 1 {
 		return 0, fmt.Errorf("invalid discard ratio %v (must be 0.0-1.0)", discardRatio)

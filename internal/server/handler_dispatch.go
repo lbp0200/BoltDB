@@ -720,7 +720,7 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	case "LOLWUT":
 		// LOLWUT [VERSION version] - Redis version sanity check
 		version := "redis.bolt." + Version
-		if len(args) > 0 && strings.ToUpper(string(args[0])) == "VERSION" && len(args) > 1 {
+		if len(args) > 0 && strings.EqualFold(string(args[0]), "VERSION") && len(args) > 1 {
 			version = string(args[1])
 		}
 		// Return a simple artistic pattern

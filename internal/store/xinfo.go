@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/dgraph-io/badger/v4"
 )
@@ -134,7 +133,7 @@ func (s *BotreonStore) GetStreamEntry(key, id string) (*StreamEntry, error) {
 		dataKey := streamDataKey(key, id)
 		item, err := txn.Get(dataKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
-			return fmt.Errorf("ERR no such entry")
+			return errors.New("ERR no such entry")
 		}
 		if err != nil {
 			return err

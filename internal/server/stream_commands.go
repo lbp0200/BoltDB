@@ -121,7 +121,7 @@ func (h *Handler) handleXREAD(state *connState, args [][]byte, remoteAddr string
 
 	// Parse options
 	i := 0
-	if i < len(args) && strings.ToUpper(string(args[i])) == "COUNT" {
+	if i < len(args) && strings.EqualFold(string(args[i]), "COUNT") {
 		if i+1 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
@@ -132,7 +132,7 @@ func (h *Handler) handleXREAD(state *connState, args [][]byte, remoteAddr string
 		count = c
 		i += 2
 	}
-	if i < len(args) && strings.ToUpper(string(args[i])) == "BLOCK" {
+	if i < len(args) && strings.EqualFold(string(args[i]), "BLOCK") {
 		if i+1 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
@@ -147,7 +147,7 @@ func (h *Handler) handleXREAD(state *connState, args [][]byte, remoteAddr string
 	}
 
 	// Check for STREAMS
-	if i >= len(args) || strings.ToUpper(string(args[i])) != "STREAMS" {
+	if i >= len(args) || !strings.EqualFold(string(args[i]), "STREAMS") {
 		return proto.NewError("ERR syntax error, missing STREAMS keyword")
 	}
 	i++
@@ -259,7 +259,7 @@ func (h *Handler) handleXRANGE(state *connState, args [][]byte, remoteAddr strin
 
 	// Parse COUNT option
 	for i := 3; i < len(args); i++ {
-		if strings.ToUpper(string(args[i])) == "COUNT" {
+		if strings.EqualFold(string(args[i]), "COUNT") {
 			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
@@ -330,7 +330,7 @@ func (h *Handler) handleXREVRANGE(state *connState, args [][]byte, remoteAddr st
 
 	// Parse COUNT option
 	for i := 3; i < len(args); i++ {
-		if strings.ToUpper(string(args[i])) == "COUNT" {
+		if strings.EqualFold(string(args[i]), "COUNT") {
 			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
@@ -557,7 +557,7 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 	// Find GROUP keyword first
 	groupIdx := -1
 	for i := range args {
-		if strings.ToUpper(string(args[i])) == "GROUP" {
+		if strings.EqualFold(string(args[i]), "GROUP") {
 			groupIdx = i
 			break
 		}
@@ -641,7 +641,7 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 	}
 
 	// Check for STREAMS
-	if i >= len(args) || strings.ToUpper(string(args[i])) != "STREAMS" {
+	if i >= len(args) || !strings.EqualFold(string(args[i]), "STREAMS") {
 		return proto.NewError("ERR syntax error, missing STREAMS keyword")
 	}
 	i++
@@ -1041,7 +1041,7 @@ func (h *Handler) handleXPENDING(state *connState, args [][]byte, remoteAddr str
 		var minIdleTime int64
 		idx := 2
 		// Redis 语法：XPENDING key group [IDLE <min-idle-time>] start end count
-		if strings.ToUpper(string(args[2])) == "IDLE" {
+		if strings.EqualFold(string(args[2]), "IDLE") {
 			if len(args) < 7 {
 				return proto.NewError("ERR syntax error")
 			}
@@ -1406,7 +1406,7 @@ func (h *Handler) handleXACKDEL(state *connState, args [][]byte, remoteAddr stri
 		if len(args) < 6 {
 			return proto.NewError("ERR wrong number of arguments for 'XACKDEL' command")
 		}
-		if strings.ToUpper(string(args[3])) != "IDS" {
+		if !strings.EqualFold(string(args[3]), "IDS") {
 			return proto.NewError("ERR syntax error")
 		}
 		// Parse numids and ids

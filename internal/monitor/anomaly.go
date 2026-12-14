@@ -71,7 +71,7 @@ func DetectAnomalies(runs []EvolutionRun, prefix, repoDir string) AnomalyReport 
 
 	r.SpanDays = runs[len(runs)-1].Timestamp.Sub(runs[0].Timestamp).Hours() / 24
 
-	var anomalies []Anomaly
+	anomalies := make([]Anomaly, 0, 8)
 	anomalies = append(anomalies, detectBasinDrift(runs)...)
 	anomalies = append(anomalies, detectBasinShift(runs)...)
 	anomalies = append(anomalies, detectOscillationGrowth(runs)...)

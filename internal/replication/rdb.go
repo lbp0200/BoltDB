@@ -132,7 +132,7 @@ func (enc *RDBEncoder) WriteKeyValue(key string, value any, keyType string, expi
 			_ = binary.Write(enc.buf, binary.LittleEndian, p.Value)
 		}
 	default:
-		return fmt.Errorf("unsupported value type")
+		return errors.New("unsupported value type")
 	}
 
 	return nil

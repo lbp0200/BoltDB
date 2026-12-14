@@ -154,8 +154,7 @@ func main() {
 	report := monitor.AnalyzeEvolution(runs)
 
 	exitCode := 0
-	switch report.Level {
-	case monitor.LevelFail:
+	if report.Level == monitor.LevelFail {
 		exitCode = 1
 	}
 

@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -25,7 +26,7 @@ func NewClusterCommands(cluster *Cluster) *ClusterCommands {
 // HandleCommand 处理CLUSTER命令
 func (cc *ClusterCommands) HandleCommand(args []string) (any, error) {
 	if len(args) == 0 {
-		return nil, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER' command")
+		return nil, errors.New("ERR wrong number of arguments for 'CLUSTER' command")
 	}
 
 	subcommand := strings.ToUpper(args[0])
@@ -208,7 +209,7 @@ cluster_stats_messages_received:0`,
 // handleKeySlot 处理CLUSTER KEYSLOT命令
 func (cc *ClusterCommands) handleKeySlot(args []string) (int64, error) {
 	if len(args) < 1 {
-		return 0, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER KEYSLOT' command")
+		return 0, errors.New("ERR wrong number of arguments for 'CLUSTER KEYSLOT' command")
 	}
 	key := args[0]
 	slot := Slot(key)
@@ -218,21 +219,21 @@ func (cc *ClusterCommands) handleKeySlot(args []string) (int64, error) {
 // handleGetKeysInSlot 处理CLUSTER GETKEYSINSLOT命令
 func (cc *ClusterCommands) handleGetKeysInSlot(args []string) ([]string, error) {
 	if len(args) < 2 {
-		return nil, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER GETKEYSINSLOT' command")
+		return nil, errors.New("ERR wrong number of arguments for 'CLUSTER GETKEYSINSLOT' command")
 	}
 
 	slot, err := strconv.ParseUint(args[0], 10, 32)
 	if err != nil {
-		return nil, fmt.Errorf("ERR invalid slot number")
+		return nil, errors.New("ERR invalid slot number")
 	}
 
 	count, err := strconv.ParseInt(args[1], 10, 64)
 	if err != nil || count < 0 {
-		return nil, fmt.Errorf("ERR invalid count")
+		return nil, errors.New("ERR invalid count")
 	}
 
 	if slot >= uint64(SlotCount) {
-		return nil, fmt.Errorf("ERR slot out of range")
+		return nil, errors.New("ERR slot out of range")
 	}
 
 	var keys []string
@@ -255,12 +256,12 @@ func (cc *ClusterCommands) handleGetKeysInSlot(args []string) ([]string, error) 
 // handleSetSlot 处理CLUSTER SETSLOT命令
 func (cc *ClusterCommands) handleSetSlot(args []string) (string, error) {
 	if len(args) < 2 {
-		return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER SETSLOT' command")
+		return "", errors.New("ERR wrong number of arguments for 'CLUSTER SETSLOT' command")
 	}
 
 	slot, err := strconv.ParseUint(args[0], 10, 32)
 	if err != nil {
-		return "", fmt.Errorf("ERR invalid slot number")
+		return "", errors.New("ERR invalid slot number")
 	}
 
 	subcommand := strings.ToUpper(args[1])
@@ -269,14 +270,14 @@ func (cc *ClusterCommands) handleSetSlot(args []string) (string, error) {
 	switch subcommand {
 	case "IMPORTING":
 		if len(subArgs) < 1 {
-			return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER SETSLOT IMPORTING'")
+			return "", errors.New("ERR wrong number of arguments for 'CLUSTER SETSLOT IMPORTING'")
 		}
 		cc.cluster.SetSlotImporting(uint32(slot), subArgs[0])
 		logger.Logger.Info().Uint32("slot", uint32(slot)).Str("source", subArgs[0]).Msg("cluster SETSLOT IMPORTING")
 		return "OK", nil
 	case "MIGRATING":
 		if len(subArgs) < 1 {
-			return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER SETSLOT MIGRATING'")
+			return "", errors.New("ERR wrong number of arguments for 'CLUSTER SETSLOT MIGRATING'")
 		}
 		cc.cluster.SetSlotMigrating(uint32(slot), subArgs[0])
 		logger.Logger.Info().Uint32("slot", uint32(slot)).Str("target", subArgs[0]).Msg("cluster SETSLOT MIGRATING")
@@ -289,7 +290,7 @@ func (cc *ClusterCommands) handleSetSlot(args []string) (string, error) {
 	case "NODE":
 		// 设置槽位所属节点
 		if len(subArgs) < 1 {
-			return "", fmt.Errorf("ERR wrong number of arguments")
+			return "", errors.New("ERR wrong number of arguments")
 		}
 		nodeID := subArgs[0]
 		err := cc.cluster.AssignSlot(uint32(slot), nodeID)
@@ -307,16 +308,16 @@ func (cc *ClusterCommands) handleSetSlot(args []string) (string, error) {
 // 语法: CLUSTER MIGRATESLOT <slot> <targetNodeID> [COPY]
 func (cc *ClusterCommands) handleMigrateSlot(args []string) (string, error) {
 	if len(args) < 2 {
-		return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER MIGRATESLOT' command")
+		return "", errors.New("ERR wrong number of arguments for 'CLUSTER MIGRATESLOT' command")
 	}
 
 	slot, err := strconv.ParseUint(args[0], 10, 32)
 	if err != nil {
-		return "", fmt.Errorf("ERR invalid slot number")
+		return "", errors.New("ERR invalid slot number")
 	}
 
 	targetNodeID := args[1]
-	copyKeys := len(args) >= 3 && strings.ToUpper(args[2]) == "COPY"
+	copyKeys := len(args) >= 3 && strings.EqualFold(args[2], "COPY")
 
 	if err := cc.cluster.MigrateSlotCrashSafe(uint32(slot), targetNodeID, copyKeys); err != nil {
 		return "", fmt.Errorf("ERR %v", err)
@@ -331,14 +332,14 @@ func (cc *ClusterCommands) handleMigrateSlot(args []string) (string, error) {
 // Returns the number of keys deleted as a RESP integer (via HandleCommand int path).
 func (cc *ClusterCommands) handleDelKeysInSlot(args []string) (any, error) {
 	if len(args) < 1 {
-		return nil, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER DELKEYSINSLOT' command")
+		return nil, errors.New("ERR wrong number of arguments for 'CLUSTER DELKEYSINSLOT' command")
 	}
 	slot, err := strconv.ParseUint(args[0], 10, 32)
 	if err != nil {
-		return nil, fmt.Errorf("ERR invalid slot number")
+		return nil, errors.New("ERR invalid slot number")
 	}
 	if slot >= SlotCount {
-		return nil, fmt.Errorf("ERR slot out of range")
+		return nil, errors.New("ERR slot out of range")
 	}
 	n, err := cc.cluster.DelKeysInSlot(uint32(slot))
 	if err != nil {
@@ -352,13 +353,13 @@ func (cc *ClusterCommands) handleDelKeysInSlot(args []string) (any, error) {
 // 3 个参数（ip, port, peerNodeID）：其他节点发起的内部 MEET，添加该节点到本地表
 func (cc *ClusterCommands) handleMeet(args []string) (string, error) {
 	if len(args) < 2 {
-		return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER MEET' command")
+		return "", errors.New("ERR wrong number of arguments for 'CLUSTER MEET' command")
 	}
 
 	ip := args[0]
 	portStr := args[1]
 	if _, err := strconv.Atoi(portStr); err != nil {
-		return "", fmt.Errorf("ERR invalid port")
+		return "", errors.New("ERR invalid port")
 	}
 
 	addr := net.JoinHostPort(ip, portStr)
@@ -475,7 +476,7 @@ func (cc *ClusterCommands) handleMeet(args []string) (string, error) {
 // handleForget 处理CLUSTER FORGET命令
 func (cc *ClusterCommands) handleForget(args []string) (string, error) {
 	if len(args) < 1 {
-		return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER FORGET' command")
+		return "", errors.New("ERR wrong number of arguments for 'CLUSTER FORGET' command")
 	}
 
 	nodeID := args[0]
@@ -484,7 +485,7 @@ func (cc *ClusterCommands) handleForget(args []string) (string, error) {
 	defer cc.cluster.mu.Unlock()
 
 	if nodeID == cc.cluster.Myself.ID {
-		return "", fmt.Errorf("ERR I can't forget myself")
+		return "", errors.New("ERR I can't forget myself")
 	}
 
 	delete(cc.cluster.Nodes, nodeID)
@@ -501,7 +502,7 @@ func (cc *ClusterCommands) handleForget(args []string) (string, error) {
 // handleReplicate 处理CLUSTER REPLICATE命令
 func (cc *ClusterCommands) handleReplicate(args []string) (string, error) {
 	if len(args) < 1 {
-		return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER REPLICATE' command")
+		return "", errors.New("ERR wrong number of arguments for 'CLUSTER REPLICATE' command")
 	}
 
 	masterID := args[0]
@@ -542,7 +543,7 @@ func (cc *ClusterCommands) handleSaveConfig(args []string) (string, error) {
 // handleAddSlots 处理CLUSTER ADDSLOTS命令
 func (cc *ClusterCommands) handleAddSlots(args []string) (string, error) {
 	if len(args) == 0 {
-		return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER ADDSLOTS' command")
+		return "", errors.New("ERR wrong number of arguments for 'CLUSTER ADDSLOTS' command")
 	}
 
 	for _, arg := range args {
@@ -567,7 +568,7 @@ func (cc *ClusterCommands) handleAddSlots(args []string) (string, error) {
 // 将连续范围内的所有槽位分配给当前节点
 func (cc *ClusterCommands) handleAddSlotsRange(args []string) (string, error) {
 	if len(args) < 2 {
-		return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER ADDSLOTSRANGE' command")
+		return "", errors.New("ERR wrong number of arguments for 'CLUSTER ADDSLOTSRANGE' command")
 	}
 
 	start, err := strconv.ParseUint(args[0], 10, 32)
@@ -594,7 +595,7 @@ func (cc *ClusterCommands) handleAddSlotsRange(args []string) (string, error) {
 // handleDelSlots 处理CLUSTER DELSLOTS命令
 func (cc *ClusterCommands) handleDelSlots(args []string) (string, error) {
 	if len(args) == 0 {
-		return "", fmt.Errorf("ERR wrong number of arguments for 'CLUSTER DELSLOTS' command")
+		return "", errors.New("ERR wrong number of arguments for 'CLUSTER DELSLOTS' command")
 	}
 
 	for _, arg := range args {
@@ -633,16 +634,16 @@ func (cc *ClusterCommands) handleFlushSlots(args []string) (string, error) {
 // handleCountKeysInSlot 处理CLUSTER COUNTKEYSINSLOT命令
 func (cc *ClusterCommands) handleCountKeysInSlot(args []string) (int64, error) {
 	if len(args) < 1 {
-		return 0, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER COUNTKEYSINSLOT' command")
+		return 0, errors.New("ERR wrong number of arguments for 'CLUSTER COUNTKEYSINSLOT' command")
 	}
 
 	slot, err := strconv.ParseUint(args[0], 10, 32)
 	if err != nil {
-		return 0, fmt.Errorf("ERR invalid slot number")
+		return 0, errors.New("ERR invalid slot number")
 	}
 
 	if slot >= uint64(SlotCount) {
-		return 0, fmt.Errorf("ERR slot out of range")
+		return 0, errors.New("ERR slot out of range")
 	}
 
 	var count int64
@@ -672,7 +673,7 @@ func (cc *ClusterCommands) handleEpoch(args []string) (int64, error) {
 // handleSlaves 处理CLUSTER SLAVES命令
 func (cc *ClusterCommands) handleSlaves(args []string) ([]string, error) {
 	if len(args) < 1 {
-		return nil, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER SLAVES' command")
+		return nil, errors.New("ERR wrong number of arguments for 'CLUSTER SLAVES' command")
 	}
 
 	nodeID := args[0]
@@ -700,7 +701,7 @@ func (cc *ClusterCommands) handleReset(args []string) (string, error) {
 	// 默认使用SOFT重置
 	hard := false
 	for _, arg := range args {
-		if strings.ToUpper(arg) == "HARD" {
+		if strings.EqualFold(arg, "HARD") {
 			hard = true
 		}
 	}
@@ -797,7 +798,7 @@ func (cc *ClusterCommands) handleCalls(args []string) ([]any, error) {
 func (cc *ClusterCommands) handleTotalKeys(args []string) (int64, error) {
 	// Redis 7.4+ 语法：CLUSTER TOTALKEYS（无参数），返回数据库键总数。
 	if len(args) != 0 {
-		return 0, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER TOTALKEYS' command")
+		return 0, errors.New("ERR wrong number of arguments for 'CLUSTER TOTALKEYS' command")
 	}
 	// 复用 IterateRawKeys 全量遍历（与 COUNTKEYSINSLOT/GETKEYSINSLOT
 	// 同一迭代器路径），统计用户键数量。
@@ -822,7 +823,7 @@ func (cc *ClusterCommands) handleBumpEpoch(args []string) (string, error) {
 // handleCountFailureReports 处理CLUSTER COUNT-FAILURE-REPORTS命令
 func (cc *ClusterCommands) handleCountFailureReports(args []string) (int64, error) {
 	if len(args) < 1 {
-		return 0, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER COUNT-FAILURE-REPORTS' command")
+		return 0, errors.New("ERR wrong number of arguments for 'CLUSTER COUNT-FAILURE-REPORTS' command")
 	}
 	// Simplified: return 0 (no failure tracking in BoltDB)
 	return 0, nil

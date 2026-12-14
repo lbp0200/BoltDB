@@ -2,6 +2,7 @@ package replication
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -26,7 +27,7 @@ type SlaveConnection struct {
 	// 双轨替代——S2 backlog 退役首步——feed-mode 每从侧独立开关）。
 	feedEnabled atomic.Bool
 	// feedSinceTS: 下次 feed 发送的 log 键 ts 下界——激活时置 currentTS+1
-	//（激活前已由 RDB 快照 + backlog 字节 catch-up 覆盖——避免双发/漏发）。
+	// （激活前已由 RDB 快照 + backlog 字节 catch-up 覆盖——避免双发/漏发）。
 	feedSinceTS atomic.Uint64
 	Ready       atomic.Bool // 是否准备好接收命令
 	LastAckTime int64       // 最后一次ACK时间
@@ -141,7 +142,7 @@ func (sc *SlaveConnection) SendCommand(cmdBytes []byte, offset int64) error {
 	defer sc.writeMu.Unlock()
 
 	if !sc.Ready.Load() {
-		return fmt.Errorf("slave not ready")
+		return errors.New("slave not ready")
 	}
 
 	// 写入命令

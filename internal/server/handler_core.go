@@ -392,10 +392,10 @@ func (h *Handler) Shutdown() {
 
 	// 关闭所有活跃 TCP 连接（解除 ReadRESP 阻塞，让 goroutine 自然退出）
 	h.connsMu.RLock()
-	var targets []struct {
+	targets := make([]struct {
 		state *connState
 		conn  net.Conn
-	}
+	}, 0, len(h.conns))
 	for state, meta := range h.conns {
 		targets = append(targets, struct {
 			state *connState

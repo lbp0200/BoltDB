@@ -3,7 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
+	"strconv"
 
 	"github.com/dgraph-io/badger/v4"
 )
@@ -37,11 +37,11 @@ func noopLogValue() []byte {
 func encodePropagateCommand(args ...[]byte) []byte {
 	var b []byte
 	b = append(b, '*')
-	b = append(b, fmt.Sprintf("%d", len(args))...)
+	b = append(b, strconv.Itoa(len(args))...)
 	b = append(b, '\r', '\n')
 	for _, a := range args {
 		b = append(b, '$')
-		b = append(b, fmt.Sprintf("%d", len(a))...)
+		b = append(b, strconv.Itoa(len(a))...)
 		b = append(b, '\r', '\n')
 		b = append(b, a...)
 		b = append(b, '\r', '\n')

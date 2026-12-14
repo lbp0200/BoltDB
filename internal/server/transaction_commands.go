@@ -38,7 +38,7 @@ func queuedCommandKeys(cmd string, args [][]byte) []string {
 	}
 	last := info.lastKey
 	if last > 0 {
-		last = last - 1
+		last--
 		if last >= n {
 			last = n - 1
 		}

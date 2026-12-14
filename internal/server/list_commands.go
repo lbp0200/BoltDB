@@ -2,7 +2,6 @@ package server
 
 import (
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -351,7 +350,7 @@ func (h *Handler) handleLPOS(state *connState, args [][]byte, remoteAddr string)
 	// 返回多个位置
 	result := make([][]byte, len(positions))
 	for j, pos := range positions {
-		result[j] = []byte(fmt.Sprintf("%d", pos))
+		result[j] = []byte(strconv.FormatInt(pos, 10))
 	}
 	return &proto.Array{Args: result}
 }
@@ -605,7 +604,7 @@ func (h *Handler) handleBLMPOP(state *connState, args [][]byte, remoteAddr strin
 	}
 	count := 1
 	if len(args) >= 4+numKeys {
-		if strings.ToUpper(string(args[3+numKeys])) == "COUNT" {
+		if strings.EqualFold(string(args[3+numKeys]), "COUNT") {
 			if len(args) < 5+numKeys {
 				return proto.NewError("ERR syntax error")
 			}
@@ -699,7 +698,7 @@ func (h *Handler) handleLMPOP(state *connState, args [][]byte, remoteAddr string
 	}
 	count := 1
 	if len(args) >= 3+numKeys {
-		if strings.ToUpper(string(args[2+numKeys])) == "COUNT" {
+		if strings.EqualFold(string(args[2+numKeys]), "COUNT") {
 			if len(args) < 4+numKeys {
 				return proto.NewError("ERR syntax error")
 			}

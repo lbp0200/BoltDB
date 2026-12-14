@@ -2,11 +2,13 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -136,8 +138,7 @@ func parseConfigLine(s *sentinel.Sentinel, line string) error {
 		return nil
 	}
 
-	switch strings.ToLower(fields[0]) {
-	case "sentinel":
+	if strings.ToLower(fields[0]) == "sentinel" {
 		return parseSentinelDirective(s, fields[1:])
 	}
 	return nil
@@ -154,7 +155,7 @@ func parseSentinelDirective(s *sentinel.Sentinel, args []string) error {
 	switch sub {
 	case "monitor":
 		if len(args) < 4 {
-			return fmt.Errorf("sentinel monitor requires <name> <ip> <port> <quorum>")
+			return errors.New("sentinel monitor requires <name> <ip> <port> <quorum>")
 		}
 		ip := args[2]
 		port := args[3]
@@ -179,7 +180,7 @@ func parseSentinelDirective(s *sentinel.Sentinel, args []string) error {
 
 	case "auth-pass":
 		if len(args) < 3 {
-			return fmt.Errorf("sentinel auth-pass requires <master-name> <password>")
+			return errors.New("sentinel auth-pass requires <master-name> <password>")
 		}
 		masterName := args[1]
 		password := args[2]
@@ -190,7 +191,7 @@ func parseSentinelDirective(s *sentinel.Sentinel, args []string) error {
 				m.SetAuthPass(password)
 				logger.Logger.Info().
 					Str("master_name", masterName).
-					Str("password_length", fmt.Sprintf("%d", len(password))).
+					Str("password_length", strconv.Itoa(len(password))).
 					Msg("set AUTH password for master")
 				return nil
 			}

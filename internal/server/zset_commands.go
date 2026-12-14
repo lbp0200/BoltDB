@@ -144,7 +144,7 @@ func (h *Handler) handleZINTERCARD(state *connState, args [][]byte, remoteAddr s
 	var limit int64
 	i := 1 + numKeys
 	for i < len(args) {
-		if strings.ToUpper(string(args[i])) == "LIMIT" {
+		if strings.EqualFold(string(args[i]), "LIMIT") {
 			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
@@ -958,7 +958,7 @@ func (h *Handler) handleZREVRANGE(state *connState, args [][]byte, remoteAddr st
 	}
 	withScores := false
 	for i := 3; i < len(args); i++ {
-		if strings.ToUpper(string(args[i])) == "WITHSCORES" {
+		if strings.EqualFold(string(args[i]), "WITHSCORES") {
 			withScores = true
 		}
 	}

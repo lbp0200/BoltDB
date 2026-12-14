@@ -62,7 +62,7 @@ func (psm *PubSubManager) Subscribe(subscriber *Subscriber, channels ...string) 
 	defer psm.mu.Unlock()
 
 	psm.subscribers[subscriber] = true
-	subscribed := make([]string, 0)
+	subscribed := make([]string, 0, len(channels))
 
 	for _, channel := range channels {
 		subscriber.mu.Lock()
@@ -85,7 +85,7 @@ func (psm *PubSubManager) PSubscribe(subscriber *Subscriber, patterns ...string)
 	defer psm.mu.Unlock()
 
 	psm.subscribers[subscriber] = true
-	subscribed := make([]string, 0)
+	subscribed := make([]string, 0, len(patterns))
 
 	for _, pattern := range patterns {
 		subscriber.mu.Lock()
@@ -109,7 +109,7 @@ func (psm *PubSubManager) SSubscribe(subscriber *Subscriber, channels ...string)
 	defer psm.mu.Unlock()
 
 	psm.subscribers[subscriber] = true
-	subscribed := make([]string, 0)
+	subscribed := make([]string, 0, len(channels))
 
 	for _, channel := range channels {
 		subscriber.mu.Lock()

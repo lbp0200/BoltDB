@@ -89,7 +89,7 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			// Known no-op configs: accepted for client compatibility.
 			// backlog-size 曾控制复制环大小——S2 backlog 退役后无实际存储，保留为 no-op。
 		default:
-			return proto.NewError(fmt.Sprintf("ERR unsupported config parameter: %s", param))
+			return proto.NewError("ERR unsupported config parameter: " + param)
 		}
 		return proto.OK
 	case "REWRITE":

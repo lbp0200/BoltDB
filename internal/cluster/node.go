@@ -129,7 +129,8 @@ func (n *Node) SetMyself() {
 			newFlags = append(newFlags, flag)
 		}
 	}
-	n.Flags = append(newFlags, FlagMyself)
+	newFlags = append(newFlags, FlagMyself)
+	n.Flags = newFlags
 }
 
 // GetPongRecv 返回最后一次pong接收时间

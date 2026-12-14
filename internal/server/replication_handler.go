@@ -259,7 +259,7 @@ func (h *Handler) handleSlaveReplicationConnection(ctx context.Context, slave *r
 
 		// 处理 REPLCONF ACK 命令
 		if cmd == "REPLCONF" && len(req.Args) >= 3 {
-			if strings.ToUpper(string(req.Args[1])) == "ACK" {
+			if strings.EqualFold(string(req.Args[1]), "ACK") {
 				// 解析偏移量
 				offset, err := strconv.ParseInt(string(req.Args[2]), 10, 64)
 				if err != nil {
@@ -290,7 +290,7 @@ func (h *Handler) handleSlaveReplicationConnection(ctx context.Context, slave *r
 		// 计数器均为 0 时仍可能发生）。回复与从节点 ACK 同构的
 		// RESP 数组命令，使从节点 readCommandLoop 能直接解析。
 		if cmd == "REPLCONF" && len(req.Args) >= 2 &&
-			strings.ToUpper(string(req.Args[1])) == "GETACK" {
+			strings.EqualFold(string(req.Args[1]), "GETACK") {
 			// ts 域（feed-only——S2 backlog 退役）：offset 字段随环移除恒 0，
 			// ts 携带主侧 currentTS。
 			currentTS, _ := h.Replication.CurrentTS()

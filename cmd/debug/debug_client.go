@@ -40,7 +40,8 @@ func main() {
 	fmt.Printf("Sending: %s\n", req.String())
 	if err := proto.WriteRESP(conn, req); err != nil {
 		fmt.Printf("Error writing: %v\n", err)
-		os.Exit(1)
+		_ = conn.Close()
+		os.Exit(1) //nolint:gocritic // CLI: 进程即将退出，defer 无需执行
 	}
 
 	// 读取响应
@@ -48,7 +49,8 @@ func main() {
 	resp, err := proto.ReadRESP(reader)
 	if err != nil {
 		fmt.Printf("Error reading: %v\n", err)
-		os.Exit(1)
+		_ = conn.Close()
+		os.Exit(1) //nolint:gocritic // CLI: 进程即将退出，defer 无需执行
 	}
 
 	fmt.Printf("Response: %s\n", resp.String())
