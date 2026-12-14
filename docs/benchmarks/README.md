@@ -23,6 +23,6 @@ Baselines are cached in `testdata/` and referenced by `guard_bench.sh`. Update a
 
 ## Regression Guard
 
-The `guard_bench.sh` script (integrated into CI as `bench-regression` job, Tier A) compares current benchmark results against the cached baseline using `benchstat`. It fails if any benchmark regresses more than 10% (configurable via `GUARD_THRESHOLD`).
+The `guard_bench.sh` script compares current benchmark results against the cached baseline using `benchstat`. It fails if any benchmark regresses more than 10% (configurable via `GUARD_THRESHOLD`). Run it manually (e.g. before a release); GitHub Actions no longer runs tests/benchmarks.
 
 Baselines are copied here from `testdata/` for documentation and version tracking. The authoritative copies live in `testdata/` (referenced by `guard_bench.sh`).

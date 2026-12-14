@@ -1,9 +1,8 @@
 name: Weekly Coverage Report
 
 on:
-  schedule:
-    # 每周末 UTC 06:00 生成覆盖率报告
-    - cron: '0 6 * * 0'
+  # GitHub Actions 不再定期跑测试（runner 资源不足，全量测试改在内网 2.16
+  # 发版前跑：bash scripts/release-check.sh）。覆盖率报告改为按需手动触发。
   workflow_dispatch:
     inputs:
       reason:
