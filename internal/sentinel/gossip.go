@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -156,6 +157,16 @@ func (gp *GossipProtocol) handleConnection(conn net.Conn) {
 	defer func() {
 		if err := conn.Close(); err != nil {
 			logger.Logger.Debug().Err(err).Msg("Failed to close gossip connection")
+		}
+	}()
+	// gossip 连接面向不可信对端：畸形报文可能触发 panic，边界兜底避免整个进程退出。
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Logger.Error().
+				Str("remote_addr", conn.RemoteAddr().String()).
+				Interface("panic", r).
+				Str("stack", string(debug.Stack())).
+				Msg("recovered panic in gossip handleConnection")
 		}
 	}()
 
