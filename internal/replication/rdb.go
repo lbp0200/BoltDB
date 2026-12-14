@@ -35,7 +35,26 @@ const (
 
 // RDBEncoder RDB编码器
 type RDBEncoder struct {
-	buf *bytes.Buffer
+	buf     *bytes.Buffer
+	scratch [8]byte
+}
+
+// writeUint32 写入小端 uint32（替代反射式 binary.Write）。
+func (enc *RDBEncoder) writeUint32(v uint32) {
+	binary.LittleEndian.PutUint32(enc.scratch[:4], v)
+	_, _ = enc.buf.Write(enc.scratch[:4])
+}
+
+// writeInt64 写入小端 int64（按二进制补码，与 binary.Write 字节一致）。
+func (enc *RDBEncoder) writeInt64(v int64) {
+	binary.LittleEndian.PutUint64(enc.scratch[:8], uint64(v))
+	_, _ = enc.buf.Write(enc.scratch[:8])
+}
+
+// writeFloat64 写入小端 IEEE 754 float64。
+func (enc *RDBEncoder) writeFloat64(v float64) {
+	binary.LittleEndian.PutUint64(enc.scratch[:8], math.Float64bits(v))
+	_, _ = enc.buf.Write(enc.scratch[:8])
 }
 
 // NewRDBEncoder 创建新的RDB编码器
@@ -66,7 +85,7 @@ func (enc *RDBEncoder) WriteKeyValue(key string, value any, keyType string, expi
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD) // FD = expire time in seconds
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
 	// 写入值类型
@@ -121,15 +140,15 @@ func (enc *RDBEncoder) WriteKeyValue(key string, value any, keyType string, expi
 		enc.writeLength(uint64(len(v)))
 		for _, m := range v {
 			enc.writeString(m.Member)
-			_ = binary.Write(enc.buf, binary.LittleEndian, m.Lat)
-			_ = binary.Write(enc.buf, binary.LittleEndian, m.Lon)
+			enc.writeFloat64(m.Lat)
+			enc.writeFloat64(m.Lon)
 		}
 	case []store.TimeSeriesDataPoint:
 		// TIMESERIES
 		enc.writeLength(uint64(len(v)))
 		for _, p := range v {
-			_ = binary.Write(enc.buf, binary.LittleEndian, p.Timestamp)
-			_ = binary.Write(enc.buf, binary.LittleEndian, p.Value)
+			enc.writeInt64(p.Timestamp)
+			enc.writeFloat64(p.Value)
 		}
 	default:
 		return errors.New("unsupported value type")
@@ -143,7 +162,7 @@ func (enc *RDBEncoder) WriteStringKeyValue(key, value string, expireTimeUnix int
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
 	enc.buf.WriteByte(0) // STRING type
@@ -157,7 +176,7 @@ func (enc *RDBEncoder) WriteListKeyValue(key string, values []string, expireTime
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
 	enc.buf.WriteByte(1) // LIST type
@@ -174,7 +193,7 @@ func (enc *RDBEncoder) WriteHashKeyValue(key string, fields map[string][]byte, e
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
 	enc.buf.WriteByte(3) // HASH type
@@ -192,7 +211,7 @@ func (enc *RDBEncoder) WriteSetKeyValue(key string, members []string, expireTime
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
 	enc.buf.WriteByte(2) // SET type
@@ -214,7 +233,7 @@ func (enc *RDBEncoder) WriteJSONKeyValueWithTTL(key, value string, expireTimeUni
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 	enc.buf.WriteByte(7) // JSON type
 	enc.writeString(key)
@@ -232,14 +251,14 @@ func (enc *RDBEncoder) WriteTimeSeriesKeyValueWithTTL(key string, points []store
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 	enc.buf.WriteByte(8) // TIMESERIES type
 	enc.writeString(key)
 	enc.writeLength(uint64(len(points)))
 	for _, p := range points {
-		_ = binary.Write(enc.buf, binary.LittleEndian, p.Timestamp)
-		_ = binary.Write(enc.buf, binary.LittleEndian, p.Value)
+		enc.writeInt64(p.Timestamp)
+		enc.writeFloat64(p.Value)
 	}
 	return nil
 }
@@ -249,7 +268,7 @@ func (enc *RDBEncoder) WriteGeoKeyValue(key string, members []store.GeoMember, e
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
 	enc.buf.WriteByte(6) // GEO type
@@ -257,8 +276,8 @@ func (enc *RDBEncoder) WriteGeoKeyValue(key string, members []store.GeoMember, e
 	enc.writeLength(uint64(len(members)))
 	for _, m := range members {
 		enc.writeString(m.Member)
-		_ = binary.Write(enc.buf, binary.LittleEndian, m.Lat)
-		_ = binary.Write(enc.buf, binary.LittleEndian, m.Lon)
+		enc.writeFloat64(m.Lat)
+		enc.writeFloat64(m.Lon)
 	}
 	return nil
 }
@@ -273,7 +292,7 @@ func (enc *RDBEncoder) WriteHLLKeyValueWithTTL(key string, data []byte, expireTi
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 	enc.buf.WriteByte(9) // HLL type
 	enc.writeString(key)
@@ -292,7 +311,7 @@ func (enc *RDBEncoder) WriteStreamKeyValueWithTTL(key string, entries []store.St
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 	enc.buf.WriteByte(rdbTypeStreamWithGroups)
 	enc.writeString(key)
@@ -334,7 +353,7 @@ func (enc *RDBEncoder) WriteStreamKeyValueWithTTL(key string, entries []store.St
 		enc.writeLength(uint64(len(consumers)))
 		for _, c := range consumers {
 			enc.writeString(c.Name)
-			_ = binary.Write(enc.buf, binary.LittleEndian, c.LastSeen)
+			enc.writeInt64(c.LastSeen)
 		}
 		// pending
 		var pending []*store.StreamPendingEntry
@@ -347,8 +366,8 @@ func (enc *RDBEncoder) WriteStreamKeyValueWithTTL(key string, entries []store.St
 		for _, p := range pending {
 			enc.writeString(p.ID)
 			enc.writeString(p.Consumer)
-			_ = binary.Write(enc.buf, binary.LittleEndian, p.DeliveryCount)
-			_ = binary.Write(enc.buf, binary.LittleEndian, p.LastDelivery)
+			enc.writeInt64(p.DeliveryCount)
+			enc.writeInt64(p.LastDelivery)
 		}
 	}
 	return nil
@@ -359,7 +378,7 @@ func (enc *RDBEncoder) WriteSortedSetKeyValue(key string, members []store.ZSetMe
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(expireTimeUnix))
+		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
 	enc.buf.WriteByte(4) // ZSET type
@@ -417,7 +436,7 @@ func (enc *RDBEncoder) writeLength(length uint64) {
 		// 32位长度
 		enc.buf.WriteByte(0x80)
 		// #nosec G115 - length is bounded by practical RDB size limits
-		_ = binary.Write(enc.buf, binary.LittleEndian, uint32(length))
+		enc.writeUint32(uint32(length))
 	}
 }
 
