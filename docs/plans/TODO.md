@@ -9,6 +9,8 @@
 > **不再跑测试**（GHA 2C7G runner 跑全量测试经常超时/假阳性）。发版前在能连内网的机器上跑
 > `bash scripts/release-check.sh`（= `golangci-lint` + `bash scripts/remote-test.sh --full`，
 > `-race`、无 `-short`，覆盖 `./internal/...` + `./cmd/integration/...`，恢复全部 58 个原跳过测试）。
+> Nightly Soak 的 GHA cron 也已移除，改为内网 2.16：`bash scripts/remote-nightly-soak.sh`
+> （`nightly-soak.yml` 仅保留手动 `workflow_dispatch`）。
 > 2026-07-21 的「测试跳过根因与恢复计划」随之作废：跳过根因就是 GHA 资源不足；
 > `-short` 现在只用于本地/日常轻量检查。
 

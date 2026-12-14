@@ -1,9 +1,13 @@
+# Nightly Soak — 手动触发（workflow_dispatch）
+#
+# GitHub Actions 不再跑定期测试（GHA 2C7G runner 资源不足，长 soak/集成常超时）。
+# 每日 02:00 UTC 的 nightly soak 已改到内网 2.16 跑：
+#   bash scripts/remote-nightly-soak.sh        # 在能连内网的机器上执行
+#   （或在 2.16 上配 cron 直接跑 scripts/run_nightly_soak.sh）
+# 本 workflow 仅保留手动触发，用于临时在 GHA 跑短时长 soak。
 name: Nightly Soak
 
 on:
-  schedule:
-    # 2 AM UTC daily
-    - cron: '0 2 * * *'
   workflow_dispatch:
     inputs:
       duration:

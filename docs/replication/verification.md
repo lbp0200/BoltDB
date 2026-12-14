@@ -89,10 +89,13 @@ Violation means replication entered a positive-feedback collapse:
 
 ## Nightly Pipeline (Replication)
 
-The nightly soak pipeline includes 30 minutes of replication soak:
+The nightly soak pipeline includes 30 minutes of replication soak. GitHub Actions 的定时 soak 已移除（GHA 不再跑定期测试）；每日在内网 2.16 跑：
 
 ```bash
-# Full nightly (1h standalone + 30min repl + evolution + plot)
+# 在内网 2.16 上跑 nightly（rsync 代码 + 后台启动，产物在 2.16 ~/soak/）
+bash scripts/remote-nightly-soak.sh
+
+# 本地直接跑（任选一）
 ./scripts/run_nightly_soak.sh
 
 # Quick smoke (10min + 5min)
