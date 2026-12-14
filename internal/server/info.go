@@ -214,7 +214,7 @@ func (h *Handler) buildInfoResponse(section string) string {
 
 	if section == "" || section == "ALL" || section == "COMMANDSTATS" {
 		builder.WriteString("# Commandstats\n")
-		h.cmdCountersMu.Lock()
+		h.cmdCountersMu.RLock()
 		if h.cmdCounters != nil {
 			for cmd, c := range h.cmdCounters {
 				n := c.Load()
@@ -224,7 +224,7 @@ func (h *Handler) buildInfoResponse(section string) string {
 				builder.WriteString("cmdstat_" + strings.ToLower(cmd) + ":calls=" + strconv.FormatInt(n, 10) + ",usec=0,usec_per_call=0.00\n")
 			}
 		}
-		h.cmdCountersMu.Unlock()
+		h.cmdCountersMu.RUnlock()
 		builder.WriteString("\n")
 	}
 

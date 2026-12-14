@@ -92,14 +92,7 @@ func (h *Handler) runPubSubLoop(ctx context.Context, conn net.Conn, reader *bufi
 			if len(req.Args) > 0 {
 				cmd := strings.ToUpper(string(req.Args[0]))
 				if cmd != "SLOWLOG" {
-					elapsed := time.Since(start)
-					clientName := ""
-					if state.clientInfo != nil {
-						state.mu.Lock()
-						clientName = state.clientInfo.Name
-						state.mu.Unlock()
-					}
-					h.ensureSlowlog().add(elapsed, "", req.Args, remoteAddr, clientName)
+					h.maybeSlowlog(start, state, "", req.Args, remoteAddr)
 				}
 			}
 			switch r := resp.(type) {
@@ -385,6 +378,9 @@ func (h *Handler) registerMonitorClient(state *connState) {
 	}
 	ch := make(chan []byte, 1024)
 	state.monitorCh = ch
+	if _, exists := h.monitorClients[state]; !exists {
+		h.monitorCount.Add(1)
+	}
 	h.monitorClients[state] = ch
 }
 
@@ -394,10 +390,16 @@ func (h *Handler) unregisterMonitorClient(state *connState) {
 	if ch, ok := h.monitorClients[state]; ok {
 		close(ch)
 		delete(h.monitorClients, state)
+		h.monitorCount.Add(-1)
 	}
 }
 
 func (h *Handler) broadcastToMonitors(cmd string, args [][]byte, remoteAddr string) {
+	// 无 MONITOR 客户端时直接返回：避免每命令 formatMonitorMessage 的
+	// fmt.Sprintf + strings.Builder 分配与 monitorMu 取锁。
+	if h.monitorCount.Load() == 0 {
+		return
+	}
 	msg := formatMonitorMessage(cmd, args, remoteAddr)
 	h.monitorMu.Lock()
 	defer h.monitorMu.Unlock()
@@ -513,14 +515,7 @@ func (h *Handler) runMonitorLoop(conn net.Conn, writer *bufio.Writer, state *con
 			if len(req.Args) > 0 {
 				cmd := strings.ToUpper(string(req.Args[0]))
 				if cmd != "SLOWLOG" {
-					elapsed := time.Since(start)
-					clientName := ""
-					if state.clientInfo != nil {
-						state.mu.Lock()
-						clientName = state.clientInfo.Name
-						state.mu.Unlock()
-					}
-					h.ensureSlowlog().add(elapsed, "", req.Args, remoteAddr, clientName)
+					h.maybeSlowlog(start, state, "", req.Args, remoteAddr)
 				}
 			}
 			if _, isQuit := resp.(*PubSubQuitSignal); isQuit {

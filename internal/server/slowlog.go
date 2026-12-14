@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,33 +28,33 @@ const (
 )
 
 // slowlogState 维护内存慢日志环形缓冲与阈值配置。
+// threshold/maxLen 用 atomic 存储，供每命令热路径无锁预判（绝大多数命令不达阈值）。
 type slowlogState struct {
 	mu        sync.Mutex
-	threshold int64 // 微秒；0 = 记录所有，<0 = 禁用（与 Redis 一致）
-	maxLen    int
+	threshold atomic.Int64 // 微秒；0 = 记录所有，<0 = 禁用（与 Redis 一致）
+	maxLen    atomic.Int64
 	nextID    int64
 	entries   []slowlogEntry // 新→旧
 }
 
 func newSlowlogState() *slowlogState {
-	return &slowlogState{
-		threshold: defaultSlowlogThreshold,
-		maxLen:    defaultSlowlogMaxLen,
-	}
+	s := &slowlogState{}
+	s.threshold.Store(defaultSlowlogThreshold)
+	s.maxLen.Store(defaultSlowlogMaxLen)
+	return s
 }
 
 func (s *slowlogState) setThreshold(us int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.threshold = us
+	s.threshold.Store(us)
 }
 
 func (s *slowlogState) setMaxLen(n int) {
+	n = max(n, 0)
+	s.maxLen.Store(int64(n))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.maxLen = max(n, 0)
-	if len(s.entries) > s.maxLen {
-		s.entries = s.entries[:s.maxLen]
+	if len(s.entries) > n {
+		s.entries = s.entries[:n]
 	}
 }
 
@@ -175,34 +176,75 @@ func (h *Handler) recordExpired() {
 	h.expiredKeys.Add(1)
 }
 
+// opsBucket 是 INFO instantaneous_ops_per_sec 的按秒计数桶。
+// cur 为 sec 这一秒的命令数；prev 为上一秒（rollover 时的 cur 快照）。
+type opsBucket struct {
+	sec  int64
+	cur  atomic.Int64
+	prev atomic.Int64
+}
+
+// recordOps 计入一次命令。无锁快路径：仅每秒 rollover 时取一次 opsMu；
+// 跨秒瞬间可能丢恰好一次的计数（纯统计，可接受）。
 func (h *Handler) recordOps() {
-	sec := time.Now().Unix()
+	now := time.Now().Unix()
+	b := h.opsBucket.Load()
+	if b == nil || b.sec != now {
+		h.rollOpsBucket(now)
+		b = h.opsBucket.Load()
+	}
+	b.cur.Add(1)
+}
+
+func (h *Handler) rollOpsBucket(now int64) {
 	h.opsMu.Lock()
 	defer h.opsMu.Unlock()
-	// keep only last 2 seconds for instantaneous calc
-	if len(h.opsTimestamps) > 0 && h.opsTimestamps[len(h.opsTimestamps)-1] == sec {
-		h.opsCounts[len(h.opsCounts)-1]++
+	b := h.opsBucket.Load()
+	if b != nil && b.sec == now {
 		return
 	}
-	h.opsTimestamps = append(h.opsTimestamps, sec)
-	h.opsCounts = append(h.opsCounts, 1)
-	if len(h.opsTimestamps) > 2 {
-		h.opsTimestamps = h.opsTimestamps[1:]
-		h.opsCounts = h.opsCounts[1:]
+	nb := &opsBucket{sec: now}
+	if b != nil && now-b.sec <= 1 {
+		nb.prev.Store(b.cur.Load())
 	}
+	h.opsBucket.Store(nb)
 }
 
 func (h *Handler) instantaneousOps() int64 {
-	now := time.Now().Unix()
-	h.opsMu.Lock()
-	defer h.opsMu.Unlock()
-	var total int64
-	for i, ts := range h.opsTimestamps {
-		if now-ts <= 1 {
-			total += h.opsCounts[i]
-		}
+	b := h.opsBucket.Load()
+	if b == nil {
+		return 0
 	}
-	return total
+	switch time.Now().Unix() - b.sec {
+	case 0:
+		return b.cur.Load() + b.prev.Load()
+	case 1:
+		return b.cur.Load()
+	default:
+		return 0
+	}
+}
+
+// maybeSlowlog 在命令耗时超过 SLOWLOG 阈值时记录慢日志。
+// 先用原子阈值/上限做无锁预判（默认 10ms 阈值下几乎所有命令直接返回），
+// 命中后才取时钟、拿 state.mu 读 clientInfo 并构造参数拷贝。
+func (h *Handler) maybeSlowlog(start time.Time, state *connState, cmd string, args [][]byte, remoteAddr string) {
+	sl := h.ensureSlowlog()
+	th := sl.threshold.Load()
+	if th < 0 || sl.maxLen.Load() == 0 {
+		return
+	}
+	elapsed := time.Since(start)
+	if elapsed.Microseconds() < th {
+		return
+	}
+	clientName := ""
+	if state != nil && state.clientInfo != nil {
+		state.mu.Lock()
+		clientName = state.clientInfo.Name
+		state.mu.Unlock()
+	}
+	sl.add(elapsed, cmd, args, remoteAddr, clientName)
 }
 
 // add 记录一条慢日志，需在命令执行后调用。
@@ -210,15 +252,16 @@ func (h *Handler) instantaneousOps() int64 {
 // 预先构造 fullArgs——绝大多数命令没超阀值，不应为 SLOWLOG 分配而买单）。
 func (s *slowlogState) add(duration time.Duration, cmd string, args [][]byte, clientAddr, clientName string) {
 	us := duration.Microseconds()
+	th := s.threshold.Load()
+	if th < 0 || s.maxLen.Load() == 0 || us < th {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.threshold < 0 {
-		return
-	}
-	if s.maxLen == 0 {
-		return
-	}
-	if us < s.threshold {
+	// 锁内再读一次（CONFIG SET 可并发修改阈值/上限）。
+	th = s.threshold.Load()
+	maxLen := int(s.maxLen.Load())
+	if th < 0 || maxLen == 0 || us < th {
 		return
 	}
 	// 截断参数，避免大 bulk 撑爆内存。
@@ -254,7 +297,7 @@ func (s *slowlogState) add(duration time.Duration, cmd string, args [][]byte, cl
 	}
 	s.nextID++
 	s.entries = append([]slowlogEntry{e}, s.entries...)
-	if len(s.entries) > s.maxLen {
-		s.entries = s.entries[:s.maxLen]
+	if len(s.entries) > maxLen {
+		s.entries = s.entries[:maxLen]
 	}
 }

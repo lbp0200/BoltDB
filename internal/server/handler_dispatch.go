@@ -61,14 +61,7 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 		if cmd == "SLOWLOG" {
 			return
 		}
-		elapsed := time.Since(start)
-		clientName := ""
-		if state.clientInfo != nil {
-			state.mu.Lock()
-			clientName = state.clientInfo.Name
-			state.mu.Unlock()
-		}
-		h.ensureSlowlog().add(elapsed, cmd, args, remoteAddr, clientName)
+		h.maybeSlowlog(start, state, cmd, args, remoteAddr)
 	}()
 
 	// CLIENT PAUSE 窗口：暂停期间除豁免命令（CLIENT/QUIT/AUTH/HELLO/

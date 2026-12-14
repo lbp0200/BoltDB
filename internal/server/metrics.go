@@ -24,9 +24,7 @@ func (h *Handler) BlockedClientCount() int {
 }
 
 func (h *Handler) MonitorClientCount() int {
-	h.monitorMu.Lock()
-	defer h.monitorMu.Unlock()
-	return len(h.monitorClients)
+	return int(h.monitorCount.Load())
 }
 
 func (h *Handler) PubSubClientCount() int {
@@ -84,8 +82,8 @@ func (h *Handler) EnsureCmdCounters() {
 // TotalCommandsProcessed 返回所有命令累计执行次数
 // （CLUSTER CALLS CommandsProcessed 数据源）。
 func (h *Handler) TotalCommandsProcessed() int64 {
-	h.cmdCountersMu.Lock()
-	defer h.cmdCountersMu.Unlock()
+	h.cmdCountersMu.RLock()
+	defer h.cmdCountersMu.RUnlock()
 	if h.cmdCounters == nil {
 		return 0
 	}
@@ -98,11 +96,19 @@ func (h *Handler) TotalCommandsProcessed() int64 {
 
 // incrementCmdCounter 按命令名称递增调用计数器。
 // 线程安全，计数器在首次访问时惰性初始化（生产 Handler 未显式初始化时亦可用）。
+// 命中路径只取读锁（命令名集合几乎不变），未命中才升级写锁插入。
 func (h *Handler) incrementCmdCounter(cmd string) {
 	h.ensureCmdCounters()
+	h.cmdCountersMu.RLock()
+	counter := h.cmdCounters[cmd]
+	h.cmdCountersMu.RUnlock()
+	if counter != nil {
+		counter.Add(1)
+		return
+	}
 	h.cmdCountersMu.Lock()
-	counter, exists := h.cmdCounters[cmd]
-	if !exists {
+	counter = h.cmdCounters[cmd]
+	if counter == nil {
 		counter = new(atomic.Int64)
 		h.cmdCounters[cmd] = counter
 	}
@@ -113,8 +119,8 @@ func (h *Handler) incrementCmdCounter(cmd string) {
 // GetCmdCount 返回指定命令的调用次数。
 // 如果该命令从未被调用或计数未启用，返回 0。
 func (h *Handler) GetCmdCount(cmd string) int64 {
-	h.cmdCountersMu.Lock()
-	defer h.cmdCountersMu.Unlock()
+	h.cmdCountersMu.RLock()
+	defer h.cmdCountersMu.RUnlock()
 	if h.cmdCounters == nil {
 		return 0
 	}

@@ -98,6 +98,7 @@ type Handler struct {
 
 	// 用于 MONITOR 命令的客户端注册表
 	monitorClients map[*connState]chan []byte
+	monitorCount   atomic.Int32 // fast-path：无 MONITOR 客户端时广播直接返回
 	monitorMu      sync.Mutex
 
 	// OutputBufferLimit 是每个连接输出缓冲区的硬限制（字节）
@@ -129,7 +130,7 @@ type Handler struct {
 	// 统一在 handler_dispatch.executeCommand 入口 via incrementCmdCounter(CMD)
 	// 计数（全命令覆盖），无需在各 handleXXX 内重复调用。
 	cmdCounters     map[string]*atomic.Int64
-	cmdCountersMu   sync.Mutex
+	cmdCountersMu   sync.RWMutex
 	cmdCountersOnce sync.Once
 
 	// pauseUntil 是 CLIENT PAUSE 的过期时间（Unix 毫秒，0 = 未暂停）。
@@ -155,10 +156,10 @@ type Handler struct {
 	runID         string
 	runIDOnce     sync.Once
 
-	// ops tracking for INFO instantaneous_ops_per_sec (1s sliding window)
-	opsMu         sync.Mutex
-	opsTimestamps []int64 // unix seconds with at least one command
-	opsCounts     []int64 // commands in that second
+	// ops tracking for INFO instantaneous_ops_per_sec (1s sliding window).
+	// 热路径无锁：opsBucket 原子指针 + 每秒 rollover 时才取 opsMu。
+	opsMu     sync.Mutex
+	opsBucket atomic.Pointer[opsBucket]
 
 	// rdbChangesSinceLastSave for INFO Persistence (read/write via atomic)
 	rdbChanges atomic.Int64
@@ -379,8 +380,7 @@ func (h *Handler) ServeTCP(l net.Listener) error {
 			_ = conn.Close()
 			continue
 		}
-		h.wg.Add(1)
-		go h.handleConnection(conn)
+		h.wg.Go(func() { h.handleConnection(conn) })
 	}
 }
 
@@ -418,7 +418,6 @@ func (h *Handler) Shutdown() {
 }
 
 func (h *Handler) handleConnection(conn net.Conn) {
-	defer h.wg.Done()
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Logger.Error().

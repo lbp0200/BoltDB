@@ -86,16 +86,10 @@ func TestBroadcastToMonitors_WithClients_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	ch := make(chan []byte, 1)
-	handler.monitorMu.Lock()
-	if handler.monitorClients == nil {
-		handler.monitorClients = make(map[*connState]chan []byte)
-	}
-	handler.monitorClients[state] = ch
-	handler.monitorMu.Unlock()
+	handler.registerMonitorClient(state)
 
 	handler.broadcastToMonitors("SET", [][]byte{[]byte("key"), []byte("val")}, "127.0.0.1:12345")
-	assert.Equal(t, 1, len(ch))
+	assert.Equal(t, 1, len(state.monitorCh))
 }
 
 // copyHash coverage: 80% — test HGetAll error path (wrong type)

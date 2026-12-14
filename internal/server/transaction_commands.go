@@ -203,14 +203,7 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 		}
 		h.incrementCmdCounter(tc.Command)
 		if tc.Command != "SLOWLOG" {
-			elapsed := time.Since(cmdStart)
-			clientName := ""
-			if state.clientInfo != nil {
-				state.mu.Lock()
-				clientName = state.clientInfo.Name
-				state.mu.Unlock()
-			}
-			h.ensureSlowlog().add(elapsed, tc.Command, tc.Args, remoteAddr, clientName)
+			h.maybeSlowlog(cmdStart, state, tc.Command, tc.Args, remoteAddr)
 		}
 	}
 	_ = execStart

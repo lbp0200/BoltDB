@@ -18,10 +18,8 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 	case "GET":
 		if len(args) == 1 || (len(args) >= 2 && string(args[1]) == "*") {
 			sl := h.ensureSlowlog()
-			sl.mu.Lock()
-			slowlogThreshold := sl.threshold
-			slowlogMaxLen := sl.maxLen
-			sl.mu.Unlock()
+			slowlogThreshold := sl.threshold.Load()
+			slowlogMaxLen := int(sl.maxLen.Load())
 			configs := []string{
 				"save", "",
 				"appendonly", "no",
@@ -52,9 +50,9 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			case "maxmemory-policy":
 				value = "noeviction"
 			case "slowlog-log-slower-than":
-				value = strconv.FormatInt(h.ensureSlowlog().threshold, 10)
+				value = strconv.FormatInt(h.ensureSlowlog().threshold.Load(), 10)
 			case "slowlog-max-len":
-				value = strconv.Itoa(h.ensureSlowlog().maxLen)
+				value = strconv.FormatInt(h.ensureSlowlog().maxLen.Load(), 10)
 			default:
 				value = ""
 			}
