@@ -75,8 +75,10 @@ fi
 
 if [ "$FULL_MODE" -eq 1 ]; then
     # Full mode: no -short; default to the complete suite if no packages given.
+    # -timeout is per package binary; cmd/integration 全量在 aarch64 + -race 下
+    # 需要 ~31min（2026-12-15 实测 1800s 撞上限 panic），给 3600s。
     if [ ${#ARGS[@]} -eq 0 ]; then
-        ARGS=(-race -timeout 1800s ./internal/... ./cmd/integration/...)
+        ARGS=(-race -timeout 3600s ./internal/... ./cmd/integration/...)
     else
         # User supplied args: ensure -race is present (no -short added).
         has_race=0
