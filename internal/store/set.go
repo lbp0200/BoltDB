@@ -555,10 +555,7 @@ func (s *BotreonStore) SPopN(key string, count int) ([]string, error) {
 			return nil
 		}
 
-		popCount := min(count, len(allMembers))
-		if popCount < 0 {
-			popCount = 0
-		}
+		popCount := max(min(count, len(allMembers)), 0)
 
 		// 随机选择成员
 		randomShuffle(len(allMembers), func(i, j int) {
@@ -566,7 +563,7 @@ func (s *BotreonStore) SPopN(key string, count int) ([]string, error) {
 		})
 
 		// 删除选中的成员
-		for i := 0; i < popCount; i++ {
+		for i := range popCount {
 			member := allMembers[i]
 			memberKey := s.setKey(key, "member", member)
 			if err := txn.Delete([]byte(memberKey)); err != nil {

@@ -310,12 +310,12 @@ func splitHashKey(key []byte) (string, string) {
 	// 获取剩余部分: "user:1:name"
 	remainder := keyStr[len(prefix):]
 	// 找到最后一个冒号，前面是key，后面是field
-	lastColon := strings.LastIndex(remainder, ":")
-	if lastColon == -1 {
+	before, after, ok := strings.CutLast(remainder, ":")
+	if !ok {
 		return "", ""
 	}
-	hashKey := remainder[:lastColon]
-	field := remainder[lastColon+1:]
+	hashKey := before
+	field := after
 	return hashKey, field
 }
 

@@ -640,7 +640,7 @@ redis-benchmark -h localhost -p 6337 -t PING,SET,GET,INCR,LPUSH -c 50 -n 10000
 - **Clustering**: Redis Cluster protocol (CRC16 hashing, 16384 slots)
 - **Replication**: Redis Replication (PSYNC, backlog)
 - **Logging**: [zerolog](https://github.com/rs/zerolog)
-- **Language**: Go 1.25+
+- **Language**: Go 1.27+
 
 ---
 

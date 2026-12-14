@@ -674,8 +674,7 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 		for _, k := range streamKeys {
 			h.recordKeyspaceLookup(k)
 		}
-		var noGroup *store.ErrNOGroup
-		if errors.As(err, &noGroup) {
+		if noGroup, ok := errors.AsType[*store.ErrNOGroup](err); ok {
 			// redis appends a command-specific suffix on the XREADGROUP path
 			return proto.NewError(noGroup.Error() + " in XREADGROUP with GROUP option")
 		}
@@ -837,8 +836,7 @@ func (h *Handler) handleXCLAIM(state *connState, args [][]byte, remoteAddr strin
 	// error path still records a hit/miss for the key.
 	h.recordKeyspaceLookup(key)
 	if err != nil {
-		var noGroup *store.ErrNOGroup
-		if errors.As(err, &noGroup) {
+		if noGroup, ok := errors.AsType[*store.ErrNOGroup](err); ok {
 			return proto.NewError(noGroup.Error())
 		}
 		if errors.Is(err, store.ErrWrongType) {
@@ -966,8 +964,7 @@ func (h *Handler) handleXAUTOCLAIM(state *connState, args [][]byte, remoteAddr s
 	h.markDirtyKeys(state, key)
 	result, err := h.Db.XAutoClaim(key, group, consumer, minIdleTime, start, opts)
 	if err != nil {
-		var noGroup *store.ErrNOGroup
-		if errors.As(err, &noGroup) {
+		if noGroup, ok := errors.AsType[*store.ErrNOGroup](err); ok {
 			return proto.NewError(noGroup.Error())
 		}
 		if errors.Is(err, store.ErrWrongType) {

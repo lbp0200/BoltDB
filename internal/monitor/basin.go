@@ -307,10 +307,7 @@ func computeL0Velocity(samples []PressureSample) float64 {
 		return 0
 	}
 
-	window := max(n/3, 3)
-	if window > n {
-		window = n
-	}
+	window := min(max(n/3, 3), n)
 	tail := samples[n-window:]
 
 	l0s := make([]float64, len(tail))
@@ -366,10 +363,7 @@ func computeRetryVelocity(samples []PressureSample) float64 {
 		return 0
 	}
 
-	window := max(n/3, 2)
-	if window > n {
-		window = n
-	}
+	window := min(max(n/3, 2), n)
 	tail := samples[n-window:]
 
 	retries := make([]float64, len(tail))

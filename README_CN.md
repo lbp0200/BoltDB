@@ -587,7 +587,7 @@ redis-benchmark -h localhost -p 6379 -t PING,SET,GET,INCR,LPUSH -c 50 -n 10000
 - **集群**: Redis Cluster 协议 (CRC16 哈希, 16384 槽位)
 - **复制**: Redis 复制 (PSYNC, backlog)
 - **日志**: [zerolog](https://github.com/rs/zerolog)
-- **语言**: Go 1.25+
+- **语言**: Go 1.27+
 
 ---
 

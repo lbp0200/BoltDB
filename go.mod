@@ -1,6 +1,6 @@
 module github.com/lbp0200/BoltDB
 
-go 1.25.7
+go 1.27.3
 
 require (
 	github.com/BurntSushi/toml v1.6.0
@@ -35,4 +35,3 @@ require (
 	golang.org/x/sys v0.47.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-

@@ -191,19 +191,17 @@ func main() {
 	// CLI flag > 配置文件 > 自动推导 > 硬编码默认值
 	if memBytes := detectTotalMemory(); memBytes > 0 {
 		if !isSet("client-output-buffer-limit") {
-			autoVal := min(memBytes/256, 32<<20)
-			if autoVal < 1<<20 { // 不低于 1MB
-				autoVal = 1 << 20
-			}
+			autoVal := max(min(memBytes/256, 32<<20),
+				// 不低于 1MB
+				1<<20)
 			*clientOutputBufferLimit = autoVal
 			logger.Logger.Debug().Int64("bytes", autoVal).Msg("client-output-buffer-limit 自动计算完成")
 		}
 
 		if !isSet("max-input-bytes") {
-			autoVal := min(memBytes/8, 1<<30)
-			if autoVal < 128<<20 { // 不低于 128MB
-				autoVal = 128 << 20
-			}
+			autoVal := max(min(memBytes/8, 1<<30),
+				// 不低于 128MB
+				128<<20)
 			*maxInputBytesFlag = autoVal
 			logger.Logger.Debug().Int64("bytes", autoVal).Msg("max-input-bytes 自动计算完成")
 		}

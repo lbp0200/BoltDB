@@ -252,8 +252,8 @@ func (s *BotreonStore) Check() error {
 			}
 			// 其他后缀格式为 :<field>，keyname 可以包含冒号
 			// 找最后一个冒号，它后面是 field 名称
-			if idx := strings.LastIndex(rest, ":"); idx >= 0 {
-				return rest[:idx]
+			if before, _, ok := strings.CutLast(rest, ":"); ok {
+				return before
 			}
 			return rest
 		case strings.HasPrefix(k, KeyTypeSet+":"):
