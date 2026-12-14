@@ -465,9 +465,11 @@ jobs:
           # 不导出则后续步骤 command -v benchstat 失败，守卫静默跳过（此前 CI 的 4 条 warning 根因）。
           export PATH="$PATH:$(go env GOPATH)/bin"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          # 固定 pseudo-version，避免 @latest 漂移导致基线对比不可复现
+          # （golang.org/x/perf 无 semver tag，需用 pseudo-version）。
           # Retry up to 3 times — GHA 间歇性网络超时
           for i in 1 2 3; do
-            go install golang.org/x/perf/cmd/benchstat@latest && break
+            go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce && break
             echo "Attempt $i failed, retrying in 5s..."
             sleep 5
           done

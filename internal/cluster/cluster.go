@@ -362,11 +362,11 @@ func (c *Cluster) formatNodeLine(node *Node) string {
 	flags := ""
 	if len(node.Flags) > 0 {
 		flags = node.Flags[0]
-		var flagsSb365 strings.Builder
+		var flagsSb strings.Builder
 		for i := 1; i < len(node.Flags); i++ {
-			flagsSb365.WriteString("," + node.Flags[i])
+			flagsSb.WriteString("," + node.Flags[i])
 		}
-		flags += flagsSb365.String()
+		flags += flagsSb.String()
 	}
 
 	masterID := "-"
