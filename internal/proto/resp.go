@@ -218,7 +218,7 @@ func ReadRESP(r *bufio.Reader) (*Array, error) {
 	}
 
 	logger.Logger.Debug().
-		Str("line", string(line)).
+		Bytes("line", line).
 		Str("type", string(line[0])).
 		Msg("ReadRESP 读取到")
 
@@ -266,9 +266,9 @@ func ReadRESP(r *bufio.Reader) (*Array, error) {
 				}
 				args[i] = data[:bulkLen]
 			case ':':
-				args[i] = line[1:]
+				args[i] = append([]byte(nil), line[1:]...)
 			case '+':
-				args[i] = line[1:]
+				args[i] = append([]byte(nil), line[1:]...)
 			default:
 				return nil, fmt.Errorf("unexpected element type %q in array", line[0])
 			}
@@ -281,13 +281,13 @@ func ReadRESP(r *bufio.Reader) (*Array, error) {
 		if len(line) < 2 {
 			return nil, errors.New("invalid simple string format")
 		}
-		// 将简单字符串转换为单元素数组
-		return &Array{Args: [][]byte{line[1:]}}, nil
+		// 将简单字符串转换为单元素数组（line 指向 bufio 内部缓冲区，必须复制）
+		return &Array{Args: [][]byte{append([]byte(nil), line[1:]...)}}, nil
 	case '-': // Error
 		if len(line) < 2 {
 			return nil, errors.New("invalid error format")
 		}
-		return &Array{Args: [][]byte{line[1:]}}, nil
+		return &Array{Args: [][]byte{append([]byte(nil), line[1:]...)}}, nil
 	case '$': // Bulk String (单独发送，redis-benchmark 不使用)
 		// 这不应该出现在命令中，但为了健壮性处理
 		bulkLen, err := strconv.Atoi(string(line[1:]))
@@ -545,8 +545,24 @@ func appendLenLine(buf []byte, prefix byte, n int) []byte {
 }
 
 // helpers
+// readLine 读取一行（含末尾 \r\n，未去掉）。短行走 ReadSlice：返回的切片指向
+// bufio 内部缓冲区（零分配），只能在本轮解析内使用，需要保留的调用方必须
+// 自行复制（如 args 里的简单字符串/整数元素）；下一次读会覆盖该缓冲区。
+// 行长超过缓冲区（ErrBufferFull）时拼接完整行（多次分配，少见）。
 func readLine(r *bufio.Reader) ([]byte, error) {
-	line, err := r.ReadBytes('\n')
+	line, err := r.ReadSlice('\n')
+	if errors.Is(err, bufio.ErrBufferFull) {
+		buf := append([]byte(nil), line...)
+		for errors.Is(err, bufio.ErrBufferFull) {
+			line, err = r.ReadSlice('\n')
+			buf = append(buf, line...)
+		}
+		if err != nil {
+			return nil, err
+		}
+		line = buf
+		err = nil
+	}
 	if err != nil {
 		return nil, err
 	}
