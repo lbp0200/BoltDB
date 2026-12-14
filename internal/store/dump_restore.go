@@ -445,7 +445,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		if err != nil {
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
-		for i := uint64(0); i < length; i++ {
+		for range length {
 			val, err := readRDBString(buf)
 			if err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -470,7 +470,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		if err != nil {
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
-		for i := uint64(0); i < length; i++ {
+		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -495,7 +495,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		if err != nil {
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
-		for i := uint64(0); i < length; i++ {
+		for range length {
 			field, err := readRDBString(buf)
 			if err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -525,7 +525,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
 		members := make([]ZSetMember, 0, length)
-		for i := uint64(0); i < length; i++ {
+		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -583,7 +583,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		if err != nil {
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
-		for i := uint64(0); i < numEntries; i++ {
+		for range numEntries {
 			entryID, err := readRDBString(buf)
 			if err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -593,7 +593,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
 			}
 			fields := make(map[string]string, numFields)
-			for j := uint64(0); j < numFields; j++ {
+			for range numFields {
 				fk, err := readRDBString(buf)
 				if err != nil {
 					return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -614,7 +614,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 			if err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
 			}
-			for gi := uint64(0); gi < numGroups; gi++ {
+			for range numGroups {
 				gName, err := readRDBString(buf)
 				if err != nil {
 					return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -628,7 +628,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 				if err != nil {
 					return fmt.Errorf("ERR invalid RDB format: %v", err)
 				}
-				for ci := uint64(0); ci < nCons; ci++ {
+				for range nCons {
 					cName, err := readRDBString(buf)
 					if err != nil {
 						return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -643,7 +643,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 				if err != nil {
 					return fmt.Errorf("ERR invalid RDB format: %v", err)
 				}
-				for pi := uint64(0); pi < nPend; pi++ {
+				for range nPend {
 					pID, err := readRDBString(buf)
 					if err != nil {
 						return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -683,7 +683,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
 		var geoMembers []GeoMember
-		for i := uint64(0); i < length; i++ {
+		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -756,7 +756,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		if err != nil {
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
-		for i := uint64(0); i < length; i++ {
+		for range length {
 			var ts int64
 			var v float64
 			if err := binary.Read(buf, binary.LittleEndian, &ts); err != nil {
@@ -784,13 +784,13 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 // restoreLegacy 处理旧版序列化格式（向后兼容）
 func (s *BotreonStore) restoreLegacy(key string, serializedData []byte, ttl time.Duration, replace bool) error {
 	dataStr := string(serializedData)
-	colonIndex := strings.Index(dataStr, ":")
-	if colonIndex == -1 {
+	before, after, ok := strings.Cut(dataStr, ":")
+	if !ok {
 		return fmt.Errorf("ERR invalid serialized data")
 	}
 
-	keyType := dataStr[:colonIndex]
-	data := dataStr[colonIndex+1:]
+	keyType := before
+	data := after
 
 	switch keyType {
 	case "string":
@@ -807,14 +807,14 @@ func (s *BotreonStore) restoreLegacy(key string, serializedData []byte, ttl time
 		return nil
 	case "hash":
 		if data != "" {
-			fields := strings.Split(data, ",")
-			for _, field := range fields {
-				eqIndex := strings.Index(field, "=")
-				if eqIndex == -1 {
+			fields := strings.SplitSeq(data, ",")
+			for field := range fields {
+				before, after, ok := strings.Cut(field, "=")
+				if !ok {
 					continue
 				}
-				fieldName := field[:eqIndex]
-				fieldValue := field[eqIndex+1:]
+				fieldName := before
+				fieldValue := after
 				if err := s.HSet(key, fieldName, fieldValue); err != nil {
 					return err
 				}
@@ -823,8 +823,8 @@ func (s *BotreonStore) restoreLegacy(key string, serializedData []byte, ttl time
 		return nil
 	case "set":
 		if data != "" {
-			members := strings.Split(data, ",")
-			for _, member := range members {
+			members := strings.SplitSeq(data, ",")
+			for member := range members {
 				if _, err := s.SAdd(key, member); err != nil {
 					return err
 				}
@@ -847,7 +847,7 @@ func (s *BotreonStore) getListData(key string) ([]string, error) {
 	}
 
 	var elements []string
-	for i := uint64(0); i < length; i++ {
+	for i := range length {
 		val, err := s.LIndex(key, int64(i))
 		if err != nil {
 			return nil, err

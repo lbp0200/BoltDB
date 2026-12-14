@@ -208,7 +208,7 @@ func applyConfigOverlay(cfg *Config, seenFlags map[string]bool) map[string]bool 
 func dumpConfigTemplate() {
 	cfg := DefaultConfig()
 	// 使用 fmt.Fprintf + 逐行输出替代多行字符串，保证注释完整性
-	out := func(format string, args ...interface{}) {
+	out := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, format, args...)
 	}
 

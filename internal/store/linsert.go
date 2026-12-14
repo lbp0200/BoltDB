@@ -21,7 +21,7 @@ func (s *BotreonStore) LInsert(key string, where string, pivot, value string) (i
 		currentNodeID := start
 		var pivotNodeID string
 		visited := make(map[string]bool)
-		for i := uint64(0); i < length; i++ {
+		for range length {
 			if visited[currentNodeID] {
 				break
 			}

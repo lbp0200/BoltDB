@@ -54,7 +54,7 @@ func Float64ToBytes(f float64) []byte {
 }
 
 // InterfaceToBytes 将任意接口类型转换为字节数组
-func InterfaceToBytes(data interface{}) ([]byte, error) {
+func InterfaceToBytes(data any) ([]byte, error) {
 	logFuncTag := "InterfaceToBytes"
 	var buf bytes.Buffer
 	enc := gob.NewEncoder(&buf)

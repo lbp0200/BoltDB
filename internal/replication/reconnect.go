@@ -229,10 +229,7 @@ func (sr *SlaveReconnector) reconnectLoop() {
 
 		retries++
 
-		backoff := sr.config.BaseBackoff * time.Duration(math.Pow(2, float64(retries-1)))
-		if backoff > sr.config.MaxBackoff {
-			backoff = sr.config.MaxBackoff
-		}
+		backoff := min(sr.config.BaseBackoff*time.Duration(math.Pow(2, float64(retries-1))), sr.config.MaxBackoff)
 
 		logger.Logger.Warn().
 			Str("master_addr", sr.masterAddr).

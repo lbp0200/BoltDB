@@ -105,10 +105,9 @@ func (h *HyperLogLog) add(data []byte) bool {
 
 	// 计算尾随零的数量 + 1（使用 CPU 指令级 bits.TrailingZeros64）
 	tz := bits.TrailingZeros64(hashVal >> hllRegisterBits)
-	count := tz + 1
-	if count > 63 {
-		count = 63 // 最大值
-	}
+	count := min(tz+1,
+		// 最大值
+		63)
 
 	// 更新寄存器
 	oldCount := decodeRegister(h.registers[registerIdx])
@@ -139,7 +138,7 @@ func (h *HyperLogLog) merge(other *HyperLogLog) bool {
 		h.registers = make([]byte, hllRegisterCount)
 	}
 
-	for i := 0; i < hllRegisterCount; i++ {
+	for i := range hllRegisterCount {
 		otherCount := decodeRegister(other.registers[i])
 		hCount := decodeRegister(h.registers[i])
 		if otherCount > hCount {

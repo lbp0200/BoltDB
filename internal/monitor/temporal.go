@@ -3,6 +3,7 @@ package monitor
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -301,8 +302,8 @@ func computePersistenceStats(snaps []TemporalSnapshot) PersistenceStats {
 	clusterEnd := -1
 	clusterStart := -1
 
-	for i := len(snaps) - 1; i >= 0; i-- {
-		h := snaps[i].Health
+	for i, snap := range slices.Backward(snaps) {
+		h := snap.Health
 		if h.HealthStorage < degradedThreshold {
 			if storageEnd == -1 {
 				storageEnd = i
@@ -313,8 +314,8 @@ func computePersistenceStats(snaps []TemporalSnapshot) PersistenceStats {
 		}
 	}
 
-	for i := len(snaps) - 1; i >= 0; i-- {
-		h := snaps[i].Health
+	for i, snap := range slices.Backward(snaps) {
+		h := snap.Health
 		if h.HealthReplication < degradedThreshold {
 			if replEnd == -1 {
 				replEnd = i
@@ -325,8 +326,8 @@ func computePersistenceStats(snaps []TemporalSnapshot) PersistenceStats {
 		}
 	}
 
-	for i := len(snaps) - 1; i >= 0; i-- {
-		h := snaps[i].Health
+	for i, snap := range slices.Backward(snaps) {
+		h := snap.Health
 		if h.HealthCluster < degradedThreshold {
 			if clusterEnd == -1 {
 				clusterEnd = i

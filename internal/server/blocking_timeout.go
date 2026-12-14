@@ -65,12 +65,10 @@ func parseBlockTimeoutSeconds(arg []byte) (ms int64, errReply proto.RESP, ok boo
 	case f*1000 < 1:
 		return 1, nil, true
 	default:
-		ms := int64(f * 1000)
-		// Saturate below time.Duration's nanosecond overflow (~292y):
-		// redis keeps such timeouts effectively-forever too.
-		if ms > maxTimerMs {
-			ms = maxTimerMs
-		}
+		ms := min(
+			// Saturate below time.Duration's nanosecond overflow (~292y):
+			// redis keeps such timeouts effectively-forever too.
+			int64(f*1000), maxTimerMs)
 		return ms, nil, true
 	}
 }

@@ -261,7 +261,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 				return fmt.Errorf("读取列表长度失败 key=%s: %w", key, err)
 			}
 			values := make([]string, 0, length)
-			for i := uint64(0); i < length; i++ {
+			for range length {
 				val, err := dec.readString()
 				if err != nil {
 					return fmt.Errorf("读取列表元素失败 key=%s: %w", key, err)
@@ -284,7 +284,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 			if err != nil {
 				return fmt.Errorf("读取集合长度失败 key=%s: %w", key, err)
 			}
-			for i := uint64(0); i < length; i++ {
+			for range length {
 				member, err := dec.readString()
 				if err != nil {
 					return fmt.Errorf("读取集合元素失败 key=%s: %w", key, err)
@@ -304,7 +304,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 			if err != nil {
 				return fmt.Errorf("读取哈希长度失败 key=%s: %w", key, err)
 			}
-			for i := uint64(0); i < length; i++ {
+			for range length {
 				field, err := dec.readString()
 				if err != nil {
 					return fmt.Errorf("读取哈希字段失败 key=%s: %w", key, err)
@@ -329,7 +329,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 				return fmt.Errorf("读取有序集合长度失败 key=%s: %w", key, err)
 			}
 			members := make([]store.ZSetMember, 0, length)
-			for i := uint64(0); i < length; i++ {
+			for range length {
 				member, err := dec.readString()
 				if err != nil {
 					return fmt.Errorf("读取有序集合成员失败 key=%s: %w", key, err)
@@ -372,7 +372,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 			if err != nil {
 				return fmt.Errorf("读取stream条目数失败 key=%s: %w", key, err)
 			}
-			for i := uint64(0); i < numEntries; i++ {
+			for range numEntries {
 				entryID, err := dec.readString()
 				if err != nil {
 					return fmt.Errorf("读取stream条目ID失败 key=%s: %w", key, err)
@@ -382,7 +382,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 					return fmt.Errorf("读取stream字段数失败 key=%s: %w", key, err)
 				}
 				fields := make(map[string]string)
-				for j := uint64(0); j < numFields; j++ {
+				for range numFields {
 					fieldName, err := dec.readString()
 					if err != nil {
 						return fmt.Errorf("读取stream字段名失败 key=%s: %w", key, err)
@@ -403,7 +403,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 				if gErr != nil {
 					return fmt.Errorf("读取stream groups数失败 key=%s: %w", key, gErr)
 				}
-				for gi := uint64(0); gi < numGroups; gi++ {
+				for range numGroups {
 					gName, err := dec.readString()
 					if err != nil {
 						return fmt.Errorf("读取stream group name失败 key=%s: %w", key, err)
@@ -422,7 +422,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 					if err != nil {
 						return fmt.Errorf("读取stream group consumers数失败 key=%s: %w", key, err)
 					}
-					for ci := uint64(0); ci < nCons; ci++ {
+					for range nCons {
 						cName, err := dec.readString()
 						if err != nil {
 							return fmt.Errorf("读取stream consumer name失败 key=%s: %w", key, err)
@@ -437,7 +437,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 					if err != nil {
 						return fmt.Errorf("读取stream group pending数失败 key=%s: %w", key, err)
 					}
-					for pi := uint64(0); pi < nPend; pi++ {
+					for range nPend {
 						pID, err := dec.readString()
 						if err != nil {
 							return fmt.Errorf("读取stream pending entry ID失败 key=%s: %w", key, err)
@@ -477,7 +477,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 				return fmt.Errorf("读取geo长度失败 key=%s: %w", key, err)
 			}
 			var geoMembers []store.GeoMember
-			for i := uint64(0); i < length; i++ {
+			for range length {
 				member, err := dec.readString()
 				if err != nil {
 					return fmt.Errorf("读取geo成员失败 key=%s: %w", key, err)
@@ -535,7 +535,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 			if err != nil {
 				return fmt.Errorf("读取time series长度失败 key=%s: %w", key, err)
 			}
-			for i := uint64(0); i < length; i++ {
+			for range length {
 				var timestamp int64
 				var value float64
 				if err := binary.Read(dec.buf, binary.LittleEndian, &timestamp); err != nil {

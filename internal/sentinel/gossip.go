@@ -80,18 +80,14 @@ func (gp *GossipProtocol) Start() error {
 	logger.Logger.Info().Int("port", gp.listener.Addr().(*net.TCPAddr).Port).Msg("Gossip协议监听端口已启动")
 
 	// 启动接受连接协程
-	gp.wg.Add(1)
-	go func() {
-		defer gp.wg.Done()
+	gp.wg.Go(func() {
 		gp.acceptConnections()
-	}()
+	})
 
 	// 启动连接管理协程
-	gp.wg.Add(1)
-	go func() {
-		defer gp.wg.Done()
+	gp.wg.Go(func() {
 		gp.managePeers()
-	}()
+	})
 
 	return nil
 }
@@ -304,16 +300,14 @@ func (gp *GossipProtocol) handleSdown(conn net.Conn, parts []string) {
 			}
 			master.RecordFailover()
 			fm := NewFailoverManager(gp.sentinel)
-			gp.wg.Add(1)
-			go func() {
-				defer gp.wg.Done()
+			gp.wg.Go(func() {
 				if err := fm.AutoFailover(masterName); err != nil {
 					logger.Logger.Error().
 						Str("master_name", masterName).
 						Err(err).
 						Msg("自动故障转移失败")
 				}
-			}()
+			})
 		}
 	}
 }

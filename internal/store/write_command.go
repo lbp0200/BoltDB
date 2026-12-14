@@ -908,7 +908,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			return fmt.Errorf("invalid LMPOP numkeys %q", args[1])
 		}
 		keys := make([]string, numKeys)
-		for i := 0; i < numKeys; i++ {
+		for i := range numKeys {
 			keys[i] = string(args[2+i])
 		}
 		modifier := strings.ToUpper(string(args[2+numKeys]))
@@ -933,7 +933,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			return fmt.Errorf("invalid ZMPOP numkeys %q", args[1])
 		}
 		keys := make([]string, numKeys)
-		for i := 0; i < numKeys; i++ {
+		for i := range numKeys {
 			keys[i] = string(args[2+i])
 		}
 		modifier := strings.ToUpper(string(args[2+numKeys]))
@@ -1176,7 +1176,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				return fmt.Errorf("invalid ZUNIONSTORE numkeys %q: parsed=%d args=%d", args[2], numKeys, len(args))
 			}
 			keys := make([]string, numKeys)
-			for i := 0; i < numKeys; i++ {
+			for i := range numKeys {
 				keys[i] = string(args[3+i])
 			}
 			weights := []float64{}
@@ -1190,7 +1190,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 						return fmt.Errorf("invalid ZUNIONSTORE WEIGHTS: need %d weights, args end at %d", numKeys, len(args))
 					}
 					weights = make([]float64, numKeys)
-					for j := 0; j < numKeys; j++ {
+					for j := range numKeys {
 						w, wErr := strconv.ParseFloat(string(args[idx+1+j]), 64)
 						if wErr != nil {
 							return fmt.Errorf("invalid ZUNIONSTORE weight %q: %w", args[idx+1+j], wErr)
@@ -1220,7 +1220,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				return fmt.Errorf("invalid ZINTERSTORE numkeys %q: parsed=%d args=%d", args[2], numKeys, len(args))
 			}
 			keys := make([]string, numKeys)
-			for i := 0; i < numKeys; i++ {
+			for i := range numKeys {
 				keys[i] = string(args[3+i])
 			}
 			weights := []float64{}
@@ -1234,7 +1234,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 						return fmt.Errorf("invalid ZINTERSTORE WEIGHTS: need %d weights, args end at %d", numKeys, len(args))
 					}
 					weights = make([]float64, numKeys)
-					for j := 0; j < numKeys; j++ {
+					for j := range numKeys {
 						w, wErr := strconv.ParseFloat(string(args[idx+1+j]), 64)
 						if wErr != nil {
 							return fmt.Errorf("invalid ZINTERSTORE weight %q: %w", args[idx+1+j], wErr)
@@ -1264,7 +1264,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				return nil
 			}
 			keys := make([]string, numKeys)
-			for i := 0; i < numKeys; i++ {
+			for i := range numKeys {
 				keys[i] = string(args[3+i])
 			}
 			_, err := s.ZDiffStore(destination, keys)
@@ -1384,7 +1384,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				}
 				numStreams := remaining / 2
 				keys := make([]string, numStreams)
-				for j := 0; j < numStreams; j++ {
+				for j := range numStreams {
 					keys[j] = string(args[i+j])
 				}
 				// IDs (including ">") are ignored for delivery cursor — store uses LastDeliveredID
@@ -1628,7 +1628,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				if _, dErr := s.Del(dstKey); dErr != nil {
 					logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear hash destination before HMSet")
 				}
-				fv := make(map[string]interface{}, len(data))
+				fv := make(map[string]any, len(data))
 				for k, v := range data {
 					fv[k] = string(v)
 				}
@@ -2196,7 +2196,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					args[idsStart+1], numIDs, idsStart, len(args))
 			}
 			ids := make([]string, numIDs)
-			for i := 0; i < numIDs; i++ {
+			for i := range numIDs {
 				ids[i] = string(args[idsStart+2+i])
 			}
 			if _, err := s.XAck(key, group, ids...); err != nil {
@@ -2302,7 +2302,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				return nil
 			}
 			keys := make([]string, numKeys)
-			for i := 0; i < numKeys; i++ {
+			for i := range numKeys {
 				keys[i] = string(args[3+i])
 			}
 			modifier := strings.ToUpper(string(args[3+numKeys]))

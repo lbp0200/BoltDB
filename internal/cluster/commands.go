@@ -23,7 +23,7 @@ func NewClusterCommands(cluster *Cluster) *ClusterCommands {
 }
 
 // HandleCommand 处理CLUSTER命令
-func (cc *ClusterCommands) HandleCommand(args []string) (interface{}, error) {
+func (cc *ClusterCommands) HandleCommand(args []string) (any, error) {
 	if len(args) == 0 {
 		return nil, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER' command")
 	}
@@ -98,7 +98,7 @@ func (cc *ClusterCommands) handleNodes(args []string) (string, error) {
 }
 
 // handleSlots 处理CLUSTER SLOTS命令
-func (cc *ClusterCommands) handleSlots(args []string) (interface{}, error) {
+func (cc *ClusterCommands) handleSlots(args []string) (any, error) {
 	slots := cc.cluster.GetClusterSlots()
 	return slots, nil
 }
@@ -106,19 +106,19 @@ func (cc *ClusterCommands) handleSlots(args []string) (interface{}, error) {
 // handleShards 返回 CLUSTER SHARDS（Redis 7 标准格式，redis-benchmark --cluster 依赖）。
 // 格式：[[ "slots", [start,end,...], "nodes", [ [id,..,port(int),..,role,..,health,..], ... ] ], ...]
 // 当前无副本拓扑，每个 shard 只含 master 节点；node 为 key/value 扁平数组。
-func (cc *ClusterCommands) handleShards(args []string) (interface{}, error) {
+func (cc *ClusterCommands) handleShards(args []string) (any, error) {
 	cc.cluster.mu.RLock()
 	defer cc.cluster.mu.RUnlock()
 
 	// 按节点分组槽位
 	nodeSlots := make(map[string][]uint32)
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if cc.cluster.Slots[i] != nil {
 			nodeSlots[cc.cluster.Slots[i].ID] = append(nodeSlots[cc.cluster.Slots[i].ID], i)
 		}
 	}
 
-	var shards [][]interface{}
+	var shards [][]any
 	for nodeID, slotList := range nodeSlots {
 		node := cc.cluster.Nodes[nodeID]
 		if node == nil {
@@ -135,12 +135,12 @@ func (cc *ClusterCommands) handleShards(args []string) (interface{}, error) {
 
 		// slots: [start, end, start, end, ...]
 		ranges := mergeConsecutiveSlots(slotList)
-		slotsArr := make([]interface{}, 0, len(ranges)*2)
+		slotsArr := make([]any, 0, len(ranges)*2)
 		for _, r := range ranges {
 			slotsArr = append(slotsArr, int64(r.Start), int64(r.End))
 		}
 
-		nodeArr := []interface{}{
+		nodeArr := []any{
 			"id", node.ID,
 			"port", int64(port),
 			"ip", host,
@@ -150,9 +150,9 @@ func (cc *ClusterCommands) handleShards(args []string) (interface{}, error) {
 			"health", "online",
 		}
 
-		shards = append(shards, []interface{}{
+		shards = append(shards, []any{
 			"slots", slotsArr,
-			"nodes", []interface{}{nodeArr},
+			"nodes", []any{nodeArr},
 		})
 	}
 	return shards, nil
@@ -175,7 +175,7 @@ func (cc *ClusterCommands) handleInfo(args []string) (string, error) {
 	}
 	// Redis 语义：slots_assigned/slots_ok 是"全集群"已分配槽数，
 	// 不是本节点拥有的槽数（客户端据此判断集群是否完整）。
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if cc.cluster.Slots[i] != nil {
 			assignedSlots++
 			if !cc.cluster.Slots[i].HasFailFlag() {
@@ -329,7 +329,7 @@ func (cc *ClusterCommands) handleMigrateSlot(args []string) (string, error) {
 // Used for Phase-1 abort cleanup on the IMPORTING target (orphan RESTORE keys).
 // Syntax: CLUSTER DELKEYSINSLOT <slot>
 // Returns the number of keys deleted as a RESP integer (via HandleCommand int path).
-func (cc *ClusterCommands) handleDelKeysInSlot(args []string) (interface{}, error) {
+func (cc *ClusterCommands) handleDelKeysInSlot(args []string) (any, error) {
 	if len(args) < 1 {
 		return nil, fmt.Errorf("ERR wrong number of arguments for 'CLUSTER DELKEYSINSLOT' command")
 	}
@@ -488,7 +488,7 @@ func (cc *ClusterCommands) handleForget(args []string) (string, error) {
 	}
 
 	delete(cc.cluster.Nodes, nodeID)
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if cc.cluster.Slots[i] != nil && cc.cluster.Slots[i].ID == nodeID {
 			cc.cluster.Slots[i] = cc.cluster.Myself
 			cc.cluster.Myself.AddSlotRange(i, i)
@@ -516,7 +516,7 @@ func (cc *ClusterCommands) handleReplicate(args []string) (string, error) {
 
 	cc.cluster.Myself.SetRoleAsSlave(masterID)
 
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if cc.cluster.Slots[i] == cc.cluster.Myself {
 			cc.cluster.Slots[i] = master
 			master.AddSlotRange(i, i)
@@ -620,7 +620,7 @@ func (cc *ClusterCommands) handleFlushSlots(args []string) (string, error) {
 	cc.cluster.mu.Lock()
 	defer cc.cluster.mu.Unlock()
 
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if cc.cluster.Slots[i] == cc.cluster.Myself {
 			cc.cluster.Slots[i] = nil
 		}
@@ -715,20 +715,20 @@ func (cc *ClusterCommands) handleReset(args []string) (string, error) {
 	// 重置槽位分配
 	if hard {
 		// HARD: 清除所有槽位
-		for i := uint32(0); i < SlotCount; i++ {
+		for i := range uint32(SlotCount) {
 			cc.cluster.Slots[i] = nil
 		}
 		cc.cluster.Myself.ClearSlots()
 	} else {
 		// SOFT: 保留当前节点的槽位
-		for i := uint32(0); i < SlotCount; i++ {
+		for i := range uint32(SlotCount) {
 			if cc.cluster.Slots[i] != cc.cluster.Myself {
 				cc.cluster.Slots[i] = nil
 			}
 		}
 		// 重新计算自己的槽位范围
 		var mySlots []uint32
-		for i := uint32(0); i < SlotCount; i++ {
+		for i := range uint32(SlotCount) {
 			if cc.cluster.Slots[i] == cc.cluster.Myself {
 				mySlots = append(mySlots, i)
 			}
@@ -771,7 +771,7 @@ func SetCallsStatsProvider(fn func() (int64, int64, int64)) {
 }
 
 // handleCalls 处理CLUSTER CALLS命令
-func (cc *ClusterCommands) handleCalls(args []string) ([]interface{}, error) {
+func (cc *ClusterCommands) handleCalls(args []string) ([]any, error) {
 	cc.cluster.mu.RLock()
 	defer cc.cluster.mu.RUnlock()
 
@@ -782,7 +782,7 @@ func (cc *ClusterCommands) handleCalls(args []string) ([]interface{}, error) {
 		processed, inputBytes, outputBytes = callsStatsProvider()
 	}
 
-	result := make([]interface{}, 0, 4*len(cc.cluster.Nodes))
+	result := make([]any, 0, 4*len(cc.cluster.Nodes))
 	for _, node := range cc.cluster.Nodes {
 		result = append(result, node.ID)
 		result = append(result, processed)

@@ -190,7 +190,7 @@ func (h *Handler) handleBITFIELD(state *connState, args [][]byte, remoteAddr str
 		switch v := results[0].(type) {
 		case int64:
 			return proto.NewInteger(v)
-		case []interface{}:
+		case []any:
 			// Overflow case
 			return proto.NewError(fmt.Sprintf("ERR overflow: %v", v))
 		}
@@ -201,7 +201,7 @@ func (h *Handler) handleBITFIELD(state *connState, args [][]byte, remoteAddr str
 		switch v := r.(type) {
 		case int64:
 			respArgs[i] = []byte(strconv.FormatInt(v, 10))
-		case []interface{}:
+		case []any:
 			respArgs[i] = []byte(fmt.Sprintf("%v:%v", v[0], v[1]))
 		}
 	}
@@ -263,7 +263,7 @@ func (h *Handler) handleBITFIELD_RO(state *connState, args [][]byte, remoteAddr 
 		switch v := r.(type) {
 		case int64:
 			respArgs[i] = []byte(strconv.FormatInt(v, 10))
-		case []interface{}:
+		case []any:
 			respArgs[i] = []byte(fmt.Sprintf("%v:%v", v[0], v[1]))
 		}
 	}

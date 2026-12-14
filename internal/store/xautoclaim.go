@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"strconv"
 	"time"
 
@@ -63,9 +64,7 @@ func (s *BotreonStore) XAutoClaim(key, group, consumer string, minIdleTime int64
 		// FORCE：收集流中 start 之后的所有条目 ID（即使不在 PEL 也认领），
 		// 与 PEL 中的候选合并；非 FORCE 仅认领 PEL 内的条目。
 		candidates := make(map[string]*StreamPendingEntry)
-		for id, pending := range groupData.Pending {
-			candidates[id] = pending
-		}
+		maps.Copy(candidates, groupData.Pending)
 		if opts.Force {
 			prefix := streamDataPrefix(key)
 			it := txn.NewIterator(badger.DefaultIteratorOptions)

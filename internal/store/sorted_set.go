@@ -265,10 +265,7 @@ func (s *BotreonStore) BZPopMax(ctx context.Context, keys []string, timeout int)
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 		defer cancel()
 	}
-	timeoutMs := int64(timeout)
-	if timeoutMs < 0 {
-		timeoutMs = 0
-	}
+	timeoutMs := max(int64(timeout), 0)
 	return s.BZPopMaxBlocking(ctx, keys, timeoutMs)
 }
 
@@ -282,9 +279,6 @@ func (s *BotreonStore) BZPopMin(ctx context.Context, keys []string, timeout int)
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 		defer cancel()
 	}
-	timeoutMs := int64(timeout)
-	if timeoutMs < 0 {
-		timeoutMs = 0
-	}
+	timeoutMs := max(int64(timeout), 0)
 	return s.BZPopMinBlocking(ctx, keys, timeoutMs)
 }

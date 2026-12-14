@@ -54,7 +54,7 @@ func (s *BotreonStore) retryUpdate(fn func(*badger.Txn) error, maxRetries int, l
 	s.retryMu.Unlock()
 
 	var err error
-	for i := 0; i < maxRetries; i++ {
+	for i := range maxRetries {
 		attemptStart := time.Now()
 		err = s.commitTS(fn, logValue...)
 		s.recordUpdateLatency(time.Since(attemptStart))
@@ -68,10 +68,7 @@ func (s *BotreonStore) retryUpdate(fn func(*badger.Txn) error, maxRetries int, l
 			s.retryMu.Lock()
 			s.retryMetrics.conflicts++
 			s.retryMu.Unlock()
-			baseBackoff := time.Duration(1<<uint(i)) * time.Millisecond
-			if baseBackoff > 50*time.Millisecond {
-				baseBackoff = 50 * time.Millisecond
-			}
+			baseBackoff := min(time.Duration(1<<uint(i))*time.Millisecond, 50*time.Millisecond)
 			jitter := time.Duration(randomFloat64() * float64(baseBackoff) * 0.5)
 			backoff := baseBackoff + jitter
 			time.Sleep(backoff)
@@ -81,10 +78,7 @@ func (s *BotreonStore) retryUpdate(fn func(*badger.Txn) error, maxRetries int, l
 			s.retryMu.Lock()
 			s.retryMetrics.writesBlocked++
 			s.retryMu.Unlock()
-			baseBackoff := time.Duration(1<<uint(i)) * time.Millisecond
-			if baseBackoff > 2*time.Second {
-				baseBackoff = 2 * time.Second
-			}
+			baseBackoff := min(time.Duration(1<<uint(i))*time.Millisecond, 2*time.Second)
 			jitter := time.Duration(randomFloat64() * float64(baseBackoff) * 0.2)
 			backoff := baseBackoff + jitter
 			time.Sleep(backoff)
@@ -128,7 +122,7 @@ func (s *BotreonStore) retryUpdateLazy(fn func(*badger.Txn) error, maxRetries in
 	s.retryMetrics.activeRetries++
 	s.retryMu.Unlock()
 	var err error
-	for i := 0; i < maxRetries; i++ {
+	for i := range maxRetries {
 		attemptStart := time.Now()
 		err = s.commitTSLazy(fn, logValue)
 		s.recordUpdateLatency(time.Since(attemptStart))
@@ -142,10 +136,7 @@ func (s *BotreonStore) retryUpdateLazy(fn func(*badger.Txn) error, maxRetries in
 			s.retryMu.Lock()
 			s.retryMetrics.conflicts++
 			s.retryMu.Unlock()
-			baseBackoff := time.Duration(1<<uint(i)) * time.Millisecond
-			if baseBackoff > 50*time.Millisecond {
-				baseBackoff = 50 * time.Millisecond
-			}
+			baseBackoff := min(time.Duration(1<<uint(i))*time.Millisecond, 50*time.Millisecond)
 			jitter := time.Duration(randomFloat64() * float64(baseBackoff) * 0.5)
 			backoff := baseBackoff + jitter
 			time.Sleep(backoff)
@@ -155,10 +146,7 @@ func (s *BotreonStore) retryUpdateLazy(fn func(*badger.Txn) error, maxRetries in
 			s.retryMu.Lock()
 			s.retryMetrics.writesBlocked++
 			s.retryMu.Unlock()
-			baseBackoff := time.Duration(1<<uint(i)) * time.Millisecond
-			if baseBackoff > 2*time.Second {
-				baseBackoff = 2 * time.Second
-			}
+			baseBackoff := min(time.Duration(1<<uint(i))*time.Millisecond, 2*time.Second)
 			jitter := time.Duration(randomFloat64() * float64(baseBackoff) * 0.2)
 			backoff := baseBackoff + jitter
 			time.Sleep(backoff)
@@ -567,10 +555,7 @@ func (s *BotreonStore) SPopN(key string, count int) ([]string, error) {
 			return nil
 		}
 
-		popCount := count
-		if popCount > len(allMembers) {
-			popCount = len(allMembers)
-		}
+		popCount := min(count, len(allMembers))
 		if popCount < 0 {
 			popCount = 0
 		}

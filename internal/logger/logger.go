@@ -101,41 +101,41 @@ func GetLevelString() string {
 }
 
 // Debug 记录 DEBUG 级别日志
-func Debug(format string, args ...interface{}) {
+func Debug(format string, args ...any) {
 	Logger.Debug().Msgf(format, args...)
 }
 
 // Info 记录 INFO 级别日志
-func Info(format string, args ...interface{}) {
+func Info(format string, args ...any) {
 	Logger.Info().Msgf(format, args...)
 }
 
 // Warning 记录 WARNING 级别日志
-func Warning(format string, args ...interface{}) {
+func Warning(format string, args ...any) {
 	Logger.Warn().Msgf(format, args...)
 }
 
 // Error 记录 ERROR 级别日志
-func Error(format string, args ...interface{}) {
+func Error(format string, args ...any) {
 	Logger.Error().Msgf(format, args...)
 }
 
 // DebugWith 记录带字段的 DEBUG 级别日志
-func DebugWith(key string, value interface{}) *zerolog.Event {
+func DebugWith(key string, value any) *zerolog.Event {
 	return Logger.Debug().Interface(key, value)
 }
 
 // InfoWith 记录带字段的 INFO 级别日志
-func InfoWith(key string, value interface{}) *zerolog.Event {
+func InfoWith(key string, value any) *zerolog.Event {
 	return Logger.Info().Interface(key, value)
 }
 
 // WarningWith 记录带字段的 WARNING 级别日志
-func WarningWith(key string, value interface{}) *zerolog.Event {
+func WarningWith(key string, value any) *zerolog.Event {
 	return Logger.Warn().Interface(key, value)
 }
 
 // ErrorWith 记录带字段的 ERROR 级别日志
-func ErrorWith(key string, value interface{}) *zerolog.Event {
+func ErrorWith(key string, value any) *zerolog.Event {
 	return Logger.Error().Interface(key, value)
 }

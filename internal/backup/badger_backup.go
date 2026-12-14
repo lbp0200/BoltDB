@@ -265,7 +265,7 @@ func RestoreTo(backupFile, dbPath string) error {
 }
 
 // GetBackupInfo 获取备份信息
-func GetBackupInfo(backupFile string) (map[string]interface{}, error) {
+func GetBackupInfo(backupFile string) (map[string]any, error) {
 	backupFile = filepath.Clean(backupFile)
 	file, err := os.Open(backupFile)
 	if err != nil {
@@ -277,7 +277,7 @@ func GetBackupInfo(backupFile string) (map[string]interface{}, error) {
 		}
 	}()
 
-	info := make(map[string]interface{})
+	info := make(map[string]any)
 
 	// 获取文件信息
 	fileInfo, err := file.Stat()

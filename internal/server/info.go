@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"github.com/lbp0200/BoltDB/internal/replication"
 )
@@ -136,10 +135,10 @@ func (h *Handler) buildInfoResponse(section string) string {
 		builder.WriteString("instantaneous_ops_per_sec:" + strconv.FormatInt(h.instantaneousOps(), 10) + "\n")
 		builder.WriteString("total_net_input_bytes:" + strconv.FormatInt(h.TotalInputBytes(), 10) + "\n")
 		builder.WriteString("total_net_output_bytes:" + strconv.FormatInt(h.TotalOutputBytes(), 10) + "\n")
-		builder.WriteString("keyspace_hits:" + strconv.FormatInt(atomic.LoadInt64(&h.keyspaceHits), 10) + "\n")
-		builder.WriteString("keyspace_misses:" + strconv.FormatInt(atomic.LoadInt64(&h.keyspaceMisses), 10) + "\n")
-		builder.WriteString("expired_keys:" + strconv.FormatInt(atomic.LoadInt64(&h.expiredKeys), 10) + "\n")
-		builder.WriteString("evicted_keys:" + strconv.FormatInt(atomic.LoadInt64(&h.evictedKeys), 10) + "\n")
+		builder.WriteString("keyspace_hits:" + strconv.FormatInt(h.keyspaceHits.Load(), 10) + "\n")
+		builder.WriteString("keyspace_misses:" + strconv.FormatInt(h.keyspaceMisses.Load(), 10) + "\n")
+		builder.WriteString("expired_keys:" + strconv.FormatInt(h.expiredKeys.Load(), 10) + "\n")
+		builder.WriteString("evicted_keys:" + strconv.FormatInt(h.evictedKeys.Load(), 10) + "\n")
 		if h.Db != nil {
 			// 写路径健康（阶段 0 观测——1c-complete-fix-design.md §6）：store
 			// 写路径的冲突/背压/慢写计数（GetRetryMetrics——零开销计数器）。

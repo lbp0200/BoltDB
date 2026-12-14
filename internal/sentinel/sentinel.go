@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -138,9 +140,7 @@ func (s *Sentinel) GetAllMasters() map[string]*MasterInstance {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	result := make(map[string]*MasterInstance)
-	for k, v := range s.masters {
-		result[k] = v
-	}
+	maps.Copy(result, s.masters)
 	return result
 }
 
@@ -149,10 +149,8 @@ func (s *Sentinel) AddSentinel(addr string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, existing := range s.otherSentinels {
-		if existing == addr {
-			return
-		}
+	if slices.Contains(s.otherSentinels, addr) {
+		return
 	}
 
 	s.otherSentinels = append(s.otherSentinels, addr)
@@ -190,11 +188,9 @@ func (s *Sentinel) Start() {
 	}
 
 	// 启动gossip协程
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 		s.startGossipProcessor()
-	}()
+	})
 }
 
 // Stop 停止哨兵
@@ -338,9 +334,7 @@ func (s *Sentinel) handleSdownMessage(msg *GossipMessage) {
 
 		// 触发故障转移
 		fm := NewFailoverManager(s)
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
+		s.wg.Go(func() {
 			if err := fm.AutoFailover(msg.MasterName); err != nil {
 				s.Metrics.RecordFailoverFailed(msg.MasterName)
 				logger.Logger.Error().
@@ -348,7 +342,7 @@ func (s *Sentinel) handleSdownMessage(msg *GossipMessage) {
 					Err(err).
 					Msg("自动故障转移失败")
 			}
-		}()
+		})
 	}
 }
 
@@ -384,9 +378,7 @@ func (s *Sentinel) StartGossip(sentinelAddr string) {
 	s.AddSentinel(sentinelAddr)
 
 	// 定期发送hello消息
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
+	s.wg.Go(func() {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 
@@ -403,5 +395,5 @@ func (s *Sentinel) StartGossip(sentinelAddr string) {
 				}
 			}
 		}
-	}()
+	})
 }

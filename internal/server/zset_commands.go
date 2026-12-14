@@ -21,7 +21,7 @@ func (h *Handler) handleZINTER(state *connState, args [][]byte, remoteAddr strin
 		return numResp
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[1+i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
@@ -38,7 +38,7 @@ func (h *Handler) handleZINTER(state *connState, args [][]byte, remoteAddr strin
 				return proto.NewError("ERR syntax error")
 			}
 			weights = make([]float64, numKeys)
-			for w := 0; w < numKeys; w++ {
+			for w := range numKeys {
 				f, err := strconv.ParseFloat(string(args[i+1+w]), 64)
 				if err != nil {
 					return proto.NewError("ERR value is not a float")
@@ -135,7 +135,7 @@ func (h *Handler) handleZINTERCARD(state *connState, args [][]byte, remoteAddr s
 		return proto.NewError("ERR wrong number of arguments for 'ZINTERCARD' command")
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[1+i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
@@ -178,7 +178,7 @@ func (h *Handler) handleZUNION(state *connState, args [][]byte, remoteAddr strin
 		return numResp
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[1+i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
@@ -195,7 +195,7 @@ func (h *Handler) handleZUNION(state *connState, args [][]byte, remoteAddr strin
 				return proto.NewError("ERR syntax error")
 			}
 			weights = make([]float64, numKeys)
-			for w := 0; w < numKeys; w++ {
+			for w := range numKeys {
 				f, err := strconv.ParseFloat(string(args[i+1+w]), 64)
 				if err != nil {
 					return proto.NewError("ERR value is not a float")
@@ -1225,7 +1225,7 @@ func (h *Handler) handleZMPOP(state *connState, args [][]byte, remoteAddr string
 		return proto.NewError("ERR syntax error")
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[1+i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
@@ -1289,7 +1289,7 @@ func (h *Handler) handleBZMPOP(state *connState, args [][]byte, remoteAddr strin
 		return proto.NewError("ERR syntax error")
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[2+i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
@@ -1346,7 +1346,7 @@ func (h *Handler) handleZUNIONSTORE(state *connState, args [][]byte, remoteAddr 
 		return numResp
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[2+i])
 	}
 	allKeys := append([]string{destination}, keys...)
@@ -1365,7 +1365,7 @@ func (h *Handler) handleZUNIONSTORE(state *connState, args [][]byte, remoteAddr 
 				return proto.NewError("ERR syntax error")
 			}
 			weights = make([]float64, numKeys)
-			for j := 0; j < numKeys; j++ {
+			for j := range numKeys {
 				w, err := strconv.ParseFloat(string(args[i+1+j]), 64)
 				if err != nil {
 					return proto.NewError("ERR weight is not a float")
@@ -1406,7 +1406,7 @@ func (h *Handler) handleZINTERSTORE(state *connState, args [][]byte, remoteAddr 
 		return numResp
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[2+i])
 	}
 	allKeys := append([]string{destination}, keys...)
@@ -1425,7 +1425,7 @@ func (h *Handler) handleZINTERSTORE(state *connState, args [][]byte, remoteAddr 
 				return proto.NewError("ERR syntax error")
 			}
 			weights = make([]float64, numKeys)
-			for j := 0; j < numKeys; j++ {
+			for j := range numKeys {
 				w, err := strconv.ParseFloat(string(args[i+1+j]), 64)
 				if err != nil {
 					return proto.NewError("ERR weight is not a float")
@@ -1465,7 +1465,7 @@ func (h *Handler) handleZDIFFSTORE(state *connState, args [][]byte, remoteAddr s
 		return numResp
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[2+i])
 	}
 	if len(args) != 2+numKeys {
@@ -1493,7 +1493,7 @@ func (h *Handler) handleZDIFF(state *connState, args [][]byte, remoteAddr string
 		return numResp
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[1+i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {

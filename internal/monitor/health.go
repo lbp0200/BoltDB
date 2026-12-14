@@ -193,10 +193,7 @@ func computeReplicationHealth(latest PressureSample) float64 {
 	}
 
 	// This server is a slave: check replication lag against its master.
-	lag := latest.MasterOffset - latest.SlaveOffset
-	if lag < 0 {
-		lag = 0
-	}
+	lag := max(latest.MasterOffset-latest.SlaveOffset, 0)
 	var replScore float64
 	if lag <= lagHealthy {
 		replScore = 1.0

@@ -148,9 +148,7 @@ func (mi *MasterInstance) checkMaster(sentinel *Sentinel) {
 		mi.mu.Unlock()
 		sentinel.Metrics.RecordFailoverStart(mi.name)
 		fm := NewFailoverManager(sentinel)
-		sentinel.wg.Add(1)
-		go func() {
-			defer sentinel.wg.Done()
+		sentinel.wg.Go(func() {
 			defer func() {
 				if r := recover(); r != nil {
 					logger.Logger.Error().
@@ -167,7 +165,7 @@ func (mi *MasterInstance) checkMaster(sentinel *Sentinel) {
 					Err(err).
 					Msg("自动故障转移失败")
 			}
-		}()
+		})
 	}
 }
 

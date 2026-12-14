@@ -114,7 +114,7 @@ func main() {
 		totalTime += cmdTime
 
 		output := benchStdout.String()
-		for _, line := range strings.Split(output, "\n") {
+		for line := range strings.SplitSeq(output, "\n") {
 			if strings.Contains(line, "requests per second") {
 				parts := strings.Fields(line)
 				for i, part := range parts {
@@ -127,8 +127,8 @@ func main() {
 				}
 			}
 			if strings.Contains(line, "completed") {
-				parts := strings.Fields(line)
-				for _, part := range parts {
+				parts := strings.FieldsSeq(line)
+				for part := range parts {
 					if n, err := strconv.ParseInt(part, 10, 64); err == nil {
 						totalRequests += n
 					}

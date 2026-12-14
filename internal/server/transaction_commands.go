@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -31,10 +32,7 @@ func queuedCommandKeys(cmd string, args [][]byte) []string {
 	if n == 0 {
 		return nil
 	}
-	first := info.firstKey - 1
-	if first < 0 {
-		first = 0
-	}
+	first := max(info.firstKey-1, 0)
 	if first >= n {
 		return nil
 	}
@@ -67,29 +65,17 @@ func queuedCommandKeys(cmd string, args [][]byte) []string {
 	case "COPY", "RENAME", "RENAMENX":
 		if len(args) >= 2 {
 			dst := string(args[1])
-			found := false
-			for _, k := range out {
-				if k == dst {
-					found = true
-					break
-				}
-			}
+			found := slices.Contains(out, dst)
 			if !found {
 				out = append(out, dst)
 			}
 		}
 	case "SORT":
 		// SORT src [BY ...] [GET ...]* [LIMIT ...] STORE dst
-		for i := 0; i < len(args); i++ {
+		for i := range args {
 			if strings.EqualFold(string(args[i]), "STORE") && i+1 < len(args) {
 				dst := string(args[i+1])
-				found := false
-				for _, k := range out {
-					if k == dst {
-						found = true
-						break
-					}
-				}
+				found := slices.Contains(out, dst)
 				if !found {
 					out = append(out, dst)
 				}

@@ -542,10 +542,7 @@ func (s *BotreonStore) GetRange(key string, start, end int) (string, error) {
 		strLen := len(str)
 		// 处理负数索引
 		if start < 0 {
-			start = strLen + start
-			if start < 0 {
-				start = 0
-			}
+			start = max(strLen+start, 0)
 		}
 		if end < 0 {
 			end = strLen + end
@@ -737,10 +734,7 @@ func (s *BotreonStore) BitCountWithUnit(key string, start, end int, unit string)
 		}
 		// BYTE 单位（默认）：处理负数索引
 		if start < 0 {
-			start = len(data) + start
-			if start < 0 {
-				start = 0
-			}
+			start = max(len(data)+start, 0)
 		}
 		if end < 0 {
 			end = len(data) + end
@@ -759,7 +753,7 @@ func (s *BotreonStore) BitCountWithUnit(key string, start, end int, unit string)
 		}
 		// 计算指定范围内的1的位数
 		for i := start; i <= end; i++ {
-			for j := 0; j < 8; j++ {
+			for j := range 8 {
 				if (data[i] & (1 << (7 - j))) != 0 {
 					count++
 				}
@@ -880,10 +874,7 @@ func (s *BotreonStore) BitPosWithUnit(key string, bit int, start, end int, unit 
 		// BIT 单位：start/end 是位索引，负数按位长度换算
 		if strings.ToUpper(unit) == "BIT" {
 			if start < 0 {
-				start = len(data)*8 + start
-				if start < 0 {
-					start = 0
-				}
+				start = max(len(data)*8+start, 0)
 			}
 			if end < 0 {
 				end = len(data)*8 + end
@@ -918,10 +909,7 @@ func (s *BotreonStore) BitPosWithUnit(key string, bit int, start, end int, unit 
 		}
 		// BYTE 单位（默认）：处理负数索引
 		if start < 0 {
-			start = len(data) + start
-			if start < 0 {
-				start = 0
-			}
+			start = max(len(data)+start, 0)
 		}
 		if end < 0 {
 			end = len(data) + end
@@ -942,7 +930,7 @@ func (s *BotreonStore) BitPosWithUnit(key string, bit int, start, end int, unit 
 		}
 		// 查找指定位
 		for i := start; i <= end; i++ {
-			for j := 0; j < 8; j++ {
+			for j := range 8 {
 				bitOffset := i*8 + j
 				currentBit := 0
 				if (data[i] & (1 << (7 - j))) != 0 {
@@ -1012,7 +1000,7 @@ func parseBitFieldType(typeStr string) (isSigned bool, bits int, err error) {
 
 // BitField implements the BITFIELD command
 // BITFIELD key [GET type offset | SET type offset value | INCRBY type offset increment] ...
-func (s *BotreonStore) BitField(key string, operations []string) ([]interface{}, error) {
+func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	// Parse operations
@@ -1096,7 +1084,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]interface{},
 	}
 
 	// Execute operations in a transaction
-	results := make([]interface{}, 0, len(ops))
+	results := make([]any, 0, len(ops))
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		// First, get the current value

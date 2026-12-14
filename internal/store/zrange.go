@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/dgraph-io/badger/v4"
 	"github.com/lbp0200/BoltDB/internal/logger"
@@ -239,8 +240,8 @@ func (s *BotreonStore) ZRevRangeByScore(zSetName string, maxScore, minScore floa
 		if err != nil {
 			return err
 		}
-		for i := len(members) - 1; i >= 0; i-- {
-			results = append(results, members[i])
+		for _, member := range slices.Backward(members) {
+			results = append(results, member)
 		}
 		results = applyZSetScoreOffsetCount(results, offset, count)
 		return nil

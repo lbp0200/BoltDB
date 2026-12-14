@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/dgraph-io/badger/v4"
@@ -161,7 +162,7 @@ func (s *BotreonStore) lRangeReverse(txn *badger.Txn, key string, start, stop in
 	currentNodeID := endID
 	stepsFromEnd := int64(length-1) - stop
 	visitedStart := make(map[string]bool)
-	for i := int64(0); i < stepsFromEnd; i++ {
+	for range stepsFromEnd {
 		if visitedStart[currentNodeID] {
 			return nil, nil
 		}
@@ -180,7 +181,7 @@ func (s *BotreonStore) lRangeReverse(txn *badger.Txn, key string, start, stop in
 
 	tmp := make([]string, 0, count)
 	visited := make(map[string]bool)
-	for i := int64(0); i < count; i++ {
+	for i := range count {
 		if visited[currentNodeID] {
 			break
 		}
@@ -212,8 +213,8 @@ func (s *BotreonStore) lRangeReverse(txn *badger.Txn, key string, start, stop in
 	}
 
 	result := make([]string, len(tmp))
-	for i := len(tmp) - 1; i >= 0; i-- {
-		result[len(tmp)-1-i] = tmp[i]
+	for i, t := range slices.Backward(tmp) {
+		result[len(tmp)-1-i] = t
 	}
 	return result, nil
 }
@@ -321,10 +322,7 @@ func (s *BotreonStore) LPos(key string, element string, rank, count, maxlen int6
 
 		startIdx := int64(0)
 		if rank < 0 {
-			startIdx = int64(length) + rank
-			if startIdx < 0 {
-				startIdx = 0
-			}
+			startIdx = max(int64(length)+rank, 0)
 		}
 
 		currentNodeID := startID

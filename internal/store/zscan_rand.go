@@ -134,7 +134,7 @@ func (s *BotreonStore) ZRandMember(zSetName string, count int) ([]ZSetMember, er
 			}
 			if len(allMembers) > 0 {
 				n := -count
-				for i := 0; i < n; i++ {
+				for range n {
 					idx := randomIntn(len(allMembers))
 					members = append(members, allMembers[idx])
 				}

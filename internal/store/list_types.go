@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -167,8 +168,8 @@ func (s *BotreonStore) lockListKeysOrdered(keys ...string) func() {
 		s.keyLockMgr.Lock(key)
 	}
 	return func() {
-		for i := len(unique) - 1; i >= 0; i-- {
-			s.keyLockMgr.Unlock(unique[i])
+		for _, u := range slices.Backward(unique) {
+			s.keyLockMgr.Unlock(u)
 		}
 	}
 }

@@ -12,13 +12,13 @@ import (
 
 // JSONValue represents a JSON value stored in the database
 type JSONValue struct {
-	Data interface{}
+	Data any
 }
 
 // JSONPathResult represents the result of a JSONPath query
 type JSONPathResult struct {
 	Path  string
-	Value interface{}
+	Value any
 }
 
 // jsonKey generates the key for storing JSON data
@@ -66,7 +66,7 @@ func (s *BotreonStore) JSONSet(key, path, value string, nx, xx bool) (string, bo
 	}
 
 	// Validate JSON first
-	var newValue interface{}
+	var newValue any
 	if err := json.Unmarshal([]byte(value), &newValue); err != nil {
 		return "", false, errors.New("ERR invalid JSON")
 	}
@@ -168,7 +168,7 @@ func (s *BotreonStore) JSONGet(key string, paths ...string) ([]string, error) {
 	}
 
 	// Parse JSON
-	var root interface{}
+	var root any
 	if err := json.Unmarshal(jsonData, &root); err != nil {
 		return nil, errors.New("ERR invalid JSON data")
 	}
@@ -275,7 +275,7 @@ func (s *BotreonStore) JSONType(key string, path string) (string, error) {
 	}
 
 	// Parse JSON
-	var root interface{}
+	var root any
 	if err := json.Unmarshal(jsonData, &root); err != nil {
 		return "", errors.New("ERR invalid JSON data")
 	}
@@ -329,7 +329,7 @@ func (s *BotreonStore) JSONArrAppend(key, path string, values ...string) (int64,
 			return err
 		}
 
-		var rootPtr *interface{}
+		var rootPtr *any
 		if err := json.Unmarshal(jsonData, &rootPtr); err != nil {
 			return errors.New("ERR invalid JSON data")
 		}
@@ -338,13 +338,13 @@ func (s *BotreonStore) JSONArrAppend(key, path string, values ...string) (int64,
 		}
 
 		root := *rootPtr
-		arr, ok := root.([]interface{})
+		arr, ok := root.([]any)
 		if !ok {
 			return errors.New("ERR path does not resolve to an array")
 		}
 
 		for _, valStr := range values {
-			var val interface{}
+			var val any
 			if err := json.Unmarshal([]byte(valStr), &val); err != nil {
 				val = valStr
 			}
@@ -404,7 +404,7 @@ func (s *BotreonStore) JSONArrLen(key, path string) (int64, error) {
 	}
 
 	// Parse JSON
-	var root interface{}
+	var root any
 	if err := json.Unmarshal(jsonData, &root); err != nil {
 		return 0, errors.New("ERR invalid JSON data")
 	}
@@ -415,7 +415,7 @@ func (s *BotreonStore) JSONArrLen(key, path string) (int64, error) {
 		return 0, nil
 	}
 
-	arr, ok := value.([]interface{})
+	arr, ok := value.([]any)
 	if !ok {
 		return 0, errors.New("ERR path does not resolve to an array")
 	}
@@ -459,7 +459,7 @@ func (s *BotreonStore) JSONObjKeys(key, path string) ([]string, error) {
 	}
 
 	// Parse JSON
-	var root interface{}
+	var root any
 	if err := json.Unmarshal(jsonData, &root); err != nil {
 		return nil, errors.New("ERR invalid JSON data")
 	}
@@ -470,7 +470,7 @@ func (s *BotreonStore) JSONObjKeys(key, path string) ([]string, error) {
 		return nil, nil
 	}
 
-	obj, ok := value.(map[string]interface{})
+	obj, ok := value.(map[string]any)
 	if !ok {
 		return nil, errors.New("ERR path does not resolve to an object")
 	}
@@ -499,7 +499,7 @@ func (s *BotreonStore) JSONNumIncrBy(key, path string, increment float64) (float
 			return err
 		}
 
-		var rootPtr *interface{}
+		var rootPtr *any
 		if err := json.Unmarshal(jsonData, &rootPtr); err != nil {
 			return errors.New("ERR invalid JSON data")
 		}
@@ -525,10 +525,10 @@ func (s *BotreonStore) JSONNumIncrBy(key, path string, increment float64) (float
 		}
 
 		num += increment
-		if m, ok := root.(map[string]interface{}); ok {
+		if m, ok := root.(map[string]any); ok {
 			m[""] = num
 			*rootPtr = root
-		} else if arr, ok := root.([]interface{}); ok {
+		} else if arr, ok := root.([]any); ok {
 			if len(arr) > 0 {
 				arr[0] = num
 			}
@@ -570,7 +570,7 @@ func (s *BotreonStore) JSONNumMultBy(key, path string, multiplier float64) (floa
 			return err
 		}
 
-		var rootPtr *interface{}
+		var rootPtr *any
 		if err := json.Unmarshal(jsonData, &rootPtr); err != nil {
 			return errors.New("ERR invalid JSON data")
 		}
@@ -596,10 +596,10 @@ func (s *BotreonStore) JSONNumMultBy(key, path string, multiplier float64) (floa
 		}
 
 		num *= multiplier
-		if m, ok := root.(map[string]interface{}); ok {
+		if m, ok := root.(map[string]any); ok {
 			m[""] = num
 			*rootPtr = root
-		} else if arr, ok := root.([]interface{}); ok {
+		} else if arr, ok := root.([]any); ok {
 			if len(arr) > 0 {
 				arr[0] = num
 			}
@@ -655,7 +655,7 @@ func (s *BotreonStore) JSONClear(key, path string) (int64, error) {
 		if err != nil {
 			return err
 		}
-		var root interface{}
+		var root any
 		if err := json.Unmarshal(jsonData, &root); err != nil {
 			return errors.New("ERR invalid JSON data")
 		}
@@ -711,7 +711,7 @@ func (s *BotreonStore) JSONDebugMemory(key, path string) (int64, error) {
 	}
 
 	// Parse JSON and extract value at path
-	var root interface{}
+	var root any
 	if err := json.Unmarshal(jsonData, &root); err != nil {
 		return 0, fmt.Errorf("failed to parse JSON: %w", err)
 	}
@@ -733,7 +733,7 @@ func (s *BotreonStore) JSONDebugMemory(key, path string) (int64, error) {
 // getValueByPath gets a value from JSON by path.
 // 支持 RedisJSON 路径子集：字段访问（$.a.b）与数组下标（$[0]、$.arr[1]、
 // $.arr[-1] 负索引），不支持通配符与过滤表达式。
-func getValueByPath(root interface{}, path string) (interface{}, error) {
+func getValueByPath(root any, path string) (any, error) {
 	// Normalize path: 去掉 $ 前缀，得到 token 流（字段名或 [index]）
 	path = strings.TrimPrefix(path, "$")
 	current := root
@@ -751,7 +751,7 @@ func getValueByPath(root interface{}, path string) (interface{}, error) {
 			if field == "" {
 				continue
 			}
-			m, ok := current.(map[string]interface{})
+			m, ok := current.(map[string]any)
 			if !ok {
 				return nil, fmt.Errorf("path not traversable: %s", field)
 			}
@@ -770,7 +770,7 @@ func getValueByPath(root interface{}, path string) (interface{}, error) {
 			if err != nil {
 				return nil, fmt.Errorf("invalid array index: %s", idxStr)
 			}
-			arr, ok := current.([]interface{})
+			arr, ok := current.([]any)
 			if !ok {
 				return nil, fmt.Errorf("path not traversable: [%s]", idxStr)
 			}
@@ -789,7 +789,7 @@ func getValueByPath(root interface{}, path string) (interface{}, error) {
 				i++
 			}
 			field := path[start:i]
-			m, ok := current.(map[string]interface{})
+			m, ok := current.(map[string]any)
 			if !ok {
 				return nil, fmt.Errorf("path not traversable: %s", field)
 			}
@@ -805,7 +805,7 @@ func getValueByPath(root interface{}, path string) (interface{}, error) {
 }
 
 // getJSONType returns the type of a JSON value
-func getJSONType(value interface{}) string {
+func getJSONType(value any) string {
 	switch value.(type) {
 	case nil:
 		return "null"
@@ -815,9 +815,9 @@ func getJSONType(value interface{}) string {
 		return "string"
 	case float64:
 		return "number"
-	case []interface{}:
+	case []any:
 		return "array"
-	case map[string]interface{}:
+	case map[string]any:
 		return "object"
 	default:
 		return "unknown"

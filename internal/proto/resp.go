@@ -231,7 +231,7 @@ func ReadRESP(r *bufio.Reader) (*Array, error) {
 			return nil, fmt.Errorf("array length too large: %d", n)
 		}
 		args := make([][]byte, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			line, err := readLine(r)
 			if err != nil {
 				return nil, err

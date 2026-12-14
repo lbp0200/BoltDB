@@ -112,7 +112,7 @@ func (c *Cluster) SaveConfig() error {
 
 func mergeSlotOwners(slots [SlotCount]*Node, state *persistedClusterState) {
 	ownerMap := make(map[string][]uint32)
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if slots[i] != nil {
 			ownerMap[slots[i].ID] = append(ownerMap[slots[i].ID], i)
 		}

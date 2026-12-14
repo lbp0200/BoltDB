@@ -20,7 +20,7 @@ var ErrMemberNotFound = errors.New("member not found")
 // 修改 HSet 维护计数器
 // encodeHashValue 将 Hash 字段值编码为存储字节（与 HSet/HSetNX/HMSet 的既有 switch
 // 同逻辑——D4 全重放日志值构造的共享编码——HMSET 扁平 pairs 站点的值编码）。
-func encodeHashValue(value interface{}) ([]byte, error) {
+func encodeHashValue(value any) ([]byte, error) {
 	var bValue []byte
 	switch v := value.(type) {
 	case string:
@@ -45,7 +45,7 @@ func encodeHashValue(value interface{}) ([]byte, error) {
 	return bValue, nil
 }
 
-func (s *BotreonStore) HSet(key, field string, value interface{}) error {
+func (s *BotreonStore) HSet(key, field string, value any) error {
 	if err := s.checkErrorInjector("HSet"); err != nil {
 		return err
 	}
@@ -410,7 +410,7 @@ func (s *BotreonStore) HVals(key string) ([][]byte, error) {
 }
 
 // HMSet 实现 Redis HMSET 命令，批量设置多个字段
-func (s *BotreonStore) HMSet(key string, fieldValues map[string]interface{}) error {
+func (s *BotreonStore) HMSet(key string, fieldValues map[string]any) error {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	typeKey := TypeOfKeyGet(key)
@@ -526,7 +526,7 @@ func (s *BotreonStore) HMGet(key string, fields ...string) ([][]byte, error) {
 }
 
 // HSetNX 实现 Redis HSETNX 命令，仅当字段不存在时设置
-func (s *BotreonStore) HSetNX(key, field string, value interface{}) (bool, error) {
+func (s *BotreonStore) HSetNX(key, field string, value any) (bool, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	success := false
@@ -820,7 +820,7 @@ func (s *BotreonStore) HRandField(key string, count int, withValues bool) ([]str
 			if len(allFields) == 0 {
 				return nil
 			}
-			for i := 0; i < realCount; i++ {
+			for range realCount {
 				idx := int(randomFloat64() * float64(len(allFields)))
 				fields = append(fields, allFields[idx].Field)
 				if withValues {
@@ -1217,7 +1217,7 @@ func (s *BotreonStore) HRandMember(key string, count int) ([]HRandMemberResult, 
 
 		n := -count
 		result = make([]HRandMemberResult, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			idx := randomIntn(len(allFields))
 			result[i] = HRandMemberResult{Field: allFields[idx], Value: allValues[idx]}
 		}

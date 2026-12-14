@@ -264,10 +264,7 @@ func computeRecentSlope(runs []EvolutionRun, fn func(EvolutionRun) float64) floa
 	if n < 2 {
 		return 0
 	}
-	k := 3
-	if n < k {
-		k = n
-	}
+	k := min(n, 3)
 	recent := runs[n-k:]
 	vals := make([]float64, k)
 	for i, r := range recent {
@@ -534,10 +531,7 @@ func applyConvergenceSuppression(r EvolutionReport) EvolutionReport {
 	}
 
 	n := len(r.Runs)
-	k := 3
-	if n < k {
-		k = n
-	}
+	k := min(n, 3)
 
 	var sumProb float64
 	convergingCount := 0

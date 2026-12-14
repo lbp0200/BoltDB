@@ -2,7 +2,9 @@ package cluster
 
 import (
 	"fmt"
+	"maps"
 	"net"
+	"slices"
 	"sync"
 	"time"
 )
@@ -100,36 +102,21 @@ func (n *Node) GetSlotRanges() []SlotRange {
 func (n *Node) IsMaster() bool {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	for _, flag := range n.Flags {
-		if flag == FlagMaster {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(n.Flags, FlagMaster)
 }
 
 // IsSlave 检查节点是否是slave
 func (n *Node) IsSlave() bool {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	for _, flag := range n.Flags {
-		if flag == FlagSlave {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(n.Flags, FlagSlave)
 }
 
 // IsMyself 检查节点是否是当前节点
 func (n *Node) IsMyself() bool {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	for _, flag := range n.Flags {
-		if flag == FlagMyself {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(n.Flags, FlagMyself)
 }
 
 // SetMyself 设置节点为当前节点
@@ -251,10 +238,8 @@ func (n *Node) PersistSnapshot() (flags []string, masterID string, epoch int64) 
 func (n *Node) EnsureMasterFlag() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for _, flag := range n.Flags {
-		if flag == FlagMaster {
-			return
-		}
+	if slices.Contains(n.Flags, FlagMaster) {
+		return
 	}
 	n.Flags = append(n.Flags, FlagMaster)
 }
@@ -304,10 +289,8 @@ func (n *Node) ClearFailFlag() bool {
 func (n *Node) PromotePFailToFail() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for _, f := range n.Flags {
-		if f == FlagFail {
-			return false
-		}
+	if slices.Contains(n.Flags, FlagFail) {
+		return false
 	}
 	n.Flags = append(n.Flags, FlagFail)
 	cleaned := make([]string, 0, len(n.Flags))
@@ -348,10 +331,8 @@ func (n *Node) hasFailFlag() bool {
 func (n *Node) IsFailed() bool {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	for _, flag := range n.Flags {
-		if flag == FlagFail {
-			return true
-		}
+	if slices.Contains(n.Flags, FlagFail) {
+		return true
 	}
 	// 如果超过一定时间没有收到pong，认为节点失败
 	if n.PongRecv > 0 {
@@ -422,9 +403,7 @@ func (n *Node) GetMigratingSlotsMap() map[uint32]string {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	result := make(map[uint32]string, len(n.migratingSlots))
-	for k, v := range n.migratingSlots {
-		result[k] = v
-	}
+	maps.Copy(result, n.migratingSlots)
 	return result
 }
 
@@ -433,9 +412,7 @@ func (n *Node) GetImportingSlotsMap() map[uint32]string {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	result := make(map[uint32]string, len(n.importingSlots))
-	for k, v := range n.importingSlots {
-		result[k] = v
-	}
+	maps.Copy(result, n.importingSlots)
 	return result
 }
 

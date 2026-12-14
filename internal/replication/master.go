@@ -159,7 +159,7 @@ func (mc *MasterConnection) ReadResponse() (proto.RESP, error) {
 			return nil, fmt.Errorf("array length too large: %d", arrLen)
 		}
 		args := make([][]byte, 0, arrLen)
-		for i := 0; i < arrLen; i++ {
+		for i := range arrLen {
 			// 读取子元素（统一用 ReadRESP 解析每一行）
 			subResp, err := proto.ReadRESP(reader)
 			if err != nil {
@@ -265,7 +265,7 @@ func (mc *MasterConnection) readUntilEOF() ([]byte, error) {
 		if dataLen >= eofMarkLen {
 			// 检查最后 40 个字节是否是有效的十六进制
 			isHex := true
-			for j := 0; j < eofMarkLen; j++ {
+			for j := range eofMarkLen {
 				c := data[dataLen-eofMarkLen+j]
 				if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 					isHex = false

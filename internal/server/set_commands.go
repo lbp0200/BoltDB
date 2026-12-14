@@ -424,7 +424,7 @@ func (h *Handler) handleSINTERCARD(state *connState, args [][]byte, remoteAddr s
 		return proto.NewError("ERR wrong number of arguments for 'SINTERCARD' command")
 	}
 	sinterKeys := make([]string, numkeys)
-	for i := 0; i < numkeys; i++ {
+	for i := range numkeys {
 		sinterKeys[i] = string(args[i+1])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(sinterKeys); resp != nil {

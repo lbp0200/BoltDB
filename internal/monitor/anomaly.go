@@ -517,7 +517,7 @@ func getCommitsInWindow(repoDir string, since, until time.Time) []CommitInfo {
 	}
 
 	var commits []CommitInfo
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

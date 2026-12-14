@@ -123,10 +123,7 @@ func (g *Gossiper) pingRandomPeers() {
 		return
 	}
 
-	n := gossipFanout
-	if n > totalPeers {
-		n = totalPeers
-	}
+	n := min(gossipFanout, totalPeers)
 
 	// 蓄水池采样：遍历一次，每个 peer 以 1/(i+1) 概率替换进结果
 	selected := make([]*Node, 0, n)
@@ -235,7 +232,7 @@ func (g *Gossiper) checkFailures() {
 			Dur("age", time.Duration(age)*time.Millisecond).
 			Msg("cluster gossip: removing stale node")
 		delete(g.cluster.Nodes, id)
-		for i := uint32(0); i < SlotCount; i++ {
+		for i := range uint32(SlotCount) {
 			if g.cluster.Slots[i] != nil && g.cluster.Slots[i].ID == id {
 				g.cluster.Slots[i] = g.cluster.Myself
 				g.cluster.Myself.AddSlotRange(i, i)

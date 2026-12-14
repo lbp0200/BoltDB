@@ -720,8 +720,8 @@ func (s *BotreonStore) TSRevRange(key string, start, stop string, count int64) (
 }
 
 // TSMRange implements multi-key range query across multiple time series
-func (s *BotreonStore) TSMRange(filter string, keys []string, start, stop string, count int64) ([][]interface{}, error) {
-	var results [][]interface{}
+func (s *BotreonStore) TSMRange(filter string, keys []string, start, stop string, count int64) ([][]any, error) {
+	var results [][]any
 
 	for _, key := range keys {
 		dps, err := s.TSRange(key, start, stop, count)
@@ -732,7 +732,7 @@ func (s *BotreonStore) TSMRange(filter string, keys []string, start, stop string
 			return nil, err
 		}
 		if len(dps) > 0 {
-			results = append(results, []interface{}{key, dps})
+			results = append(results, []any{key, dps})
 		}
 	}
 

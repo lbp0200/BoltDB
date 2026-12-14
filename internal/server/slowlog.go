@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -52,10 +51,7 @@ func (s *slowlogState) setThreshold(us int64) {
 func (s *slowlogState) setMaxLen(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.maxLen = n
-	if s.maxLen < 0 {
-		s.maxLen = 0
-	}
+	s.maxLen = max(n, 0)
 	if len(s.entries) > s.maxLen {
 		s.entries = s.entries[:s.maxLen]
 	}
@@ -136,19 +132,19 @@ func (h *Handler) ensureRunID() string {
 }
 
 func (h *Handler) rdbChangesSinceLastSave() int64 {
-	return atomic.LoadInt64(&h.rdbChanges)
+	return h.rdbChanges.Load()
 }
 
 func (h *Handler) bumpRdbChanges() {
-	atomic.AddInt64(&h.rdbChanges, 1)
+	h.rdbChanges.Add(1)
 }
 
 func (h *Handler) recordKeyspaceHit() {
-	atomic.AddInt64(&h.keyspaceHits, 1)
+	h.keyspaceHits.Add(1)
 }
 
 func (h *Handler) recordKeyspaceMiss() {
-	atomic.AddInt64(&h.keyspaceMisses, 1)
+	h.keyspaceMisses.Add(1)
 }
 
 // recordKeyspaceLookup mirrors redis lookupKeyRead stats: one hit when the key
@@ -176,7 +172,7 @@ func (h *Handler) recordKeyspaceLookups(keys []string) {
 // EXPIRE/PEXPIRE/EXPIREAT/PEXPIREAT 在 TTL<=0 或时间戳已过时立即删除的成功路径。
 // Badger 自然到期（SET EX/PX 后的 lazy 过期）不计入该值，DBSIZE/未命中已能反映。
 func (h *Handler) recordExpired() {
-	atomic.AddInt64(&h.expiredKeys, 1)
+	h.expiredKeys.Add(1)
 }
 
 func (h *Handler) recordOps() {

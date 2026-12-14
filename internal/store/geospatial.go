@@ -49,7 +49,7 @@ func encodeGeoHash(lat, lon float64) uint64 {
 func encodeLatLonBits(value, min, max float64, bits uint) uint64 {
 	var result uint64
 	low, high := min, max
-	for i := uint(0); i < bits; i++ {
+	for range bits {
 		mid := (low + high) / 2
 		if value >= mid {
 			result = (result << 1) | 1
@@ -74,7 +74,7 @@ func DecodeGeoHash(hash uint64) (lat, lon float64) {
 // DecodeLatLonBits decodes bits back to coordinate value
 func DecodeLatLonBits(bits uint64, min, max float64, totalBits uint) float64 {
 	low, high := min, max
-	for i := uint(0); i < totalBits; i++ {
+	for i := range totalBits {
 		mid := (low + high) / 2
 		bitPos := totalBits - i - 1
 		if (bits>>bitPos)&1 == 1 {
@@ -90,7 +90,7 @@ func DecodeLatLonBits(bits uint64, min, max float64, totalBits uint) float64 {
 func geoHashToString(hash uint64) string {
 	const base32Chars = "0123456789bcdefghjkmnpqrstuvwxyz"
 	var result strings.Builder
-	for i := 0; i < 11; i++ { // 52 bits / 5 bits per char = 11 chars
+	for range 11 { // 52 bits / 5 bits per char = 11 chars
 		result.WriteByte(base32Chars[hash&0x1F])
 		hash >>= 5
 	}

@@ -161,7 +161,7 @@ func (h *Handler) handleXREAD(state *connState, args [][]byte, remoteAddr string
 	numStreams := remaining / 2
 	streamKeys := make([]string, numStreams)
 	streamIDs := make([]string, numStreams)
-	for j := 0; j < numStreams; j++ {
+	for j := range numStreams {
 		streamKeys[j] = string(args[i+j*2])
 		streamIDs[j] = string(args[i+j*2+1])
 	}
@@ -171,7 +171,7 @@ func (h *Handler) handleXREAD(state *connState, args [][]byte, remoteAddr string
 
 	// Combine keys and IDs
 	allArgs := make([]string, 0)
-	for j := 0; j < numStreams; j++ {
+	for j := range numStreams {
 		allArgs = append(allArgs, streamKeys[j])
 		allArgs = append(allArgs, streamIDs[j])
 	}
@@ -556,7 +556,7 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 
 	// Find GROUP keyword first
 	groupIdx := -1
-	for i := 0; i < len(args); i++ {
+	for i := range args {
 		if strings.ToUpper(string(args[i])) == "GROUP" {
 			groupIdx = i
 			break
@@ -654,7 +654,7 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 	numStreams := remaining / 2
 	streamKeys := make([]string, numStreams)
 	streamIDs := make([]string, numStreams)
-	for j := 0; j < numStreams; j++ {
+	for j := range numStreams {
 		streamKeys[j] = string(args[i+j*2])
 		streamIDs[j] = string(args[i+j*2+1])
 	}
@@ -1077,10 +1077,7 @@ func (h *Handler) handleXPENDING(state *connState, args [][]byte, remoteAddr str
 			if filterConsumer != "" && e.Consumer != filterConsumer {
 				continue
 			}
-			idle := now - e.LastDelivery
-			if idle < 0 {
-				idle = 0
-			}
+			idle := max(now-e.LastDelivery, 0)
 			if minIdleTime > 0 && idle < minIdleTime {
 				continue
 			}
@@ -1295,10 +1292,7 @@ func (h *Handler) handleXINFO(state *connState, args [][]byte, remoteAddr string
 		var response []proto.RESP
 		now := time.Now().UnixMilli()
 		for _, c := range consumers {
-			idle := now - c.LastSeen
-			if idle < 0 {
-				idle = 0
-			}
+			idle := max(now-c.LastSeen, 0)
 			consumerInfo := []proto.RESP{
 				proto.NewBulkString([]byte("name")),
 				proto.NewBulkString([]byte(c.Name)),
@@ -1427,7 +1421,7 @@ func (h *Handler) handleXACKDEL(state *connState, args [][]byte, remoteAddr stri
 			return proto.NewError("ERR wrong number of arguments for 'XACKDEL' command")
 		}
 		ids := make([]string, numIDs)
-		for i := 0; i < numIDs; i++ {
+		for i := range numIDs {
 			ids[i] = string(args[5+i])
 		}
 		return h.executeXACKDEL(state, key, group, mode, ids)
@@ -1448,7 +1442,7 @@ func (h *Handler) handleXACKDEL(state *connState, args [][]byte, remoteAddr stri
 		return proto.NewError("ERR wrong number of arguments for 'XACKDEL' command")
 	}
 	ids := make([]string, numIDs)
-	for i := 0; i < numIDs; i++ {
+	for i := range numIDs {
 		ids[i] = string(args[4+i])
 	}
 	return h.executeXACKDEL(state, key, group, mode, ids)

@@ -3,11 +3,12 @@ package server
 import (
 	"errors"
 	"fmt"
-	"github.com/lbp0200/BoltDB/internal/proto"
-	"github.com/lbp0200/BoltDB/internal/store"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/store"
 )
 
 // handleTS_CREATE 实现 TS.CREATE 命令
@@ -480,7 +481,7 @@ func (h *Handler) handleTS_MREVRANGE(state *connState, args [][]byte, remoteAddr
 	if err != nil {
 		return wrapLogError(err)
 	}
-	var results [][]interface{}
+	var results [][]any
 	for _, key := range keys {
 		dps, err := h.Db.TSRevRange(key, start, stop, count)
 		if err != nil {
@@ -490,7 +491,7 @@ func (h *Handler) handleTS_MREVRANGE(state *connState, args [][]byte, remoteAddr
 			return wrapLogError(err)
 		}
 		if len(dps) > 0 {
-			results = append(results, []interface{}{key, dps})
+			results = append(results, []any{key, dps})
 		}
 	}
 	if len(results) == 0 {

@@ -161,13 +161,13 @@ type Handler struct {
 	opsCounts     []int64 // commands in that second
 
 	// rdbChangesSinceLastSave for INFO Persistence (read/write via atomic)
-	rdbChanges int64
+	rdbChanges atomic.Int64
 
 	// keyspace_hits/misses + expired/evicted for INFO Stats
-	keyspaceHits   int64
-	keyspaceMisses int64
-	expiredKeys    int64
-	evictedKeys    int64
+	keyspaceHits   atomic.Int64
+	keyspaceMisses atomic.Int64
+	expiredKeys    atomic.Int64
+	evictedKeys    atomic.Int64
 }
 
 // SetAuthPassword 设置缓存的认证密码（供 main.go 在 Handler 创建后初始化）。

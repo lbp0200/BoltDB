@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,7 +78,7 @@ func NewCluster(store *store.BotreonStore, nodeID, addr string, ctx context.Cont
 		}
 	} else {
 		// 初始化时，当前节点负责所有槽位
-		for i := uint32(0); i < SlotCount; i++ {
+		for i := range uint32(SlotCount) {
 			cluster.Slots[i] = myself
 		}
 		myself.AddSlotRange(0, SlotCount-1)
@@ -139,7 +139,7 @@ func (c *Cluster) RemoveNode(nodeID string) {
 	c.mu.Lock()
 	delete(c.Nodes, nodeID)
 	// 将该节点负责的槽位重新分配给当前节点
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if c.Slots[i] != nil && c.Slots[i].ID == nodeID {
 			c.Slots[i] = c.Myself
 			c.Myself.AddSlotRange(i, i)
@@ -156,7 +156,7 @@ func (c *Cluster) RemoveNode(nodeID string) {
 // 调用者必须持有 c.mu 写锁。
 func (c *Cluster) usurpFailedNodeSlots(failedNodeID string) {
 	var taken []uint32
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if c.Slots[i] != nil && c.Slots[i].ID == failedNodeID {
 			c.Slots[i] = c.Myself
 			c.Myself.AddSlotRange(i, i)
@@ -231,7 +231,7 @@ func (c *Cluster) recoverFailedNode(nodeID string) bool {
 // 调用者必须持有 c.mu 写锁。
 func (c *Cluster) rebuildMyselfSlotRanges() {
 	var mine []uint32
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if c.Slots[i] != nil && c.Slots[i].ID == c.Myself.ID {
 			mine = append(mine, i)
 		}
@@ -398,14 +398,14 @@ func (c *Cluster) formatNodeLine(node *Node) string {
 }
 
 // GetClusterSlots 获取槽位分配信息（用于CLUSTER SLOTS命令）
-func (c *Cluster) GetClusterSlots() [][]interface{} {
+func (c *Cluster) GetClusterSlots() [][]any {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	// 合并连续的槽位范围
 	ranges := c.mergeSlotRanges()
 
-	result := make([][]interface{}, 0, len(ranges))
+	result := make([][]any, 0, len(ranges))
 	for _, r := range ranges {
 		node := c.Slots[r.Start]
 		if node == nil {
@@ -424,10 +424,10 @@ func (c *Cluster) GetClusterSlots() [][]interface{} {
 			continue
 		}
 
-		slotInfo := []interface{}{
+		slotInfo := []any{
 			int64(r.Start),
 			int64(r.End),
-			[]interface{}{host, int64(port), node.ID},
+			[]any{host, int64(port), node.ID},
 		}
 
 		// 追加该 master 的 replica 节点信息（Redis CLUSTER SLOTS 格式：
@@ -448,7 +448,7 @@ func (c *Cluster) GetClusterSlots() [][]interface{} {
 			if err != nil {
 				continue
 			}
-			slotInfo = append(slotInfo, []interface{}{rHost, int64(rPort), candidate.ID})
+			slotInfo = append(slotInfo, []any{rHost, int64(rPort), candidate.ID})
 		}
 
 		result = append(result, slotInfo)
@@ -461,7 +461,7 @@ func (c *Cluster) GetClusterSlots() [][]interface{} {
 func (c *Cluster) mergeSlotRanges() []SlotRange {
 	// 按节点分组槽位
 	nodeSlots := make(map[string][]uint32)
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		if c.Slots[i] != nil {
 			nodeID := c.Slots[i].ID
 			nodeSlots[nodeID] = append(nodeSlots[nodeID], i)
@@ -487,7 +487,7 @@ func mergeConsecutiveSlots(slots []uint32) []SlotRange {
 	}
 	sorted := make([]uint32, len(slots))
 	copy(sorted, slots)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	slices.Sort(sorted)
 
 	ranges := []SlotRange{}
 	start := sorted[0]

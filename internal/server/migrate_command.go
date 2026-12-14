@@ -25,10 +25,7 @@ func (h *Handler) handleMIGRATE(state *connState, args [][]byte, remoteAddr stri
 	if err != nil || timeoutMS < 0 {
 		return proto.NewError("ERR timeout is not an integer or out of range")
 	}
-	timeout := time.Duration(timeoutMS) * time.Millisecond
-	if timeout < time.Second {
-		timeout = time.Second
-	}
+	timeout := max(time.Duration(timeoutMS)*time.Millisecond, time.Second)
 
 	// Parse options
 	copyKey := false

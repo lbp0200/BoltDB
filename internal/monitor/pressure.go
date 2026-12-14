@@ -127,9 +127,7 @@ func (pm *PressureMonitor) SetJSONLPath(path string) error {
 // Start 启动后台采样 goroutine
 func (pm *PressureMonitor) Start(ctx context.Context, interval time.Duration) {
 	pm.interval = interval
-	pm.wg.Add(1)
-	go func() {
-		defer pm.wg.Done()
+	pm.wg.Go(func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		if pm.jsonlFile != nil {
@@ -147,7 +145,7 @@ func (pm *PressureMonitor) Start(ctx context.Context, interval time.Duration) {
 				pm.sample()
 			}
 		}
-	}()
+	})
 }
 
 // Wait 阻塞直到采样 goroutine 退出（在取消 context 后调用以等待完整收束）

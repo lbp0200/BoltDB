@@ -307,10 +307,7 @@ func computeL0Velocity(samples []PressureSample) float64 {
 		return 0
 	}
 
-	window := n / 3
-	if window < 3 {
-		window = 3
-	}
+	window := max(n/3, 3)
 	if window > n {
 		window = n
 	}
@@ -342,17 +339,11 @@ func computeL0Acceleration(samples []PressureSample) float64 {
 	velocities := make([]float64, 0, n/2)
 	halfWindow := 3
 	if halfWindow*2+1 >= n {
-		halfWindow = n / 4
-		if halfWindow < 1 {
-			halfWindow = 1
-		}
+		halfWindow = max(n/4, 1)
 	}
 
 	for i := halfWindow; i < n; i++ {
-		start := i - halfWindow
-		if start < 0 {
-			start = 0
-		}
+		start := max(i-halfWindow, 0)
 		window := samples[start : i+1]
 		if len(window) < 2 {
 			continue
@@ -375,10 +366,7 @@ func computeRetryVelocity(samples []PressureSample) float64 {
 		return 0
 	}
 
-	window := n / 3
-	if window < 2 {
-		window = 2
-	}
+	window := max(n/3, 2)
 	if window > n {
 		window = n
 	}
@@ -434,7 +422,7 @@ func detectLimitCycle(samples []PressureSample, l0Vel float64) (bool, time.Durat
 	mid := len(l0s) / 2
 	var firstMax, secondMax float64
 	firstMin, secondMin := 1e9, 1e9
-	for i := 0; i < mid; i++ {
+	for i := range mid {
 		if l0s[i] > firstMax {
 			firstMax = l0s[i]
 		}

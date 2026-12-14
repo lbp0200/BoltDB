@@ -1,7 +1,6 @@
 package server
 
 import (
-	"sync/atomic"
 	"testing"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
@@ -16,8 +15,8 @@ type keyspaceStats struct {
 
 func snapshotKeyspaceStats(h *Handler) keyspaceStats {
 	return keyspaceStats{
-		hits:   atomic.LoadInt64(&h.keyspaceHits),
-		misses: atomic.LoadInt64(&h.keyspaceMisses),
+		hits:   h.keyspaceHits.Load(),
+		misses: h.keyspaceMisses.Load(),
 	}
 }
 

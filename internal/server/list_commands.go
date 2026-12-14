@@ -593,7 +593,7 @@ func (h *Handler) handleBLMPOP(state *connState, args [][]byte, remoteAddr strin
 		return proto.NewError("ERR syntax error")
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[2+i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
@@ -687,7 +687,7 @@ func (h *Handler) handleLMPOP(state *connState, args [][]byte, remoteAddr string
 		return proto.NewError("ERR syntax error")
 	}
 	keys := make([]string, numKeys)
-	for i := 0; i < numKeys; i++ {
+	for i := range numKeys {
 		keys[i] = string(args[1+i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {

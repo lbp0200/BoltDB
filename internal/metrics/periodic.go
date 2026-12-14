@@ -11,9 +11,7 @@ import (
 )
 
 func StartPeriodicSnapshot(ctx context.Context, c *Collector, interval time.Duration, wg *sync.WaitGroup) {
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
@@ -53,7 +51,7 @@ func StartPeriodicSnapshot(ctx context.Context, c *Collector, interval time.Dura
 					Msg("periodic runtime snapshot")
 			}
 		}
-	}()
+	})
 }
 
 func WriteGoroutineStack() string {

@@ -35,7 +35,7 @@ func (h *Handler) handleCLUSTER(state *connState, args [][]byte, remoteAddr stri
 	case []string:
 		// 对于CLUSTER NODES，返回多行字符串
 		return proto.NewBulkString([]byte(strings.Join(v, "\n")))
-	case [][]interface{}:
+	case [][]any:
 		// 对于CLUSTER SLOTS，槽位信息
 		// 标准 Redis 格式：[[start(integer), end(integer), [host, port(integer), nodeId]], ...]
 		// 注意：start/end/port 必须是 RESP integer，字符串会让严格客户端
@@ -44,7 +44,7 @@ func (h *Handler) handleCLUSTER(state *connState, args [][]byte, remoteAddr stri
 		for i, slotEntry := range v {
 			entry := make([]proto.RESP, len(slotEntry))
 			for j, item := range slotEntry {
-				if sub, ok := item.([]interface{}); ok {
+				if sub, ok := item.([]any); ok {
 					subEntry := make([]proto.RESP, len(sub))
 					for k, subItem := range sub {
 						subEntry[k] = respValue(subItem)
@@ -58,10 +58,10 @@ func (h *Handler) handleCLUSTER(state *connState, args [][]byte, remoteAddr stri
 		}
 		return &proto.NestedArray{Elems: slotsResp}
 
-	case []interface{}:
+	case []any:
 		entries := make([]proto.RESP, len(v))
 		for i, item := range v {
-			if sub, ok := item.([]interface{}); ok {
+			if sub, ok := item.([]any); ok {
 				subEntry := make([]proto.RESP, len(sub))
 				for k, subItem := range sub {
 					subEntry[k] = respValue(subItem)
@@ -82,11 +82,11 @@ func (h *Handler) handleCLUSTER(state *connState, args [][]byte, remoteAddr stri
 
 // respValue 将 interface{} 编码为 RESP 值：int64 → integer，
 // []interface{} → 嵌套数组（递归），其余 → bulk string。
-func respValue(v interface{}) proto.RESP {
+func respValue(v any) proto.RESP {
 	switch t := v.(type) {
 	case int64:
 		return proto.NewInteger(t)
-	case []interface{}:
+	case []any:
 		elems := make([]proto.RESP, len(t))
 		for i, item := range t {
 			elems[i] = respValue(item)

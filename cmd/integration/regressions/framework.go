@@ -197,11 +197,9 @@ func (s *RegressionServer) RunLoad(ctx context.Context, writers int, duration ti
 	defer cancel()
 
 	var wg sync.WaitGroup
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		id := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			rng := rand.New(rand.NewSource(int64(id)))
 			for loadCtx.Err() == nil {
 				key := fmt.Sprintf("regress:key:%d", rng.Intn(500))
@@ -215,7 +213,7 @@ func (s *RegressionServer) RunLoad(ctx context.Context, writers int, duration ti
 				}
 				time.Sleep(time.Duration(rng.Intn(5)) * time.Millisecond)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

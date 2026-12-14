@@ -2,7 +2,7 @@ package store
 
 import (
 	"hash/fnv"
-	"sort"
+	"slices"
 	"sync"
 )
 
@@ -67,13 +67,13 @@ func (klm *KeyLockManager) LockMulti(keys []string) func() {
 		seen[s] = struct{}{}
 		shards = append(shards, s)
 	}
-	sort.Slice(shards, func(i, j int) bool { return shards[i] < shards[j] })
+	slices.Sort(shards)
 	for _, s := range shards {
 		klm.keyLocks[s].Lock()
 	}
 	return func() {
-		for i := len(shards) - 1; i >= 0; i-- {
-			klm.keyLocks[shards[i]].Unlock()
+		for _, shard := range slices.Backward(shards) {
+			klm.keyLocks[shard].Unlock()
 		}
 	}
 }

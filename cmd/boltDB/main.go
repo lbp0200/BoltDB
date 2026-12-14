@@ -65,7 +65,7 @@ func detectTotalMemory() int64 {
 	// Linux: /proc/meminfo MemTotal (kB)
 	data, err := os.ReadFile("/proc/meminfo")
 	if err == nil {
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			if strings.HasPrefix(line, "MemTotal:") {
 				var totalKB int64
 				if _, err := fmt.Sscanf(line, "MemTotal: %d kB", &totalKB); err == nil && totalKB > 0 {
@@ -191,10 +191,7 @@ func main() {
 	// CLI flag > 配置文件 > 自动推导 > 硬编码默认值
 	if memBytes := detectTotalMemory(); memBytes > 0 {
 		if !isSet("client-output-buffer-limit") {
-			autoVal := memBytes / 256
-			if autoVal > 32<<20 {
-				autoVal = 32 << 20
-			}
+			autoVal := min(memBytes/256, 32<<20)
 			if autoVal < 1<<20 { // 不低于 1MB
 				autoVal = 1 << 20
 			}
@@ -203,10 +200,7 @@ func main() {
 		}
 
 		if !isSet("max-input-bytes") {
-			autoVal := memBytes / 8
-			if autoVal > 1<<30 {
-				autoVal = 1 << 30
-			}
+			autoVal := min(memBytes/8, 1<<30)
 			if autoVal < 128<<20 { // 不低于 128MB
 				autoVal = 128 << 20
 			}

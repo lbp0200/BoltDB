@@ -118,10 +118,7 @@ func main() {
 	// client WriteTimeout / server processing capacity (observed as i/o
 	// timeouts with DBSIZE unchanged and a misleading "Keys written").
 	const maxBatchBytes = 16 << 20 // 16MB
-	batchSize := maxBatchBytes / (*valueSize + keyOverhead)
-	if batchSize < 1 {
-		batchSize = 1
-	}
+	batchSize := max(maxBatchBytes/(*valueSize+keyOverhead), 1)
 
 	log.Printf("Target: %s = %d keys, %d bytes each", *sizeFlag, totalKeys, *valueSize)
 	log.Printf("Starting fill with %d concurrent workers...", *concurrency)
@@ -163,10 +160,7 @@ func main() {
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			end := keyStart + batchSize
-			if end > totalKeys {
-				end = totalKeys
-			}
+			end := min(keyStart+batchSize, totalKeys)
 
 			// Group keys by owning node.
 			groups := make(map[string][]string)
@@ -324,7 +318,7 @@ func crc16(data []byte) uint16 {
 	crc := uint16(0)
 	for _, b := range data {
 		crc ^= uint16(b) << 8
-		for i := 0; i < 8; i++ {
+		for range 8 {
 			if crc&0x8000 != 0 {
 				crc = (crc << 1) ^ 0x1021
 			} else {
@@ -341,15 +335,13 @@ func measureGET(rdb *redis.ClusterClient, keyCount int64, concurrency int) {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, concurrency)
 
-	for i := 0; i < samples; i++ {
+	for range samples {
 		sem <- struct{}{}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			defer func() { <-sem }()
 			key := fmt.Sprintf("scale:k:%012d", rand.Int63n(keyCount))
 			rdb.Get(context.Background(), key)
-		}()
+		})
 	}
 	wg.Wait()
 	elapsed := time.Since(start)
@@ -382,8 +374,8 @@ func parseSize(s string) int64 {
 	} else if strings.HasSuffix(s, "TB") {
 		multiplier = 1024 * 1024 * 1024 * 1024
 		s = strings.TrimSuffix(s, "TB")
-	} else if strings.HasSuffix(s, "B") {
-		s = strings.TrimSuffix(s, "B")
+	} else if before, ok := strings.CutSuffix(s, "B"); ok {
+		s = before
 	}
 	v, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	if err != nil {

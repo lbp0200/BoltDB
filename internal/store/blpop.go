@@ -52,7 +52,7 @@ func (s *BotreonStore) BLMPopBlocking(ctx context.Context, keys []string, fromLe
 	// 立即尝试：按序对每个 key 弹出最多 count 个
 	for _, key := range keys {
 		values := make([]string, 0, count)
-		for i := 0; i < count; i++ {
+		for range count {
 			v, err := popOne(key)
 			if err != nil {
 				return "", nil, err

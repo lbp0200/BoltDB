@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/dgraph-io/badger/v4"
@@ -723,10 +724,8 @@ func applyAggregateScore(existing float64, exists bool, score float64, aggregate
 
 // zUnionScoresInTxn computes union of scores from multiple zsets.
 func zUnionScoresInTxn(txn *badger.Txn, keys []string, weights []float64, aggregate string) (map[string]float64, error) {
-	for _, w := range weights {
-		if math.IsNaN(w) {
-			return nil, ErrNaNWeight
-		}
+	if slices.ContainsFunc(weights, math.IsNaN) {
+		return nil, ErrNaNWeight
 	}
 	memberScores := make(map[string]float64)
 	for i, key := range keys {
@@ -755,10 +754,8 @@ func zInterScoresInTxn(txn *badger.Txn, keys []string, weights []float64, aggreg
 		return nil, nil
 	}
 
-	for _, w := range weights {
-		if math.IsNaN(w) {
-			return nil, ErrNaNWeight
-		}
+	if slices.ContainsFunc(weights, math.IsNaN) {
+		return nil, ErrNaNWeight
 	}
 	firstWeight := 1.0
 	if len(weights) > 0 {

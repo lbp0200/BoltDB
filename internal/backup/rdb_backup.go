@@ -106,7 +106,7 @@ func (rbm *RDBBackupManager) BackupWithCompression(backupDir string) (string, er
 }
 
 // GetBackupInfo 获取备份信息
-func (rbm *RDBBackupManager) GetBackupInfo(backupFile string) (map[string]interface{}, error) {
+func (rbm *RDBBackupManager) GetBackupInfo(backupFile string) (map[string]any, error) {
 	backupFile = filepath.Clean(backupFile)
 	file, err := os.Open(backupFile)
 	if err != nil {
@@ -119,7 +119,7 @@ func (rbm *RDBBackupManager) GetBackupInfo(backupFile string) (map[string]interf
 		}
 	}()
 
-	info := make(map[string]interface{})
+	info := make(map[string]any)
 
 	// 获取文件信息
 	fileInfo, err := file.Stat()

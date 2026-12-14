@@ -216,8 +216,8 @@ func (s *BotreonStore) Check() error {
 			rest := strings.TrimPrefix(k, KeyTypeList+":")
 			// 先尝试匹配已知后缀
 			for _, suffix := range []string{":length", ":start", ":end"} {
-				if strings.HasSuffix(rest, suffix) {
-					return strings.TrimSuffix(rest, suffix)
+				if before, ok := strings.CutSuffix(rest, suffix); ok {
+					return before
 				}
 			}
 			// 检查是否以 :next 或 :prev 结尾（节点指针）
@@ -247,8 +247,8 @@ func (s *BotreonStore) Check() error {
 			// HASH:<keyname>:<rest>，keyname 可以包含冒号
 			rest := strings.TrimPrefix(k, KeyTypeHash+":")
 			// 已知后缀: :__count__
-			if strings.HasSuffix(rest, ":__count__") {
-				return strings.TrimSuffix(rest, ":__count__")
+			if before, ok := strings.CutSuffix(rest, ":__count__"); ok {
+				return before
 			}
 			// 其他后缀格式为 :<field>，keyname 可以包含冒号
 			// 找最后一个冒号，它后面是 field 名称
@@ -260,19 +260,19 @@ func (s *BotreonStore) Check() error {
 			// SET:<keyname>:<rest>，keyname 可以包含冒号
 			rest := strings.TrimPrefix(k, KeyTypeSet+":")
 			// 已知后缀: :count, :member:<member>
-			if strings.HasSuffix(rest, ":count") {
-				return strings.TrimSuffix(rest, ":count")
+			if before, ok := strings.CutSuffix(rest, ":count"); ok {
+				return before
 			}
 			if strings.Contains(rest, ":member:") {
 				// 格式: SET:keyname:member:membervalue
-				idx := strings.Index(rest, ":member:")
-				if idx >= 0 {
-					return rest[:idx]
+				before, _, ok := strings.Cut(rest, ":member:")
+				if ok {
+					return before
 				}
 			}
 			// 其他后缀
-			if idx := strings.Index(rest, ":"); idx >= 0 {
-				return rest[:idx]
+			if before, _, ok := strings.Cut(rest, ":"); ok {
+				return before
 			}
 			return rest
 		case strings.HasPrefix(k, "zset:"):
@@ -280,8 +280,8 @@ func (s *BotreonStore) Check() error {
 			// 格式: zset:<keyname>:meta, zset:<keyname>:data:<member>, zset:<keyname>:index:<encoded>
 			rest := strings.TrimPrefix(k, "zset:")
 			// 精确匹配 :meta 后缀
-			if strings.HasSuffix(rest, ":meta") {
-				return strings.TrimSuffix(rest, ":meta")
+			if before, ok := strings.CutSuffix(rest, ":meta"); ok {
+				return before
 			}
 			// 匹配 :data: 和 :index: 前缀（这些后面还有成员信息）
 			for _, prefix := range []string{":data:", ":index:"} {
@@ -291,8 +291,8 @@ func (s *BotreonStore) Check() error {
 				}
 			}
 			// 其他后缀
-			if idx := strings.Index(rest, ":"); idx >= 0 {
-				return rest[:idx]
+			if before, _, ok := strings.Cut(rest, ":"); ok {
+				return before
 			}
 			return rest
 		case strings.HasPrefix(k, string(prefixKeyJSONBytes)):
@@ -308,8 +308,8 @@ func (s *BotreonStore) Check() error {
 			}
 			// 匹配 :meta 和 :data: 前缀
 			for _, suffix := range []string{":meta", ":data:"} {
-				if idx := strings.Index(rest, suffix); idx >= 0 {
-					return rest[:idx]
+				if before, _, ok := strings.Cut(rest, suffix); ok {
+					return before
 				}
 			}
 			return rest
@@ -320,22 +320,22 @@ func (s *BotreonStore) Check() error {
 			// Format: geo:<keyname>:meta, geo:<keyname>:index:member, geo:<keyname>:members:, geo:<keyname>:hash:...
 			rest := strings.TrimPrefix(k, "geo:")
 			for _, suffix := range []string{":meta", ":index", ":members", ":hash"} {
-				if strings.HasPrefix(rest, suffix) {
-					return strings.TrimPrefix(rest, suffix)
+				if after, ok := strings.CutPrefix(rest, suffix); ok {
+					return after
 				}
-				if idx := strings.Index(rest, suffix); idx >= 0 {
-					return rest[:idx]
+				if before, _, ok := strings.Cut(rest, suffix); ok {
+					return before
 				}
 			}
-			if idx := strings.Index(rest, ":"); idx >= 0 {
-				return rest[:idx]
+			if before, _, ok := strings.Cut(rest, ":"); ok {
+				return before
 			}
 			return rest
 		case strings.HasPrefix(k, "stream:"):
 			// Format: stream:<keyname>:meta, stream:<keyname>:data:..., stream:<keyname>:groups:...
 			rest := strings.TrimPrefix(k, "stream:")
-			if idx := strings.Index(rest, ":"); idx >= 0 {
-				return rest[:idx]
+			if before, _, ok := strings.Cut(rest, ":"); ok {
+				return before
 			}
 			return rest
 		}
@@ -800,10 +800,7 @@ func (s *BotreonStore) clearAllDataIterative() error {
 
 	// 步骤2: 分批删除，每批独立重试
 	for i := 0; i < len(keys); i += batchSize {
-		end := i + batchSize
-		if end > len(keys) {
-			end = len(keys)
-		}
+		end := min(i+batchSize, len(keys))
 		batch := keys[i:end]
 
 		if err := s.deleteBatchWithRetry(batch); err != nil {
@@ -816,7 +813,7 @@ func (s *BotreonStore) clearAllDataIterative() error {
 // waitForWritesReady 等待 Badger 的 doWrites 通道恢复，允许写操作
 // 通过发送一个空的 Update 事务来探测，遇到 "Writes are blocked" 时重试
 func (s *BotreonStore) waitForWritesReady() error {
-	for i := 0; i < maxAttempts; i++ {
+	for i := range maxAttempts {
 		err := s.retryUpdate(func(txn *badger.Txn) error {
 			return nil // no-op
 		}, 30)
@@ -827,10 +824,7 @@ func (s *BotreonStore) waitForWritesReady() error {
 			return err // 非阻塞错误，直接返回
 		}
 		// 指数退避
-		backoff := time.Duration(1<<uint(i)) * time.Millisecond
-		if backoff > 2*time.Second {
-			backoff = 2 * time.Second
-		}
+		backoff := min(time.Duration(1<<uint(i))*time.Millisecond, 2*time.Second)
 		time.Sleep(backoff)
 	}
 	return fmt.Errorf("writes blocked after %d attempts", maxAttempts)
@@ -881,7 +875,7 @@ func (s *BotreonStore) collectAllKeys() ([][]byte, error) {
 // deleteBatchWithRetry 删除单个批次，遇到 "Writes are blocked" 时重试
 func (s *BotreonStore) deleteBatchWithRetry(keys [][]byte) error {
 	var lastErr error
-	for attempt := 0; attempt < maxRetries; attempt++ {
+	for attempt := range maxRetries {
 		lastErr = s.retryUpdate(func(txn *badger.Txn) error {
 			for _, key := range keys {
 				if err := txn.Delete(key); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
@@ -900,10 +894,7 @@ func (s *BotreonStore) deleteBatchWithRetry(keys [][]byte) error {
 		}
 
 		// 指数退避，起始 500ms，最大 5 秒
-		backoff := 500 * time.Millisecond * time.Duration(1<<uint(attempt))
-		if backoff > 5*time.Second {
-			backoff = 5 * time.Second
-		}
+		backoff := min(500*time.Millisecond*time.Duration(1<<uint(attempt)), 5*time.Second)
 		// 添加抖动避免重试风暴
 		jitter := time.Duration(rand.Float64() * float64(backoff) * 0.2)
 		time.Sleep(backoff + jitter)

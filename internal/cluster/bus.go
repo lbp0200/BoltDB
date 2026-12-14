@@ -399,10 +399,7 @@ func (b *ClusterBus) BuildGossipPayload() *GossipPayload {
 		rand.Shuffle(len(others), func(i, j int) {
 			others[i], others[j] = others[j], others[i]
 		})
-		n := gossipSectionN
-		if n > len(others) {
-			n = len(others)
-		}
+		n := min(gossipSectionN, len(others))
 		payload.Nodes = make([]GossipNodeInfo, n)
 		for i, node := range others[:n] {
 			node.mu.RLock()

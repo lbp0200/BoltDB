@@ -61,7 +61,7 @@ func (enc *RDBEncoder) WriteDatabaseSelector(dbNum int) {
 }
 
 // WriteKeyValue 写入键值对（expireTimeUnix = 0 表示无过期）
-func (enc *RDBEncoder) WriteKeyValue(key string, value interface{}, keyType string, expireTimeUnix int64) error {
+func (enc *RDBEncoder) WriteKeyValue(key string, value any, keyType string, expireTimeUnix int64) error {
 	// 如果有TTL，写入过期时间
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD) // FD = expire time in seconds

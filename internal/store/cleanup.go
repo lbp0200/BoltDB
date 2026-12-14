@@ -433,11 +433,11 @@ func cleanupOrphanedTSData(txn *badger.Txn) error {
 		}
 		rest := strings.TrimPrefix(keyStr, "TS:")
 		// TS:<key>:meta 或 TS:<key>:data:*
-		sep := strings.Index(rest, ":")
-		if sep < 0 {
+		before, _, ok := strings.Cut(rest, ":")
+		if !ok {
 			continue
 		}
-		key := rest[:sep]
+		key := before
 		typeKey := TypeOfKeyGet(key)
 		_, err := txn.Get(typeKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
