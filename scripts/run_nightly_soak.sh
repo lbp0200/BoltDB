@@ -85,7 +85,10 @@ print_banner() {
     log ""
     log "  Short Strict Replication Soak: 15m"
     log "  Build: git rev-parse HEAD"
-    git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null | tee -a "$OUTPUT_LOG"
+    # rsync 同步的远程工作树没有 .git（remote-test.sh 排除），git 失败不能让
+    # set -e/pipefail 直接终止整个 soak。
+    HEAD_SHA=$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || echo "unknown (not a git checkout)")
+    echo "$HEAD_SHA" | tee -a "$OUTPUT_LOG"
     log ""
 }
 
