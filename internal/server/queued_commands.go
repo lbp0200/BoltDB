@@ -526,7 +526,9 @@ func (h *Handler) copyStream(srcKey, dstKey string) bool {
 			return false
 		}
 		// 建一个空 stream 占位（保持与源一致：空 stream 仍为 stream 类型）
-		_ = h.Db.CreateEmptyStream(dstKey)
+		if err := h.Db.CreateEmptyStream(dstKey); err != nil {
+			return false
+		}
 		return true
 	}
 	if _, err := h.Db.Del(dstKey); err != nil {

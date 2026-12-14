@@ -137,7 +137,27 @@ func wrapStoreError(err error) proto.RESP {
 // 确保错误链在日志中可通过 errors.Is/errors.As 检索。
 func wrapLogError(err error) proto.RESP {
 	logger.Logger.Debug().Err(err).Msg("error chain preserved")
-	return proto.NewError(fmt.Sprintf("ERR %v", err))
+	msg := err.Error()
+	// store 层的协议错误本身已带 Redis 前缀（如 "ERR invalid JSON"），
+	// 再补一个 "ERR " 会变成客户端可见的 "ERR ERR ..."。
+	if hasRedisErrorPrefix(msg) {
+		return proto.NewError(msg)
+	}
+	return proto.NewError("ERR " + msg)
+}
+
+// hasRedisErrorPrefix 判断错误串是否已带 Redis 协议错误前缀。
+func hasRedisErrorPrefix(msg string) bool {
+	for _, prefix := range []string{
+		"ERR ", "WRONGTYPE ", "NOAUTH ", "NOPERM ", "EXECABORT ", "BUSYKEY ",
+		"NOSCRIPT ", "MOVED ", "ASK ", "CROSSSLOT ", "CLUSTERDOWN ", "LOADING ",
+		"MASTERDOWN ", "READONLY ", "MISCONF ", "TRYAGAIN ", "OOM ", "NOGROUP ",
+	} {
+		if strings.HasPrefix(msg, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // targetRespError extracts a human-readable error string from a RESP response,

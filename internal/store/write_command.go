@@ -1684,8 +1684,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					return dErr
 				}
 				if len(entries) == 0 {
-					_ = s.CreateEmptyStream(dstKey)
-					return nil
+					return s.CreateEmptyStream(dstKey)
 				}
 				for _, e := range entries {
 					f := make(map[string]string, len(e.Fields))

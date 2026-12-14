@@ -3,6 +3,7 @@ package sentinel
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net"
 	"strconv"
 	"strings"
@@ -135,7 +136,7 @@ func (gp *GossipProtocol) acceptConnections() {
 
 		conn, err := gp.listener.Accept()
 		if err != nil {
-			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+			if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 				continue
 			}
 			logger.Logger.Error().Err(err).Msg("接受gossip连接失败")

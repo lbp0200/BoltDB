@@ -2,6 +2,7 @@ package backup
 
 import (
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -111,7 +112,7 @@ func (rm *RestoreManager) readCompressedRDB(rdbFile string) ([]byte, error) {
 		if n > 0 {
 			decompressed = append(decompressed, buf[:n]...)
 		}
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
