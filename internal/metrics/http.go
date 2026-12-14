@@ -2,13 +2,52 @@ package metrics
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/pprof"
 	"time"
 
 	"github.com/lbp0200/BoltDB/internal/logger"
 )
+
+// PprofConfig controls the pprof endpoints mounted on the metrics server.
+// pprof leaks runtime internals and can be abused for DoS, so it is disabled
+// by default and MUST be protected by basic auth when enabled.
+type PprofConfig struct {
+	Enabled  bool
+	User     string
+	Password string
+}
+
+// AttachPprof registers the standard pprof handlers behind HTTP basic auth.
+// Named profiles (heap, goroutine, allocs, block, mutex, goroutineleak, ...)
+// are served by pprof.Index through the /debug/pprof/ subtree.
+func AttachPprof(mux *http.ServeMux, user, password string) {
+	auth := func(h http.Handler) http.Handler {
+		return basicAuth(user, password, h)
+	}
+	mux.Handle("/debug/pprof/", auth(http.HandlerFunc(pprof.Index)))
+	mux.Handle("/debug/pprof/cmdline", auth(http.HandlerFunc(pprof.Cmdline)))
+	mux.Handle("/debug/pprof/profile", auth(http.HandlerFunc(pprof.Profile)))
+	mux.Handle("/debug/pprof/symbol", auth(http.HandlerFunc(pprof.Symbol)))
+	mux.Handle("/debug/pprof/trace", auth(http.HandlerFunc(pprof.Trace)))
+}
+
+func basicAuth(user, password string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		if !ok ||
+			subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(p), []byte(password)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="pprof"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // AttachHTTP registers debug and Prometheus metric endpoints on the given mux.
 func AttachHTTP(mux *http.ServeMux, c *Collector) {
@@ -38,9 +77,12 @@ func AttachHTTP(mux *http.ServeMux, c *Collector) {
 	})
 }
 
-func ServeMetrics(ctx context.Context, addr string, c *Collector) error {
+func ServeMetrics(ctx context.Context, addr string, c *Collector, pprofCfg PprofConfig) error {
 	mux := http.NewServeMux()
 	AttachHTTP(mux, c)
+	if pprofCfg.Enabled {
+		AttachPprof(mux, pprofCfg.User, pprofCfg.Password)
+	}
 
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

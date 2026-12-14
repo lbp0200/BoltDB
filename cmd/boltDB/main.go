@@ -36,6 +36,9 @@ var (
 	clientOutputBufferLimit = flag.Int64("client-output-buffer-limit", 32<<20, "per-client output buffer hard limit in bytes (default 32MB, 0 = unlimited)")
 	gossipIntervalFlag      = flag.Duration("gossip-interval", 1*time.Second, "cluster gossip PING interval (default 1s, e.g. 5s to reduce idle CPU)")
 	metricsAddrFlag         = flag.String("metrics-addr", "", "metrics HTTP listen addr (e.g. :6338, empty = disabled)")
+	pprofFlag               = flag.Bool("pprof", false, "enable pprof on the metrics addr (requires -pprof-user/-pprof-pass)")
+	pprofUserFlag           = flag.String("pprof-user", getEnv("BOLTDB_PPROF_USER", ""), "pprof basic auth user (or BOLTDB_PPROF_USER)")
+	pprofPassFlag           = flag.String("pprof-pass", getEnv("BOLTDB_PPROF_PASS", ""), "pprof basic auth password (or BOLTDB_PPROF_PASS)")
 	maxClientsFlag          = flag.Int("maxclients", 10000, "max number of connected clients (0 = unlimited)")
 	idleTimeoutFlag         = flag.Int("timeout", 0, "idle client timeout in seconds (0 = no timeout)")
 	protoMaxBulkLenFlag     = flag.Int64("proto-max-bulk-len", 64*1024*1024, "max bulk string length in bytes (default 64MB, recommended for 4C8G)")
@@ -351,13 +354,29 @@ func main() {
 	collector.TotalOutputBytesFn = handler.TotalOutputBytes
 	collector.PubSubSubsFn = pubsubMgr.GetTotalSubscriberCount
 
+	if *pprofFlag && *metricsAddrFlag == "" {
+		logger.Logger.Fatal().Msg("-pprof requires -metrics-addr")
+	}
+	if *pprofFlag && (*pprofUserFlag == "" || *pprofPassFlag == "") {
+		logger.Logger.Fatal().Msg("-pprof requires -pprof-user and -pprof-pass (or BOLTDB_PPROF_USER/BOLTDB_PPROF_PASS)")
+	}
 	if *metricsAddrFlag != "" {
+		pprofCfg := metrics.PprofConfig{
+			Enabled:  *pprofFlag,
+			User:     *pprofUserFlag,
+			Password: *pprofPassFlag,
+		}
+		if pprofCfg.Enabled {
+			// 仅在显式开启时采集锁/阻塞 profile，避免常态开销。
+			runtime.SetMutexProfileFraction(1)
+			runtime.SetBlockProfileRate(1)
+		}
 		go func() {
-			if err := metrics.ServeMetrics(ctx, *metricsAddrFlag, collector); err != nil {
+			if err := metrics.ServeMetrics(ctx, *metricsAddrFlag, collector, pprofCfg); err != nil {
 				logger.Logger.Warn().Err(err).Msg("metrics HTTP server exited")
 			}
 		}()
-		logger.Logger.Info().Str("addr", *metricsAddrFlag).Msg("metrics endpoint enabled")
+		logger.Logger.Info().Str("addr", *metricsAddrFlag).Bool("pprof", pprofCfg.Enabled).Msg("metrics endpoint enabled")
 	}
 	var metricsWg sync.WaitGroup
 	metrics.StartPeriodicSnapshot(ctx, collector, 60*time.Second, &metricsWg)
