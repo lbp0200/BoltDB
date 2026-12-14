@@ -10,12 +10,15 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/lbp0200/BoltDB/internal/logger"
 )
 
 var (
+	crlfBytes = []byte("\r\n")
+
 	// MaxBulkLen 是 RESP bulk string 的最大长度限制（默认 64MB）
 	// 可通过 SetMaxBulkLen() 在启动时调整
 	MaxBulkLen atomic.Int64
@@ -379,148 +382,166 @@ func parseInlineArgs(s string) []string {
 	return result
 }
 
+// respBufPool reuses serialization buffers across WriteRESP calls.
+var respBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 512)
+		return &b
+	},
+}
+
+// respFlushThreshold: bulk strings larger than this are written directly to
+// the writer instead of being copied into the pooled buffer.
+const respFlushThreshold = 4096
+
+// respBufRetainCap: do not return oversized buffers to the pool.
+const respBufRetainCap = 64 << 10
+
+// WriteRESP serializes resp to w. Small responses are built in a pooled buffer
+// and written in a single call; large bulk strings are flushed directly to
+// avoid copying the payload.
 func WriteRESP(w io.Writer, resp RESP) error {
-	if resp == nil {
-		_, err := fmt.Fprint(w, "$-1\r\n")
-		return err
+	bp := respBufPool.Get().(*[]byte)
+	buf := (*bp)[:0]
+	buf, err := appendRESP(w, buf, resp)
+	if err == nil && len(buf) > 0 {
+		_, err = w.Write(buf)
 	}
-	switch v := resp.(type) {
-	case *BulkString:
-		if v == nil || *v == nil {
-			if _, err := w.Write([]byte("$-1\r\n")); err != nil {
-				return err
-			}
-		} else {
-			if _, err := fmt.Fprintf(w, "$%d\r\n", len(*v)); err != nil {
-				return err
-			}
-			if _, err := w.Write(*v); err != nil {
-				return err
-			}
-			if _, err := w.Write([]byte("\r\n")); err != nil {
-				return err
-			}
-		}
-	case *Array:
-		if _, err := fmt.Fprintf(w, "*%d\r\n", len(v.Args)); err != nil {
-			return err
-		}
-		for _, arg := range v.Args {
-			if arg == nil {
-				if _, err := w.Write([]byte("$-1\r\n")); err != nil {
-					return err
-				}
-			} else {
-				if _, err := fmt.Fprintf(w, "$%d\r\n", len(arg)); err != nil {
-					return err
-				}
-				if _, err := w.Write(arg); err != nil {
-					return err
-				}
-				if _, err := w.Write([]byte("\r\n")); err != nil {
-					return err
-				}
-			}
-		}
-	case *NestedArray:
-		if _, err := fmt.Fprintf(w, "*%d\r\n", len(v.Elems)); err != nil {
-			return err
-		}
-		for _, elem := range v.Elems {
-			if err := WriteRESP(w, elem); err != nil {
-				return err
-			}
-		}
-	case *Map:
-		if _, err := fmt.Fprintf(w, "%%%d\r\n", len(v.Elems)/2); err != nil {
-			return err
-		}
-		for _, elem := range v.Elems {
-			if err := WriteRESP(w, elem); err != nil {
-				return err
-			}
-		}
-	case *Set:
-		if _, err := fmt.Fprintf(w, "~%d\r\n", len(v.Elems)); err != nil {
-			return err
-		}
-		for _, elem := range v.Elems {
-			if err := WriteRESP(w, elem); err != nil {
-				return err
-			}
-		}
-	case *Push:
-		if _, err := fmt.Fprintf(w, ">%d\r\n", len(v.Elems)); err != nil {
-			return err
-		}
-		for _, elem := range v.Elems {
-			if err := WriteRESP(w, elem); err != nil {
-				return err
-			}
-		}
-	case *SimpleString:
-		if _, err := fmt.Fprintf(w, "+%s\r\n", string(*v)); err != nil {
-			return err
-		}
-	case Error:
-		if _, err := fmt.Fprintf(w, "-%s\r\n", string(v)); err != nil {
-			return err
-		}
-	case Integer:
-		if _, err := fmt.Fprintf(w, ":%d\r\n", int64(v)); err != nil {
-			return err
-		}
-	case NilArray:
-		if _, err := w.Write([]byte("*-1\r\n")); err != nil {
-			return err
-		}
-	case Null:
-		if _, err := w.Write([]byte("_\r\n")); err != nil {
-			return err
-		}
-	case Double:
-		if _, err := fmt.Fprintf(w, ",%s\r\n", strconv.FormatFloat(v.Value, 'g', -1, 64)); err != nil {
-			return err
-		}
-	case Boolean:
-		if v.Value {
-			if _, err := w.Write([]byte("#t\r\n")); err != nil {
-				return err
-			}
-		} else {
-			if _, err := w.Write([]byte("#f\r\n")); err != nil {
-				return err
-			}
-		}
-	case BigNumber:
-		if _, err := fmt.Fprintf(w, "(%s\r\n", v.Value); err != nil {
-			return err
-		}
-	case VerbatimString:
-		payload := v.Encoding + ":" + v.Value
-		if _, err := fmt.Fprintf(w, "=%d\r\n", len(payload)); err != nil {
-			return err
-		}
-		if _, err := w.Write([]byte(payload)); err != nil {
-			return err
-		}
-		if _, err := w.Write([]byte("\r\n")); err != nil {
-			return err
-		}
-	case RawString:
-		if _, err := w.Write([]byte(string(v))); err != nil {
-			return err
-		}
-	default:
-		respStr := resp.String()
-		if _, err := fmt.Fprint(w, respStr); err != nil {
-			return err
-		}
+	if cap(buf) <= respBufRetainCap {
+		*bp = buf[:0]
+		respBufPool.Put(bp)
+	}
+	if err != nil {
+		return err
 	}
 	if flusher, ok := w.(interface{ Flush() error }); ok {
 		return flusher.Flush()
 	}
 	return nil
+}
+
+// appendRESP appends the RESP encoding of resp to buf. Large bulk strings are
+// flushed to w and written directly, leaving buf empty for subsequent data.
+func appendRESP(w io.Writer, buf []byte, resp RESP) ([]byte, error) {
+	if resp == nil {
+		return append(buf, "$-1\r\n"...), nil
+	}
+	switch v := resp.(type) {
+	case *BulkString:
+		if v == nil || *v == nil {
+			return append(buf, "$-1\r\n"...), nil
+		}
+		payload := *v
+		buf = appendLenLine(buf, '$', len(payload))
+		if len(payload) > respFlushThreshold {
+			if _, err := w.Write(buf); err != nil {
+				return buf[:0], err
+			}
+			if _, err := w.Write(payload); err != nil {
+				return buf[:0], err
+			}
+			if _, err := w.Write(crlfBytes); err != nil {
+				return buf[:0], err
+			}
+			return buf[:0], nil
+		}
+		buf = append(buf, payload...)
+		buf = append(buf, crlfBytes...)
+	case *Array:
+		buf = appendLenLine(buf, '*', len(v.Args))
+		for _, arg := range v.Args {
+			if arg == nil {
+				buf = append(buf, "$-1\r\n"...)
+				continue
+			}
+			buf = appendLenLine(buf, '$', len(arg))
+			buf = append(buf, arg...)
+			buf = append(buf, crlfBytes...)
+		}
+	case *NestedArray:
+		buf = appendLenLine(buf, '*', len(v.Elems))
+		for _, elem := range v.Elems {
+			var err error
+			buf, err = appendRESP(w, buf, elem)
+			if err != nil {
+				return buf[:0], err
+			}
+		}
+	case *Map:
+		buf = appendLenLine(buf, '%', len(v.Elems)/2)
+		for _, elem := range v.Elems {
+			var err error
+			buf, err = appendRESP(w, buf, elem)
+			if err != nil {
+				return buf[:0], err
+			}
+		}
+	case *Set:
+		buf = appendLenLine(buf, '~', len(v.Elems))
+		for _, elem := range v.Elems {
+			var err error
+			buf, err = appendRESP(w, buf, elem)
+			if err != nil {
+				return buf[:0], err
+			}
+		}
+	case *Push:
+		buf = appendLenLine(buf, '>', len(v.Elems))
+		for _, elem := range v.Elems {
+			var err error
+			buf, err = appendRESP(w, buf, elem)
+			if err != nil {
+				return buf[:0], err
+			}
+		}
+	case *SimpleString:
+		buf = append(buf, '+')
+		buf = append(buf, string(*v)...)
+		buf = append(buf, crlfBytes...)
+	case Error:
+		buf = append(buf, '-')
+		buf = append(buf, string(v)...)
+		buf = append(buf, crlfBytes...)
+	case Integer:
+		buf = appendLenLine(buf, ':', int(v))
+	case NilArray:
+		buf = append(buf, "*-1\r\n"...)
+	case Null:
+		buf = append(buf, "_\r\n"...)
+	case Double:
+		buf = append(buf, ',')
+		buf = strconv.AppendFloat(buf, v.Value, 'g', -1, 64)
+		buf = append(buf, crlfBytes...)
+	case Boolean:
+		if v.Value {
+			buf = append(buf, "#t\r\n"...)
+		} else {
+			buf = append(buf, "#f\r\n"...)
+		}
+	case BigNumber:
+		buf = append(buf, '(')
+		buf = append(buf, v.Value...)
+		buf = append(buf, crlfBytes...)
+	case VerbatimString:
+		payloadLen := len(v.Encoding) + 1 + len(v.Value)
+		buf = appendLenLine(buf, '=', payloadLen)
+		buf = append(buf, v.Encoding...)
+		buf = append(buf, ':')
+		buf = append(buf, v.Value...)
+		buf = append(buf, crlfBytes...)
+	case RawString:
+		buf = append(buf, string(v)...)
+	default:
+		buf = append(buf, resp.String()...)
+	}
+	return buf, nil
+}
+
+// appendLenLine appends "<prefix><n>\r\n".
+func appendLenLine(buf []byte, prefix byte, n int) []byte {
+	buf = append(buf, prefix)
+	buf = strconv.AppendInt(buf, int64(n), 10)
+	return append(buf, crlfBytes...)
 }
 
 // helpers
