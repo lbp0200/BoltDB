@@ -33,8 +33,17 @@
 > **轻量待观察（非阻塞）**：
 >
 > - 剩余 profile 分配主要在 Badger 内部（`Txn.Get` / `newTransaction` / `skl.newArena`），
->   属引擎固有开销；`FULLRESYNC` 写锁窗口已收窄到快照生成段（`69d16b2`），不再全程覆盖网络发送。
->   如需再降需新 profile 数据做依据（读路径 / RDB buffer 池化等未做）。
+>   属引擎固有开销；`FULLRESYNC` 写锁窗口已收窄到快照生成段（`69d16b2`）。
+> - **性能审计（2026-12-15，基于 cc-skills-golang 5 篇参考）**：
+>   - 已完成：每命令全局锁消除（`opsBucket` 原子 / `cmdCountersMu` 读锁 / `maybeSlowlog` 预判 /
+>     MONITOR 无客户端快路径）、store 键构造去 `fmt.Sprintf`、zset Seek 键单次分配、
+>     `readLine` 改 `ReadSlice` 零分配、zrank 缓存有界化（128 + 写即移除）、RDB buffer 预分配、
+>     `wg.Go` 迁移、benchmark `ReportAllocs` + geo/stream 尺寸子基准。
+>   - mutex/block profile 基线：唯一显著争用是 Badger ZSTD 压缩锁（`table.Builder.compressData`
+>     → `y.ZSTDCompress`），BoltDB 层无显著锁阻塞。
+>   - Badger 参数扫描（1.251，4 组变体）：差异都在噪声内 → 保持默认值（见 `docs/benchmarks/README.md`）。
+>   - `saveConfigLocked()`（JSON+DB 写）在 `c.mu` 内调用，但仅 `CLUSTER SETSLOT*` 等管理路径（非热路径），
+>     锁内 I/O 重构风险 > 收益，暂不做。
 
 ## 方法论（守卫写作——lost 调查产出——保留）
 
