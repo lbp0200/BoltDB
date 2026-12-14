@@ -62,7 +62,7 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 	}
 	baseline := runtime.NumGoroutine()
 	t.Logf("psync-loss-feed: initial sync ok (go=%d mo=%d so=%d)",
-		baseline, master.GetMasterOffset(), slave.GetSlaveOffset())
+		baseline, master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
 
 	// Phase 2: unique writes + partition cycles
 	t.Log("psync-loss-feed: phase 2 — writes + partition cycles")
@@ -87,7 +87,7 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 		if i%2 == 0 {
 			recon := slave.GetReconnectCount()
 			mOff := master.GetMasterOffset()
-			sOff := slave.GetSlaveOffset()
+			sOff := int64(slave.GetSlaveAppliedTS())
 			t.Logf("psync-loss-feed: cycle %d — recon=%d mo=%d so=%d lag=%d",
 				i+1, recon, mOff, sOff, mOff-sOff)
 		}
@@ -110,7 +110,7 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 	converged := false
 	mOff := master.GetMasterOffset()
 	for i := 0; i < 20; i++ {
-		sOff := slave.GetSlaveOffset()
+		sOff := int64(slave.GetSlaveAppliedTS())
 		lag := mOff - sOff
 		if lag <= 200 && lag >= -200 {
 			t.Logf("psync-loss-feed: converged at iter %d (mo=%d so=%d lag=%d)",
@@ -121,7 +121,7 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 		time.Sleep(1 * time.Second)
 	}
 	if !converged {
-		sOff := slave.GetSlaveOffset()
+		sOff := int64(slave.GetSlaveAppliedTS())
 		if sOff-mOff > 50000 {
 			t.Logf("psync-loss-feed: WARN — slave offset ahead by %d (non-critical drift)", sOff-mOff)
 		} else {

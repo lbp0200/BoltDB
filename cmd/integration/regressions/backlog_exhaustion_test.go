@@ -53,7 +53,7 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	if !master.WaitForReplicaSync(ctx, master, slave, 5*time.Second) {
 		t.Fatal("slave did not complete initial sync")
 	}
-	t.Logf("  initial sync ok (mo=%d so=%d)", master.GetMasterOffset(), slave.GetSlaveOffset())
+	t.Logf("  initial sync ok (mo=%d so=%d)", master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
 	time.Sleep(2 * time.Second)
 
 	baseline := runtime.NumGoroutine()
@@ -122,7 +122,7 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 
 		l := pm.Latest()
 		moff := master.GetMasterOffset()
-		soff := slave.GetSlaveOffset()
+		soff := int64(slave.GetSlaveAppliedTS())
 		lag := moff - soff
 		finalLag = lag
 

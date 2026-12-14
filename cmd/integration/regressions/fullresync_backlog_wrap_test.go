@@ -146,12 +146,14 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 		}
 	}
 	t.Logf("backlog-wrap: sync completed in %v (mo=%d so=%d)",
-		time.Since(syncStart), master.GetMasterOffset(), slave.GetSlaveOffset())
+		time.Since(syncStart), master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
 
 	// Allow residual lag to close
 	time.Sleep(5 * time.Second)
+	// ts 域比较（S2 backlog 退役后 GetMasterOffset 返回 ts 水位；
+	// GetSlaveOffset 是字节域遗留——拿它比 ts 会在重连重置后误报 lag）
 	mo := master.GetMasterOffset()
-	so := slave.GetSlaveOffset()
+	so := int64(slave.GetSlaveAppliedTS())
 	lag := mo - so
 	t.Logf("backlog-wrap: final offsets mo=%d so=%d lag=%d", mo, so, lag)
 	if lag > 10000 {

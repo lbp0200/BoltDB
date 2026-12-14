@@ -74,7 +74,7 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	}
 	baseline := runtime.NumGoroutine()
 	t.Logf("dw-measure: initial sync ok (go=%d mo=%d so=%d)",
-		baseline, master.GetMasterOffset(), slave.GetSlaveOffset())
+		baseline, master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
 
 	// Phase 2: start concurrent writers
 	t.Log("dw-measure: phase 2 — start concurrent writers")
@@ -135,7 +135,7 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	mOff, sOff := int64(0), int64(0)
 	for i := 0; i < 60; i++ {
 		mOff = master.GetMasterOffset()
-		sOff = slave.GetSlaveOffset()
+		sOff = int64(slave.GetSlaveAppliedTS())
 		v, err := slave.Client.Get(ctx, markerKey).Result()
 		if err == nil && v == "done" {
 			if sOff >= mOff {
@@ -178,7 +178,7 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	// (captured before the marker GET), which can mask a still-caught-up
 	// replica or a genuine tail gap.
 	freshMo := master.GetMasterOffset()
-	freshSo := slave.GetSlaveOffset()
+	freshSo := int64(slave.GetSlaveAppliedTS())
 	t.Logf("dw-measure: fresh offsets at measure (mo=%d so=%d lag=%d)", freshMo, freshSo, freshMo-freshSo)
 
 	t.Logf("dw-measure: ===== DUPLICATE WINDOW MEASUREMENTS =====")

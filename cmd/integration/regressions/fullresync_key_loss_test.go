@@ -118,7 +118,7 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	}
 
 	t.Logf("Slave synced: master_offset=%d slave_offset=%d",
-		master.GetMasterOffset(), slave.GetSlaveOffset())
+		master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
 
 	// ========================================================================
 	// PHASE 3: Compare every expected key between master and slave

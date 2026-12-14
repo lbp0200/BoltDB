@@ -42,7 +42,7 @@ func TestRegressionConcurrentFullresyncWriteStorm(t *testing.T) {
 		t.Fatal("concurrent-fr-write: slave did not complete initial sync")
 	}
 	t.Logf("concurrent-fr-write: sync ok (mo=%d so=%d)",
-		master.GetMasterOffset(), slave.GetSlaveOffset())
+		master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
 
 	time.Sleep(500 * time.Millisecond)
 	baseline := runtime.NumGoroutine()
@@ -63,7 +63,7 @@ func TestRegressionConcurrentFullresyncWriteStorm(t *testing.T) {
 		}
 		recon := slave.GetReconnectCount()
 		mOff := master.GetMasterOffset()
-		sOff := slave.GetSlaveOffset()
+		sOff := int64(slave.GetSlaveAppliedTS())
 		t.Logf("concurrent-fr-write: cycle %d — recon=%d mo=%d so=%d lag=%d",
 			i+1, recon, mOff, sOff, mOff-sOff)
 	}
@@ -78,7 +78,7 @@ func TestRegressionConcurrentFullresyncWriteStorm(t *testing.T) {
 	// Drain replica apply after writers stop. The 20s sleep above overlapped
 	// the load, so lag can still be ~1MB of queued commands at this point.
 	for i := 0; i < 60; i++ {
-		lag := master.GetMasterOffset() - slave.GetSlaveOffset()
+		lag := master.GetMasterOffset() - int64(slave.GetSlaveAppliedTS())
 		if lag <= 5000 {
 			t.Logf("concurrent-fr-write: post-load drain ok at iter %d (lag=%d)", i, lag)
 			break
@@ -114,7 +114,7 @@ func TestRegressionConcurrentFullresyncWriteStorm(t *testing.T) {
 	pm.LogSummary(t)
 
 	mOff := master.GetMasterOffset()
-	sOff := slave.GetSlaveOffset()
+	sOff := int64(slave.GetSlaveAppliedTS())
 	recon := slave.GetReconnectCount()
 	lag := mOff - sOff
 

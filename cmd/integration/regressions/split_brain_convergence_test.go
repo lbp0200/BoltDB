@@ -106,8 +106,8 @@ func TestRegressionSplitBrainConvergence(t *testing.T) {
 	time.Sleep(20 * time.Second)
 
 	mOff := master.GetMasterOffset()
-	s1Off := slave1.GetSlaveOffset()
-	s2Off := slave2.GetSlaveOffset()
+	s1Off := int64(slave1.GetSlaveAppliedTS())
+	s2Off := int64(slave2.GetSlaveAppliedTS())
 	recon1 := slave1.GetReconnectCount()
 	recon2 := slave2.GetReconnectCount()
 	t.Logf("split-brain: post-drain — master=%d slave1=%d (lag=%d recon=%d) slave2=%d (lag=%d recon=%d)",
