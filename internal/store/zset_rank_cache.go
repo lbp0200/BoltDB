@@ -6,12 +6,23 @@ import (
 	"github.com/dgraph-io/badger/v4"
 )
 
+// maxZSetRankCaches 限制缓存的 zset 数量（每个缓存持有全量 members/scores map）。
+// 超出时任意逐出一个（Go map 遍历随机）；写/删/重命名也会直接移除对应项，
+// 避免「写过一次就永久驻留」。
+const maxZSetRankCaches = 128
+
 // getZSetRankCache 返回指定 zset 的 rank cache（如不存在则创建空缓存，标记 dirty）。
 // 新缓存标记 dirty=true，保证首次 ZRANK 时从 BadgerDB 重建。
 // 调用方应持读锁（zsetRankMu.RLock）或写锁。
 func (s *BotreonStore) getZSetRankCache(zsetName string) *zsetRankCache {
 	c, ok := s.zsetRankCaches[zsetName]
 	if !ok {
+		if len(s.zsetRankCaches) >= maxZSetRankCaches {
+			for victim := range s.zsetRankCaches {
+				delete(s.zsetRankCaches, victim)
+				break
+			}
+		}
 		c = &zsetRankCache{
 			dirty:   true,
 			members: make(map[string]int64),
@@ -22,17 +33,19 @@ func (s *BotreonStore) getZSetRankCache(zsetName string) *zsetRankCache {
 	return c
 }
 
-// markZSetDirty 标记 zset 的 rank cache 为 dirty，下次 ZRANK 时重建。
+// markZSetDirty 在 zset 被修改后使其 rank cache 失效：
+// 直接从缓存表删除（下次 ZRANK 重建），不再只置 dirty 保留旧 map——
+// 否则写过的 zset 会永久占着 members/scores 内存（无界增长）。
 func (s *BotreonStore) markZSetDirty(zsetName string) {
 	s.zsetRankMu.RLock()
-	c, ok := s.zsetRankCaches[zsetName]
+	_, ok := s.zsetRankCaches[zsetName]
 	s.zsetRankMu.RUnlock()
 	if !ok {
 		return
 	}
-	c.mu.Lock()
-	c.dirty = true
-	c.mu.Unlock()
+	s.zsetRankMu.Lock()
+	delete(s.zsetRankCaches, zsetName)
+	s.zsetRankMu.Unlock()
 }
 
 // buildZSetRankCache 从 BadgerDB 扫描构建 zset 的 rank cache。
