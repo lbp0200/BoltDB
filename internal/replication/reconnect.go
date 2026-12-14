@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -229,7 +228,7 @@ func (sr *SlaveReconnector) reconnectLoop() {
 
 		retries++
 
-		backoff := min(sr.config.BaseBackoff*time.Duration(math.Pow(2, float64(retries-1))), sr.config.MaxBackoff)
+		backoff := reconnectBackoff(sr.config, retries)
 
 		logger.Logger.Warn().
 			Str("master_addr", sr.masterAddr).
@@ -247,6 +246,31 @@ func (sr *SlaveReconnector) reconnectLoop() {
 		case <-timer.C:
 		}
 	}
+}
+
+// reconnectBackoff 计算第 retries 次重连的退避时长。
+// 用循环倍增而非 math.Pow：retries 较大时 2^n 会溢出 float→int64，
+// 换算后变成 0/负数，导致重连退化成紧循环（曾观测到 retry=13950 backoff=0）。
+func reconnectBackoff(cfg ReconnectConfig, retries int) time.Duration {
+	base := cfg.BaseBackoff
+	if base <= 0 {
+		base = time.Second // 0/负退避会立刻重试，兜底为 1s
+	}
+	maxBackoff := cfg.MaxBackoff
+	if maxBackoff < base {
+		maxBackoff = base
+	}
+	if retries <= 1 {
+		return base
+	}
+	backoff := base
+	for i := 1; i < retries; i++ {
+		if backoff >= maxBackoff || backoff > maxBackoff/2 {
+			return maxBackoff
+		}
+		backoff *= 2
+	}
+	return backoff
 }
 
 func (sr *SlaveReconnector) tryReplicate() error {

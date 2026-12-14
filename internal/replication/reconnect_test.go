@@ -1377,3 +1377,24 @@ func TestSlaveReconnector_readCommandLoop_DrainFreezeForcesReconnect(t *testing.
 		t.Fatal("drain goroutine did not exit")
 	}
 }
+
+// TestReconnectBackoff guards against the exponential-backoff overflow that
+// turned into a tight reconnect loop (observed retry=13950, backoff=0):
+// math.Pow(2, retries-1) overflows float/int64 for large retries.
+func TestReconnectBackoff(t *testing.T) {
+	t.Parallel()
+	cfg := DefaultReconnectConfig
+
+	assert.Equal(t, 1*time.Second, reconnectBackoff(cfg, 0))
+	assert.Equal(t, 1*time.Second, reconnectBackoff(cfg, 1))
+	assert.Equal(t, 2*time.Second, reconnectBackoff(cfg, 2))
+	assert.Equal(t, 4*time.Second, reconnectBackoff(cfg, 3))
+	assert.Equal(t, 32*time.Second, reconnectBackoff(cfg, 6))
+	assert.Equal(t, 60*time.Second, reconnectBackoff(cfg, 7))
+	assert.Equal(t, 60*time.Second, reconnectBackoff(cfg, 100))
+	assert.Equal(t, 60*time.Second, reconnectBackoff(cfg, 13950))
+
+	// Zero/negative config must not produce a zero backoff (tight loop).
+	assert.Equal(t, 1*time.Second, reconnectBackoff(ReconnectConfig{}, 5))
+	assert.Equal(t, 1*time.Second, reconnectBackoff(ReconnectConfig{BaseBackoff: -1}, 5))
+}
