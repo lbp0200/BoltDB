@@ -110,7 +110,7 @@ func ValidateWriteCommandConsistency() error {
 
 // isWriteCommand 检查是否是写命令
 func isWriteCommand(cmd string) bool {
-	return getWriteCommandSet()[cmd]
+	return writeCommandSet[cmd]
 }
 
 // shouldPropagateCommand reports whether a successful write should enter the
@@ -162,50 +162,56 @@ func isPositiveIntegerResp(resp proto.RESP) bool {
 	return false
 }
 
-// getWriteCommandSet 返回写命令集合（与 isWriteCommand 相同）
+// writeCommandSet 是写命令集合（与 isWriteCommand 相同）。
+// 只读：isWriteCommand 在每条命令的热路径上会被调用多次，
+// 以前每次调用都重新构造 ~100 项的 map（~6KB/op），改为包级只读表。
+var writeCommandSet = map[string]bool{
+	"SET": true, "SETEX": true, "PSETEX": true, "SETNX": true,
+	"GETSET": true, "MSET": true, "MSETNX": true,
+	"INCR": true, "INCRBY": true, "DECR": true, "DECRBY": true,
+	"INCRBYFLOAT": true, "APPEND": true, "SETRANGE": true, "SETBIT": true,
+	"GETDEL": true, "GETEX": true,
+	"BITOP": true, "BITFIELD": true,
+	"COPY": true,
+	"DEL":  true, "UNLINK": true, "EXPIRE": true, "EXPIREAT": true,
+	"PEXPIRE": true, "PEXPIREAT": true, "PERSIST": true,
+	"RENAME": true, "RENAMENX": true,
+	"LPUSH": true, "RPUSH": true, "LPOP": true, "RPOP": true,
+	"LSET": true, "LTRIM": true, "LINSERT": true, "LREM": true,
+	"RPOPLPUSH": true, "LPUSHX": true, "RPUSHX": true,
+	"LMOVE": true, "BLMOVE": true, "BRPOPLPUSH": true,
+	"BLPOP": true, "BRPOP": true, "BLMPOP": true,
+	"HSET": true, "HDEL": true, "HMSET": true, "HSETNX": true,
+	"HINCRBY": true, "HINCRBYFLOAT": true,
+	"SADD": true, "SREM": true, "SMOVE": true, "SPOP": true,
+	"SINTERSTORE": true, "SUNIONSTORE": true, "SDIFFSTORE": true,
+	"ZADD": true, "ZREM": true, "ZINCRBY": true,
+	"ZPOPMAX": true, "ZPOPMIN": true, "ZMPOP": true, "BZMPOP": true, "LMPOP": true,
+	"ZREMRANGEBYRANK": true, "ZREMRANGEBYSCORE": true, "ZREMRANGEBYLEX": true,
+	"ZUNIONSTORE": true, "ZINTERSTORE": true, "ZDIFFSTORE": true,
+	"ZRANGESTORE": true,
+	"PFADD":       true, "PFMERGE": true,
+	"GEOADD": true, "GEOSEARCHSTORE": true,
+	"XADD": true, "XDEL": true, "XACK": true,
+	"XCLAIM": true, "XGROUP": true, "XTRIM": true,
+	// XREADGROUP mutates PEL / LastDeliveredID — must replicate or XCLAIM/XACK diverge
+	"XREADGROUP": true,
+	"XACKDEL":    true, "XDELEX": true, "XNACK": true, "XSETID": true, "XCFGSET": true,
+	"SWAPDB": true, "MOVE": true,
+	"PUBLISH":  true,
+	"JSON.SET": true, "JSON.DEL": true, "JSON.ARRAPPEND": true,
+	"JSON.NUMINCRBY": true, "JSON.NUMMULTBY": true, "JSON.CLEAR": true,
+	"TS.CREATE": true, "TS.ADD": true, "TS.DEL": true,
+	"TS.MADD": true, "TS.INCRBY": true, "TS.CREATERULE": true, "TS.DELETERULE": true,
+	"RESTORE": true, "RESTORE-ASKING": true, "MIGRATE": true, "FLUSHDB": true, "FLUSHALL": true,
+	"XAUTOCLAIM": true, "SORT": true,
+	"BZPOPMAX": true, "BZPOPMIN": true,
+}
+
+// getWriteCommandSet 返回写命令集合（与 isWriteCommand 相同）。
+// 返回值只读，调用方不得修改。
 func getWriteCommandSet() map[string]bool {
-	return map[string]bool{
-		"SET": true, "SETEX": true, "PSETEX": true, "SETNX": true,
-		"GETSET": true, "MSET": true, "MSETNX": true,
-		"INCR": true, "INCRBY": true, "DECR": true, "DECRBY": true,
-		"INCRBYFLOAT": true, "APPEND": true, "SETRANGE": true, "SETBIT": true,
-		"GETDEL": true, "GETEX": true,
-		"BITOP": true, "BITFIELD": true,
-		"COPY": true,
-		"DEL":  true, "UNLINK": true, "EXPIRE": true, "EXPIREAT": true,
-		"PEXPIRE": true, "PEXPIREAT": true, "PERSIST": true,
-		"RENAME": true, "RENAMENX": true,
-		"LPUSH": true, "RPUSH": true, "LPOP": true, "RPOP": true,
-		"LSET": true, "LTRIM": true, "LINSERT": true, "LREM": true,
-		"RPOPLPUSH": true, "LPUSHX": true, "RPUSHX": true,
-		"LMOVE": true, "BLMOVE": true, "BRPOPLPUSH": true,
-		"BLPOP": true, "BRPOP": true, "BLMPOP": true,
-		"HSET": true, "HDEL": true, "HMSET": true, "HSETNX": true,
-		"HINCRBY": true, "HINCRBYFLOAT": true,
-		"SADD": true, "SREM": true, "SMOVE": true, "SPOP": true,
-		"SINTERSTORE": true, "SUNIONSTORE": true, "SDIFFSTORE": true,
-		"ZADD": true, "ZREM": true, "ZINCRBY": true,
-		"ZPOPMAX": true, "ZPOPMIN": true, "ZMPOP": true, "BZMPOP": true, "LMPOP": true,
-		"ZREMRANGEBYRANK": true, "ZREMRANGEBYSCORE": true, "ZREMRANGEBYLEX": true,
-		"ZUNIONSTORE": true, "ZINTERSTORE": true, "ZDIFFSTORE": true,
-		"ZRANGESTORE": true,
-		"PFADD":       true, "PFMERGE": true,
-		"GEOADD": true, "GEOSEARCHSTORE": true,
-		"XADD": true, "XDEL": true, "XACK": true,
-		"XCLAIM": true, "XGROUP": true, "XTRIM": true,
-		// XREADGROUP mutates PEL / LastDeliveredID — must replicate or XCLAIM/XACK diverge
-		"XREADGROUP": true,
-		"XACKDEL":    true, "XDELEX": true, "XNACK": true, "XSETID": true, "XCFGSET": true,
-		"SWAPDB": true, "MOVE": true,
-		"PUBLISH":  true,
-		"JSON.SET": true, "JSON.DEL": true, "JSON.ARRAPPEND": true,
-		"JSON.NUMINCRBY": true, "JSON.NUMMULTBY": true, "JSON.CLEAR": true,
-		"TS.CREATE": true, "TS.ADD": true, "TS.DEL": true,
-		"TS.MADD": true, "TS.INCRBY": true, "TS.CREATERULE": true, "TS.DELETERULE": true,
-		"RESTORE": true, "RESTORE-ASKING": true, "MIGRATE": true, "FLUSHDB": true, "FLUSHALL": true,
-		"XAUTOCLAIM": true, "SORT": true,
-		"BZPOPMAX": true, "BZPOPMIN": true,
-	}
+	return writeCommandSet
 }
 
 // handleFAILOVER 实现 FAILOVER 命令（Redis 7+）：
