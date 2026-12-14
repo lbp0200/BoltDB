@@ -5,6 +5,12 @@
 > 2026-09-05 整理：删除 296 行中已完成的堆积记录，迁入上述文档。
 > 2026-09-06 整理：删除已收口大节（§1 阶段 1 / §5 C4 / §6 lost 过程记录 / §7 扫面批次与审计——
 > v8.58.0 发版内容，见 CHANGELOG.md + 下方已收口索引）。
+> **发版门禁（2026-12-14 变更）**：GitHub Actions 只保留 `lint`（push/PR）和 `release`（tag），
+> **不再跑测试**（GHA 2C7G runner 跑全量测试经常超时/假阳性）。发版前在能连内网的机器上跑
+> `bash scripts/release-check.sh`（= `golangci-lint` + `bash scripts/remote-test.sh --full`，
+> `-race`、无 `-short`，覆盖 `./internal/...` + `./cmd/integration/...`，恢复全部 58 个原跳过测试）。
+> 2026-07-21 的「测试跳过根因与恢复计划」随之作废：跳过根因就是 GHA 资源不足；
+> `-short` 现在只用于本地/日常轻量检查。
 
 ## 待办
 
@@ -142,8 +148,8 @@ DW_READ_PROBE=1 ...                                      # 探针开 = §7 完�
 > 连续完成水位，再以该水位为 readTs 上界扫 `[since, done]`（`ReplLogEntriesRange` +
 > `ReplLogDoneTS` + `tsSource.doneWater`）。一切 ≤ done 的 ts 在水位读到时早已提交可见
 > （commitTS 同步提交 + End 恒在返回后），读集按构造稠密——in-flight ts 恒大于 done，
-> 根本不可见。`done < since` 时返回空等水位（不报错、不记 drop）。CI `test` 的隔离
-> skip 已摘除；无界读（`ReplLogEntriesFrom`）诊断/测试/探针保留。
+> 根本不可见。`done < since` 时返回空等水位（不报错、不记 drop）。原 CI `test` 的隔离
+> skip 已摘除（该 CI 测试 job 已于 2026-12-14 移除，测试统一走内网 2.16 `scripts/release-check.sh`）；无界读（`ReplLogEntriesFrom`）诊断/测试/探针保留。
 > 新守卫 `TestDrainDoneBoundedNoGap`（真实 `FeedEntriesFrom` 路径：零 gap + 精确
 > 320 帧 + 游标收敛——修前构造 10 轮挂约 5 轮）10/10 绿；原 flake
 > `TestCatchUpAndEnableSlaveTS_ConcurrentPropagateNoDupNoHole` -count=10 全绿。
@@ -163,7 +169,8 @@ DW_READ_PROBE=1 ...                                      # 探针开 = §7 完�
 > 断言（`send_drop==0` + 精确计数）与 timing artifact 不兼容。
 >
 > **隔离**：CI `test` job `-skip` 加本测试（`[flaky]` 标签——与既有 `[GHA: resource]`
-> 区分：本项与机器无关）；`remote --full` 仍覆盖。
+> 区分：本项与机器无关）；`remote --full` 仍覆盖。（CI test job 已于 2026-12-14 移除，
+> 测试统一走内网 2.16 `scripts/release-check.sh`。）
 >
 > **实证结论（2026-09-11——机制已定罪，修复待选型）**：
 > 探针 `TestDrainGapForensic`（`internal/replication/drain_gap_forensic_test.go`——

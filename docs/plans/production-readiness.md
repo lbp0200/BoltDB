@@ -7,7 +7,7 @@
 
 | 维度 | 证据 | 位置 |
 |---|---|---|
-| 正确性门禁 | CI test/test-fast/test-heavy/lint/bench 全绿合入 | `.github/workflows/go.yml` |
+| 正确性门禁 | GHA 只跑 lint；发版前在内网 2.16 跑全量测试全绿（`scripts/release-check.sh`） | `scripts/release-check.sh` |
 | 确定性复制 | SPOP→SREM、EXPIRE→PEXPIREAT、XADD id 固化等规范化 + 常驻守卫 | `deterministic_replay_test.go`、`expire_*_test.go` |
 | 快照/重连 | FULLRESYNC 线性化、PSYNC 重连零丢失、done-前缀读（§9） | 回归守卫 + `drain_done_bounded_test.go` |
 | 浸泡收敛 | strict soak 精确收敛 + Nightly Soak（漂移/退化不变量） | `soak_replication_test.go`、nightly pipeline |
@@ -27,8 +27,8 @@
 3 哨兵 + 500ms gossip 心跳下断言 `MinAgreedFraction=1.0`（全票一致）：独立跑 4/4 过，
 并发/`--full -p=2` 或慢 runner 下 gossip 多轮传播延迟即 2/3 → 判红。共识逻辑无 bug
 实锤；判据比生产（Redis Sentinel 多数派 2/3）更严。若修，方向是判据放宽（多数派/
-延长窗口/重试确认），测试-only，零生产风险。CI 现状：`test` 全跳过、`test-heavy`
-（split brain 步骤）skip ScenarioD，其余场景覆盖中。
+延长窗口/重试确认），测试-only，零生产风险。测试现状：GHA 不再跑测试（2026-12-14 起）；
+内网 `--full` 下独立跑 4/4 过，并发/慢 runner 下仍可能红。
 
 ## 四、下一步可选项
 
