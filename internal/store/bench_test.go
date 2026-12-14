@@ -17,6 +17,7 @@ func setupTestStoreBenchmark(b *testing.B) *BotreonStore {
 
 // BenchmarkStringSet benchmarks string Set operations
 func BenchmarkStringSet(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
@@ -27,6 +28,7 @@ func BenchmarkStringSet(b *testing.B) {
 
 // BenchmarkStringGet benchmarks string Get operations
 func BenchmarkStringGet(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
@@ -42,6 +44,7 @@ func BenchmarkStringGet(b *testing.B) {
 
 // BenchmarkZAdd benchmarks sorted set ZAdd operations
 func BenchmarkZAdd(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	members := []ZSetMember{{Member: "member", Score: 1.0}}
@@ -180,6 +183,7 @@ func benchmarkZRankSized(b *testing.B, size int) {
 
 // BenchmarkLPush benchmarks list LPush operations
 func BenchmarkLPush(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
@@ -190,6 +194,7 @@ func BenchmarkLPush(b *testing.B) {
 
 // BenchmarkRPush benchmarks list RPush operations
 func BenchmarkRPush(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
@@ -200,6 +205,7 @@ func BenchmarkRPush(b *testing.B) {
 
 // BenchmarkLRange benchmarks list LRange operations
 func BenchmarkLRange(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
@@ -215,6 +221,7 @@ func BenchmarkLRange(b *testing.B) {
 
 // BenchmarkHSet benchmarks hash HSet operations
 func BenchmarkHSet(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
@@ -225,6 +232,7 @@ func BenchmarkHSet(b *testing.B) {
 
 // BenchmarkHGet benchmarks hash HGet operations
 func BenchmarkHGet(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
@@ -240,6 +248,7 @@ func BenchmarkHGet(b *testing.B) {
 
 // BenchmarkSAdd benchmarks set SAdd operations
 func BenchmarkSAdd(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
@@ -250,6 +259,7 @@ func BenchmarkSAdd(b *testing.B) {
 
 // BenchmarkSMembers benchmarks set SMembers operations
 func BenchmarkSMembers(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
@@ -265,6 +275,7 @@ func BenchmarkSMembers(b *testing.B) {
 
 // BenchmarkDel benchmarks Delete operations
 func BenchmarkDel(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
@@ -284,6 +295,7 @@ func BenchmarkDel(b *testing.B) {
 
 // BenchmarkExists benchmarks Exists operations
 func BenchmarkExists(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
@@ -294,5 +306,54 @@ func BenchmarkExists(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		_, _ = store.Exists("key")
+	}
+}
+
+// BenchmarkGeoSearch_Sized benchmarks GeoSearch on preloaded geosets of
+// different sizes (size-parameterized sub-benchmarks expose complexity growth).
+func BenchmarkGeoSearch_Sized(b *testing.B) {
+	for _, size := range []int{100, 1000} {
+		b.Run(fmt.Sprintf("members=%d", size), func(b *testing.B) {
+			store := setupTestStoreBenchmark(b)
+			members := make([]GeoMember, size)
+			for i := range members {
+				members[i] = GeoMember{
+					Member: fmt.Sprintf("m-%d", i),
+					Lon:    116.4 + float64(i%100)*0.001,
+					Lat:    39.9 + float64(i/100)*0.001,
+				}
+			}
+			if _, err := store.GeoAdd("geo-bench", members); err != nil {
+				b.Fatalf("GeoAdd: %v", err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				if _, err := store.GeoSearch("geo-bench", 116.4, 39.9, 10, "km", 10, false, false, false); err != nil {
+					b.Fatalf("GeoSearch: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkXRange_Sized benchmarks XRange on preloaded streams of different sizes.
+func BenchmarkXRange_Sized(b *testing.B) {
+	for _, size := range []int{100, 1000} {
+		b.Run(fmt.Sprintf("entries=%d", size), func(b *testing.B) {
+			store := setupTestStoreBenchmark(b)
+			for i := 0; i < size; i++ {
+				if _, err := store.XAdd("stream-bench", StreamXAddOptions{}, "*", map[string]string{"field": "value"}); err != nil {
+					b.Fatalf("XAdd: %v", err)
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				if _, err := store.XRange("stream-bench", "-", "+", 10); err != nil {
+					b.Fatalf("XRange: %v", err)
+				}
+			}
+		})
 	}
 }

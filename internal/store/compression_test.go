@@ -10,6 +10,7 @@ import (
 
 // BenchmarkCompression 对比各压缩算法的性能
 func BenchmarkCompression(b *testing.B) {
+	b.ReportAllocs()
 	// 使用较大的数据块进行压缩测试
 	largeValue := strings.Repeat("This is a test string that will be compressed. ", 100)
 	data := []byte(largeValue)
@@ -57,6 +58,7 @@ func BenchmarkCompression(b *testing.B) {
 
 // BenchmarkCompressionRatio 对比各算法的压缩率
 func BenchmarkCompressionRatio(b *testing.B) {
+	b.ReportAllocs()
 	testCases := []struct {
 		name string
 		algo CompressionType
@@ -95,6 +97,7 @@ func BenchmarkCompressionRatio(b *testing.B) {
 
 // BenchmarkStoreCompression 带存储的压缩性能测试
 func BenchmarkStoreCompression(b *testing.B) {
+	b.ReportAllocs()
 	testCases := []struct {
 		name string
 		algo CompressionType

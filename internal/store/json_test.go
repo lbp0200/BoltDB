@@ -371,6 +371,7 @@ func TestJSONKeyNotFound(t *testing.T) {
 
 // Benchmark for JSON operations
 func BenchmarkJSONSet(b *testing.B) {
+	b.ReportAllocs()
 	dir := b.TempDir()
 	db, err := NewBotreonStore(dir)
 	if err != nil {
@@ -385,6 +386,7 @@ func BenchmarkJSONSet(b *testing.B) {
 }
 
 func BenchmarkJSONGet(b *testing.B) {
+	b.ReportAllocs()
 	dir := b.TempDir()
 	db, err := NewBotreonStore(dir)
 	if err != nil {

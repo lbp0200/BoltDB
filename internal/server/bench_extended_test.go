@@ -8,6 +8,7 @@ import (
 )
 
 func BenchmarkExecuteCommand_MGET_5(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -24,6 +25,7 @@ func BenchmarkExecuteCommand_MGET_5(b *testing.B) {
 }
 
 func BenchmarkExecuteCommand_MGET_10(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -43,6 +45,7 @@ func BenchmarkExecuteCommand_MGET_10(b *testing.B) {
 }
 
 func BenchmarkExecuteCommand_Pipeline_SET(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -53,6 +56,7 @@ func BenchmarkExecuteCommand_Pipeline_SET(b *testing.B) {
 }
 
 func BenchmarkExecuteCommand_Pipeline_Mixed(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -79,6 +83,7 @@ func BenchmarkExecuteCommand_Pipeline_Mixed(b *testing.B) {
 }
 
 func BenchmarkPubSub_Publish_1(b *testing.B) {
+	b.ReportAllocs()
 	handler, _ := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -94,6 +99,7 @@ func BenchmarkPubSub_Publish_1(b *testing.B) {
 }
 
 func BenchmarkPubSub_Publish_10(b *testing.B) {
+	b.ReportAllocs()
 	handler, _ := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -111,6 +117,7 @@ func BenchmarkPubSub_Publish_10(b *testing.B) {
 }
 
 func BenchmarkPubSub_Publish_100(b *testing.B) {
+	b.ReportAllocs()
 	handler, _ := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 

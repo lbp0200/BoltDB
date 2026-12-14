@@ -546,6 +546,7 @@ func TestConcurrentConnections(t *testing.T) {
 
 // BenchmarkExecuteCommand 性能测试
 func BenchmarkExecuteCommand(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupTestHandler(&testing.T{})
 	defer handler.Db.Close()
 

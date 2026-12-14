@@ -6,6 +6,7 @@ import (
 )
 
 func BenchmarkStringMGet_5(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	for i := 0; i < 5; i++ {
@@ -21,6 +22,7 @@ func BenchmarkStringMGet_5(b *testing.B) {
 }
 
 func BenchmarkStringMGet_10(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	for i := 0; i < 10; i++ {
@@ -39,6 +41,7 @@ func BenchmarkStringMGet_10(b *testing.B) {
 }
 
 func BenchmarkStringMGet_100(b *testing.B) {
+	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
 	for i := 0; i < 100; i++ {

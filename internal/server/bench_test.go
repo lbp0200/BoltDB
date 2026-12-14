@@ -33,6 +33,7 @@ func setupBenchmarkHandler(b *testing.B) (*Handler, *connState) {
 
 // BenchmarkExecuteCommand_PING benchmarks PING command
 func BenchmarkExecuteCommand_PING(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -44,6 +45,7 @@ func BenchmarkExecuteCommand_PING(b *testing.B) {
 
 // BenchmarkExecuteCommand_SET benchmarks SET command
 func BenchmarkExecuteCommand_SET(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -55,6 +57,7 @@ func BenchmarkExecuteCommand_SET(b *testing.B) {
 
 // BenchmarkExecuteCommand_GET benchmarks GET command
 func BenchmarkExecuteCommand_GET(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -69,6 +72,7 @@ func BenchmarkExecuteCommand_GET(b *testing.B) {
 
 // BenchmarkExecuteCommand_INCR benchmarks INCR command
 func BenchmarkExecuteCommand_INCR(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -80,6 +84,7 @@ func BenchmarkExecuteCommand_INCR(b *testing.B) {
 
 // BenchmarkExecuteCommand_DEL benchmarks DEL command
 func BenchmarkExecuteCommand_DEL(b *testing.B) {
+	b.ReportAllocs()
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
@@ -96,6 +101,7 @@ func BenchmarkExecuteCommand_DEL(b *testing.B) {
 
 // BenchmarkParseScore benchmarks parseScore function
 func BenchmarkParseScore(b *testing.B) {
+	b.ReportAllocs()
 	scores := []string{"0", "1", "3.14", "-2.5", "+inf", "-inf", "100"}
 
 	b.ResetTimer()
@@ -108,6 +114,7 @@ func BenchmarkParseScore(b *testing.B) {
 
 // BenchmarkResponseTypes benchmarks response type creation
 func BenchmarkResponseTypes(b *testing.B) {
+	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
 		proto.NewSimpleString("OK")

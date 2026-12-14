@@ -8,6 +8,7 @@ import (
 
 // BenchmarkSerializeCommand tests serializeCommand performance
 func BenchmarkSerializeCommand(b *testing.B) {
+	b.ReportAllocs()
 	cmd := [][]byte{[]byte("SET"), []byte("key"), []byte("value")}
 
 	b.ResetTimer()
@@ -18,6 +19,7 @@ func BenchmarkSerializeCommand(b *testing.B) {
 
 // BenchmarkGenerateRDB_Empty tests GenerateRDB with empty store
 func BenchmarkGenerateRDB_Empty(b *testing.B) {
+	b.ReportAllocs()
 	testStore, _ := store.NewBadgerStore("/tmp/bench_empty")
 	defer testStore.Close()
 
@@ -29,6 +31,7 @@ func BenchmarkGenerateRDB_Empty(b *testing.B) {
 
 // BenchmarkGenerateRDB_WithData tests GenerateRDB with data
 func BenchmarkGenerateRDB_WithData(b *testing.B) {
+	b.ReportAllocs()
 	testStore, _ := store.NewBadgerStore("/tmp/bench_data")
 	defer testStore.Close()
 
@@ -45,6 +48,7 @@ func BenchmarkGenerateRDB_WithData(b *testing.B) {
 
 // BenchmarkReplicationManager_GetRole tests ReplicationManager GetRole
 func BenchmarkReplicationManager_GetRole(b *testing.B) {
+	b.ReportAllocs()
 	testStore, _ := store.NewBadgerStore("/tmp/bench_role")
 	defer testStore.Close()
 	rm := NewReplicationManager(testStore)
@@ -57,6 +61,7 @@ func BenchmarkReplicationManager_GetRole(b *testing.B) {
 
 // BenchmarkReplicationManager_GetSlaves tests ReplicationManager GetSlaves
 func BenchmarkReplicationManager_GetSlaves(b *testing.B) {
+	b.ReportAllocs()
 	testStore, _ := store.NewBadgerStore("/tmp/bench_slaves")
 	defer testStore.Close()
 	rm := NewReplicationManager(testStore)
