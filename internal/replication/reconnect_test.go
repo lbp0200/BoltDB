@@ -993,8 +993,11 @@ func TestSlaveReconnector_readCommandLoop_ApplySkipIncrementsCount(t *testing.T)
 	_, err = serverEnd.Write(setBytes)
 	assert.NoError(t, err)
 
-	for i := 0; i < 50; i++ {
-		if _, gerr := testStore.Get("after-skip"); gerr == nil {
+	// SET 先写入 store，随后才推进 lastOffset；必须两个条件一起等（否则在
+	// 两条指令间被调度抢先时会看到值已就位而 offset 还没动）。
+	for i := 0; i < 100; i++ {
+		if _, gerr := testStore.Get("after-skip"); gerr == nil &&
+			sr.lastOffset.Load() == int64(len(skipBytes)+len(setBytes)) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

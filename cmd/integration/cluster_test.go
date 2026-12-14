@@ -628,6 +628,7 @@ type clusterNode struct {
 	client   *redis.Client
 	nodeID   string
 	port     int
+	cancel   context.CancelFunc
 }
 
 func startClusterNode(t *testing.T) *clusterNode {
@@ -642,7 +643,8 @@ func startClusterNode(t *testing.T) *clusterNode {
 	tcpAddr := ln.Addr().(*net.TCPAddr)
 	addr := tcpAddr.String()
 
-	c, err := cluster.NewCluster(db, "", addr, context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	c, err := cluster.NewCluster(db, "", addr, ctx)
 	assert.NoError(t, err)
 
 	h := &server.Handler{
@@ -656,7 +658,6 @@ func startClusterNode(t *testing.T) *clusterNode {
 	err = c.Bus.Start("127.0.0.1", tcpAddr.Port)
 	assert.NoError(t, err)
 
-	ctx := context.Background()
 	c.Gossip = cluster.NewGossiper(ctx, c)
 	c.Gossip.Start()
 
@@ -676,11 +677,27 @@ func startClusterNode(t *testing.T) *clusterNode {
 		client:   cli,
 		nodeID:   fmt.Sprintf("%v", nodeID),
 		port:     tcpAddr.Port,
+		cancel:   cancel,
 	}
 }
 
 func (n *clusterNode) stop() {
 	n.client.Close()
+	// 先停掉后台 gossip/bus：startClusterNode 从不取消 ctx，若不显式 Stop，
+	// 停掉的节点会继续 gossip/重连已释放的端口（被后续测试复用）→ 跨用例串扰
+	// （CLUSTER NODES 里冒出上一轮的幽灵节点 + PFAIL，TestClusterFailover 偶发 red）。
+	// 且必须在 db.Close() 之前停，避免 gossip 向已关闭的 DB 写配置。
+	if c := n.handler.Cluster; c != nil {
+		if c.Gossip != nil {
+			c.Gossip.Stop()
+		}
+		if c.Bus != nil {
+			c.Bus.Stop()
+		}
+	}
+	if n.cancel != nil {
+		n.cancel()
+	}
 	n.handler.Shutdown()
 	n.listener.Close()
 	n.db.Close()
@@ -1900,17 +1917,40 @@ func TestClusterFailover(t *testing.T) {
 	_, err = node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", fmt.Sprintf("%d", node3.port)).Result()
 	assert.NoError(t, err)
 
-	// Wait for full mesh gossip (all nodes know each other)
-	time.Sleep(3 * time.Second)
-
-	// Verify all nodes know each other
-	for _, n := range []*clusterNode{node1, node2, node3} {
-		nodes, err := n.client.Do(ctx, "CLUSTER", "NODES").Result()
-		assert.NoError(t, err)
-		nodesStr := fmt.Sprintf("%v", nodes)
-		if !strings.Contains(nodesStr, node1.nodeID) || !strings.Contains(nodesStr, node2.nodeID) || !strings.Contains(nodesStr, node3.nodeID) {
-			t.Fatalf("node should know all 3 nodes: %s", nodesStr)
+	// Wait for full mesh gossip (all nodes know each other). 全量套件并发负载下
+	// gossip 传播可能需要数秒，用轮询等待而不是固定 3s sleep。
+	meshDeadline := time.Now().Add(15 * time.Second)
+	var meshErr string
+	for {
+		meshErr = ""
+		for _, n := range []*clusterNode{node1, node2, node3} {
+			nodes, err := n.client.Do(ctx, "CLUSTER", "NODES").Result()
+			if err != nil {
+				meshErr = fmt.Sprintf("CLUSTER NODES failed: %v", err)
+				break
+			}
+			nodesStr := fmt.Sprintf("%v", nodes)
+			if !strings.Contains(nodesStr, node1.nodeID) || !strings.Contains(nodesStr, node2.nodeID) || !strings.Contains(nodesStr, node3.nodeID) {
+				meshErr = fmt.Sprintf("node should know all 3 nodes (want %s / %s / %s, from %s): %s", node1.nodeID, node2.nodeID, node3.nodeID, n.nodeID, nodesStr)
+				break
+			}
 		}
+		if meshErr == "" {
+			break
+		}
+		if time.Now().After(meshDeadline) {
+			t.Fatalf("%s", meshErr)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	// 后台 gossip 必须先停：三个节点都活着，1s 一次的 PING/PONG 会带着 node1
+	// 的新鲜 PongRecv 走 ApplyGossipPayloadFrom 的“间接恢复”分支，把刚晋升的
+	// FAIL 清掉（recoverFailedNode 同时清 PFAIL），且本测试只在循环外
+	// MarkNodePFail 一次 → 之后再也不会重新晋升，断言只能靠运气。
+	// （2026-12-15 全量套件在 1.251 偶发 red 的根因）
+	for _, n := range []*clusterNode{node1, node2, node3} {
+		n.handler.Cluster.Gossip.Stop()
 	}
 
 	// P5: FAIL promotion needs local PFAIL plus a peer gossip report.
@@ -1928,6 +1968,8 @@ func TestClusterFailover(t *testing.T) {
 		if n1onNode3 != nil && n1onNode3.IsFailed() {
 			break
 		}
+		// 防御：若一次检测失败，重复注入本地 PFAIL + peer 报告
+		node3.handler.Cluster.MarkNodePFail(node1.nodeID)
 		node3.handler.Cluster.Bus.ApplyGossipPayloadFrom(node2.nodeID, &cluster.GossipPayload{
 			PFail: []string{node1.nodeID},
 		})
