@@ -47,15 +47,21 @@ const (
 const HyperLogLogPrefix = "hll:"
 
 const (
+	prefixKeyTypeStr       = "TYPE_"
+	prefixKeyJSONStr       = "JSON:"
+	prefixKeyTimeSeriesStr = "TS:"
+)
+
+const (
 	batchSize   = 500
 	maxAttempts = 30
 	maxRetries  = 60
 )
 
 var (
-	prefixKeyTypeBytes       = []byte("TYPE_")
-	prefixKeyJSONBytes       = []byte("JSON:")
-	prefixKeyTimeSeriesBytes = []byte("TS:")
+	prefixKeyTypeBytes       = []byte(prefixKeyTypeStr)
+	prefixKeyJSONBytes       = []byte(prefixKeyJSONStr)
+	prefixKeyTimeSeriesBytes = []byte(prefixKeyTimeSeriesStr)
 	// replMetaKey 是复制元数据的存储键（replId 持久化）
 	replMetaKey   = []byte("__REPL_META__:repl_id")
 	replOffsetKey = []byte("__REPL_META__:master_offset")

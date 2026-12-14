@@ -23,7 +23,7 @@ type JSONPathResult struct {
 
 // jsonKey generates the key for storing JSON data
 func (s *BotreonStore) jsonKey(key string) string {
-	return fmt.Sprintf("%s%s", prefixKeyJSONBytes, key)
+	return prefixKeyJSONStr + key
 }
 
 // jsonKeyExistsInTxn reports whether the JSON value key exists.

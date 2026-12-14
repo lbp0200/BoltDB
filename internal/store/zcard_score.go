@@ -3,7 +3,6 @@ package store
 import (
 	"errors"
 	"math"
-	"slices"
 	"strconv"
 
 	"github.com/dgraph-io/badger/v4"
@@ -98,7 +97,7 @@ func (s *BotreonStore) ZCount(zSetName string, minScore, maxScore float64, minEx
 		it := txn.NewIterator(opts)
 		defer it.Close()
 
-		startKey := append(slices.Clone(prefix), encodeScore(minScore)...)
+		startKey := zsetIndexSeekKey(prefix, minScore)
 		for it.Seek(startKey); it.ValidForPrefix(prefix); it.Next() {
 			score, _, _, ok := parseZSetIndexKey(it.Item().Key(), prefix)
 			if !ok {

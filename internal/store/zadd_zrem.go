@@ -638,7 +638,7 @@ func zRangeByScoreInTxn(txn *badger.Txn, zSetName string, minScore, maxScore flo
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	startKey := append(slices.Clone(prefix), encodeScore(minScore)...)
+	startKey := zsetIndexSeekKey(prefix, minScore)
 	var results []string
 	for it.Seek(startKey); it.ValidForPrefix(prefix); it.Next() {
 		score, member, _, memberOK := parseZSetIndexKey(it.Item().Key(), prefix)

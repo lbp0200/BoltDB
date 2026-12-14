@@ -41,7 +41,7 @@ func (s *BotreonStore) getKeyValueKey(key string, keyType string) ([]byte, error
 	case KeyTypeGeo:
 		return geoKey(key), nil
 	case KeyTypeHyperLogLog:
-		return []byte(fmt.Sprintf("%s%s", HyperLogLogPrefix, key)), nil
+		return []byte(HyperLogLogPrefix + key), nil
 	default:
 		return nil, fmt.Errorf("unknown key type: %s", keyType)
 	}

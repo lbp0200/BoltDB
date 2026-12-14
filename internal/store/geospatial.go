@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -541,8 +540,8 @@ func geoRadiusInTxn(s *BotreonStore, txn *badger.Txn, key string, lon, lat, radi
 	var results []GeoSearchResult
 	var scanCount int64
 	// prefix 来自 keyBadgerGet（append 构造，cap 可能大于 len），
-	// 直接 append 会与其共享底层数组；显式克隆避免别名。
-	startKey := append(slices.Clone(prefix), encodeScore(minScore)...)
+	// 直接 append 会与其共享底层数组（zsetIndexSeekKey 内部复制豁免）。
+	startKey := zsetIndexSeekKey(prefix, minScore)
 	for it.Seek(startKey); it.ValidForPrefix(prefix); it.Next() {
 		scanCount++
 		if err := s.checkScanBudget(scanCount); err != nil {

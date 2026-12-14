@@ -2,7 +2,6 @@ package store
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -22,7 +21,10 @@ type ListNode struct {
 
 // listKey 生成存储在 Badger 中的键
 func (s *BotreonStore) listKey(key string, parts ...string) string {
-	return fmt.Sprintf("%s:%s:%s", KeyTypeList, key, strings.Join(parts, ":"))
+	if len(parts) == 0 {
+		return KeyTypeList + ":" + key
+	}
+	return KeyTypeList + ":" + key + ":" + strings.Join(parts, ":")
 }
 
 // listLength 获取链表的长度

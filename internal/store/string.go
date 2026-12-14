@@ -16,7 +16,7 @@ var ErrKeyNotFound = errors.New("key not found")
 
 // stringKey 方法用于生成存储在 Badger 数据库中的键
 func (s *BotreonStore) stringKey(key string) string {
-	return fmt.Sprintf("%s:%s", KeyTypeString, key)
+	return KeyTypeString + ":" + key
 }
 
 // Set 实现 Redis SET 命令

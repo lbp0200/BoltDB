@@ -171,12 +171,12 @@ func (s *BotreonStore) HGet(key, field string) ([]byte, error) {
 }
 
 func (s *BotreonStore) hashKey(key, field string) []byte {
-	return []byte(fmt.Sprintf("%s:%s:%s", KeyTypeHash, key, field))
+	return []byte(KeyTypeHash + ":" + key + ":" + field)
 }
 
 // hashCountKey 方法用于生成哈希表计数器键
 func (s *BotreonStore) hashCountKey(key string) []byte {
-	return []byte(fmt.Sprintf("%s:%s:__count__", KeyTypeHash, key))
+	return []byte(KeyTypeHash + ":" + key + ":__count__")
 }
 
 // HDel 实现 Redis HDEL 命令

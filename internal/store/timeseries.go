@@ -63,17 +63,17 @@ func parseTimestamp(ts string) (int64, error) {
 
 // tsMetaKey returns the key for time series metadata
 func tsMetaKey(key string) []byte {
-	return []byte(fmt.Sprintf("%s%s:meta", prefixTS, key))
+	return []byte(prefixTS + key + ":meta")
 }
 
 // tsDataPrefix returns the prefix for all data point keys
 func tsDataPrefix(key string) []byte {
-	return []byte(fmt.Sprintf("%s%s:data:", prefixTS, key))
+	return []byte(prefixTS + key + ":data:")
 }
 
 // tsDataKey returns the key for a specific data point
 func tsDataKey(key string, timestamp int64) []byte {
-	return []byte(fmt.Sprintf("%s%s:data:%d", prefixTS, key, timestamp))
+	return []byte(prefixTS + key + ":data:" + strconv.FormatInt(timestamp, 10))
 }
 
 // encodeTSMeta encodes time series metadata

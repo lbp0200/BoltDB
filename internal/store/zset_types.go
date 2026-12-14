@@ -34,16 +34,32 @@ type ZSetsMetaValue struct {
 	Version uint32
 }
 
-// encodeScore 优化分数编码，确保负分数正确排序
-func encodeScore(score float64) []byte {
+// encodeScoreInto 把 score 编码写入 dst[:8]（调用方保证 len(dst) >= 8）。
+func encodeScoreInto(dst []byte, score float64) {
 	bits := math.Float64bits(score)
-	b := make([]byte, 8)
 	if score >= 0 {
 		bits ^= 0x8000000000000000
 	} else {
 		bits = ^bits
 	}
-	binary.BigEndian.PutUint64(b, bits)
+	binary.BigEndian.PutUint64(dst, bits)
+}
+
+// encodeScore 优化分数编码，确保负分数正确排序
+func encodeScore(score float64) []byte {
+	b := make([]byte, 8)
+	encodeScoreInto(b, score)
+	return b
+}
+
+// zsetIndexSeekKey 构造 prefix + encodeScore(score) 的 Seek 键（单次分配）。
+// prefix 来自 keyBadgerGet（append 构造，cap 可能大于 len），直接 append 会与其
+// 共享底层数组，因此必须复制到新缓冲区；旧写法 slices.Clone + encodeScore +
+// append 扩容共产生 3 次分配。
+func zsetIndexSeekKey(prefix []byte, score float64) []byte {
+	b := make([]byte, len(prefix)+8)
+	copy(b, prefix)
+	encodeScoreInto(b[len(prefix):], score)
 	return b
 }
 
@@ -85,25 +101,26 @@ func decodeMeta(b []byte) (ZSetsMetaValue, error) {
 }
 
 func sortedSetKeyMeta(zSetName string) []byte {
-	return keyBadgerGet(prefixKeySortedSetBytes, []byte(zSetName+":meta"))
+	return []byte(prefixKeySortedSetBytes + zSetName + ":meta")
 }
 
 func sortedSetKeyIndex(zSetName string, score float64, member string, version uint32) []byte {
-	key := []byte(zSetName + sortedSetIndex)
-	key = append(key, encodeScore(score)...)
-	key = append(key, []byte(":"+member+":")...)
-	key = append(key, encodeVersion(version)...)
-	return keyBadgerGet(prefixKeySortedSetBytes, key)
+	// zset:<name>:index:<8B score>:<member>:<4B version> —— 单次分配。
+	b := make([]byte, 0, len(prefixKeySortedSetBytes)+len(zSetName)+len(sortedSetIndex)+8+1+len(member)+1+4)
+	b = append(b, prefixKeySortedSetBytes...)
+	b = append(b, zSetName...)
+	b = append(b, sortedSetIndex...)
+	b = append(b, 0, 0, 0, 0, 0, 0, 0, 0)
+	encodeScoreInto(b[len(b)-8:], score)
+	b = append(b, ':')
+	b = append(b, member...)
+	b = append(b, ':')
+	b = binary.BigEndian.AppendUint32(b, version)
+	return b
 }
 
 func sortedSetKeyMember(zSetName, member string) []byte {
-	return keyBadgerGet(prefixKeySortedSetBytes, []byte(zSetName+sortedSetData+member))
-}
-
-func encodeVersion(version uint32) []byte {
-	b := make([]byte, 4)
-	binary.BigEndian.PutUint32(b, version)
-	return b
+	return []byte(prefixKeySortedSetBytes + zSetName + sortedSetData + member)
 }
 
 // encodeDataValue packs score (8 bytes, sorted-ordered) + version (4 bytes) into
@@ -152,5 +169,8 @@ func parseZSetIndexKey(key, prefix []byte) (score float64, member string, versio
 }
 
 func keyBadgerGet(prefix string, key []byte) []byte {
-	return append([]byte(prefix), key...)
+	b := make([]byte, len(prefix)+len(key))
+	copy(b, prefix)
+	copy(b[len(prefix):], key)
+	return b
 }
