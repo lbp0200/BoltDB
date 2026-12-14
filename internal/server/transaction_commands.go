@@ -204,17 +204,13 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 		h.incrementCmdCounter(tc.Command)
 		if tc.Command != "SLOWLOG" {
 			elapsed := time.Since(cmdStart)
-			// 事务内单条命令的 args 不含命令名，需组装 fullArgs 供 SLOWLOG 展示
-			fullArgs := make([][]byte, 0, len(tc.Args)+1)
-			fullArgs = append(fullArgs, []byte(tc.Command))
-			fullArgs = append(fullArgs, tc.Args...)
 			clientName := ""
 			if state.clientInfo != nil {
 				state.mu.Lock()
 				clientName = state.clientInfo.Name
 				state.mu.Unlock()
 			}
-			h.ensureSlowlog().add(elapsed, fullArgs, remoteAddr, clientName)
+			h.ensureSlowlog().add(elapsed, tc.Command, tc.Args, remoteAddr, clientName)
 		}
 	}
 	_ = execStart

@@ -93,14 +93,13 @@ func (h *Handler) runPubSubLoop(ctx context.Context, conn net.Conn, reader *bufi
 				cmd := strings.ToUpper(string(req.Args[0]))
 				if cmd != "SLOWLOG" {
 					elapsed := time.Since(start)
-					fullArgs := req.Args
 					clientName := ""
 					if state.clientInfo != nil {
 						state.mu.Lock()
 						clientName = state.clientInfo.Name
 						state.mu.Unlock()
 					}
-					h.ensureSlowlog().add(elapsed, fullArgs, remoteAddr, clientName)
+					h.ensureSlowlog().add(elapsed, "", req.Args, remoteAddr, clientName)
 				}
 			}
 			switch r := resp.(type) {
@@ -515,14 +514,13 @@ func (h *Handler) runMonitorLoop(conn net.Conn, writer *bufio.Writer, state *con
 				cmd := strings.ToUpper(string(req.Args[0]))
 				if cmd != "SLOWLOG" {
 					elapsed := time.Since(start)
-					fullArgs := req.Args
 					clientName := ""
 					if state.clientInfo != nil {
 						state.mu.Lock()
 						clientName = state.clientInfo.Name
 						state.mu.Unlock()
 					}
-					h.ensureSlowlog().add(elapsed, fullArgs, remoteAddr, clientName)
+					h.ensureSlowlog().add(elapsed, "", req.Args, remoteAddr, clientName)
 				}
 			}
 			if _, isQuit := resp.(*PubSubQuitSignal); isQuit {

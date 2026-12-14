@@ -97,13 +97,21 @@ a FULLRESYNC is triggered:
 the lost-write window that was present in earlier versions (see
 [failure-modes.md](failure-modes.md)).
 
-The `snapshotMu` write lock is held through **RDB generation and the RDB
-send**. Releasing it before the send let concurrent writes wrap the 1 MB
-backlog past `snapshotOffset`, so `GetRange` failed with `offset too old`.
-Catch-up abort then closed the connection and the replica FULLRESYNC-looped
-under load (`TestRegressionConcurrentFullresyncWriteStorm`, slave lag ~1 MB
-frozen). After the send, the lock drops and `CatchUpAndEnableSlave` covers
-only commands that committed post-send.
+The `snapshotMu` write lock is held across **snapshotTS capture and RDB generation**
+(not across the network send). `processRequest` writes are fenced during the whole
+Badger `View` iteration: managed mode has no MVCC isolation, so the write lock is the
+only source of snapshot consistency. Once the lock drops, concurrent writes commit
+with `ts > snapshotTS` and append frames to the persistent `REPLLOG_` log in Badger;
+`CatchUpAndEnableSlaveTS(snapshotTS)` then streams `[snapshotTS+1, currentTS]` to the
+replica before live push takes over.
+
+History: the lock used to be held through the RDB **send** because releasing it let
+concurrent writes wrap the 1 MB backlog ring past `snapshotOffset` (`offset too old`
+FULLRESYNC loop under load — `TestRegressionConcurrentFullresyncWriteStorm`). The
+backlog ring was retired in S2 (TODO §2); the replication log is now persisted in
+Badger (`REPLLOG_` keys) and is not trimmed except by FLUSHDB/FLUSHALL, so sending
+without the lock no longer has a wrap/`offset too old` failure mode. A FLUSH during a
+slow send can drop log frames and forces a clean FULLRESYNC retry.
 
 If `CatchUpAndEnableSlave` fails after the RDB (or `+CONTINUE`) is already
 on the wire, the master must **not** write `-ERR` (the replica's `ReadRESP`

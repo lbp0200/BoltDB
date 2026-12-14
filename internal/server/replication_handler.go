@@ -50,26 +50,21 @@ func (h *Handler) handlePSyncWithRDB(args [][]byte, remoteAddr string, conn net.
 	if result.FullResync {
 		// Issue #3：processRequest 持 snapshotMu 读锁跨越 executeCommand
 		// （commit）与 PropagateCommand（offset = backlog.Append）。这里持写锁
-		// 跨越 snapshotOffset 捕获与 MVCC View，因此看不到已提交未传播的写入。
+		// 跨越 snapshotTS 捕获与 RDB View，因此看不到已提交未传播的写入。
 		// 守卫：internal/replication/fullresync_boundary_test.go。
 		//
 		// 时序：
 		//   [1] SnapshotMuLock()
-		//   [2] snapshotOffset = GetMasterReplOffset()
-		//   [3] GenerateRDB 内部 View 全程仍在写锁内
-		//   [4] 发送 FULLRESYNC + RDB（仍持写锁，避免 1MB backlog 在
-		//       网络发送期间被写穿，GetRange 变成 offset too old）
-		//   [5] SnapshotMuUnlock()
-		//   [6] AddSlave + CatchUpAndEnableSlave(snapshotOffset)
+		//   [2] snapshotTS = ReplLogCurrentTS()
+		//   [3] GenerateRDB 内部 View 全程在写锁内（managed mode 下无 MVCC 隔离，
+		//       写锁是快照一致性的唯一来源）
+		//   [4] SnapshotMuUnlock() —— 发送前就释放：backlog 内存环已退役（S2），
+		//       传播日志是持久化在 Badger 的 REPLLOG_ 键；发送期间的并发写以
+		//       ts > snapshotTS 追加帧，CatchUpAndEnableSlaveTS 再从日志补齐，
+		//       不存在旧实现的 1MB 环 wrap / offset too old。
+		//   [5] 发送 FULLRESYNC + RDB
+		//   [6] AddSlave + CatchUpAndEnableSlaveTS(snapshotTS)
 		h.Db.SnapshotMuLock()
-		locked := true
-		unlock := func() {
-			if locked {
-				h.Db.SnapshotMuUnlock()
-				locked = false
-			}
-		}
-		defer unlock()
 
 		// RDB 线性化点 ts 化落点（a4 §10 附8 阶段 1 前置——869dfa4 验证）：FULLRESYNC
 		// 响应的 ts 字段必须与快照同位（写锁内）读取。从侧把该字段直接存为 lastAppliedTS
@@ -79,6 +74,7 @@ func (h *Handler) handlePSyncWithRDB(args [][]byte, remoteAddr string, conn net.
 		// 命令已在 RDB 内又被执行一遍（INCR/XADD/LPUSH 等非幂等命令双应用——数据发散）。
 		snapshotTS, _ := h.Db.ReplLogCurrentTS()
 		rdbData, err := replication.GenerateRDBWithSnapshotLock(h.Db)
+		h.Db.SnapshotMuUnlock()
 		if err != nil {
 			logger.Logger.Error().Err(err).Msg("生成RDB数据失败")
 			return proto.NewError("ERR failed to generate RDB")
@@ -111,10 +107,7 @@ func (h *Handler) handlePSyncWithRDB(args [][]byte, remoteAddr string, conn net.
 			return proto.NewError("ERR failed to flush writer")
 		}
 
-		// Writes were fenced through the RDB send. CatchUp covers commands
-		// that land after unlock (ts 域——S2 backlog retirement).
-		unlock()
-
+		// CatchUp 覆盖发送期间落下的写入（ts 域——S2 backlog retirement）。
 		slaveConn := replication.NewSlaveConnection(conn)
 		h.Replication.AddSlave(slaveConn)
 		if err := h.Replication.CatchUpAndEnableSlaveTS(slaveConn, snapshotTS); err != nil {

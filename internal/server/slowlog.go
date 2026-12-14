@@ -206,7 +206,9 @@ func (h *Handler) instantaneousOps() int64 {
 }
 
 // add 记录一条慢日志，需在命令执行后调用。
-func (s *slowlogState) add(duration time.Duration, args [][]byte, clientAddr, clientName string) {
+// add 记录一条慢命令。cmd 非空时作为首元素拼到 args 前（热路径不在调用方
+// 预先构造 fullArgs——绝大多数命令没超阀值，不应为 SLOWLOG 分配而买单）。
+func (s *slowlogState) add(duration time.Duration, cmd string, args [][]byte, clientAddr, clientName string) {
 	us := duration.Microseconds()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -220,17 +222,27 @@ func (s *slowlogState) add(duration time.Duration, args [][]byte, clientAddr, cl
 		return
 	}
 	// 截断参数，避免大 bulk 撑爆内存。
-	copied := make([][]byte, 0, len(args))
-	for i, a := range args {
-		if i >= maxSlowlogArgs {
-			break
-		}
+	n := len(args)
+	if cmd != "" {
+		n++
+	}
+	copied := make([][]byte, 0, min(n, maxSlowlogArgs))
+	appendCopy := func(a []byte) {
 		b := make([]byte, len(a))
 		copy(b, a)
 		if len(b) > maxSlowlogArgLen {
 			b = b[:maxSlowlogArgLen]
 		}
 		copied = append(copied, b)
+	}
+	if cmd != "" {
+		appendCopy([]byte(cmd))
+	}
+	for _, a := range args {
+		if len(copied) >= maxSlowlogArgs {
+			break
+		}
+		appendCopy(a)
 	}
 	e := slowlogEntry{
 		id:         s.nextID,
