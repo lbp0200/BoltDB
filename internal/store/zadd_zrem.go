@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"math"
 	"strconv"
 
 	"github.com/dgraph-io/badger/v4"
@@ -195,19 +196,23 @@ func zAddMembersInTxnOpts(txn *badger.Txn, zSetName string, opts ZAddOptions, me
 		if opts.XX && !exists {
 			continue
 		}
-		// GT/LT: 仅当新分数满足条件时更新（只对已存在成员生效）
+		// INCR: 新分数 = 旧分数 + 传入值。必须先算出结果，GT/LT 才能按
+		// Redis 语义比较"结果分数"（而不是增量本身）。
+		if opts.INCR {
+			if exists {
+				score = oldScore + m.Score
+			}
+			if math.IsNaN(score) {
+				return 0, false, ErrNaNScore
+			}
+		}
+		// GT/LT: 仅当最终分数满足条件时更新（只对已存在成员生效）
 		if exists {
 			if opts.GT && score <= oldScore {
 				continue
 			}
 			if opts.LT && score >= oldScore {
 				continue
-			}
-		}
-		// INCR: 新分数 = 旧分数 + 传入值
-		if opts.INCR {
-			if exists {
-				score = oldScore + m.Score
 			}
 		}
 
@@ -249,8 +254,9 @@ func zAddMembersInTxnOpts(txn *badger.Txn, zSetName string, opts ZAddOptions, me
 		}
 	}
 
-	// CH: 返回添加+更新总数；默认仅返回新增数
-	if !opts.CH {
+	// CH: 返回添加+更新总数；默认仅返回新增数。
+	// INCR 例外：调用方用 changed 判断本次是否真正写入（0 = 被 NX/XX/GT/LT 跳过）。
+	if !opts.CH && !opts.INCR {
 		changed = addedCount
 	}
 	return changed, addedCount > 0, nil
@@ -620,6 +626,9 @@ func zRangeByRankInTxn(txn *badger.Txn, zSetName string, start, stop int64) ([]s
 
 // zRangeByScoreInTxn returns member names in the score range inside an update txn.
 func zRangeByScoreInTxn(txn *badger.Txn, zSetName string, minScore, maxScore float64, minExclusive, maxExclusive bool) ([]string, error) {
+	if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+		return nil, err
+	}
 	prefix := keyBadgerGet(prefixKeySortedSetBytes, []byte(zSetName+sortedSetIndex))
 	opts := badger.DefaultIteratorOptions
 	opts.Prefix = prefix
@@ -703,16 +712,26 @@ func applyAggregateScore(existing float64, exists bool, score float64, aggregate
 		}
 		return existing
 	default:
-		return existing + score
+		sum := existing + score
+		// Redis 约定：+inf 与 -inf 相加得到 NaN 时按 0 处理。
+		if math.IsNaN(sum) {
+			return 0
+		}
+		return sum
 	}
 }
 
 // zUnionScoresInTxn computes union of scores from multiple zsets.
 func zUnionScoresInTxn(txn *badger.Txn, keys []string, weights []float64, aggregate string) (map[string]float64, error) {
+	for _, w := range weights {
+		if math.IsNaN(w) {
+			return nil, ErrNaNWeight
+		}
+	}
 	memberScores := make(map[string]float64)
 	for i, key := range keys {
 		weight := 1.0
-		if i < len(weights) && weights[i] != 0 {
+		if i < len(weights) {
 			weight = weights[i]
 		}
 		members, err := zReadZSetMembersInTxn(txn, key)
@@ -736,8 +755,13 @@ func zInterScoresInTxn(txn *badger.Txn, keys []string, weights []float64, aggreg
 		return nil, nil
 	}
 
+	for _, w := range weights {
+		if math.IsNaN(w) {
+			return nil, ErrNaNWeight
+		}
+	}
 	firstWeight := 1.0
-	if len(weights) > 0 && weights[0] != 0 {
+	if len(weights) > 0 {
 		firstWeight = weights[0]
 	}
 	firstMembers, err := zReadZSetMembersInTxn(txn, keys[0])
@@ -752,7 +776,7 @@ func zInterScoresInTxn(txn *badger.Txn, keys []string, weights []float64, aggreg
 
 	for i := 1; i < len(keys) && len(memberScores) > 0; i++ {
 		weight := 1.0
-		if i < len(weights) && weights[i] != 0 {
+		if i < len(weights) {
 			weight = weights[i]
 		}
 

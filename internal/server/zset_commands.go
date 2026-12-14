@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -15,12 +16,9 @@ func (h *Handler) handleZINTER(state *connState, args [][]byte, remoteAddr strin
 	if len(args) < 2 {
 		return proto.NewError("ERR wrong number of arguments for 'ZINTER' command")
 	}
-	numKeys, err := strconv.Atoi(string(args[0]))
-	if err != nil {
-		return proto.NewError("ERR value is not an integer")
-	}
-	if numKeys < 1 {
-		return proto.NewError("ERR syntax error")
+	numKeys, numResp, numOK := parseZSetNumKeys(args[0], 1, len(args))
+	if !numOK {
+		return numResp
 	}
 	keys := make([]string, numKeys)
 	for i := 0; i < numKeys; i++ {
@@ -100,9 +98,27 @@ func zrangeWithScoresReply(state *connState, members []store.ZSetMember) proto.R
 	}
 	results := make([][]byte, 0, len(members)*2)
 	for _, m := range members {
-		results = append(results, []byte(m.Member), []byte(strconv.FormatFloat(m.Score, 'f', -1, 64)))
+		results = append(results, []byte(m.Member), []byte(formatScore(m.Score)))
 	}
 	return &proto.Array{Args: results}
+}
+
+// parseZSetNumKeys validates the numkeys argument shared by the
+// ZUNION/ZINTER/ZDIFF family. keyStart is the index of the first key argument.
+// Redis rejects non-positive values and values larger than the remaining args
+// (the latter used to index out of range and panic).
+func parseZSetNumKeys(arg []byte, keyStart, totalArgs int) (int, proto.RESP, bool) {
+	numKeys, err := strconv.Atoi(string(arg))
+	if err != nil {
+		return 0, proto.NewError("ERR value is not an integer or out of range"), false
+	}
+	if numKeys < 1 {
+		return 0, proto.NewError("ERR at least 1 input key is needed for ZUNIONSTORE/ZINTERSTORE"), false
+	}
+	if numKeys > totalArgs-keyStart {
+		return 0, proto.NewError("ERR syntax error"), false
+	}
+	return numKeys, nil, true
 }
 
 // handleZINTERCARD 实现 ZINTERCARD 命令（Redis 7.0+），返回交集基数
@@ -157,12 +173,9 @@ func (h *Handler) handleZUNION(state *connState, args [][]byte, remoteAddr strin
 	if len(args) < 2 {
 		return proto.NewError("ERR wrong number of arguments for 'ZUNION' command")
 	}
-	numKeys, err := strconv.Atoi(string(args[0]))
-	if err != nil {
-		return proto.NewError("ERR value is not an integer")
-	}
-	if numKeys < 1 {
-		return proto.NewError("ERR syntax error")
+	numKeys, numResp, numOK := parseZSetNumKeys(args[0], 1, len(args))
+	if !numOK {
+		return numResp
 	}
 	keys := make([]string, numKeys)
 	for i := 0; i < numKeys; i++ {
@@ -272,6 +285,9 @@ parseOpts:
 	if opts.GT && opts.LT {
 		return proto.NewError("ERR GT, LT, and/or NX options at the same time are not compatible")
 	}
+	if opts.NX && (opts.GT || opts.LT) {
+		return proto.NewError("ERR GT, LT, and/or NX options at the same time are not compatible")
+	}
 	if opts.INCR && len(args)-i > 2 {
 		return proto.NewError("ERR INCR option supports a single increment-element pair")
 	}
@@ -282,6 +298,9 @@ parseOpts:
 		}
 		score, err := strconv.ParseFloat(string(args[i]), 64)
 		if err != nil {
+			return proto.NewError("ERR value is not a valid float")
+		}
+		if math.IsNaN(score) {
 			return proto.NewError("ERR value is not a valid float")
 		}
 		member := string(args[i+1])
@@ -310,7 +329,7 @@ parseOpts:
 		if sErr != nil {
 			return wrapStoreError(sErr)
 		}
-		return proto.NewBulkString([]byte(strconv.FormatFloat(score, 'f', -1, 64)))
+		return proto.NewBulkString([]byte(formatScore(score)))
 	}
 	return proto.NewInteger(changed)
 }
@@ -374,7 +393,7 @@ func (h *Handler) handleZREMRANGEBYRANK(state *connState, args [][]byte, remoteA
 
 // handleZREMRANGEBYSCORE 实现 ZREMRANGEBYSCORE 命令
 func (h *Handler) handleZREMRANGEBYSCORE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
+	if len(args) != 3 {
 		return proto.NewError("ERR wrong number of arguments for 'ZREMRANGEBYSCORE' command")
 	}
 	key := string(args[0])
@@ -584,7 +603,7 @@ func (h *Handler) handleZSCORE(state *connState, args [][]byte, remoteAddr strin
 	if state.respVersion == 3 {
 		return &proto.Double{Value: score}
 	}
-	return proto.NewBulkString([]byte(strconv.FormatFloat(score, 'f', -1, 64)))
+	return proto.NewBulkString([]byte(formatScore(score)))
 }
 
 // handleZRANK 实现 ZRANK 命令
@@ -645,22 +664,22 @@ func (h *Handler) handleZREVRANK(state *connState, args [][]byte, remoteAddr str
 
 // handleZCOUNT 实现 ZCOUNT 命令
 func (h *Handler) handleZCOUNT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
+	if len(args) != 3 {
 		return proto.NewError("ERR wrong number of arguments for 'ZCOUNT' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	minScore, err := strconv.ParseFloat(string(args[1]), 64)
+	minScore, minExclusive, err := parseScoreExclusive(string(args[1]))
 	if err != nil {
 		return proto.NewError("ERR value is not a valid float")
 	}
-	maxScore, err := strconv.ParseFloat(string(args[2]), 64)
+	maxScore, maxExclusive, err := parseScoreExclusive(string(args[2]))
 	if err != nil {
 		return proto.NewError("ERR value is not a valid float")
 	}
-	count, err := h.Db.ZCount(key, minScore, maxScore)
+	count, err := h.Db.ZCount(key, minScore, maxScore, minExclusive, maxExclusive)
 	if err != nil {
 		if errors.Is(err, store.ErrKeyNotFound) {
 			h.recordKeyspaceMiss()
@@ -714,10 +733,10 @@ func (h *Handler) handleZMSCORE(state *connState, args [][]byte, remoteAddr stri
 			if !found {
 				results[i] = nil // nil bytes = nil BulkString in RESP
 			} else {
-				results[i] = []byte(strconv.FormatFloat(s, 'f', -1, 64))
+				results[i] = []byte(formatScore(s))
 			}
 		} else {
-			results[i] = []byte(strconv.FormatFloat(s, 'f', -1, 64))
+			results[i] = []byte(formatScore(s))
 		}
 	}
 	// RESP3: array of Double/Null — scores use the ',' prefix and missing
@@ -739,6 +758,11 @@ func (h *Handler) handleZMSCORE(state *connState, args [][]byte, remoteAddr stri
 }
 
 // handleZRANGE 实现 ZRANGE 命令
+// handleZRANGE 实现 ZRANGE 命令，支持 Redis 6.2 扩展语法：
+// ZRANGE key start stop [BYSCORE | BYLEX] [REV] [LIMIT offset count] [WITHSCORES]
+//
+// 带 REV 时调用方传入的是 max/min（而非 min/max），与 ZREV* 系列及
+// ZRevRange* 存储层的参数顺序一致，因此参数原样透传。
 func (h *Handler) handleZRANGE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 3 {
 		return proto.NewError("ERR wrong number of arguments for 'ZRANGE' command")
@@ -747,19 +771,80 @@ func (h *Handler) handleZRANGE(state *connState, args [][]byte, remoteAddr strin
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	start, err := strconv.ParseInt(string(args[1]), 10, 64)
-	if err != nil {
-		return proto.NewError("ERR value is not an integer or out of range")
-	}
-	stop, err := strconv.ParseInt(string(args[2]), 10, 64)
-	if err != nil {
-		return proto.NewError("ERR value is not an integer or out of range")
-	}
-	withScores := false
+	startArg, stopArg := string(args[1]), string(args[2])
+
+	byScore, byLex, rev, withScores := false, false, false, false
+	limitOffset, limitCount := 0, -1
+	limitGiven := false
+
 	for i := 3; i < len(args); i++ {
-		if strings.ToUpper(string(args[i])) == "WITHSCORES" {
+		switch strings.ToUpper(string(args[i])) {
+		case "BYSCORE":
+			byScore = true
+		case "BYLEX":
+			byLex = true
+		case "REV":
+			rev = true
+		case "WITHSCORES":
 			withScores = true
+		case "LIMIT":
+			if i+2 >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
+			offset, err := strconv.Atoi(string(args[i+1]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			count, err := strconv.Atoi(string(args[i+2]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			limitOffset, limitCount, limitGiven = offset, count, true
+			i += 2
+		default:
+			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", args[i]))
 		}
+	}
+
+	if byScore && byLex {
+		return proto.NewError("ERR syntax error")
+	}
+	if limitGiven && !byScore && !byLex {
+		return proto.NewError("ERR syntax error, LIMIT is only supported in combination with either BYSCORE or BYLEX")
+	}
+
+	// delegatedArgs 构造被委托 handler 的参数：key min max [LIMIT o c] [WITHSCORES]。
+	delegatedArgs := func() [][]byte {
+		out := [][]byte{[]byte(key), []byte(startArg), []byte(stopArg)}
+		if limitGiven {
+			out = append(out, []byte("LIMIT"),
+				[]byte(strconv.Itoa(limitOffset)), []byte(strconv.Itoa(limitCount)))
+		}
+		if withScores {
+			out = append(out, []byte("WITHSCORES"))
+		}
+		return out
+	}
+
+	switch {
+	case byScore && rev:
+		return h.handleZREVRANGEBYSCORE(state, delegatedArgs(), remoteAddr)
+	case byScore:
+		return h.handleZRANGEBYSCORE(state, delegatedArgs(), remoteAddr)
+	case byLex:
+		return h.handleZRANGEByLex(state, delegatedArgs(), rev, remoteAddr)
+	case rev:
+		return h.handleZREVRANGE(state, delegatedArgs(), remoteAddr)
+	}
+
+	// Default: rank-based range.
+	start, err := strconv.ParseInt(startArg, 10, 64)
+	if err != nil {
+		return proto.NewError("ERR value is not an integer or out of range")
+	}
+	stop, err := strconv.ParseInt(stopArg, 10, 64)
+	if err != nil {
+		return proto.NewError("ERR value is not an integer or out of range")
 	}
 	members, err := h.Db.ZRange(key, start, stop)
 	if err != nil {
@@ -779,28 +864,79 @@ func (h *Handler) handleZRANGE(state *connState, args [][]byte, remoteAddr strin
 		h.recordKeyspaceHit()
 	}
 	if withScores {
-		// RESP3: array of [member, Double] pairs; RESP2: flat [m, s, m, s].
-		if state.respVersion == 3 {
-			elems := make([]proto.RESP, 0, len(members))
-			for _, m := range members {
-				elems = append(elems, &proto.NestedArray{Elems: []proto.RESP{
-					proto.NewBulkString([]byte(m.Member)),
-					&proto.Double{Value: m.Score},
-				}})
-			}
-			return &proto.NestedArray{Elems: elems}
+		vals := make([]store.ZSetMember, len(members))
+		for i, m := range members {
+			vals[i] = *m
 		}
-		results := make([][]byte, 0, len(members)*2)
-		for _, m := range members {
-			results = append(results, []byte(m.Member), []byte(strconv.FormatFloat(m.Score, 'f', -1, 64)))
-		}
-		return &proto.Array{Args: results}
+		return zrangeWithScoresReply(state, vals)
 	}
 	results := make([][]byte, len(members))
 	for i, m := range members {
 		results[i] = []byte(m.Member)
 	}
 	return &proto.Array{Args: results}
+}
+
+// handleZRANGEByLex 处理 ZRANGE 的 BYLEX 形式（含 WITHSCORES——
+// ZRANGEBYLEX 命令本身不支持 WITHSCORES，但统一的 ZRANGE 支持）。
+func (h *Handler) handleZRANGEByLex(state *connState, args [][]byte, rev bool, remoteAddr string) proto.RESP {
+	if len(args) < 3 {
+		return proto.NewError("ERR wrong number of arguments for 'ZRANGE' command")
+	}
+	key := string(args[0])
+	first, second := string(args[1]), string(args[2])
+	offset, count := 0, -1
+	withScores := false
+
+	for i := 3; i < len(args); i++ {
+		switch strings.ToUpper(string(args[i])) {
+		case "LIMIT":
+			if i+2 >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
+			o, err := strconv.Atoi(string(args[i+1]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			c, err := strconv.Atoi(string(args[i+2]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			offset, count = o, c
+			i += 2
+		case "WITHSCORES":
+			withScores = true
+		}
+	}
+
+	h.recordKeyspaceLookup(key)
+	var members []string
+	var err error
+	if rev {
+		// REV: args[1] 是 max、args[2] 是 min。
+		members, err = h.Db.ZRevRangeByLex(key, first, second, offset, count)
+	} else {
+		members, err = h.Db.ZRangeByLex(key, first, second, offset, count)
+	}
+	if err != nil {
+		return wrapStoreError(err)
+	}
+	if withScores {
+		scores, scoreErr := h.Db.ZMScore(key, members...)
+		if scoreErr != nil {
+			return wrapStoreError(scoreErr)
+		}
+		vals := make([]store.ZSetMember, len(members))
+		for i, m := range members {
+			vals[i] = store.ZSetMember{Member: m, Score: scores[i]}
+		}
+		return zrangeWithScoresReply(state, vals)
+	}
+	result := make([][]byte, len(members))
+	for i, m := range members {
+		result[i] = []byte(m)
+	}
+	return &proto.Array{Args: result}
 }
 
 // handleZREVRANGE 实现 ZREVRANGE 命令
@@ -876,18 +1012,26 @@ func (h *Handler) handleZRANGEBYSCORE(state *connState, args [][]byte, remoteAdd
 	}
 	offset := 0
 	count := -1
+	withScores := false
 	for i := 3; i < len(args); i++ {
-		opt := strings.ToUpper(string(args[i]))
-		if opt == "LIMIT" && i+2 < len(args) {
+		switch strings.ToUpper(string(args[i])) {
+		case "WITHSCORES":
+			withScores = true
+		case "LIMIT":
+			if i+2 >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
 			offset, err = strconv.Atoi(string(args[i+1]))
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return proto.NewError("ERR value is not an integer or out of range")
 			}
 			count, err = strconv.Atoi(string(args[i+2]))
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return proto.NewError("ERR value is not an integer or out of range")
 			}
-			break
+			i += 2
+		default:
+			return proto.NewError("ERR syntax error")
 		}
 	}
 	h.recordKeyspaceLookup(zsetName)
@@ -897,13 +1041,6 @@ func (h *Handler) handleZRANGEBYSCORE(state *connState, args [][]byte, remoteAdd
 	}
 	if len(members) == 0 {
 		return &proto.Array{Args: [][]byte{}}
-	}
-	withScores := false
-	for i := 3; i < len(args); i++ {
-		if strings.ToUpper(string(args[i])) == "WITHSCORES" {
-			withScores = true
-			break
-		}
 	}
 	if withScores {
 		return zrangeWithScoresReply(state, members)
@@ -934,18 +1071,26 @@ func (h *Handler) handleZREVRANGEBYSCORE(state *connState, args [][]byte, remote
 	}
 	offset := 0
 	count := -1
+	withScores := false
 	for i := 3; i < len(args); i++ {
-		opt := strings.ToUpper(string(args[i]))
-		if opt == "LIMIT" && i+2 < len(args) {
+		switch strings.ToUpper(string(args[i])) {
+		case "WITHSCORES":
+			withScores = true
+		case "LIMIT":
+			if i+2 >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
 			offset, err = strconv.Atoi(string(args[i+1]))
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return proto.NewError("ERR value is not an integer or out of range")
 			}
 			count, err = strconv.Atoi(string(args[i+2]))
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return proto.NewError("ERR value is not an integer or out of range")
 			}
-			break
+			i += 2
+		default:
+			return proto.NewError("ERR syntax error")
 		}
 	}
 	h.recordKeyspaceLookup(zsetName)
@@ -955,13 +1100,6 @@ func (h *Handler) handleZREVRANGEBYSCORE(state *connState, args [][]byte, remote
 	}
 	if len(members) == 0 {
 		return &proto.Array{Args: [][]byte{}}
-	}
-	withScores := false
-	for i := 3; i < len(args); i++ {
-		if strings.ToUpper(string(args[i])) == "WITHSCORES" {
-			withScores = true
-			break
-		}
 	}
 	if withScores {
 		return zrangeWithScoresReply(state, members)
@@ -986,6 +1124,9 @@ func (h *Handler) handleZINCRBY(state *connState, args [][]byte, remoteAddr stri
 	if err != nil {
 		return proto.NewError("ERR value is not a valid float")
 	}
+	if math.IsNaN(delta) {
+		return proto.NewError("ERR value is not a valid float")
+	}
 	h.markDirtyKeys(state, key)
 	newScore, err := h.Db.ZIncrBy(key, member, delta)
 	if err != nil {
@@ -996,7 +1137,7 @@ func (h *Handler) handleZINCRBY(state *connState, args [][]byte, remoteAddr stri
 	if state.respVersion == 3 {
 		return &proto.Double{Value: newScore}
 	}
-	return proto.NewBulkString([]byte(strconv.FormatFloat(newScore, 'f', -1, 64)))
+	return proto.NewBulkString([]byte(formatScore(newScore)))
 }
 
 // handleZRANDMEMBER 实现 ZRANDMEMBER 命令
@@ -1009,20 +1150,30 @@ func (h *Handler) handleZRANDMEMBER(state *connState, args [][]byte, remoteAddr 
 		return resp
 	}
 	count := 0
+	countGiven := false
 	withScores := false
 	if len(args) >= 2 {
+		if strings.EqualFold(string(args[1]), "WITHSCORES") {
+			return proto.NewError("ERR syntax error")
+		}
 		c, err := strconv.Atoi(string(args[1]))
 		if err != nil {
 			return proto.NewError("ERR value is not an integer or out of range")
 		}
 		count = c
+		countGiven = true
 	}
-	for i := 2; i < len(args); i++ {
-		if strings.EqualFold(string(args[i]), "WITHSCORES") {
-			withScores = true
+	if len(args) > 2 {
+		if len(args) != 3 || !strings.EqualFold(string(args[2]), "WITHSCORES") {
+			return proto.NewError("ERR syntax error")
 		}
+		withScores = true
 	}
 	h.recordKeyspaceLookup(key)
+	// 显式 count 0 返回空数组（无 count 形式才返回单个成员）。
+	if countGiven && count == 0 {
+		return &proto.Array{Args: [][]byte{}}
+	}
 	members, err := h.Db.ZRandMember(key, count)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
@@ -1045,7 +1196,7 @@ func (h *Handler) handleZRANDMEMBER(state *connState, args [][]byte, remoteAddr 
 	if count == 0 && withScores {
 		return &proto.Array{Args: [][]byte{
 			[]byte(members[0].Member),
-			[]byte(strconv.FormatFloat(members[0].Score, 'f', -1, 64)),
+			[]byte(formatScore(members[0].Score)),
 		}}
 	}
 	if withScores {
@@ -1064,7 +1215,13 @@ func (h *Handler) handleZMPOP(state *connState, args [][]byte, remoteAddr string
 		return proto.NewError("ERR wrong number of arguments for 'ZMPOP' command")
 	}
 	numKeys, kErr := strconv.Atoi(string(args[0]))
-	if kErr != nil || numKeys < 1 || 1+numKeys+1 > len(args) {
+	if kErr != nil {
+		return proto.NewError("ERR value is not an integer or out of range")
+	}
+	if numKeys < 1 {
+		return proto.NewError("ERR numkeys should be greater than 0")
+	}
+	if 1+numKeys+1 > len(args) {
 		return proto.NewError("ERR syntax error")
 	}
 	keys := make([]string, numKeys)
@@ -1079,17 +1236,18 @@ func (h *Handler) handleZMPOP(state *connState, args [][]byte, remoteAddr string
 		return proto.NewError("ERR syntax error")
 	}
 	count := 1
-	if len(args) >= 3+numKeys {
-		if strings.ToUpper(string(args[2+numKeys])) == "COUNT" {
-			if len(args) < 4+numKeys {
-				return proto.NewError("ERR syntax error")
-			}
-			c, cErr := strconv.Atoi(string(args[3+numKeys]))
-			if cErr != nil || c < 1 {
-				return proto.NewError("ERR value is not an integer or out of range")
-			}
-			count = c
+	if len(args) > 2+numKeys {
+		if !strings.EqualFold(string(args[2+numKeys]), "COUNT") || len(args) != 4+numKeys {
+			return proto.NewError("ERR syntax error")
 		}
+		c, cErr := strconv.Atoi(string(args[3+numKeys]))
+		if cErr != nil {
+			return proto.NewError("ERR value is not an integer or out of range")
+		}
+		if c < 1 {
+			return proto.NewError("ERR count should be greater than 0")
+		}
+		count = c
 	}
 	key, members, err := h.Db.ZMPop(keys, modifier, count)
 	if err != nil {
@@ -1105,7 +1263,7 @@ func (h *Handler) handleZMPOP(state *connState, args [][]byte, remoteAddr string
 	result := make([][]byte, 0, 1+len(members)*2)
 	result = append(result, []byte(key))
 	for _, m := range members {
-		result = append(result, []byte(m.Member), []byte(strconv.FormatFloat(m.Score, 'f', -1, 64)))
+		result = append(result, []byte(m.Member), []byte(formatScore(m.Score)))
 	}
 	return &proto.Array{Args: result}
 }
@@ -1121,7 +1279,13 @@ func (h *Handler) handleBZMPOP(state *connState, args [][]byte, remoteAddr strin
 		return tResp
 	}
 	numKeys, kErr := strconv.Atoi(string(args[1]))
-	if kErr != nil || numKeys < 1 || 2+numKeys+1 > len(args) {
+	if kErr != nil {
+		return proto.NewError("ERR value is not an integer or out of range")
+	}
+	if numKeys < 1 {
+		return proto.NewError("ERR numkeys should be greater than 0")
+	}
+	if 2+numKeys+1 > len(args) {
 		return proto.NewError("ERR syntax error")
 	}
 	keys := make([]string, numKeys)
@@ -1136,17 +1300,18 @@ func (h *Handler) handleBZMPOP(state *connState, args [][]byte, remoteAddr strin
 		return proto.NewError("ERR syntax error")
 	}
 	count := 1
-	if len(args) >= 4+numKeys {
-		if strings.ToUpper(string(args[3+numKeys])) == "COUNT" {
-			if len(args) < 5+numKeys {
-				return proto.NewError("ERR syntax error")
-			}
-			c, cErr := strconv.Atoi(string(args[4+numKeys]))
-			if cErr != nil || c < 1 {
-				return proto.NewError("ERR value is not an integer or out of range")
-			}
-			count = c
+	if len(args) > 3+numKeys {
+		if !strings.EqualFold(string(args[3+numKeys]), "COUNT") || len(args) != 5+numKeys {
+			return proto.NewError("ERR syntax error")
 		}
+		c, cErr := strconv.Atoi(string(args[4+numKeys]))
+		if cErr != nil {
+			return proto.NewError("ERR value is not an integer or out of range")
+		}
+		if c < 1 {
+			return proto.NewError("ERR count should be greater than 0")
+		}
+		count = c
 	}
 	state.blocking.Store(true)
 	key, members, err := h.Db.BZMPopBlocking(state.blockCtx(), keys, modifier, count, timeoutMs)
@@ -1164,7 +1329,7 @@ func (h *Handler) handleBZMPOP(state *connState, args [][]byte, remoteAddr strin
 	result := make([][]byte, 0, 1+len(members)*2)
 	result = append(result, []byte(key))
 	for _, m := range members {
-		result = append(result, []byte(m.Member), []byte(strconv.FormatFloat(m.Score, 'f', -1, 64)))
+		result = append(result, []byte(m.Member), []byte(formatScore(m.Score)))
 	}
 	return &proto.Array{Args: result}
 }
@@ -1176,9 +1341,9 @@ func (h *Handler) handleZUNIONSTORE(state *connState, args [][]byte, remoteAddr 
 	}
 	destination := string(args[0])
 	// 解析参数: ZUNIONSTORE destination numkeys key [key ...] [WEIGHTS weight [weight ...]] [AGGREGATE SUM|MIN|MAX]
-	numKeys, err := strconv.Atoi(string(args[1]))
-	if err != nil {
-		return proto.NewError("ERR value is not an integer")
+	numKeys, numResp, numOK := parseZSetNumKeys(args[1], 2, len(args))
+	if !numOK {
+		return numResp
 	}
 	keys := make([]string, numKeys)
 	for i := 0; i < numKeys; i++ {
@@ -1236,9 +1401,9 @@ func (h *Handler) handleZINTERSTORE(state *connState, args [][]byte, remoteAddr 
 	}
 	destination := string(args[0])
 	// 解析参数
-	numKeys, err := strconv.Atoi(string(args[1]))
-	if err != nil {
-		return proto.NewError("ERR value is not an integer")
+	numKeys, numResp, numOK := parseZSetNumKeys(args[1], 2, len(args))
+	if !numOK {
+		return numResp
 	}
 	keys := make([]string, numKeys)
 	for i := 0; i < numKeys; i++ {
@@ -1295,16 +1460,16 @@ func (h *Handler) handleZDIFFSTORE(state *connState, args [][]byte, remoteAddr s
 		return proto.NewError("ERR wrong number of arguments for 'ZDIFFSTORE' command")
 	}
 	destination := string(args[0])
-	numKeys, err := strconv.Atoi(string(args[1]))
-	if err != nil {
-		return proto.NewError("ERR value is not an integer")
-	}
-	if numKeys < 1 {
-		return proto.NewError("ERR syntax error")
+	numKeys, numResp, numOK := parseZSetNumKeys(args[1], 2, len(args))
+	if !numOK {
+		return numResp
 	}
 	keys := make([]string, numKeys)
 	for i := 0; i < numKeys; i++ {
 		keys[i] = string(args[2+i])
+	}
+	if len(args) != 2+numKeys {
+		return proto.NewError("ERR syntax error")
 	}
 	allKeys := append([]string{destination}, keys...)
 	if resp := h.checkAndHandleMultiKeyRedirect(allKeys); resp != nil {
@@ -1323,12 +1488,9 @@ func (h *Handler) handleZDIFF(state *connState, args [][]byte, remoteAddr string
 	if len(args) < 2 {
 		return proto.NewError("ERR wrong number of arguments for 'ZDIFF' command")
 	}
-	numKeys, err := strconv.Atoi(string(args[0]))
-	if err != nil {
-		return proto.NewError("ERR value is not an integer")
-	}
-	if numKeys < 1 {
-		return proto.NewError("ERR syntax error")
+	numKeys, numResp, numOK := parseZSetNumKeys(args[0], 1, len(args))
+	if !numOK {
+		return numResp
 	}
 	keys := make([]string, numKeys)
 	for i := 0; i < numKeys; i++ {
@@ -1339,9 +1501,10 @@ func (h *Handler) handleZDIFF(state *connState, args [][]byte, remoteAddr string
 	}
 	withScores := false
 	for i := 1 + numKeys; i < len(args); i++ {
-		if strings.EqualFold(string(args[i]), "WITHSCORES") {
-			withScores = true
+		if !strings.EqualFold(string(args[i]), "WITHSCORES") {
+			return proto.NewError("ERR syntax error")
 		}
+		withScores = true
 	}
 	h.recordKeyspaceLookups(keys)
 	members, err := h.Db.ZDiff(keys)
@@ -1407,21 +1570,23 @@ func (h *Handler) handleZRANGEBYLEX(state *connState, args [][]byte, remoteAddr 
 	offset := 0
 	count := -1
 	var err error
-	// Parse optional LIMIT
-	if len(args) > 3 {
-		for i := 3; i < len(args); i++ {
-			opt := strings.ToUpper(string(args[i]))
-			if opt == "LIMIT" && i+2 < len(args) {
-				offset, err = strconv.Atoi(string(args[i+1]))
-				if err != nil {
-					return proto.NewError("ERR value is not an integer")
-				}
-				count, err = strconv.Atoi(string(args[i+2]))
-				if err != nil {
-					return proto.NewError("ERR value is not an integer")
-				}
-				i += 2
+	for i := 3; i < len(args); i++ {
+		switch strings.ToUpper(string(args[i])) {
+		case "LIMIT":
+			if i+2 >= len(args) {
+				return proto.NewError("ERR syntax error")
 			}
+			offset, err = strconv.Atoi(string(args[i+1]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			count, err = strconv.Atoi(string(args[i+2]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			i += 2
+		default:
+			return proto.NewError("ERR syntax error")
 		}
 	}
 	h.recordKeyspaceLookup(zSetName)
@@ -1451,21 +1616,23 @@ func (h *Handler) handleZREVRANGEBYLEX(state *connState, args [][]byte, remoteAd
 	offset := 0
 	count := -1
 	var err error
-	// Parse optional LIMIT
-	if len(args) > 3 {
-		for i := 3; i < len(args); i++ {
-			opt := strings.ToUpper(string(args[i]))
-			if opt == "LIMIT" && i+2 < len(args) {
-				offset, err = strconv.Atoi(string(args[i+1]))
-				if err != nil {
-					return proto.NewError("ERR value is not an integer")
-				}
-				count, err = strconv.Atoi(string(args[i+2]))
-				if err != nil {
-					return proto.NewError("ERR value is not an integer")
-				}
-				i += 2
+	for i := 3; i < len(args); i++ {
+		switch strings.ToUpper(string(args[i])) {
+		case "LIMIT":
+			if i+2 >= len(args) {
+				return proto.NewError("ERR syntax error")
 			}
+			offset, err = strconv.Atoi(string(args[i+1]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			count, err = strconv.Atoi(string(args[i+2]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			i += 2
+		default:
+			return proto.NewError("ERR syntax error")
 		}
 	}
 	h.recordKeyspaceLookup(zSetName)
@@ -1483,7 +1650,7 @@ func (h *Handler) handleZREVRANGEBYLEX(state *connState, args [][]byte, remoteAd
 // handleZREMRANGEBYLEX 实现 ZREMRANGEBYLEX 命令
 func (h *Handler) handleZREMRANGEBYLEX(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	// ZREMRANGEBYLEX key min max
-	if len(args) < 3 {
+	if len(args) != 3 {
 		return proto.NewError("ERR wrong number of arguments for 'ZREMRANGEBYLEX' command")
 	}
 	zSetName := string(args[0])
@@ -1578,6 +1745,7 @@ func (h *Handler) handleZRANGESTORE(state *connState, args [][]byte, remoteAddr 
 	byLex := false
 	rev := false
 	var limitOffset, limitCount int64 = 0, -1
+	limitGiven := false
 
 	i := 4
 	for i < len(args) {
@@ -1598,29 +1766,43 @@ func (h *Handler) handleZRANGESTORE(state *connState, args [][]byte, remoteAddr 
 			}
 			offset, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
-				return proto.NewError("ERR invalid LIMIT offset")
+				return proto.NewError("ERR value is not an integer or out of range")
 			}
 			count, err := strconv.ParseInt(string(args[i+2]), 10, 64)
 			if err != nil {
-				return proto.NewError("ERR invalid LIMIT count")
+				return proto.NewError("ERR value is not an integer or out of range")
 			}
 			limitOffset = offset
 			limitCount = count
+			limitGiven = true
 			i += 3
 		default:
 			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
 		}
 	}
 
-	// Parse min/max as float64 only if BYSCORE
+	if byScore && byLex {
+		return proto.NewError("ERR syntax error")
+	}
+	if limitGiven && !byScore && !byLex {
+		return proto.NewError("ERR syntax error, LIMIT is only supported in combination with either BYSCORE or BYLEX")
+	}
+
+	// Parse min/max only if BYSCORE (supports Redis "(value" exclusive bounds).
+	// With REV the caller passes max/min, so swap before parsing.
 	var minScore, maxScore float64
+	var minExclusive, maxExclusive bool
 	var err error
 	if byScore {
-		minScore, err = strconv.ParseFloat(min, 64)
+		minArg, maxArg := min, max
+		if rev {
+			minArg, maxArg = max, min
+		}
+		minScore, minExclusive, err = parseScoreExclusive(minArg)
 		if err != nil {
 			return proto.NewError("ERR min value is not a float")
 		}
-		maxScore, err = strconv.ParseFloat(max, 64)
+		maxScore, maxExclusive, err = parseScoreExclusive(maxArg)
 		if err != nil {
 			return proto.NewError("ERR max value is not a float")
 		}
@@ -1630,7 +1812,14 @@ func (h *Handler) handleZRANGESTORE(state *connState, args [][]byte, remoteAddr 
 	var members []store.ZSetMember
 
 	if byLex {
-		lexMembers, lexErr := h.Db.ZRangeByLex(srcKey, min, max, int(limitOffset), int(limitCount))
+		var lexMembers []string
+		var lexErr error
+		if rev {
+			// With REV the caller passes max/min.
+			lexMembers, lexErr = h.Db.ZRevRangeByLex(srcKey, min, max, int(limitOffset), int(limitCount))
+		} else {
+			lexMembers, lexErr = h.Db.ZRangeByLex(srcKey, min, max, int(limitOffset), int(limitCount))
+		}
 		if lexErr != nil {
 			return wrapStoreError(lexErr)
 		}
@@ -1640,7 +1829,11 @@ func (h *Handler) handleZRANGESTORE(state *connState, args [][]byte, remoteAddr 
 			members[i] = store.ZSetMember{Member: m, Score: 0}
 		}
 	} else if byScore {
-		members, err = h.Db.ZRangeByScore(srcKey, minScore, maxScore, int(limitOffset), int(limitCount), false, false)
+		if rev {
+			members, err = h.Db.ZRevRangeByScore(srcKey, maxScore, minScore, int(limitOffset), int(limitCount), minExclusive, maxExclusive)
+		} else {
+			members, err = h.Db.ZRangeByScore(srcKey, minScore, maxScore, int(limitOffset), int(limitCount), minExclusive, maxExclusive)
+		}
 		if err != nil {
 			return wrapStoreError(err)
 		}
@@ -1674,14 +1867,6 @@ func (h *Handler) handleZRANGESTORE(state *connState, args [][]byte, remoteAddr 
 		members = make([]store.ZSetMember, len(ptrMembers))
 		for i, m := range ptrMembers {
 			members[i] = store.ZSetMember{Member: m.Member, Score: m.Score}
-		}
-	}
-
-	// Apply REV for BYSCORE and BYLEX (reverse the result)
-	// Note: For rank-based ranges, REV is handled by swapping start/stop above
-	if rev && (byScore || byLex) {
-		for i, j := 0, len(members)-1; i < j; i, j = i+1, j-1 {
-			members[i], members[j] = members[j], members[i]
 		}
 	}
 

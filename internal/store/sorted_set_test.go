@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -145,10 +146,12 @@ func TestZCount(t *testing.T) {
 	})
 
 	tests := []struct {
-		name     string
-		min      float64
-		max      float64
-		expected int64
+		name         string
+		min          float64
+		max          float64
+		minExclusive bool
+		maxExclusive bool
+		expected     int64
 	}{
 		{
 			name:     "within range",
@@ -168,11 +171,49 @@ func TestZCount(t *testing.T) {
 			max:      20.0,
 			expected: 0,
 		},
+		{
+			name:         "min exclusive",
+			min:          1.0,
+			max:          3.0,
+			minExclusive: true,
+			expected:     2, // 2, 3
+		},
+		{
+			name:         "max exclusive",
+			min:          1.0,
+			max:          3.0,
+			maxExclusive: true,
+			expected:     2, // 1, 2
+		},
+		{
+			name:         "both exclusive",
+			min:          1.0,
+			max:          3.0,
+			minExclusive: true,
+			maxExclusive: true,
+			expected:     1, // 2
+		},
+		{
+			name:         "exclusive -inf lower bound keeps all",
+			min:          math.Inf(-1),
+			max:          4.0,
+			minExclusive: true,
+			maxExclusive: true,
+			expected:     3, // 1, 2, 3
+		},
+		{
+			name:         "exclusive +inf upper bound keeps all",
+			min:          1.0,
+			max:          math.Inf(1),
+			minExclusive: true,
+			maxExclusive: true,
+			expected:     3, // 2, 3, 4
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			count, err := store.ZCount("myset", tt.min, tt.max)
+			count, err := store.ZCount("myset", tt.min, tt.max, tt.minExclusive, tt.maxExclusive)
 			assert.NoError(t, err)
 			assert.Equal(t, tt.expected, count)
 		})

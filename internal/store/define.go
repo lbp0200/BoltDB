@@ -26,6 +26,13 @@ import (
 // Go 1.21+ waits for orphaned goroutines on process exit.
 const CloseTimeout = 2 * time.Second
 
+// ErrNaNScore 表示 ZADD/ZINCRBY 计算出的新分数为 NaN。
+// Redis 拒绝把 NaN 写入有序集合（"resulting score is not a number (NaN)"）。
+var ErrNaNScore = errors.New("resulting score is not a number (NaN)")
+
+// ErrNaNWeight 表示 ZUNIONSTORE/ZINTERSTORE 的 WEIGHTS 里出现 NaN。
+var ErrNaNWeight = errors.New("weight value is not a float")
+
 const (
 	KeyTypeString      = "STRING"
 	KeyTypeList        = "LIST"

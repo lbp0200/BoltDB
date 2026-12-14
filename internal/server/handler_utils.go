@@ -167,29 +167,40 @@ func boolToInt(b bool) int {
 	return 0
 }
 
-// parseScoreExclusive checks if a score string represents an exclusive bound
+// parseScoreExclusive parses a Redis sorted-set score range bound.
+//
+// Redis only recognizes the "(" prefix as an exclusive bound. The "[" prefix
+// belongs to the lex range syntax and is not valid for score ranges; NaN is
+// rejected as well (Redis reports "min or max is not a float").
 func parseScoreExclusive(s string) (float64, bool, error) {
 	exclusive := false
 	if len(s) > 0 && s[0] == '(' {
 		exclusive = true
 		s = s[1:]
-	} else if len(s) > 0 && s[0] == '[' {
-		exclusive = false
-		s = s[1:]
 	}
 
 	val, err := strconv.ParseFloat(s, 64)
 	if err != nil {
-		// 检查特殊值
-		switch s {
-		case "-inf":
-			return float64(math.Inf(-1)), exclusive, nil
-		case "+inf", "inf":
-			return float64(math.Inf(1)), exclusive, nil
-		}
 		return 0, false, err
 	}
+	if math.IsNaN(val) {
+		return 0, false, errors.New("ERR value is not a valid float")
+	}
 	return val, exclusive, nil
+}
+
+// formatScore formats a sorted-set score the way Redis replies in RESP2:
+// "inf"/"-inf" for infinities and plain decimal notation otherwise.
+func formatScore(f float64) string {
+	switch {
+	case math.IsInf(f, 1):
+		return "inf"
+	case math.IsInf(f, -1):
+		return "-inf"
+	case math.IsNaN(f):
+		return "nan"
+	}
+	return strconv.FormatFloat(f, 'f', -1, 64)
 }
 
 // markDirtyKeys 标记键为脏（被修改）

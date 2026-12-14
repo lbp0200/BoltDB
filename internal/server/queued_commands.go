@@ -381,7 +381,7 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 		if !exists {
 			return nilBulk()
 		}
-		return proto.NewBulkString([]byte(strconv.FormatFloat(score, 'f', -1, 64)))
+		return proto.NewBulkString([]byte(formatScore(score)))
 	case "ZINCRBY":
 		key, member := string(args[0]), string(args[2])
 		delta, err := strconv.ParseFloat(string(args[1]), 64)
@@ -392,7 +392,7 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 		if err != nil {
 			return wrapStoreError(err)
 		}
-		return proto.NewBulkString([]byte(strconv.FormatFloat(newScore, 'f', -1, 64)))
+		return proto.NewBulkString([]byte(formatScore(newScore)))
 	case "SPOP":
 		key := string(args[0])
 		if len(args) >= 2 {

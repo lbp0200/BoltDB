@@ -97,9 +97,9 @@ func TestParseScoreExclusive(t *testing.T) {
 		{"(1", 1, true, false},
 		{"(3.14", 3.14, true, false},
 
-		// Inclusive with bracket
-		{"[0", 0, false, false},
-		{"[1", 1, false, false},
+		// "[" is lex-range syntax, not valid for score ranges
+		{"[0", 0, false, true},
+		{"[1", 1, false, true},
 
 		// Special values
 		{"-inf", math.Inf(-1), false, false},
@@ -109,6 +109,8 @@ func TestParseScoreExclusive(t *testing.T) {
 
 		// Invalid
 		{"abc", 0, false, true},
+		{"nan", 0, false, true},
+		{"(nan", 0, false, true},
 	}
 
 	for _, tt := range tests {

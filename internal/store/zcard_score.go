@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"math"
 	"strconv"
 
 	"github.com/dgraph-io/badger/v4"
@@ -81,9 +82,13 @@ func (s *BotreonStore) ZCard(zSetName string) (int64, error) {
 }
 
 // ZCount 实现 Redis ZCOUNT 命令
-func (s *BotreonStore) ZCount(zSetName string, minScore, maxScore float64) (int64, error) {
+// minExclusive/maxExclusive 对应 Redis 的 "(value" 开区间语法。
+func (s *BotreonStore) ZCount(zSetName string, minScore, maxScore float64, minExclusive, maxExclusive bool) (int64, error) {
 	var count int64
 	err := s.db.View(func(txn *badger.Txn) error {
+		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+			return err
+		}
 		opts := badger.DefaultIteratorOptions
 		prefix := keyBadgerGet(prefixKeySortedSetBytes, []byte(zSetName+sortedSetIndex))
 		opts.Prefix = prefix
@@ -98,8 +103,15 @@ func (s *BotreonStore) ZCount(zSetName string, minScore, maxScore float64) (int6
 			if !ok {
 				continue
 			}
-			if score > maxScore {
+			if maxExclusive {
+				if score >= maxScore {
+					break
+				}
+			} else if score > maxScore {
 				break
+			}
+			if minExclusive && score <= minScore {
+				continue
 			}
 			count++
 		}
@@ -168,6 +180,9 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 		}
 
 		newScore = currentScore + increment
+		if math.IsNaN(newScore) {
+			return ErrNaNScore
+		}
 
 		metaKey := sortedSetKeyMeta(zSetName)
 		var meta ZSetsMetaValue

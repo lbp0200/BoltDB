@@ -625,7 +625,7 @@ func TestZCountExclusive(t *testing.T) {
 		{Member: "d", Score: 4.0},
 	})
 
-	count, err := s.ZCount("zc_ex", 1.0, 4.0)
+	count, err := s.ZCount("zc_ex", 1.0, 4.0, false, false)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(4), count) // inclusive bounds
 }

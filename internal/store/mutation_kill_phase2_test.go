@@ -717,7 +717,7 @@ func TestZCountRange(t *testing.T) {
 		{Member: "d", Score: 7},
 	})
 
-	count, err := s.ZCount("zcount_r", 3, 5)
+	count, err := s.ZCount("zcount_r", 3, 5, false, false)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), count) // b(3), c(5)
 }

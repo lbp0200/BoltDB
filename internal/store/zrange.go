@@ -9,6 +9,9 @@ import (
 
 // zRangeMembersByScoreInTxn returns members with scores in the inclusive score range.
 func zRangeMembersByScoreInTxn(txn *badger.Txn, zSetName string, minScore, maxScore float64, minExclusive, maxExclusive bool) ([]ZSetMember, error) {
+	if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+		return nil, err
+	}
 	prefix := keyBadgerGet(prefixKeySortedSetBytes, []byte(zSetName+sortedSetIndex))
 	opts := badger.DefaultIteratorOptions
 	opts.Prefix = prefix

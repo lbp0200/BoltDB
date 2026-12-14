@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -154,7 +155,21 @@ type Double struct {
 	Value float64
 }
 
-func (d Double) String() string { return "," + strconv.FormatFloat(d.Value, 'g', -1, 64) + "\r\n" }
+func (d Double) String() string { return "," + formatRESPDouble(d.Value) + "\r\n" }
+
+// formatRESPDouble follows the RESP3 spec: infinities are "inf"/"-inf" and
+// NaN is "nan" (Go's FormatFloat would emit "+Inf"/"-Inf"/"NaN").
+func formatRESPDouble(f float64) string {
+	switch {
+	case math.IsInf(f, 1):
+		return "inf"
+	case math.IsInf(f, -1):
+		return "-inf"
+	case math.IsNaN(f):
+		return "nan"
+	}
+	return strconv.FormatFloat(f, 'g', -1, 64)
+}
 
 // Boolean represents a RESP3 Boolean value, wire prefix '#'
 type Boolean struct {

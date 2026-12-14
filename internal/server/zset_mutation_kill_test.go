@@ -170,10 +170,16 @@ func TestZUNION_TooFewKeys(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	// numKeys=2 but only 1 key provided — code doesn't validate so this would panic.
-	// Instead test numKeys < 1 which is validated.
+	// numKeys < 1 → Redis' "at least 1 input key" error.
 	resp := handler.executeCommand(state, "ZUNION", [][]byte{[]byte("0"), []byte("k1")}, "127.0.0.1:12345")
 	errResp, ok := resp.(*proto.Error)
+	assert.True(t, ok)
+	assert.True(t, strings.Contains(string(*errResp), "at least 1 input key"))
+
+	// numKeys larger than the number of provided keys used to index out of
+	// range and panic the connection goroutine; it must be a syntax error now.
+	resp = handler.executeCommand(state, "ZUNION", [][]byte{[]byte("2"), []byte("k1")}, "127.0.0.1:12345")
+	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 }
@@ -275,7 +281,7 @@ func TestZMPOP_InvalidNumKeys(t *testing.T) {
 	resp := handler.executeCommand(state, "ZMPOP", [][]byte{[]byte("abc"), []byte("k1"), []byte("MIN")}, "127.0.0.1:12345")
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
 }
 
 func TestZMPOP_InvalidModifier(t *testing.T) {
@@ -403,7 +409,7 @@ func TestBZMPOP_InvalidNumKeys(t *testing.T) {
 	resp := handler.executeCommand(state, "BZMPOP", [][]byte{[]byte("0"), []byte("abc"), []byte("k1"), []byte("MIN")}, "127.0.0.1:12345")
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
 }
 
 func TestBZMPOP_InvalidModifier(t *testing.T) {
@@ -468,6 +474,24 @@ func TestZRANGESTORE_NoArgs(t *testing.T) {
 	assert.True(t, strings.Contains(string(*errResp), "wrong number"))
 }
 
+func TestZRANGESTORE_ByScoreExclusive(t *testing.T) {
+	t.Parallel()
+	handler, state := setupTestHandler(t)
+	defer handler.Db.Close()
+
+	handler.executeCommand(state, "ZADD", [][]byte{[]byte("zrs_ex_src"), []byte("1"), []byte("a"), []byte("2"), []byte("b"), []byte("3"), []byte("c")}, "127.0.0.1:12345")
+
+	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("zrs_ex_dst"), []byte("zrs_ex_src"), []byte("(1"), []byte("(3"), []byte("BYSCORE")}, "127.0.0.1:12345")
+	intResp, ok := resp.(*proto.Integer)
+	assert.True(t, ok)
+	assert.Equal(t, int64(1), int64(*intResp)) // only b(2)
+
+	cardResp := handler.executeCommand(state, "ZCARD", [][]byte{[]byte("zrs_ex_dst")}, "127.0.0.1:12345")
+	cardInt, ok := cardResp.(*proto.Integer)
+	assert.True(t, ok)
+	assert.Equal(t, int64(1), int64(*cardInt))
+}
+
 func TestZRANGESTORE_WithByScore(t *testing.T) {
 	t.Parallel()
 	handler, state := setupTestHandler(t)
@@ -516,7 +540,8 @@ func TestZRANGESTORE_WithLimit(t *testing.T) {
 
 	handler.executeCommand(state, "ZADD", [][]byte{[]byte("zrslim_src"), []byte("1"), []byte("a"), []byte("2"), []byte("b"), []byte("3"), []byte("c")}, "127.0.0.1:12345")
 
-	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("zrslim_dst"), []byte("zrslim_src"), []byte("0"), []byte("-1"), []byte("LIMIT"), []byte("0"), []byte("2")}, "127.0.0.1:12345")
+	// Redis only allows LIMIT together with BYSCORE/BYLEX.
+	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("zrslim_dst"), []byte("zrslim_src"), []byte("1"), []byte("3"), []byte("BYSCORE"), []byte("LIMIT"), []byte("0"), []byte("2")}, "127.0.0.1:12345")
 	intResp, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*intResp))
@@ -541,7 +566,7 @@ func TestZRANGESTORE_InvalidLimitOffset(t *testing.T) {
 	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("dst"), []byte("src"), []byte("0"), []byte("-1"), []byte("LIMIT"), []byte("abc"), []byte("2")}, "127.0.0.1:12345")
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "invalid LIMIT offset"))
+	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
 }
 
 func TestZRANGESTORE_InvalidLimitCount(t *testing.T) {
@@ -552,7 +577,7 @@ func TestZRANGESTORE_InvalidLimitCount(t *testing.T) {
 	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("dst"), []byte("src"), []byte("0"), []byte("-1"), []byte("LIMIT"), []byte("0"), []byte("abc")}, "127.0.0.1:12345")
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "invalid LIMIT count"))
+	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
 }
 
 func TestZRANGESTORE_WithScores(t *testing.T) {
@@ -1218,6 +1243,51 @@ func TestZCOUNT_Success(t *testing.T) {
 	intResp, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*intResp))
+}
+
+// TestZCOUNT_ExclusiveBounds covers the Redis "(value" exclusive score syntax.
+// Regression guard: ZCOUNT used to call strconv.ParseFloat directly and rejected "(".
+func TestZCOUNT_ExclusiveBounds(t *testing.T) {
+	t.Parallel()
+	handler, state := setupTestHandler(t)
+	defer handler.Db.Close()
+
+	handler.executeCommand(state, "ZADD", [][]byte{[]byte("zcnt_ex"), []byte("1"), []byte("a"), []byte("2"), []byte("b"), []byte("3"), []byte("c"), []byte("4"), []byte("d")}, "127.0.0.1:12345")
+
+	tests := []struct {
+		name     string
+		min      string
+		max      string
+		expected int64
+	}{
+		{name: "inclusive", min: "1", max: "3", expected: 3},
+		{name: "max exclusive", min: "1", max: "(3", expected: 2},
+		{name: "min exclusive", min: "(1", max: "3", expected: 2},
+		{name: "both exclusive", min: "(1", max: "(3", expected: 1},
+		{name: "min exclusive to +inf", min: "(1", max: "+inf", expected: 3},
+		{name: "-inf to max exclusive", min: "-inf", max: "(3", expected: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := handler.executeCommand(state, "ZCOUNT", [][]byte{[]byte("zcnt_ex"), []byte(tt.min), []byte(tt.max)}, "127.0.0.1:12345")
+			intResp, ok := resp.(*proto.Integer)
+			assert.True(t, ok)
+			assert.Equal(t, tt.expected, int64(*intResp))
+		})
+	}
+}
+
+// TestZCOUNT_ExtraArgsRejected mirrors Redis: ZCOUNT takes exactly 3 arguments.
+func TestZCOUNT_ExtraArgsRejected(t *testing.T) {
+	t.Parallel()
+	handler, state := setupTestHandler(t)
+	defer handler.Db.Close()
+
+	resp := handler.executeCommand(state, "ZCOUNT", [][]byte{[]byte("zcnt_ex"), []byte("1"), []byte("2"), []byte("3")}, "127.0.0.1:12345")
+	errResp, ok := resp.(*proto.Error)
+	assert.True(t, ok)
+	assert.True(t, strings.Contains(string(*errResp), "wrong number"))
 }
 
 // ---------- ZRANK / ZREVRANK ----------
