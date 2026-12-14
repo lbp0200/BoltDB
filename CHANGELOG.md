@@ -1,5 +1,32 @@
 # Changelog
 
+## v8.61.0 (2026-12-15) — 迁移写围栏 / 错误前缀 / 重连退避修复 + 热路径优化 + CI 收敛
+
+> **发版门禁迁内网**：GitHub Actions 只保留 lint + release（runner 资源不足，全量测试常超时/假阳性）。发版前在能连内网的机器跑 `bash scripts/release-check.sh`（lint + `remote-test.sh --full`）；nightly soak 改手动 `scripts/remote-nightly-soak.sh`（自动选 2.16 → 1.251 → 10.1.15.22）。本轮全量在 1.251 通过（`-race -timeout 3600s`，34:47）。
+
+### 修复
+
+- **gossip 提前解除 MIGRATING 写围栏**（`internal/cluster/bus.go`）：`ApplyGossipPayloadFrom` 原先只看对端 gossip 声明覆盖就无条件清本节点 MIGRATING/IMPORTING；新启动对端在 epoch 0 也自称拥有全部槽位，周期 PING 会在迁移中抹掉源节点 MIGRATING → 写围栏失效，写者改过的值被 Phase-1 拷到目标（`TestClusterMigrateSlotUnderLoad` 回归）。现仅在 epoch 仲裁后 owner 真正变更时清；新增 `TestApplyGossipPayloadPreservesMigrationOnUnownedClaim`。
+- **`ERR ERR` 双前缀**（`internal/server/handler_utils.go`）：`wrapLogError` 识别 Redis 错误前缀后不再重复加 `ERR`（`JSON.SET k '$' notjson` 等）；`errors.Is/As` 统一、传播 `CreateEmptyStream` 错误。
+- **重连指数退避溢出**（`internal/replication/reconnect.go`）：`math.Pow` float→int64 溢出得 0 → `time.NewTimer(0)` 紧循环（`TestReplicationCommandProp` 超时根因），改 `reconnectBackoff` 循环倍增 + `MaxBackoff` cap。
+- **zset / geo Redis 兼容**：ZCOUNT 开区间、ZRANGEBYSCORE 边界与 LIMIT 校验、NaN/权重/选项校验、GEOSEARCH/GEORADIUS 参数校验（`017740c`、`5f7df57`）。
+- **依赖**：`pierrec/lz4/v4 v4.1.29 → v4.1.35`（上游 retract，`WriteTo` partial read 静默丢数据）、`klauspost/compress v1.21.0`。
+- **Go 1.27.3 + modernize** 44 处；sentinel gossip 连接 panic 兜底。
+
+### 性能
+
+- `isWriteCommand` 共享写命令表（每命令不再重建 ~100 项 map）：SET −36%、GET −54%，分配 −66%/−88%。
+- `WriteRESP` 池化 buffer + 单次写出（消除 15 处 fmt）：Array_100 18–50µs → 4.1µs（0 allocs）。
+- `FULLRESYNC` 写锁只覆盖快照生成（不再覆盖网络发送）；`SLOWLOG` 按需拼参数（每命令省 ~80B）。
+- RDB 编码去掉 23 处反射式 `binary.Write`。
+- 新增受保护 pprof 端点（`-pprof` + BasicAuth）；75 处 benchmark 迁移 `b.Loop()`。
+
+### CI / 脚本 / 测试
+
+- `.github/workflows/go.yml` 只保留 lint + release；`nightly-soak.yml` 去掉 cron 仅留 `workflow_dispatch`。
+- 新增 `scripts/release-check.sh`、`scripts/remote-nightly-soak.sh`、`scripts/remote-test.sh --full` 超时 1800s → 3600s。
+- 测试基础设施：`clusterNode.stop()` 停 Gossip/Bus + cancel ctx（防端口复用串扰）；`TestClusterFailover` mesh 轮询 + 提前停 gossip；`ApplySkipIncrementsCount` 同时等 offset。
+
 ## v8.60.0 (2026-09-11) — EXPIRE 绝对过期帧规范化 + drain done-前缀读（§8/§9 收口）
 
 > **复制确定性补齐**：`Expire`/`PExpire` store 层改记绝对 `PEXPIREAT` 帧（相对 TTL 不再随从侧 lag 漂移）；drain 发送面改 done-前缀读（读集限 `tsSource.done` 连续完成水位——并发扫描瞬时空洞根治，原 flake `-count=10` 全绿，CI 隔离 skip 摘除）。TODO 待办区清空（§2 gate 1 前提消失关闭；§6 lost=1 记录移除，守卫保留）。
