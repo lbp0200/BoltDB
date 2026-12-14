@@ -43,3 +43,7 @@ debug
 /evolution
 /benchmark
 .reasonix/
+
+# Agent/tool caches
+.pi/
+.qwen/
