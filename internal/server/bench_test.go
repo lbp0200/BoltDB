@@ -37,7 +37,7 @@ func BenchmarkExecuteCommand_PING(b *testing.B) {
 	defer handler.Db.Close()
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.executeCommand(state, "PING", nil, "127.0.0.1:12345")
 	}
 }
@@ -48,7 +48,7 @@ func BenchmarkExecuteCommand_SET(b *testing.B) {
 	defer handler.Db.Close()
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.executeCommand(state, "SET", [][]byte{[]byte("key"), []byte("value")}, "127.0.0.1:12345")
 	}
 }
@@ -62,7 +62,7 @@ func BenchmarkExecuteCommand_GET(b *testing.B) {
 	handler.executeCommand(state, "SET", [][]byte{[]byte("key"), []byte("value")}, "127.0.0.1:12345")
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.executeCommand(state, "GET", [][]byte{[]byte("key")}, "127.0.0.1:12345")
 	}
 }
@@ -73,7 +73,7 @@ func BenchmarkExecuteCommand_INCR(b *testing.B) {
 	defer handler.Db.Close()
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.executeCommand(state, "INCR", [][]byte{[]byte("counter")}, "127.0.0.1:12345")
 	}
 }
@@ -89,7 +89,7 @@ func BenchmarkExecuteCommand_DEL(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.executeCommand(state, "DEL", [][]byte{[]byte("key")}, "127.0.0.1:12345")
 	}
 }
@@ -99,7 +99,7 @@ func BenchmarkParseScore(b *testing.B) {
 	scores := []string{"0", "1", "3.14", "-2.5", "+inf", "-inf", "100"}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		for _, s := range scores {
 			parseScore(s)
 		}
@@ -109,7 +109,7 @@ func BenchmarkParseScore(b *testing.B) {
 // BenchmarkResponseTypes benchmarks response type creation
 func BenchmarkResponseTypes(b *testing.B) {
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		proto.NewSimpleString("OK")
 		proto.NewError("ERR test")
 		proto.NewInteger(123)

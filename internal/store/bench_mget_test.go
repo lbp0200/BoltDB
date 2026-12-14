@@ -15,7 +15,7 @@ func BenchmarkStringMGet_5(b *testing.B) {
 	keys := []string{"key0", "key1", "key2", "key3", "key4"}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.MGet(keys...)
 	}
 }
@@ -33,7 +33,7 @@ func BenchmarkStringMGet_10(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.MGet(keys...)
 	}
 }
@@ -51,7 +51,7 @@ func BenchmarkStringMGet_100(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.MGet(keys...)
 	}
 }

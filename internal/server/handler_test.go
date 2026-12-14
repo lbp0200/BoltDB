@@ -550,7 +550,7 @@ func BenchmarkExecuteCommand(b *testing.B) {
 	defer handler.Db.Close()
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		key := fmt.Sprintf("key%d", i)
 		value := fmt.Sprintf("value%d", i)
 		_ = handler.executeCommand(state, "SET", [][]byte{[]byte(key), []byte(value)}, "127.0.0.1:12345")

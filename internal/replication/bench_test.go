@@ -11,7 +11,7 @@ func BenchmarkSerializeCommand(b *testing.B) {
 	cmd := [][]byte{[]byte("SET"), []byte("key"), []byte("value")}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		serializeCommand(cmd)
 	}
 }
@@ -22,7 +22,7 @@ func BenchmarkGenerateRDB_Empty(b *testing.B) {
 	defer testStore.Close()
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		GenerateRDB(testStore)
 	}
 }
@@ -38,7 +38,7 @@ func BenchmarkGenerateRDB_WithData(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		GenerateRDB(testStore)
 	}
 }
@@ -50,7 +50,7 @@ func BenchmarkReplicationManager_GetRole(b *testing.B) {
 	rm := NewReplicationManager(testStore)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		rm.GetRole()
 	}
 }
@@ -62,7 +62,7 @@ func BenchmarkReplicationManager_GetSlaves(b *testing.B) {
 	rm := NewReplicationManager(testStore)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		rm.GetSlaves()
 	}
 }

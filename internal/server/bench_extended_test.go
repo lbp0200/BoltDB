@@ -18,7 +18,7 @@ func BenchmarkExecuteCommand_MGET_5(b *testing.B) {
 	args := [][]byte{[]byte("key0"), []byte("key1"), []byte("key2"), []byte("key3"), []byte("key4")}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.executeCommand(state, "MGET", args, "127.0.0.1:12345")
 	}
 }
@@ -37,7 +37,7 @@ func BenchmarkExecuteCommand_MGET_10(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.executeCommand(state, "MGET", args, "127.0.0.1:12345")
 	}
 }
@@ -47,7 +47,7 @@ func BenchmarkExecuteCommand_Pipeline_SET(b *testing.B) {
 	defer handler.Db.Close()
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.executeCommand(state, "SET", [][]byte{[]byte("key"), []byte("value")}, "127.0.0.1:12345")
 	}
 }
@@ -71,7 +71,7 @@ func BenchmarkExecuteCommand_Pipeline_Mixed(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		for _, c := range commands {
 			handler.executeCommand(state, c.cmd, c.args, "127.0.0.1:12345")
 		}
@@ -88,7 +88,7 @@ func BenchmarkPubSub_Publish_1(b *testing.B) {
 	payload := []byte("hello")
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.PubSub.Publish("ch", payload)
 	}
 }
@@ -105,7 +105,7 @@ func BenchmarkPubSub_Publish_10(b *testing.B) {
 	payload := []byte("hello")
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.PubSub.Publish("ch", payload)
 	}
 }
@@ -122,7 +122,7 @@ func BenchmarkPubSub_Publish_100(b *testing.B) {
 	payload := []byte("hello")
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		handler.PubSub.Publish("ch", payload)
 	}
 }

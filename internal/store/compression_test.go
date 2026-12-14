@@ -26,7 +26,7 @@ func BenchmarkCompression(b *testing.B) {
 	for _, tc := range testCases {
 		b.Run(tc.name, func(b *testing.B) {
 			b.Run("Compress", func(b *testing.B) {
-				for i := 0; i < b.N; i++ {
+				for b.Loop() {
 					compressed, err := compressData(data, tc.algo)
 					if err != nil {
 						b.Fatal(err)
@@ -42,7 +42,7 @@ func BenchmarkCompression(b *testing.B) {
 			}
 
 			b.Run("Decompress", func(b *testing.B) {
-				for i := 0; i < b.N; i++ {
+				for b.Loop() {
 					decompressed, err := decompressData(compressed)
 					if err != nil {
 						b.Fatal(err)
@@ -79,7 +79,7 @@ func BenchmarkCompressionRatio(b *testing.B) {
 			tc := tc
 			size := size
 			b.Run(fmt.Sprintf("%s-%dB", tc.name, size), func(b *testing.B) {
-				for i := 0; i < b.N; i++ {
+				for b.Loop() {
 					compressed, err := compressData(data, tc.algo)
 					if err != nil {
 						b.Fatal(err)
@@ -117,7 +117,7 @@ func BenchmarkStoreCompression(b *testing.B) {
 			key := "bench_key"
 
 			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for b.Loop() {
 				err := store.Set(key, largeValue)
 				if err != nil {
 					b.Fatal(err)

@@ -230,7 +230,7 @@ func BenchmarkReadRESP(b *testing.B) {
 		b.Run(in.name, func(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for b.Loop() {
 				r := bufio.NewReader(bytes.NewReader(in.data))
 				ReadRESP(r)
 			}

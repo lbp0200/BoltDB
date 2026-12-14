@@ -29,7 +29,7 @@ func BenchmarkSET(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		err := sharedClient.Set(ctx, fmt.Sprintf("bench:set:%d", i), "value", 0).Err()
 		if err != nil {
 			b.Fatal(err)
@@ -48,7 +48,7 @@ func BenchmarkGET(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, err := sharedClient.Get(ctx, "bench:get").Result()
 		if err != nil {
 			b.Fatal(err)
@@ -62,7 +62,7 @@ func BenchmarkPipeline_10(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		pipe := sharedClient.Pipeline()
 		for j := 0; j < 10; j++ {
 			pipe.Set(ctx, fmt.Sprintf("bench:pipe:%d:%d", i, j), "value", 0)
@@ -80,7 +80,7 @@ func BenchmarkPipeline_100(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		pipe := sharedClient.Pipeline()
 		for j := 0; j < 100; j++ {
 			pipe.Set(ctx, fmt.Sprintf("bench:pipe100:%d:%d", i, j), "value", 0)
@@ -108,7 +108,7 @@ func BenchmarkMGET_100(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, err := sharedClient.MGet(ctx, keys...).Result()
 		if err != nil {
 			b.Fatal(err)
@@ -129,7 +129,7 @@ func BenchmarkLRANGE_1000(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, err := sharedClient.LRange(ctx, "bench:lrange", 0, -1).Result()
 		if err != nil {
 			b.Fatal(err)
@@ -160,7 +160,7 @@ func BenchmarkPubSubFanout_10(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, err := sharedClient.Publish(ctx, "bench:pubsub", "message").Result()
 		if err != nil {
 			b.Fatal(err)
@@ -180,7 +180,7 @@ func BenchmarkTransaction_5(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		pipe := sharedClient.TxPipeline()
 		pipe.Set(ctx, fmt.Sprintf("bench:tx:%d:a", i), "value1", 0)
 		pipe.Set(ctx, fmt.Sprintf("bench:tx:%d:b", i), "value2", 0)
@@ -200,7 +200,7 @@ func BenchmarkXAdd(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
 			Stream: "bench:xadd",
 			Values: map[string]any{"field": "value"},
@@ -228,7 +228,7 @@ func BenchmarkXReadRange(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		msgs, err := sharedClient.XRead(ctx, &redis.XReadArgs{
 			Streams: []string{"bench:read", "0"},
 			Count:   100,
@@ -290,7 +290,7 @@ func BenchmarkINCR(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, err := sharedClient.Incr(ctx, "bench:incr").Result()
 		if err != nil {
 			b.Fatal(err)
@@ -304,7 +304,7 @@ func BenchmarkMSET_10(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		pairs := make([]any, 0, 20)
 		for j := 0; j < 10; j++ {
 			pairs = append(pairs, fmt.Sprintf("bench:mset:%d:%d", i, j), "value")
@@ -329,7 +329,7 @@ func BenchmarkDEL(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		_, err := sharedClient.Del(ctx, fmt.Sprintf("bench:del:%d", i%1000)).Result()
 		if err != nil {
 			b.Fatal(err)
@@ -343,7 +343,7 @@ func BenchmarkHSET_HGET(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		key := fmt.Sprintf("bench:hash:%d", i)
 		err := sharedClient.HSet(ctx, key, "field", "value").Err()
 		if err != nil {
@@ -367,7 +367,7 @@ func BenchmarkSADD_SMEMBERS(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, err := sharedClient.SMembers(ctx, "bench:set").Result()
 		if err != nil {
 			b.Fatal(err)
@@ -381,7 +381,7 @@ func BenchmarkZADD_ZRANGE(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	for i := 0; b.Loop(); i++ {
 		member := fmt.Sprintf("member:%d", i)
 		err := sharedClient.ZAdd(ctx, "bench:zset", redis.Z{Score: float64(i), Member: member}).Err()
 		if err != nil {

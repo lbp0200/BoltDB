@@ -379,7 +379,7 @@ func BenchmarkJSONSet(b *testing.B) {
 	defer db.Close()
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _, _ = db.JSONSet("key", "$", `{"name":"John","age":30,"city":"NYC"}`, false, false)
 	}
 }
@@ -395,7 +395,7 @@ func BenchmarkJSONGet(b *testing.B) {
 	_, _, _ = db.JSONSet("key", "$", `{"name":"John","age":30,"city":"NYC"}`, false, false)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = db.JSONGet("key")
 	}
 }

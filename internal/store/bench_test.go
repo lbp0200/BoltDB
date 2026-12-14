@@ -20,7 +20,7 @@ func BenchmarkStringSet(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_ = store.Set("key", "value")
 	}
 }
@@ -35,7 +35,7 @@ func BenchmarkStringGet(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.Get("key")
 	}
 }
@@ -47,7 +47,7 @@ func BenchmarkZAdd(b *testing.B) {
 	members := []ZSetMember{{Member: "member", Score: 1.0}}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_ = store.ZAdd("zset", members)
 	}
 }
@@ -105,7 +105,7 @@ func benchmarkZAddSized(b *testing.B, size int) {
 	member := ZSetMember{Member: "new-member", Score: float64(size) + 1}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_ = store.ZAdd("zset", []ZSetMember{member})
 	}
 }
@@ -138,7 +138,7 @@ func benchmarkZRangeSized(b *testing.B, size int) {
 	preloadZSet(b, store, "zset", size)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.ZRange("zset", 0, -1)
 	}
 }
@@ -173,7 +173,7 @@ func benchmarkZRankSized(b *testing.B, size int) {
 	target := fmt.Sprintf("member-%d", size-1)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.ZRank("zset", target)
 	}
 }
@@ -183,7 +183,7 @@ func BenchmarkLPush(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.LPush("list", "value")
 	}
 }
@@ -193,7 +193,7 @@ func BenchmarkRPush(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.RPush("list", "value")
 	}
 }
@@ -208,7 +208,7 @@ func BenchmarkLRange(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.LRange("list", 0, -1)
 	}
 }
@@ -218,7 +218,7 @@ func BenchmarkHSet(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_ = store.HSet("hash", "field", "value")
 	}
 }
@@ -233,7 +233,7 @@ func BenchmarkHGet(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.HGet("hash", "field")
 	}
 }
@@ -243,7 +243,7 @@ func BenchmarkSAdd(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.SAdd("set", "member")
 	}
 }
@@ -258,7 +258,7 @@ func BenchmarkSMembers(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.SMembers("set")
 	}
 }
@@ -273,7 +273,7 @@ func BenchmarkDel(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		// Re-populate for each iteration
 		for j := 0; j < 100; j++ {
 			_ = store.Set("key", "value")
@@ -292,7 +292,7 @@ func BenchmarkExists(b *testing.B) {
 	}
 
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, _ = store.Exists("key")
 	}
 }
