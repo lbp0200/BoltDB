@@ -473,6 +473,13 @@ func GenerateRDBWithSnapshotLock(s *store.BotreonStore) ([]byte, error) {
 // offsetFn 如果为 nil，则不捕获偏移量（等效于 GenerateRDB）。
 func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte, int64, error) {
 	enc := NewRDBEncoder()
+	// RDB 是未压缩编码，按 LSM 活跃数据量预分配初始容量（不取 vlog，
+	// 避免被旧 value 垃圾高估），避免大快照时 bytes.Buffer 多次翻倍扩容拷贝。
+	if db := s.GetDB(); db != nil {
+		if lsm, _ := db.Size(); lsm > 0 && lsm <= math.MaxInt {
+			enc.buf.Grow(int(lsm))
+		}
+	}
 	var snapshotOffset int64
 
 	// 选择数据库0
