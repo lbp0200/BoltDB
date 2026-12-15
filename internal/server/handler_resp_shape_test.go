@@ -2,7 +2,7 @@ package server
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1081,7 +1081,7 @@ func TestRESPShape_CLUSTER_COUNTKEYSINSLOT(t *testing.T) {
 	// Verify COUNTKEYSINSLOT returns a non-negative integer for any valid slot
 	for _, k := range keys {
 		slot := cluster.Slot(k)
-		resp := handler.executeCommand(state, "CLUSTER", [][]byte{[]byte("COUNTKEYSINSLOT"), []byte(fmt.Sprintf("%d", slot))}, "127.0.0.1:12345")
+		resp := handler.executeCommand(state, "CLUSTER", [][]byte{[]byte("COUNTKEYSINSLOT"), []byte(strconv.FormatUint(uint64(slot), 10))}, "127.0.0.1:12345")
 		count := shapeInteger(t, resp)
 		if count < 0 {
 			t.Fatalf("COUNTKEYSINSLOT for slot %d (key %s) returned %d", slot, k, count)
@@ -1090,7 +1090,7 @@ func TestRESPShape_CLUSTER_COUNTKEYSINSLOT(t *testing.T) {
 
 	// COUNTKEYSINSLOT with slot that has data should return >=1
 	slot0 := cluster.Slot(keys[0])
-	resp := handler.executeCommand(state, "CLUSTER", [][]byte{[]byte("COUNTKEYSINSLOT"), []byte(fmt.Sprintf("%d", slot0))}, "127.0.0.1:12345")
+	resp := handler.executeCommand(state, "CLUSTER", [][]byte{[]byte("COUNTKEYSINSLOT"), []byte(strconv.FormatUint(uint64(slot0), 10))}, "127.0.0.1:12345")
 	count := shapeInteger(t, resp)
 	if count < 1 {
 		t.Fatalf("expected >=1 keys in slot %d, got %d", slot0, count)

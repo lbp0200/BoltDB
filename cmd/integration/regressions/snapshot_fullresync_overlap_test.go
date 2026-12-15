@@ -122,7 +122,7 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 	sOff := int64(0)
 	converged := false
 	stuckSince := -1
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		mOff = master.GetMasterOffset()
 		prev := sOff
 		sOff = slave.GetSlaveOffset()
@@ -185,7 +185,7 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 	// reads from slaveReconnector which is nil for a master). Use slave's offset directly.
 	t.Log("offset-fix: convergence barrier — waiting for monitor sample...")
 	var barrierOk bool
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		l := pm.Latest()
 		moff := master.GetMasterOffset()
 		sOff := slave.GetSlaveOffset()
@@ -224,13 +224,13 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 
 // seedKeys writes multi-type data before replication starts
 func seedKeys(ctx context.Context, t *testing.T, c *redis.Client) {
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		c.Set(ctx, fmt.Sprintf("seed:str:%d", i), fmt.Sprintf("v%d", i), 0)
 	}
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		c.RPush(ctx, fmt.Sprintf("seed:list:%d", i), "a", "b", "c")
 	}
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		c.SAdd(ctx, fmt.Sprintf("seed:set:%d", i), "x", "y", "z")
 	}
 }
@@ -345,7 +345,7 @@ func writeHash(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 }
 
 func verifyIncr(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		key := fmt.Sprintf("t:incr:%d", i)
 		mv, err := mc.Get(ctx, key).Int64()
 		if err != nil {
@@ -374,7 +374,7 @@ func verifyIncr(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 // dominated by birthday collisions the master produces too (~950 expected at
 // n≈13.8k over a 100k space), so it failed even under perfect replication.
 func verifyList(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		key := fmt.Sprintf("t:list:%d", i)
 		mLen, _ := mc.LLen(ctx, key).Result()
 		sLen, _ := sc.LLen(ctx, key).Result()
@@ -425,7 +425,7 @@ func verifyList(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 }
 
 func verifyZSet(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		key := fmt.Sprintf("t:zset:%d", i)
 		mcrd, _ := mc.ZCard(ctx, key).Result()
 		scrd, _ := sc.ZCard(ctx, key).Result()
@@ -455,7 +455,7 @@ func verifyZSet(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 }
 
 func verifyHash(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		key := fmt.Sprintf("t:hash:%d", i)
 		mh, _ := mc.HGetAll(ctx, key).Result()
 		sh, _ := sc.HGetAll(ctx, key).Result()

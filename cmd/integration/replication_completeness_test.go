@@ -14,7 +14,7 @@ import (
 
 // replicationDo sends a raw RESP command via a dedicated connection to avoid
 // shared-client pipeline issues. Returns the raw interface{} result.
-func replicationDo(t *testing.T, addr string, args ...interface{}) interface{} {
+func replicationDo(t *testing.T, addr string, args ...any) any {
 	t.Helper()
 	c, err := net.DialTimeout("tcp", addr, 2*time.Second)
 	if err != nil {
@@ -37,7 +37,7 @@ func replicationDo(t *testing.T, addr string, args ...interface{}) interface{} {
 }
 
 // encodeRESPArray encodes args as a RESP array for sending over raw connection.
-func encodeRESPArray(args []interface{}) []byte {
+func encodeRESPArray(args []any) []byte {
 	var buf []byte
 	buf = append(buf, []byte("*"+itoa(len(args))+"\r\n")...)
 	for _, arg := range args {
@@ -84,7 +84,7 @@ func itoa(n int) string {
 }
 
 // readRESPFromConn reads a single RESP response from a connection.
-func readRESPFromConn(c net.Conn) (interface{}, error) {
+func readRESPFromConn(c net.Conn) (any, error) {
 	c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	buf := make([]byte, 65536)
 	n, err := c.Read(buf)
@@ -94,7 +94,7 @@ func readRESPFromConn(c net.Conn) (interface{}, error) {
 	return parseRESP(buf[:n])
 }
 
-func parseRESP(data []byte) (interface{}, error) {
+func parseRESP(data []byte) (any, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}
@@ -128,8 +128,8 @@ func parseRESP(data []byte) (interface{}, error) {
 			return nil, nil
 		}
 		remaining := data[2:] // skip *N\r\n
-		arr := make([]interface{}, 0, count)
-		for i := int64(0); i < count; i++ {
+		arr := make([]any, 0, count)
+		for range count {
 			val, consumed := parseRESPElement(remaining)
 			arr = append(arr, val)
 			if consumed < len(remaining) {
@@ -143,7 +143,7 @@ func parseRESP(data []byte) (interface{}, error) {
 	return string(data), nil
 }
 
-func parseRESPElement(data []byte) (interface{}, int) {
+func parseRESPElement(data []byte) (any, int) {
 	if len(data) == 0 {
 		return nil, 0
 	}
@@ -211,8 +211,8 @@ func parseRESPElement(data []byte) (interface{}, int) {
 		}
 		remaining := data[delim+2:]
 		totalConsumed := delim + 2
-		arr := make([]interface{}, 0, count)
-		for i := 0; i < count; i++ {
+		arr := make([]any, 0, count)
+		for range count {
 			val, consumed := parseRESPElement(remaining)
 			arr = append(arr, val)
 			totalConsumed += consumed
@@ -293,9 +293,9 @@ func pollSlave(t *testing.T, slaveClient *redis.Client, timeout time.Duration, f
 
 // extractInfoValue extracts a numeric value from Redis INFO output by key.
 func extractInfoValue(info, key string) int64 {
-	for _, line := range strings.Split(info, "\n") {
-		if strings.HasPrefix(line, key+":") {
-			val := strings.TrimPrefix(line, key+":")
+	for line := range strings.SplitSeq(info, "\n") {
+		if after, ok := strings.CutPrefix(line, key+":"); ok {
+			val := after
 			n, _ := strconv.ParseInt(strings.TrimSpace(val), 10, 64)
 			return n
 		}
@@ -322,7 +322,7 @@ func setupReplicationTest(t *testing.T) (masterClient, slaveClient *redis.Client
 // replicationWriteAndVerify writes a command on master via raw RESP and verifies
 // the expected result on slave after waiting for propagation.
 func replicationWriteAndVerify(t *testing.T, masterClient, slaveClient *redis.Client, masterAddr string,
-	writeArgs []interface{}, verifyKey string, expectType string, expectVal interface{}) {
+	writeArgs []any, verifyKey string, expectType string, expectVal any) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -361,7 +361,7 @@ func replicationWriteAndVerify(t *testing.T, masterClient, slaveClient *redis.Cl
 	}
 }
 
-func toStringSlice(args []interface{}) []string {
+func toStringSlice(args []any) []string {
 	result := make([]string, len(args))
 	for i, a := range args {
 		switch v := a.(type) {
@@ -799,11 +799,11 @@ func TestReplicationCompleteness_Stream(t *testing.T) {
 	// XADD
 	masterClient.XAdd(ctx, &redis.XAddArgs{
 		Stream: p + "s1",
-		Values: map[string]interface{}{"field1": "val1"},
+		Values: map[string]any{"field1": "val1"},
 	})
 	masterClient.XAdd(ctx, &redis.XAddArgs{
 		Stream: p + "s1",
-		Values: map[string]interface{}{"field2": "val2"},
+		Values: map[string]any{"field2": "val2"},
 	})
 	time.Sleep(300 * time.Millisecond)
 

@@ -131,12 +131,12 @@ func TestPubSubChannels(t *testing.T) {
 
 	result, err := sharedClient.Do(ctx, "PUBSUB", "CHANNELS").Result()
 	assert.NoError(t, err)
-	_, ok := result.([]interface{})
+	_, ok := result.([]any)
 	assert.True(t, ok)
 
 	result, err = sharedClient.Do(ctx, "PUBSUB", "CHANNELS", "news.*").Result()
 	assert.NoError(t, err)
-	_, ok = result.([]interface{})
+	_, ok = result.([]any)
 	assert.True(t, ok)
 }
 
@@ -150,7 +150,7 @@ func TestPubSubNumSub(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "PUBSUB", "NUMSUB", "channel1", "channel2").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(arr) >= 2)
 }
@@ -180,7 +180,7 @@ func TestPubSubHelp(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "PUBSUB", "HELP").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(arr) > 0)
 }

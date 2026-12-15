@@ -1,0 +1,5 @@
+# Ignored modernization suggestions
+# Format: <date> <category> <description>
+2026-12-15 json-v2 评估后暂缓：encoding/json/v2 的 strictness（非法 UTF-8 / 重复键报错）可能改变 stream/JSON 持久化数据与 cluster gossip 线格式的兼容行为，需单独兼容性评审
+2026-12-15 slog-migration 保持 zerolog：项目既有日志封装、lumberjack 轮转与控制台格式，迁移收益低
+2026-12-15 pyroscope 不引入连续 profiling：无 Pyroscope 后端/运维，保留 pprof 端点（-pprof，BasicAuth）

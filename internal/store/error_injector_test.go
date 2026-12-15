@@ -242,7 +242,7 @@ func TestErrorInjector_Concurrent(t *testing.T) {
 	const goroutines = 20
 	done := make(chan bool, goroutines)
 
-	for i := 0; i < goroutines; i++ {
+	for range goroutines {
 		go func() {
 			injector.Set("Get", errors.New("err"))
 			injector.Clear()
@@ -251,7 +251,7 @@ func TestErrorInjector_Concurrent(t *testing.T) {
 			done <- true
 		}()
 	}
-	for i := 0; i < goroutines; i++ {
+	for range goroutines {
 		<-done
 	}
 }

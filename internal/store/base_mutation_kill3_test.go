@@ -131,7 +131,7 @@ func TestDelStreamKeyWithMultipleEntries(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_, _ = s.XAdd("del_stream_multi", StreamXAddOptions{}, "*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)})
 	}
@@ -600,7 +600,7 @@ func TestScanWithCount(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		mustSet(t, s, fmt.Sprintf("scan_cnt:%d", i), "val")
 	}
 
@@ -955,7 +955,7 @@ func TestScanWithCursor(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		mustSet(t, s, fmt.Sprintf("scan_cur:%d", i), "val")
 	}
 

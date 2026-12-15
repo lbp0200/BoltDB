@@ -341,11 +341,11 @@ func TestZMPOP_EmptyKey(t *testing.T) {
 
 	resp := handler.executeCommand(state, "ZMPOP", [][]byte{[]byte("1"), []byte("zmpop_empty"), []byte("MIN")}, "127.0.0.1:12345")
 	// ZMPOP on empty key returns nil array
-	switch resp.(type) {
+	switch resp := resp.(type) {
 	case proto.NilArray:
 		// ok
 	case *proto.Array:
-		arr := resp.(*proto.Array)
+		arr := resp
 		assert.Equal(t, 0, len(arr.Args))
 	default:
 		t.Fatalf("unexpected response type: %T %v", resp, resp)

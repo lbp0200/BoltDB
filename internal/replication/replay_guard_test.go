@@ -16,7 +16,7 @@ func TestTSReplayEquivalence(t *testing.T) {
 	defer rm.Stop()
 
 	const n = 15
-	for i := 0; i < n; i++ {
+	for i := range n {
 		k := fmt.Sprintf("replay:key:%d", i)
 		if err := s.Set(k, "v"); err != nil {
 			t.Fatal(err)

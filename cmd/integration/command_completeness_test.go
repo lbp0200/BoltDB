@@ -12,6 +12,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ import (
 // ============================================================
 
 // do executes a raw RESP command via Do() and returns the result.
-func do(t *testing.T, ctx context.Context, args ...interface{}) interface{} {
+func do(t *testing.T, ctx context.Context, args ...any) any {
 	t.Helper()
 	result, err := sharedClient.Do(ctx, args...).Result()
 	assert.NoError(t, err)
@@ -33,7 +34,7 @@ func do(t *testing.T, ctx context.Context, args ...interface{}) interface{} {
 }
 
 // doAny executes a raw RESP command and returns (result, error).
-func doAny(t *testing.T, ctx context.Context, args ...interface{}) (interface{}, error) {
+func doAny(t *testing.T, ctx context.Context, args ...any) (any, error) {
 	t.Helper()
 	return sharedClient.Do(ctx, args...).Result()
 }
@@ -418,7 +419,7 @@ func TestCommandCompleteness_Key(t *testing.T) {
 		sharedClient.Set(ctx, p+"k_a", "v", 0)
 		sharedClient.Set(ctx, p+"k_b", "v", 0)
 		r, _ := doAny(t, ctx, "KEYS", p+"k_*")
-		keys, ok := r.([]interface{})
+		keys, ok := r.([]any)
 		assert.True(t, ok)
 		assert.True(t, len(keys) >= 2)
 	})
@@ -499,7 +500,7 @@ func TestCommandCompleteness_Key(t *testing.T) {
 	t.Run("SORT", func(t *testing.T) {
 		sharedClient.RPush(ctx, p+"sort", "3", "1", "2")
 		r, _ := doAny(t, ctx, "SORT", p+"sort")
-		arr, ok := r.([]interface{})
+		arr, ok := r.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 3, len(arr))
 	})
@@ -539,7 +540,7 @@ func TestCommandCompleteness_Key(t *testing.T) {
 	// --- MOVE ---
 	t.Run("MOVE", func(t *testing.T) {
 		// Use a very unique key to avoid collisions with other db tests
-		mvKey := p + "mv_unique_" + fmt.Sprintf("%d", time.Now().UnixNano())
+		mvKey := p + "mv_unique_" + strconv.FormatInt(time.Now().UnixNano(), 10)
 		sharedClient.Set(ctx, mvKey, "val", 0)
 		r, _ := doAny(t, ctx, "MOVE", mvKey, "1")
 		// MOVE should return 1 (moved) or 0 (key already in target db)
@@ -723,13 +724,13 @@ func TestCommandCompleteness_List(t *testing.T) {
 	t.Run("LPOP_RPOP_COUNT", func(t *testing.T) {
 		sharedClient.RPush(ctx, p+"lrc", "1", "2", "3", "4", "5")
 		r, _ := doAny(t, ctx, "LPOP", p+"lrc", "2")
-		arr, ok := r.([]interface{})
+		arr, ok := r.([]any)
 		if ok && len(arr) == 2 {
 			assert.Equal(t, "1", arr[0])
 			assert.Equal(t, "2", arr[1])
 		}
 		r, _ = doAny(t, ctx, "RPOP", p+"lrc", "2")
-		arr, ok = r.([]interface{})
+		arr, ok = r.([]any)
 		if ok && len(arr) == 2 {
 			assert.Equal(t, "5", arr[0])
 			assert.Equal(t, "4", arr[1])
@@ -834,14 +835,14 @@ func TestCommandCompleteness_List(t *testing.T) {
 		sharedClient.RPush(ctx, p+"blp", "v1")
 		r, err := doAny(t, ctx, "BLPOP", p+"blp", "1")
 		assert.NoError(t, err)
-		arr, ok := r.([]interface{})
+		arr, ok := r.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 2, len(arr))
 
 		sharedClient.RPush(ctx, p+"brp", "v2")
 		r, err = doAny(t, ctx, "BRPOP", p+"brp", "1")
 		assert.NoError(t, err)
-		arr, ok = r.([]interface{})
+		arr, ok = r.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 2, len(arr))
 	})
@@ -923,7 +924,7 @@ func TestCommandCompleteness_Hash(t *testing.T) {
 
 	// --- HMSET / HMGET ---
 	t.Run("HMSET_HMGET", func(t *testing.T) {
-		sharedClient.HMSet(ctx, p+"hm", map[string]interface{}{"f1": "v1", "f2": "v2"})
+		sharedClient.HMSet(ctx, p+"hm", map[string]any{"f1": "v1", "f2": "v2"})
 		vals, _ := sharedClient.HMGet(ctx, p+"hm", "f1", "f2").Result()
 		assert.Equal(t, 2, len(vals))
 	})
@@ -1053,17 +1054,17 @@ func TestCommandCompleteness_Set(t *testing.T) {
 		sharedClient.SAdd(ctx, p+"sib", "b", "c", "d")
 		// SINTER
 		r, _ := doAny(t, ctx, "SINTER", p+"sia", p+"sib")
-		arr, ok := r.([]interface{})
+		arr, ok := r.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 2, len(arr)) // b, c
 		// SUNION
 		r, _ = doAny(t, ctx, "SUNION", p+"sia", p+"sib")
-		arr, ok = r.([]interface{})
+		arr, ok = r.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 4, len(arr)) // a, b, c, d
 		// SDIFF
 		r, _ = doAny(t, ctx, "SDIFF", p+"sia", p+"sib")
-		arr, ok = r.([]interface{})
+		arr, ok = r.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 1, len(arr)) // a
 	})
@@ -1521,42 +1522,42 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 	t.Run("XADD", func(t *testing.T) {
 		id, _ := sharedClient.XAdd(ctx, &redis.XAddArgs{
 			Stream: p + "stm1",
-			Values: map[string]interface{}{"field1": "value1"},
+			Values: map[string]any{"field1": "value1"},
 		}).Result()
 		assert.True(t, len(id) > 0)
 	})
 
 	// --- XLEN ---
 	t.Run("XLEN", func(t *testing.T) {
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm2", Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm2", Values: map[string]any{"f": "v"}})
 		n, _ := sharedClient.XLen(ctx, p+"stm2").Result()
 		assert.Equal(t, int64(1), n)
 	})
 
 	// --- XRANGE ---
 	t.Run("XRANGE", func(t *testing.T) {
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm3", Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm3", Values: map[string]any{"f": "v"}})
 		msgs, _ := sharedClient.XRange(ctx, p+"stm3", "-", "+").Result()
 		assert.True(t, len(msgs) >= 1)
 	})
 
 	// --- XREVRANGE ---
 	t.Run("XREVRANGE", func(t *testing.T) {
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm3r", Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm3r", Values: map[string]any{"f": "v"}})
 		r, _ := doAny(t, ctx, "XREVRANGE", p+"stm3r", "+", "-")
 		assert.NotNil(t, r)
 	})
 
 	// --- XREAD ---
 	t.Run("XREAD", func(t *testing.T) {
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm4", Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm4", Values: map[string]any{"f": "v"}})
 		r, _ := doAny(t, ctx, "XREAD", "COUNT", "1", "STREAMS", p+"stm4", "0")
 		assert.NotNil(t, r)
 	})
 
 	// --- XDEL ---
 	t.Run("XDEL", func(t *testing.T) {
-		id, _ := sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm5", Values: map[string]interface{}{"f": "v"}}).Result()
+		id, _ := sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm5", Values: map[string]any{"f": "v"}}).Result()
 		n, _ := sharedClient.XDel(ctx, p+"stm5", id).Result()
 		assert.Equal(t, int64(1), n)
 	})
@@ -1565,7 +1566,7 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 	t.Run("XACK", func(t *testing.T) {
 		streamKey := p + "stm6"
 		groupKey := p + "grp6"
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: streamKey, Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: streamKey, Values: map[string]any{"f": "v"}})
 		sharedClient.XGroupCreateMkStream(ctx, streamKey, groupKey, "0")
 		// Read with ">" to get new messages (non-blocking)
 		msgs, err := sharedClient.XReadGroup(ctx, &redis.XReadGroupArgs{
@@ -1583,14 +1584,14 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 
 	// --- XSETID ---
 	t.Run("XSETID", func(t *testing.T) {
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm7", Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm7", Values: map[string]any{"f": "v"}})
 		r, _ := doAny(t, ctx, "XSETID", p+"stm7", "999999999999-0")
 		assert.NotNil(t, r)
 	})
 
 	// --- XGROUP CREATE / DESTROY / SETID / DELCONSUMER ---
 	t.Run("XGROUP", func(t *testing.T) {
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm8", Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm8", Values: map[string]any{"f": "v"}})
 		// CREATE
 		sharedClient.XGroupCreateMkStream(ctx, p+"stm8", p+"grp8", "0")
 		// SETID
@@ -1607,7 +1608,7 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 
 	// --- XREADGROUP ---
 	t.Run("XREADGROUP", func(t *testing.T) {
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm9", Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm9", Values: map[string]any{"f": "v"}})
 		sharedClient.XGroupCreateMkStream(ctx, p+"stm9", p+"grp9", "0")
 		r, _ := doAny(t, ctx, "XREADGROUP", "GROUP", p+"grp9", "c1", "COUNT", "1", "STREAMS", p+"stm9", ">")
 		assert.NotNil(t, r)
@@ -1618,7 +1619,7 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 	t.Run("XCLAIM", func(t *testing.T) {
 		id, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
 			Stream: p + "stm10",
-			Values: map[string]interface{}{"f": "v"},
+			Values: map[string]any{"f": "v"},
 		}).Result()
 		assert.NoError(t, err)
 		assert.NoError(t, sharedClient.XGroupCreateMkStream(ctx, p+"stm10", p+"grp10", "0").Err())
@@ -1644,7 +1645,7 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 	t.Run("XAUTOCLAIM", func(t *testing.T) {
 		id, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
 			Stream: p + "stm11",
-			Values: map[string]interface{}{"f": "v"},
+			Values: map[string]any{"f": "v"},
 		}).Result()
 		assert.NoError(t, err)
 		assert.NoError(t, sharedClient.XGroupCreateMkStream(ctx, p+"stm11", p+"grp11", "0").Err())
@@ -1655,20 +1656,20 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 		// [nextID, [[id, [fields...]], ...]]
 		r, err := sharedClient.Do(ctx, "XAUTOCLAIM", p+"stm11", p+"grp11", "newclaim", "0", "0-0", "COUNT", "10").Result()
 		assert.NoError(t, err)
-		arr, ok := r.([]interface{})
+		arr, ok := r.([]any)
 		assert.True(t, ok)
 		assert.True(t, len(arr) >= 2)
-		entries, ok := arr[1].([]interface{})
+		entries, ok := arr[1].([]any)
 		assert.True(t, ok)
 		assert.True(t, len(entries) >= 1)
-		entry, ok := entries[0].([]interface{})
+		entry, ok := entries[0].([]any)
 		assert.True(t, ok)
 		assert.Equal(t, id, entry[0].(string))
 	})
 
 	// --- XPENDING ---
 	t.Run("XPENDING", func(t *testing.T) {
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm12", Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm12", Values: map[string]any{"f": "v"}})
 		sharedClient.XGroupCreateMkStream(ctx, p+"stm12", p+"grp12", "0")
 		// Read but don't ack
 		assert.NoError(t, sharedClient.XReadGroup(ctx, &redis.XReadGroupArgs{
@@ -1690,7 +1691,7 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 
 	// --- XINFO ---
 	t.Run("XINFO", func(t *testing.T) {
-		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm13", Values: map[string]interface{}{"f": "v"}})
+		sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm13", Values: map[string]any{"f": "v"}})
 		sharedClient.XGroupCreateMkStream(ctx, p+"stm13", p+"grp13", "0")
 		// STREAM
 		r, _ := doAny(t, ctx, "XINFO", "STREAM", p+"stm13")
@@ -1708,8 +1709,8 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 
 	// --- XTRIM ---
 	t.Run("XTRIM", func(t *testing.T) {
-		for i := 0; i < 10; i++ {
-			sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm14", Values: map[string]interface{}{"f": fmt.Sprintf("v%d", i)}})
+		for i := range 10 {
+			sharedClient.XAdd(ctx, &redis.XAddArgs{Stream: p + "stm14", Values: map[string]any{"f": fmt.Sprintf("v%d", i)}})
 		}
 		r, _ := doAny(t, ctx, "XTRIM", p+"stm14", "MAXLEN", "5")
 		assert.NotNil(t, r)

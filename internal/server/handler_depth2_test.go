@@ -30,7 +30,7 @@ func TestHashBoundary_LargeFieldCount(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Set 1000 fields
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		handler.executeCommand(state, "HSET", [][]byte{[]byte("large_hash"), []byte(fmt.Sprintf("field%d", i)), []byte("value")}, "127.0.0.1:12345")
 	}
 

@@ -32,7 +32,7 @@ func BenchmarkStringGet(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		_ = store.Set("key", "value")
 	}
 
@@ -62,10 +62,7 @@ func preloadZSet(b *testing.B, store *BotreonStore, key string, n int) {
 	b.Helper()
 	const batch = 1000
 	for start := 0; start < n; start += batch {
-		end := start + batch
-		if end > n {
-			end = n
-		}
+		end := min(start+batch, n)
 		members := make([]ZSetMember, end-start)
 		for i := start; i < end; i++ {
 			members[i-start] = ZSetMember{
@@ -209,7 +206,7 @@ func BenchmarkLRange(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		_, _ = store.RPush("list", "value")
 	}
 
@@ -236,7 +233,7 @@ func BenchmarkHGet(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		_ = store.HSet("hash", "field", "value")
 	}
 
@@ -263,7 +260,7 @@ func BenchmarkSMembers(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		_, _ = store.SAdd("set", string(rune('a'+i)))
 	}
 
@@ -279,14 +276,14 @@ func BenchmarkDel(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		_ = store.Set("key", "value")
 	}
 
 	b.ResetTimer()
 	for b.Loop() {
 		// Re-populate for each iteration
-		for j := 0; j < 100; j++ {
+		for range 100 {
 			_ = store.Set("key", "value")
 		}
 		_, _ = store.Del("key")
@@ -299,7 +296,7 @@ func BenchmarkExists(b *testing.B) {
 	store := setupTestStoreBenchmark(b)
 
 	// Pre-populate
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		_ = store.Set("key", "value")
 	}
 
@@ -342,7 +339,7 @@ func BenchmarkXRange_Sized(b *testing.B) {
 	for _, size := range []int{100, 1000} {
 		b.Run(fmt.Sprintf("entries=%d", size), func(b *testing.B) {
 			store := setupTestStoreBenchmark(b)
-			for i := 0; i < size; i++ {
+			for range size {
 				if _, err := store.XAdd("stream-bench", StreamXAddOptions{}, "*", map[string]string{"field": "value"}); err != nil {
 					b.Fatalf("XAdd: %v", err)
 				}

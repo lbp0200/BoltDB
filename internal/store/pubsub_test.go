@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -70,12 +71,7 @@ func TestSubscribe(t *testing.T) {
 
 // existsIn helper function
 func existsIn(slice []string, val string) bool {
-	for _, v := range slice {
-		if v == val {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(slice, val)
 }
 
 func TestPSubscribe(t *testing.T) {
@@ -287,7 +283,7 @@ func TestConcurrentSubscribe(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// Concurrent subscriptions
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		wg.Add(1)
 		go func(ch string) {
 			defer wg.Done()
@@ -314,7 +310,7 @@ func TestConcurrentPublish(t *testing.T) {
 	published := 0
 
 	// Concurrent publishes
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -362,7 +358,7 @@ func TestMessageChannelBuffering(t *testing.T) {
 	psm.Subscribe(sub, "channel")
 
 	// Fill up the message channel (buffer is 100)
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		psm.Publish("channel", []byte("msg"))
 	}
 

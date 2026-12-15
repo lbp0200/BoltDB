@@ -329,7 +329,7 @@ func TestXAddMaxLenTrimming(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add 10 entries with MAXLEN 3
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_, err := s.XAdd("xadd_ml", StreamXAddOptions{MaxLen: 3}, "*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)})
 		assert.NoError(t, err)
@@ -346,7 +346,7 @@ func TestXAddMaxLenExact(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add exactly MAXLEN entries
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_, err := s.XAdd("xadd_me", StreamXAddOptions{MaxLen: 5}, "*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)})
 		assert.NoError(t, err)
@@ -363,11 +363,11 @@ func TestXAddMaxLenTrimMultiple(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Start with 5 entries, then add 5 more with MAXLEN 3
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_, _ = s.XAdd("xadd_mt", StreamXAddOptions{}, "*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)})
 	}
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_, _ = s.XAdd("xadd_mt", StreamXAddOptions{MaxLen: 3}, "*",
 			map[string]string{"f": fmt.Sprintf("v%d", i+5)})
 	}
@@ -428,7 +428,7 @@ func TestXReadCountLimit(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add 5 entries
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_, _ = s.XAdd("xread_cnt", StreamXAddOptions{}, "*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)})
 	}

@@ -6,8 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // slowlogEntry 是单条慢日志（Redis SLOWLOG 语义的最小可用子集）。

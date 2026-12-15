@@ -97,7 +97,7 @@ func TestReplLogOrdering(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 	const n = 20
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if err := s.Set(fmt.Sprintf("order:key:%d", i), "v"); err != nil {
 			t.Fatal(err)
 		}
@@ -152,7 +152,7 @@ func TestReplLogCurrentTS(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 	const n = 15
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if err := s.Set(fmt.Sprintf("cts:key:%d", i), "v"); err != nil {
 			t.Fatal(err)
 		}
@@ -190,11 +190,11 @@ func TestReplLogTSMonotonicUnderConcurrentWrites(t *testing.T) {
 	const workers = 8
 	const perWorker = 25
 	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		wg.Add(1)
 		go func(w int) {
 			defer wg.Done()
-			for i := 0; i < perWorker; i++ {
+			for i := range perWorker {
 				k := fmt.Sprintf("conc:%d:%d", w, i)
 				if err := s.Set(k, "v"); err != nil {
 					t.Errorf("concurrent SET %s: %v", k, err)
@@ -222,7 +222,7 @@ func TestReplLogEntriesFrom(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 	const n = 20
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if err := s.Set(fmt.Sprintf("from:key:%d", i), "v"); err != nil {
 			t.Fatal(err)
 		}
@@ -240,7 +240,7 @@ func TestReplLogEntriesFrom(t *testing.T) {
 	if len(from) != n-n/2 {
 		t.Fatalf("entries from mid ts = %d, want %d", len(from), n-n/2)
 	}
-	for i := 0; i < len(from); i++ {
+	for i := range from {
 		if from[i].TS != all[n/2+i][0] {
 			t.Fatalf("entry %d ts = %d, want %d (from-ts scan misaligned)", i, from[i].TS, all[n/2+i][0])
 		}

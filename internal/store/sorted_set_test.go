@@ -656,7 +656,7 @@ func TestSortedSetEdgeCases(t *testing.T) {
 
 	// 测试大量成员
 	largeMembers := make([]ZSetMember, 100)
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		largeMembers[i] = ZSetMember{
 			Member: string(rune('a' + i)),
 			Score:  float64(i),
@@ -995,7 +995,7 @@ func TestZScan(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add elements to sorted set
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		store.ZAdd("zset", []ZSetMember{
 			{Member: "member" + string(rune('a'+i)), Score: float64(i)},
 		})
@@ -1154,8 +1154,7 @@ func TestBZMPOPBlocking_TimeoutZero(t *testing.T) {
 	assert.Equal(t, "a", members[0].Member)
 
 	// 测试 2: 空 key，timeout=0 → 阻塞，直到并发写入
-	ctx2, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx2 := t.Context()
 
 	done := make(chan struct{})
 	errCh := make(chan error, 1)

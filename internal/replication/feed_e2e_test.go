@@ -55,7 +55,7 @@ func TestFeedModeEndToEnd(t *testing.T) {
 
 	// master 写序列（feed-mode：REPLLOG 增量——非 feed 字节路径关闭——避免双 apply）
 	const n = 10
-	for i := 0; i < n; i++ {
+	for i := range n {
 		k := fmt.Sprintf("feed:e2e:%d", i)
 		if err := masterStore.Set(k, "v"); err != nil {
 			t.Fatal(err)
@@ -68,7 +68,7 @@ func TestFeedModeEndToEnd(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		allOK := true
-		for i := 0; i < n; i++ {
+		for i := range n {
 			v, err := slaveStore.Get(fmt.Sprintf("feed:e2e:%d", i))
 			if err != nil || v != "v" {
 				allOK = false

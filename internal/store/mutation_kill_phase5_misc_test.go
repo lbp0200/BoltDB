@@ -105,7 +105,7 @@ func TestFormatGeoDistanceDefault(t *testing.T) {
 
 func TestGetValueByPathDollar(t *testing.T) {
 	t.Parallel()
-	root := map[string]interface{}{"a": float64(1)}
+	root := map[string]any{"a": float64(1)}
 	val, err := getValueByPath(root, "$")
 	assert.NoError(t, err)
 	assert.Equal(t, root, val)
@@ -113,7 +113,7 @@ func TestGetValueByPathDollar(t *testing.T) {
 
 func TestGetValueByPathDollarDot(t *testing.T) {
 	t.Parallel()
-	root := map[string]interface{}{"a": float64(1)}
+	root := map[string]any{"a": float64(1)}
 	val, err := getValueByPath(root, "$.a")
 	assert.NoError(t, err)
 	assert.Equal(t, float64(1), val)
@@ -121,8 +121,8 @@ func TestGetValueByPathDollarDot(t *testing.T) {
 
 func TestGetValueByPathNested(t *testing.T) {
 	t.Parallel()
-	root := map[string]interface{}{
-		"a": map[string]interface{}{
+	root := map[string]any{
+		"a": map[string]any{
 			"b": "found",
 		},
 	}
@@ -133,7 +133,7 @@ func TestGetValueByPathNested(t *testing.T) {
 
 func TestGetValueByPathNotFound(t *testing.T) {
 	t.Parallel()
-	root := map[string]interface{}{"a": float64(1)}
+	root := map[string]any{"a": float64(1)}
 	_, err := getValueByPath(root, "$.missing")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
@@ -141,7 +141,7 @@ func TestGetValueByPathNotFound(t *testing.T) {
 
 func TestGetValueByPathNotTraversable(t *testing.T) {
 	t.Parallel()
-	root := map[string]interface{}{"a": "string_value"}
+	root := map[string]any{"a": "string_value"}
 	_, err := getValueByPath(root, "$.a.b")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "not traversable")
@@ -153,8 +153,8 @@ func TestGetJSONTypeAll(t *testing.T) {
 	assert.Equal(t, "boolean", getJSONType(true))
 	assert.Equal(t, "string", getJSONType("hello"))
 	assert.Equal(t, "number", getJSONType(42.0))
-	assert.Equal(t, "array", getJSONType([]interface{}{}))
-	assert.Equal(t, "object", getJSONType(map[string]interface{}{}))
+	assert.Equal(t, "array", getJSONType([]any{}))
+	assert.Equal(t, "object", getJSONType(map[string]any{}))
 	assert.Equal(t, "unknown", getJSONType(42)) // int
 }
 
@@ -168,15 +168,15 @@ func TestGetValueByPathEmptyString(t *testing.T) {
 
 func TestGetValueByPathArrayIndex(t *testing.T) {
 	t.Parallel()
-	root := map[string]interface{}{
-		"arr": []interface{}{float64(10), float64(20), float64(30)},
+	root := map[string]any{
+		"arr": []any{float64(10), float64(20), float64(30)},
 	}
 	// 正索引
 	val, err := getValueByPath(root, "$.arr[1]")
 	assert.NoError(t, err)
 	assert.Equal(t, float64(20), val)
 	// 根级数组索引
-	rootArr := []interface{}{"x", "y"}
+	rootArr := []any{"x", "y"}
 	val, err = getValueByPath(rootArr, "$[0]")
 	assert.NoError(t, err)
 	assert.Equal(t, "x", val)
@@ -189,10 +189,10 @@ func TestGetValueByPathArrayIndex(t *testing.T) {
 func TestGetValueByPathArrayFieldThenIndex(t *testing.T) {
 	t.Parallel()
 	// 混合路径：数组元素内再取字段
-	root := map[string]interface{}{
-		"list": []interface{}{
-			map[string]interface{}{"name": "first"},
-			map[string]interface{}{"name": "second"},
+	root := map[string]any{
+		"list": []any{
+			map[string]any{"name": "first"},
+			map[string]any{"name": "second"},
 		},
 	}
 	val, err := getValueByPath(root, "$.list[1].name")
@@ -202,8 +202,8 @@ func TestGetValueByPathArrayFieldThenIndex(t *testing.T) {
 
 func TestGetValueByPathArrayErrors(t *testing.T) {
 	t.Parallel()
-	root := map[string]interface{}{
-		"arr": []interface{}{float64(1)},
+	root := map[string]any{
+		"arr": []any{float64(1)},
 	}
 	// 越界索引
 	_, err := getValueByPath(root, "$.arr[5]")
@@ -784,7 +784,7 @@ func TestHScanWithCursor(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		s.HSet("hs_c", string(rune('a'+i%26)), "v")
 	}
 

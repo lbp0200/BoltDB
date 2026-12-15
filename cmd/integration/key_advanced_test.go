@@ -16,7 +16,7 @@ func TestScan(t *testing.T) {
 	ctx := context.Background()
 
 	// 添加测试数据
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		_ = sharedClient.Set(ctx, "scankey:"+string(rune('a'+i)), "value", 0).Err()
 	}
 
@@ -24,14 +24,14 @@ func TestScan(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "SCAN", "0").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr)) // [cursor, keys]
 
 	cursor, _ := arr[0].(int64)
 	assert.Equal(t, int64(0), cursor)
 
-	keys, ok := arr[1].([]interface{})
+	keys, ok := arr[1].([]any)
 	assert.True(t, ok)
 	// 默认COUNT=10，但可能有更多或更少
 	assert.True(t, len(keys) > 0 && len(keys) <= 20)
@@ -45,7 +45,7 @@ func TestScanMatch(t *testing.T) {
 	ctx := context.Background()
 
 	// 添加测试数据
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_ = sharedClient.Set(ctx, "test:scan:match:"+string(rune('a'+i)), "value", 0).Err()
 		_ = sharedClient.Set(ctx, "other:scan:match:"+string(rune('a'+i)), "value", 0).Err()
 	}
@@ -54,10 +54,10 @@ func TestScanMatch(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "SCAN", "0", "MATCH", "test:*").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 
-	keys, ok := arr[1].([]interface{})
+	keys, ok := arr[1].([]any)
 	assert.True(t, ok)
 	// 只应该返回匹配的键
 	for _, key := range keys {
@@ -75,7 +75,7 @@ func TestScanCount(t *testing.T) {
 	ctx := context.Background()
 
 	// 添加测试数据
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		_ = sharedClient.Set(ctx, "countkey:"+string(rune('a'+i%26)), "value", 0).Err()
 	}
 
@@ -83,10 +83,10 @@ func TestScanCount(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "SCAN", "0", "COUNT", "20").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 
-	keys, ok := arr[1].([]interface{})
+	keys, ok := arr[1].([]any)
 	assert.True(t, ok)
 	// 指定COUNT=20
 	assert.True(t, len(keys) > 0)
@@ -110,10 +110,10 @@ func TestScanType(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "SCAN", "0", "TYPE", "string").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 
-	keys, _ := arr[1].([]interface{})
+	keys, _ := arr[1].([]any)
 	// 应该至少包含stringkey
 	found := false
 	for _, key := range keys {
@@ -395,9 +395,9 @@ func TestSortBasic(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "SORT", "sortlist").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
-	assert.Equal(t, []interface{}{"1", "2", "3", "4", "5"}, arr)
+	assert.Equal(t, []any{"1", "2", "3", "4", "5"}, arr)
 }
 
 // TestSortAlpha 测试 SORT ALPHA 命令
@@ -414,9 +414,9 @@ func TestSortAlpha(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "SORT", "sortalpha", "ALPHA").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
-	assert.Equal(t, []interface{}{"a", "b", "c", "d", "e"}, arr)
+	assert.Equal(t, []any{"a", "b", "c", "d", "e"}, arr)
 }
 
 // TestSortBy 测试 SORT BY 命令
@@ -436,9 +436,9 @@ func TestSortBy(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "SORT", "sortby", "BY", "weight_*").Result()
 	assert.NoError(t, err)
 	// 按weight排序: b(10), c(20), a(30)
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
-	assert.Equal(t, []interface{}{"b", "c", "a"}, arr)
+	assert.Equal(t, []any{"b", "c", "a"}, arr)
 }
 
 // TestSortGet 测试 SORT GET 命令
@@ -457,9 +457,9 @@ func TestSortGet(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "SORT", "sortget", "GET", "data_*").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
-	assert.Equal(t, []interface{}{"value_a", "value_b"}, arr)
+	assert.Equal(t, []any{"value_a", "value_b"}, arr)
 }
 
 // TestSortStore 测试 SORT STORE 命令

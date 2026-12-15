@@ -1033,7 +1033,7 @@ func TestExecuteCommand_XADD_MAXLEN_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Add 3 entries with MAXLEN 2
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		resp := handler.executeCommand(state, "XADD", [][]byte{[]byte("maxstream"), []byte("MAXLEN"), []byte("2"), []byte("*"), []byte("f"), []byte("v")}, "127.0.0.1:12345")
 		assert.NotNil(t, resp)
 	}

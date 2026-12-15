@@ -253,10 +253,7 @@ func reconnectBackoff(cfg ReconnectConfig, retries int) time.Duration {
 	if base <= 0 {
 		base = time.Second // 0/负退避会立刻重试，兜底为 1s
 	}
-	maxBackoff := cfg.MaxBackoff
-	if maxBackoff < base {
-		maxBackoff = base
-	}
+	maxBackoff := max(cfg.MaxBackoff, base)
 	if retries <= 1 {
 		return base
 	}

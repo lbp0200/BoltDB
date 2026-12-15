@@ -1,10 +1,11 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -2584,17 +2585,17 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				items[i].score = scores[i]
 			}
 		}
-		sort.Slice(items, func(i, j int) bool {
+		slices.SortFunc(items, func(a, b sortItem) int {
 			if alpha {
 				if asc {
-					return items[i].value < items[j].value
+					return cmp.Compare(a.value, b.value)
 				}
-				return items[i].value > items[j].value
+				return cmp.Compare(b.value, a.value)
 			}
 			if asc {
-				return items[i].score < items[j].score
+				return cmp.Compare(a.score, b.score)
 			}
-			return items[i].score > items[j].score
+			return cmp.Compare(b.score, a.score)
 		})
 		for i := range items {
 			values[i] = items[i].value

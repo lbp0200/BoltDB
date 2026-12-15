@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -86,10 +87,7 @@ const insertBatchSize = 1000
 func batchInsertList(s *BotreonStore, key string, n int) error {
 	vals := make([]string, insertBatchSize)
 	for i := 0; i < n; i += insertBatchSize {
-		end := i + insertBatchSize
-		if end > n {
-			end = n
-		}
+		end := min(i+insertBatchSize, n)
 		for j := i; j < end; j++ {
 			vals[j-i] = fmt.Sprintf("val:%d", j)
 		}
@@ -103,10 +101,7 @@ func batchInsertList(s *BotreonStore, key string, n int) error {
 func batchInsertSet(s *BotreonStore, key string, n int) error {
 	members := make([]string, insertBatchSize)
 	for i := 0; i < n; i += insertBatchSize {
-		end := i + insertBatchSize
-		if end > n {
-			end = n
-		}
+		end := min(i+insertBatchSize, n)
 		for j := i; j < end; j++ {
 			members[j-i] = fmt.Sprintf("member:%d", j)
 		}
@@ -120,10 +115,7 @@ func batchInsertSet(s *BotreonStore, key string, n int) error {
 func batchInsertZSet(s *BotreonStore, key string, n int) error {
 	members := make([]ZSetMember, insertBatchSize)
 	for i := 0; i < n; i += insertBatchSize {
-		end := i + insertBatchSize
-		if end > n {
-			end = n
-		}
+		end := min(i+insertBatchSize, n)
 		for j := i; j < end; j++ {
 			members[j-i] = ZSetMember{
 				Member: fmt.Sprintf("member:%d", j),
@@ -236,7 +228,7 @@ func TestBoundary_LargeHash100K(t *testing.T) {
 	const n = 100000
 
 	t.Logf("inserting %d hash fields...", n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		field := fmt.Sprintf("field:%d", i)
 		if err := s.HSet("bighash", field, fmt.Sprintf("val:%d", i)); err != nil {
 			t.Fatalf("HSet %d failed: %v", i, err)
@@ -262,7 +254,7 @@ func TestBoundary_LargeHash100K(t *testing.T) {
 
 func makeTestValues(n int) []string {
 	vals := make([]string, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		vals[i] = fmt.Sprintf("val:%d", i)
 	}
 	return vals
@@ -278,14 +270,11 @@ func TestBoundary_LargeStream100K(t *testing.T) {
 
 	// Insert 100K entries using batch XAdd
 	for i := 0; i < n; i += insertBatchSize {
-		end := i + insertBatchSize
-		if end > n {
-			end = n
-		}
+		end := min(i+insertBatchSize, n)
 		for j := i; j < end; j++ {
 			id := fmt.Sprintf("%d-%d", j/1000, j%1000)
 			fields := map[string]string{
-				"seq":  fmt.Sprintf("%d", j),
+				"seq":  strconv.Itoa(j),
 				"data": fmt.Sprintf("payload:%d", j),
 			}
 			if _, err := s.XAdd("bigstream", StreamXAddOptions{}, id, fields); err != nil {

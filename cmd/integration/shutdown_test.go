@@ -54,25 +54,21 @@ func TestGracefulShutdown(t *testing.T) {
 
 	// Phase 1: 并发写入
 	var wg sync.WaitGroup
-	for i := 0; i < 5; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 5 {
+		wg.Go(func() {
 			client := redis.NewClient(&redis.Options{Addr: addr})
 			defer client.Close()
 			ctx := context.Background()
-			for j := 0; j < 20; j++ {
+			for range 20 {
 				client.Set(ctx, "shutdown:write", "v", 0)
 				client.Incr(ctx, "shutdown:counter")
 			}
-		}()
+		})
 	}
 
 	// Phase 2: 阻塞 BLPOP（原始 RESP）
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 3 {
+		wg.Go(func() {
 			conn, err := net.Dial("tcp", addr)
 			if err != nil {
 				return
@@ -83,14 +79,12 @@ func TestGracefulShutdown(t *testing.T) {
 			buf := make([]byte, 256)
 			conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 			conn.Read(buf)
-		}()
+		})
 	}
 
 	// Phase 3: SUBSCRIBE（原始 RESP）
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 3 {
+		wg.Go(func() {
 			conn, err := net.Dial("tcp", addr)
 			if err != nil {
 				return
@@ -104,7 +98,7 @@ func TestGracefulShutdown(t *testing.T) {
 			conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 			buf := make([]byte, 256)
 			conn.Read(buf)
-		}()
+		})
 	}
 
 	time.Sleep(200 * time.Millisecond)
@@ -163,7 +157,7 @@ func TestShutdownWithReplication(t *testing.T) {
 	defer client.Close()
 
 	ctxBg := context.Background()
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		client.Set(ctxBg, "shutdown:repl", "v", 0)
 	}
 

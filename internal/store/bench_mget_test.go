@@ -9,7 +9,7 @@ func BenchmarkStringMGet_5(b *testing.B) {
 	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_ = store.Set(fmt.Sprintf("key%d", i), "value")
 	}
 
@@ -25,7 +25,7 @@ func BenchmarkStringMGet_10(b *testing.B) {
 	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_ = store.Set(fmt.Sprintf("key%d", i), "value")
 	}
 
@@ -44,7 +44,7 @@ func BenchmarkStringMGet_100(b *testing.B) {
 	b.ReportAllocs()
 	store := setupTestStoreBenchmark(b)
 
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		_ = store.Set(fmt.Sprintf("key%d", i), "value")
 	}
 

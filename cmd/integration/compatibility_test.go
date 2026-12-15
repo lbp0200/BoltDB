@@ -848,7 +848,7 @@ func TestCompatWrongTypeStreamOpOnString(t *testing.T) {
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
 		Stream: "wt:stream",
 		ID:     "*",
-		Values: map[string]interface{}{"field": "value"},
+		Values: map[string]any{"field": "value"},
 	}).Result()
 	if err == nil {
 		t.Error("XADD on string should return WRONGTYPE error")
@@ -1104,7 +1104,7 @@ func TestCompatConcurrentWATCH(t *testing.T) {
 	successCount := 0
 	var mu sync.Mutex
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -1151,7 +1151,7 @@ func TestCompatConcurrentPubSub(t *testing.T) {
 	subConns := make([]net.Conn, numSubs)
 	subReaders := make([]*bufio.Reader, numSubs)
 
-	for i := 0; i < numSubs; i++ {
+	for i := range numSubs {
 		conn, reader := dialPubSub(t)
 		subConns[i] = conn
 		subReaders[i] = reader
@@ -1165,12 +1165,12 @@ func TestCompatConcurrentPubSub(t *testing.T) {
 	})
 	defer pubClient.Close()
 
-	for j := 0; j < numMsgs; j++ {
+	for range numMsgs {
 		pubClient.Publish(ctx, "cc:broadcast", "msg")
 	}
 
 	for _, reader := range subReaders {
-		for j := 0; j < numMsgs; j++ {
+		for range numMsgs {
 			parts := readPubSubResp(t, reader)
 			assert.Equal(t, "message", parts[0])
 			assert.Equal(t, "cc:broadcast", parts[1])

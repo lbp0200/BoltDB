@@ -305,7 +305,7 @@ func TestDelStreamWithMultipleGroupsAndEntries(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add multiple entries
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_, err := s.XAdd("del_stream_multi", StreamXAddOptions{}, "*", map[string]string{"idx": string(rune('0' + i))})
 		assert.NoError(t, err)
 	}

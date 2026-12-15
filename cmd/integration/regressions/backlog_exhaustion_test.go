@@ -111,7 +111,7 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	var convergenceOk bool
 	var finalLag int64
 
-	for i := 0; i < 80; i++ {
+	for i := range 80 {
 		select {
 		case <-ctx.Done():
 			t.Fatal("context cancelled during convergence")
@@ -171,12 +171,9 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	exhaustBacklogRatio := float64(bytesWritten) / float64(max64(1, backlogSize))
 	if exhaustBacklogRatio > 1.0 {
 		t.Log("  backlog was exceeded — verifying FULLRESYNC data integrity...")
-		sampleSize := int64(50)
-		if sampleSize > writesDuringPartition {
-			sampleSize = writesDuringPartition
-		}
+		sampleSize := min(int64(50), writesDuringPartition)
 		misses := int64(0)
-		for i := int64(0); i < sampleSize; i++ {
+		for i := range sampleSize {
 			key := fmt.Sprintf("be:exhaust:%d", i*writesDuringPartition/sampleSize)
 			mval, mErr := master.Client.Get(ctx, key).Result()
 			sval, sErr := slave.Client.Get(ctx, key).Result()

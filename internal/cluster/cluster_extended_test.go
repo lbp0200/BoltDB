@@ -168,7 +168,7 @@ func TestCluster_GetClusterSlots_Replicas(t *testing.T) {
 	defer cleanup()
 
 	// Master owns slots 0-100：先清空默认的 Myself 全槽位，再全部分给 master
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		cluster.Slots[i] = nil
 	}
 	master := NewNode("master1", "127.0.0.1:7000")
@@ -189,12 +189,12 @@ func TestCluster_GetClusterSlots_Replicas(t *testing.T) {
 	// [start, end, master, replica...]
 	assert.Equal(t, int64(0), entry[0])
 	assert.Equal(t, int64(100), entry[1])
-	masterInfo, ok := entry[2].([]interface{})
+	masterInfo, ok := entry[2].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(masterInfo))
 	assert.Equal(t, "master1", masterInfo[2])
 	// Replica appended after master
-	replicaInfo, ok := entry[3].([]interface{})
+	replicaInfo, ok := entry[3].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, "replica1", replicaInfo[2])
 }

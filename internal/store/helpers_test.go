@@ -81,13 +81,13 @@ func TestDeleteByPrefix(t *testing.T) {
 	s := setupTestStore(t)
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		for i := 0; i < 10; i++ {
+		for i := range 10 {
 			key := fmt.Sprintf("prefix:%d", i)
 			if err := txn.Set([]byte(key), []byte("value")); err != nil {
 				return err
 			}
 		}
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			key := fmt.Sprintf("other:%d", i)
 			if err := txn.Set([]byte(key), []byte("value")); err != nil {
 				return err
@@ -127,7 +127,7 @@ func TestDeleteByPrefix_EmptyPrefix(t *testing.T) {
 	s := setupTestStore(t)
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			key := fmt.Sprintf("k%d", i)
 			if err := txn.Set([]byte(key), []byte("v")); err != nil {
 				return err
@@ -143,7 +143,7 @@ func TestDeleteByPrefix_EmptyPrefix(t *testing.T) {
 	assert.NoError(t, err)
 
 	err = s.db.View(func(txn *badger.Txn) error {
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			key := fmt.Sprintf("k%d", i)
 			_, err := txn.Get([]byte(key))
 			assert.NoError(t, err)

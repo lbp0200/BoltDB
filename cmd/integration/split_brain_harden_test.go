@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"runtime"
 	"strconv"
 	"testing"
@@ -114,8 +113,7 @@ func TestRegressionSplitBrainConvergenceHarden(t *testing.T) {
 	defer s3.Stop()
 
 	pm := monitor.NewPressureMonitor(master.DB, master.replMgr)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	pm.Start(ctx, 1*time.Second)
 
 	sentinels := []*sentinel.Sentinel{s1, s2, s3}

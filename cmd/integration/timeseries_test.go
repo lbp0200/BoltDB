@@ -49,7 +49,7 @@ func TestTimeSeries(t *testing.T) {
 	getResult, err := sharedClient.Do(ctx, "TS.GET", "temperature").Result()
 	assert.NoError(t, err)
 	// Should return array [timestamp, value]
-	arr, ok := getResult.([]interface{})
+	arr, ok := getResult.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
 	// Handle both string and int64 responses
@@ -64,7 +64,7 @@ func TestTimeSeries(t *testing.T) {
 	// Test TS.RANGE
 	rangeResult, err := sharedClient.Do(ctx, "TS.RANGE", "temperature", "-", "+").Result()
 	assert.NoError(t, err)
-	rangeArr, ok := rangeResult.([]interface{})
+	rangeArr, ok := rangeResult.([]any)
 	assert.True(t, ok)
 	// Each data point is 2 elements (timestamp, value), so 3 data points = 6 elements
 	assert.Equal(t, 6, len(rangeArr))
@@ -72,21 +72,21 @@ func TestTimeSeries(t *testing.T) {
 	// Test TS.RANGE with count
 	rangeResult, err = sharedClient.Do(ctx, "TS.RANGE", "temperature", "-", "+", "COUNT", 2).Result()
 	assert.NoError(t, err)
-	rangeArr, ok = rangeResult.([]interface{})
+	rangeArr, ok = rangeResult.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 4, len(rangeArr)) // 2 data points * 2 elements
 
 	// Test TS.RANGE with specific range
 	rangeResult, err = sharedClient.Do(ctx, "TS.RANGE", "temperature", strconv.FormatInt(timestamp1, 10), strconv.FormatInt(timestamp2, 10)).Result()
 	assert.NoError(t, err)
-	rangeArr, ok = rangeResult.([]interface{})
+	rangeArr, ok = rangeResult.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 4, len(rangeArr)) // 2 data points * 2 elements
 
 	// Test TS.INFO
 	infoResult, err := sharedClient.Do(ctx, "TS.INFO", "temperature").Result()
 	assert.NoError(t, err)
-	infoArr, ok := infoResult.([]interface{})
+	infoArr, ok := infoResult.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(infoArr) >= 2)
 
@@ -112,7 +112,7 @@ func TestTimeSeries(t *testing.T) {
 
 	mgetResult, err := sharedClient.Do(ctx, "TS.MGET", "*", "temperature", "humidity").Result()
 	assert.NoError(t, err)
-	mgetArr, ok := mgetResult.([]interface{})
+	mgetArr, ok := mgetResult.([]any)
 	assert.True(t, ok)
 	// TSMGET returns array of [timestamp, value] for each key
 	// 2 keys = 2 pairs = 4 elements total
@@ -128,7 +128,7 @@ func TestTimeSeries(t *testing.T) {
 	// Verify value wasn't changed
 	getResult, err = sharedClient.Do(ctx, "TS.GET", "testdup").Result()
 	assert.NoError(t, err)
-	arr, ok = getResult.([]interface{})
+	arr, ok = getResult.([]any)
 	assert.True(t, ok)
 	// Value may be string, int64 or float64
 	val := arr[1]
@@ -191,7 +191,7 @@ func TestTimeSeriesDuplicatePolicy(t *testing.T) {
 	// Verify value was updated
 	getResult, err := sharedClient.Do(ctx, "TS.GET", "ts1").Result()
 	assert.NoError(t, err)
-	arr := getResult.([]interface{})
+	arr := getResult.([]any)
 	// Value may be string, int64 or float64 depending on how Redis returns it
 	val := arr[1]
 	var match bool

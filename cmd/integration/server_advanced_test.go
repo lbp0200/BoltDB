@@ -20,7 +20,7 @@ func TestRole(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "ROLE").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
 	assert.Equal(t, "master", arr[0])
@@ -37,7 +37,7 @@ func TestConfigGet(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "CONFIG", "GET", "*").Result()
 	assert.NoError(t, err)
 
-	m, ok := result.(map[interface{}]interface{})
+	m, ok := result.(map[any]any)
 	assert.True(t, ok)
 	assert.True(t, len(m) >= 2)
 
@@ -45,7 +45,7 @@ func TestConfigGet(t *testing.T) {
 	result, err = sharedClient.Do(ctx, "CONFIG", "GET", "maxmemory").Result()
 	assert.NoError(t, err)
 
-	m, ok = result.(map[interface{}]interface{})
+	m, ok = result.(map[any]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(m))
 	_, has := m["maxmemory"]
@@ -316,7 +316,7 @@ func TestModuleList(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "MODULE", "LIST").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	// 没有加载模块时返回空数组
 	assert.Equal(t, 0, len(arr))

@@ -369,7 +369,7 @@ func TestScanWithCountP6(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		s.Set("scn_"+string(rune('a'+i%26)), "val")
 	}
 

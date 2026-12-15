@@ -24,7 +24,7 @@ func TestChaos_PubSub(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	for i := 0; i < numClients; i++ {
+	for i := range numClients {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -43,7 +43,7 @@ func TestChaos_PubSub(t *testing.T) {
 
 			subscribed := make(map[string]bool)
 
-			for j := 0; j < numOps; j++ {
+			for range numOps {
 				op := rand.Intn(8)
 				switch op {
 				case 0:
@@ -116,7 +116,7 @@ func TestChaos_Transaction(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	for i := 0; i < numClients; i++ {
+	for i := range numClients {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -135,7 +135,7 @@ func TestChaos_Transaction(t *testing.T) {
 
 			inTx := false
 
-			for j := 0; j < numOps; j++ {
+			for range numOps {
 				op := rand.Intn(7)
 				switch op {
 				case 0:
@@ -213,7 +213,7 @@ func TestChaos_Blocking(t *testing.T) {
 
 	blockersStarted := make(chan struct{}, numBlockers)
 
-	for i := 0; i < numBlockers; i++ {
+	for i := range numBlockers {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -231,7 +231,7 @@ func TestChaos_Blocking(t *testing.T) {
 
 			blockersStarted <- struct{}{}
 
-			for j := 0; j < numOps; j++ {
+			for range numOps {
 				timeout := rand.Intn(3) + 1 // 1-3s, never infinite
 				cmd := []string{"BLPOP", "BRPOP"}[rand.Intn(2)]
 				proto.WriteRESP(conn, &proto.Array{
@@ -256,7 +256,7 @@ func TestChaos_Blocking(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 
-	for i := 0; i < numPushers; i++ {
+	for i := range numPushers {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -294,7 +294,7 @@ func TestChaos_BlockingWithClientKill(t *testing.T) {
 	blockerAddrs := make([]string, 0, numBlockers)
 	blockerConns := make([]net.Conn, 0, numBlockers)
 
-	for i := 0; i < numBlockers; i++ {
+	for i := range numBlockers {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -352,7 +352,7 @@ func TestChaos_MixedAll(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	for i := 0; i < numClients; i++ {
+	for i := range numClients {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -369,7 +369,7 @@ func TestChaos_MixedAll(t *testing.T) {
 			defer conn.Close()
 			reader := bufio.NewReader(conn)
 
-			for j := 0; j < numOps; j++ {
+			for range numOps {
 				op := rand.Intn(10)
 				switch op {
 				case 0:

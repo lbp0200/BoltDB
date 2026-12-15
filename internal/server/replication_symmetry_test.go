@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/lbp0200/BoltDB/internal/replication"
@@ -64,15 +65,17 @@ func TestReplicationSymmetry_NoOrphanCommands(t *testing.T) {
 
 func formatCmdList(cmds []string) string {
 	s := ""
+	var sSb67 strings.Builder
 	for i, c := range cmds {
 		if i > 0 {
-			s += ", "
+			sSb67.WriteString(", ")
 		}
-		s += c
+		sSb67.WriteString(c)
 		if (i+1)%5 == 0 {
-			s += "\n"
+			sSb67.WriteString("\n")
 		}
 	}
+	s += sSb67.String()
 	return s
 }
 

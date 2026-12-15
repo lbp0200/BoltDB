@@ -231,7 +231,7 @@ func TestHMSet(t *testing.T) {
 	key := "user:1"
 
 	// 批量设置字段
-	fieldValues := map[string]interface{}{
+	fieldValues := map[string]any{
 		"name": "Alice",
 		"age":  30,
 		"city": "Beijing",
@@ -251,7 +251,7 @@ func TestHMSet(t *testing.T) {
 	assert.Equal(t, []byte("30"), age)
 
 	// 更新现有字段
-	fieldValues2 := map[string]interface{}{
+	fieldValues2 := map[string]any{
 		"age":  31,
 		"city": "Shanghai",
 	}
@@ -424,7 +424,7 @@ func TestHashEdgeCases(t *testing.T) {
 	key := "test"
 
 	// 测试大量字段
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		store.HSet(key, string(rune('a'+i)), i)
 	}
 	count, _ := store.HLen(key)

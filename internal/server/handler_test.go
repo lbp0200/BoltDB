@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -136,7 +137,7 @@ func readRESPResponse(reader *bufio.Reader) (proto.RESP, error) {
 	line = bytes.TrimRight(line, "\r\n")
 
 	if len(line) == 0 {
-		return nil, fmt.Errorf("empty response")
+		return nil, errors.New("empty response")
 	}
 
 	switch line[0] {
@@ -500,7 +501,7 @@ func TestConcurrentConnections(t *testing.T) {
 	const numConnections = 10
 	done := make(chan bool, numConnections)
 
-	for i := 0; i < numConnections; i++ {
+	for i := range numConnections {
 		go func(id int) {
 			conn, err := net.Dial("tcp", listener.Addr().String())
 			assert.NoError(t, err)
@@ -539,7 +540,7 @@ func TestConcurrentConnections(t *testing.T) {
 	}
 
 	// 等待所有goroutine完成
-	for i := 0; i < numConnections; i++ {
+	for range numConnections {
 		<-done
 	}
 }
@@ -680,7 +681,7 @@ func TestSubscriberCleanupOnDisconnect(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 读取 3 条确认消息 (subscribe, testchan, 1)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_, err := readRESPResponse(reader)
 		assert.NoError(t, err)
 	}

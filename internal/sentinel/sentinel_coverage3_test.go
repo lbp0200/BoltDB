@@ -66,7 +66,7 @@ func TestSlaveInstance_RecordInfoError_Coverage(t *testing.T) {
 func TestSlaveInstance_RecordInfoError_Offline_Coverage(t *testing.T) {
 	t.Parallel()
 	si := NewSlaveInstance("slave1", "127.0.0.1:6379")
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		si.RecordInfoError()
 	}
 	assert.Equal(t, int64(3), si.InfoErrors)

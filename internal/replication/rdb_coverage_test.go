@@ -371,7 +371,7 @@ func TestGenerateRDB_MultipleKeys(t *testing.T) {
 	defer testStore.Close()
 
 	// Add multiple keys
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		testStore.Set(string(rune('a'+i)), string(rune('0'+i)))
 	}
 
@@ -501,7 +501,7 @@ func TestWriteKeyValue_LargeHash(t *testing.T) {
 	enc := NewRDBEncoder()
 	// Create a hash with 100+ fields to trigger 14-bit length encoding
 	fields := make(map[string][]byte, 150)
-	for i := 0; i < 150; i++ {
+	for i := range 150 {
 		fields[string(rune(i))] = []byte("value")
 	}
 	err := enc.WriteKeyValue("largehash", fields, store.KeyTypeHash, 0)

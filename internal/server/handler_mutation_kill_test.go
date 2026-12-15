@@ -1,7 +1,7 @@
 package server
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"net"
 	"strconv"
@@ -83,9 +83,10 @@ func TestGeoMutationKill_GeoradiusOptions(t *testing.T) {
 		distStr := string(*entry.Elems[1].(*proto.BulkString))
 		dist, err := strconv.ParseFloat(distStr, 64)
 		assert.True(t, err == nil)
-		if member == "SF" {
+		switch member {
+		case "SF":
 			assert.True(t, dist < 1.0)
-		} else if member == "LA" {
+		case "LA":
 			assert.True(t, dist > 500 && dist < 700)
 		}
 	}
@@ -696,7 +697,7 @@ func TestBitmapMutationKill_BitposEdgeCases(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SET a byte: 10000000 (0x80)
-	handler.executeCommand(state, "SET", [][]byte{[]byte("bmp"), []byte{0x80}}, "127.0.0.1:12345")
+	handler.executeCommand(state, "SET", [][]byte{[]byte("bmp"), {0x80}}, "127.0.0.1:12345")
 
 	// BITPOS 1 — should find bit 0
 	resp := handler.executeCommand(state, "BITPOS", [][]byte{[]byte("bmp"), []byte("1")}, "127.0.0.1:12345")
@@ -892,7 +893,7 @@ func TestGensearchstoreMutationKill_CountZero(t *testing.T) {
 // mockNetConnMut is a minimal net.Conn mock for mutation-kill tests
 type mockNetConnMut struct{}
 
-func (m *mockNetConnMut) Read(b []byte) (n int, err error)   { return 0, fmt.Errorf("mock") }
+func (m *mockNetConnMut) Read(b []byte) (n int, err error)   { return 0, errors.New("mock") }
 func (m *mockNetConnMut) Write(b []byte) (n int, err error)  { return len(b), nil }
 func (m *mockNetConnMut) Close() error                       { return nil }
 func (m *mockNetConnMut) LocalAddr() net.Addr                { return &mockAddrMut{} }

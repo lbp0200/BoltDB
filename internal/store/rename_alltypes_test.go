@@ -105,15 +105,16 @@ func TestRenameAllTypes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := setupTestStore(t)
 			src := "rn_" + tc.name + "_src"
-			if tc.name == "JSON" {
+			switch tc.name {
+			case "JSON":
 				src = "rn_json_src"
-			} else if tc.name == "GEO" {
+			case "GEO":
 				src = "rn_geo_src"
-			} else if tc.name == "Stream" {
+			case "Stream":
 				src = "rn_stream_src"
-			} else if tc.name == "TimeSeries" {
+			case "TimeSeries":
 				src = "rn_ts_src"
-			} else if tc.name == "HLL" {
+			case "HLL":
 				src = "rn_hll_src"
 			}
 			dst := src[:len(src)-3] + "dst"

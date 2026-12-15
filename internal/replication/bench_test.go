@@ -36,7 +36,7 @@ func BenchmarkGenerateRDB_WithData(b *testing.B) {
 	defer testStore.Close()
 
 	// Add some data
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		testStore.Set(string(rune('a'+i%26)), "value")
 	}
 

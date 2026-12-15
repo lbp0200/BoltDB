@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func TestRegressionConcurrentFeedSlaveReplayRate(t *testing.T) {
 	// 写者节奏 5ms（实验 3 单周期聚焦——高密度——放大断连窗口写入；实验 1 已
 	// 确认 lost 与密度无关——TODO §6 开放项）。
 	const writerInterval = 5 * time.Millisecond
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		id := i
 		go func() {
 			defer wg.Done()
@@ -107,7 +108,7 @@ func TestRegressionConcurrentFeedSlaveReplayRate(t *testing.T) {
 	// 写者跑起来后再开始断连周期
 	time.Sleep(500 * time.Millisecond)
 
-	for c := 0; c < cycles; c++ {
+	for c := range cycles {
 		if _, err := master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave").Result(); err != nil {
 			t.Fatalf("replay-rate: cycle %d KILL: %v", c+1, err)
 		}
@@ -116,7 +117,7 @@ func TestRegressionConcurrentFeedSlaveReplayRate(t *testing.T) {
 		// 双轨影子）——字节比较是错域假收敛：从侧最后 1 条 INCR 未 apply 就继续
 		// → 偶发 LOST=1（修复前重复 apply 恰好掩盖此缺陷——重发覆盖了漏发）。
 		converged := false
-		for i := 0; i < 15; i++ {
+		for range 15 {
 			// #nosec G115——GetMasterOffset 在 feed 模式为非负 ts
 			if slave.replMgr.GetSlaveLastAppliedTS() >= uint64(master.GetMasterOffset()) {
 				converged = true
@@ -143,7 +144,7 @@ func TestRegressionConcurrentFeedSlaveReplayRate(t *testing.T) {
 
 	// 最终收敛（feed 模式 ts 判据——同 cycle 内判据——字节错域比较会假收敛）
 	converged := false
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		// #nosec G115——GetMasterOffset 在 feed 模式为非负 ts
 		if slave.replMgr.GetSlaveLastAppliedTS() >= uint64(master.GetMasterOffset()) {
 			converged = true
@@ -167,13 +168,13 @@ func TestRegressionConcurrentFeedSlaveReplayRate(t *testing.T) {
 	// 静止）→ 轮询等 slave 全部键值 == master（最长 10s）——超时仍有差异 = 真丢失
 	// （传播延迟已排除）。
 	mv := make([]int64, writers)
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		mv[i] = getInt(ctx, t, master.Client, fmt.Sprintf("replay:ctr:%d", i))
 	}
 	stable := false
-	for attempt := 0; attempt < 20; attempt++ {
+	for range 20 {
 		equal := true
-		for i := 0; i < writers; i++ {
+		for i := range writers {
 			v, err := sc.Get(ctx, fmt.Sprintf("replay:ctr:%d", i)).Int64()
 			if err != nil || v != mv[i] {
 				equal = false
@@ -190,7 +191,7 @@ func TestRegressionConcurrentFeedSlaveReplayRate(t *testing.T) {
 
 	dup := 0
 	lost := 0
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		key := fmt.Sprintf("replay:ctr:%d", i)
 		sv := getInt(ctx, t, sc, key)
 		if sv > mv[i] {
@@ -220,7 +221,7 @@ func TestRegressionConcurrentFeedSlaveReplayRate(t *testing.T) {
 		allEntries, _ := master.DB.ReplLogEntries()
 		logIncr := make([]int, writers)
 		for _, e := range allEntries {
-			for i := 0; i < writers; i++ {
+			for i := range writers {
 				if bytes.Contains(e.Value, []byte("INCRBY")) && bytes.Contains(e.Value, []byte(fmt.Sprintf("replay:ctr:%d", i))) {
 					logIncr[i]++
 					break
@@ -228,18 +229,22 @@ func TestRegressionConcurrentFeedSlaveReplayRate(t *testing.T) {
 			}
 		}
 		diag := ""
-		for i := 0; i < writers; i++ {
+		var diagSb231 strings.Builder
+		for i := range writers {
 			key := fmt.Sprintf("replay:ctr:%d", i)
-			diag += fmt.Sprintf("ctr:%d log=%d master=%d slave=%d; ",
-				i, logIncr[i], getInt(ctx, t, master.Client, key), getInt(ctx, t, sc, key))
+			diagSb231.WriteString(fmt.Sprintf("ctr:%d log=%d master=%d slave=%d; ",
+				i, logIncr[i], getInt(ctx, t, master.Client, key), getInt(ctx, t, sc, key)))
 		}
+		diag += diagSb231.String()
 		// 实验 6（比对定位）：主侧 log 前 12 条帧（ts + 命令）——确认探针捕获的
 		// 异常帧 ts=4/6/7/9 是否为每个键的首条 INCR（从侧 FULLRESYNC 后从早期
 		// ts 重放的证据——lost 机制 = FULLRESYNC 重建 + 早期帧重放的计数差）。
 		early := ""
+		var earlySb240 strings.Builder
 		for i := 0; i < len(allEntries) && i < 12; i++ {
-			early += fmt.Sprintf("[ts=%d %s]", allEntries[i].TS, truncateLogCmd(allEntries[i].Value, 40))
+			earlySb240.WriteString(fmt.Sprintf("[ts=%d %s]", allEntries[i].TS, truncateLogCmd(allEntries[i].Value, 40)))
 		}
+		early += earlySb240.String()
 		t.Logf("replay-rate: LOST-DIAG slaveTS=%d masterTS=%d unappliedEntries=%d [%s](dup=%d lost=%d stable=%v) EARLY=%s",
 			slaveTS, uint64(masterTS), len(unapplied), diag, dup, lost, stable, early)
 	}

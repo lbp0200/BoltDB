@@ -164,7 +164,7 @@ func BenchmarkReadRESP_Array_100(b *testing.B) {
 	b.ReportAllocs()
 	var buf bytes.Buffer
 	buf.WriteString("*100\r\n")
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		buf.WriteString("$5\r\nvalue\r\n")
 	}
 	data := buf.Bytes()

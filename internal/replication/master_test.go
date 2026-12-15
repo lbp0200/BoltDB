@@ -3,7 +3,7 @@ package replication
 import (
 	"bufio"
 	"bytes"
-	"fmt"
+	"errors"
 	"net"
 	"strings"
 	"testing"
@@ -416,7 +416,7 @@ func TestMasterConnection_readUntilEOF_NoMarker(t *testing.T) {
 
 func TestMasterConnection_readUntilEOF_ReadError(t *testing.T) {
 	t.Parallel()
-	errMock := &errReadMock{err: fmt.Errorf("connection reset")}
+	errMock := &errReadMock{err: errors.New("connection reset")}
 	mc := &MasterConnection{
 		Reader: bufio.NewReader(errMock),
 		Writer: bufio.NewWriter(&bytes.Buffer{}),

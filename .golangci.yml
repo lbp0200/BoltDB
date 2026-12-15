@@ -10,6 +10,7 @@ linters:
   enable:
     - gocritic
     - makezero
+    - modernize
     - perfsprint
     - prealloc
   settings:

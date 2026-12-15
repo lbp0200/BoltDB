@@ -1,7 +1,8 @@
 package store
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"github.com/dgraph-io/badger/v4"
 )
@@ -74,11 +75,11 @@ func (s *BotreonStore) buildZSetRankCache(txn *badger.Txn, c *zsetRankCache, zse
 	}
 
 	// Sort by (score, member) — same order as ZRANK
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].score != entries[j].score {
-			return entries[i].score < entries[j].score
+	slices.SortFunc(entries, func(a, b entry) int {
+		if c := cmp.Compare(a.score, b.score); c != 0 {
+			return c
 		}
-		return entries[i].member < entries[j].member
+		return cmp.Compare(a.member, b.member)
 	})
 
 	c.members = make(map[string]int64, len(entries))

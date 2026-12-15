@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -56,11 +57,11 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 
 	// Phase 1: pre-seed initial data (no writes in flight during sync)
 	t.Log("dw-measure: phase 1 — seed initial data + initial slave sync")
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		master.Client.Set(ctx, fmt.Sprintf("dw:incr:%d", i), "0", 0)
 		master.Client.Del(ctx, fmt.Sprintf("dw:list:%d", i))
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		master.Client.Del(ctx, fmt.Sprintf("dw:hset:%d", i))
 		master.Client.Del(ctx, fmt.Sprintf("dw:zadd:%d", i))
 	}
@@ -133,7 +134,7 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 
 	converged := false
 	mOff, sOff := int64(0), int64(0)
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		mOff = master.GetMasterOffset()
 		sOff = int64(slave.GetSlaveAppliedTS())
 		v, err := slave.Client.Get(ctx, markerKey).Result()
@@ -262,7 +263,7 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 	m.incrMaxGap = 0
 	m.incrTotalM = 0
 	m.incrTotalS = 0
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		key := fmt.Sprintf("dw:incr:%d", i)
 		mv, err := mc.Get(ctx, key).Int64()
 		if err != nil {
@@ -292,7 +293,7 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 
 	m.lpushExtra = 0
 	m.lpushMissing = 0
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		key := fmt.Sprintf("dw:list:%d", i)
 		mLen, _ := mc.LLen(ctx, key).Result()
 		sLen, _ := sc.LLen(ctx, key).Result()
@@ -332,7 +333,7 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 	}
 
 	m.hsetMatch = true
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		key := fmt.Sprintf("dw:hset:%d", i)
 		mh, _ := mc.HGetAll(ctx, key).Result()
 		sh, _ := sc.HGetAll(ctx, key).Result()
@@ -350,7 +351,7 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 	}
 
 	m.zsetMatch = true
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		key := fmt.Sprintf("dw:zadd:%d", i)
 		mcrd, _ := mc.ZCard(ctx, key).Result()
 		scrd, _ := sc.ZCard(ctx, key).Result()
@@ -509,12 +510,7 @@ func dwReadProbeEnabled() bool {
 	if os.Getenv("DW_READ_PROBE") == "1" {
 		return true
 	}
-	for _, a := range os.Args {
-		if a == "DW_READ_PROBE" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(os.Args, "DW_READ_PROBE")
 }
 
 // dwReadProbe 从侧 LLen 读探针（§7 协议 A/B 形态——"从侧 LLen 读探针（每 10

@@ -230,7 +230,7 @@ func TestHashCommands(t *testing.T) {
 	assert.Equal(t, 2, len(vals))
 
 	// HMSET
-	err = testClient.HMSet(ctx, "user:2", map[string]interface{}{
+	err = testClient.HMSet(ctx, "user:2", map[string]any{
 		"name": "Bob",
 		"city": "Beijing",
 	}).Err()
@@ -559,7 +559,7 @@ func TestConcurrentOperations(t *testing.T) {
 	const numGoroutines = 10
 	done := make(chan bool, numGoroutines)
 
-	for i := 0; i < numGoroutines; i++ {
+	for i := range numGoroutines {
 		go func(id int) {
 			key := fmt.Sprintf("concurrent_key_%d", id)
 			err := testClient.Set(ctx, key, fmt.Sprintf("value_%d", id), 0).Err()
@@ -569,12 +569,12 @@ func TestConcurrentOperations(t *testing.T) {
 	}
 
 	// 等待所有goroutine完成
-	for i := 0; i < numGoroutines; i++ {
+	for range numGoroutines {
 		<-done
 	}
 
 	// 验证所有键都存在
-	for i := 0; i < numGoroutines; i++ {
+	for i := range numGoroutines {
 		key := fmt.Sprintf("concurrent_key_%d", i)
 		val, err := testClient.Get(ctx, key).Result()
 		assert.NoError(t, err)

@@ -168,7 +168,7 @@ func TestXReadImmediateCount(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add 5 entries
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_, _ = s.XAdd("xri_cnt", StreamXAddOptions{}, "*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)})
 	}
@@ -206,7 +206,7 @@ func TestXRangeWithCount(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_, _ = s.XAdd("xr_cnt", StreamXAddOptions{}, "*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)})
 	}
@@ -232,7 +232,7 @@ func TestXRevRange(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_, _ = s.XAdd("xrr_ok", StreamXAddOptions{}, "*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)})
 	}

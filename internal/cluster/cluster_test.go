@@ -220,28 +220,28 @@ func TestClusterCommands(t *testing.T) {
 	// 测试CLUSTER SLOTS
 	slots, err := cmd.HandleCommand([]string{"SLOTS"})
 	assert.NoError(t, err)
-	slotsArr, ok := slots.([][]interface{})
+	slotsArr, ok := slots.([][]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(slotsArr)) // 1 merged slot range (0-16383)
 
 	// 测试CLUSTER SHARDS（Redis 7 格式，redis-benchmark --cluster 依赖）
 	shards, err := cmd.HandleCommand([]string{"SHARDS"})
 	assert.NoError(t, err)
-	shardsArr, ok := shards.([][]interface{})
+	shardsArr, ok := shards.([][]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(shardsArr))
 	shard := shardsArr[0]
 	assert.Equal(t, "slots", shard[0])
-	slotsRange, ok := shard[1].([]interface{})
+	slotsRange, ok := shard[1].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(slotsRange)) // [start, end] 扁平数组，单节点单范围
 	assert.Equal(t, int64(0), slotsRange[0])
 	assert.Equal(t, int64(SlotCount-1), slotsRange[1])
 	assert.Equal(t, "nodes", shard[2])
-	nodesArr, ok := shard[3].([]interface{})
+	nodesArr, ok := shard[3].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(nodesArr))
-	nodeInfo, ok := nodesArr[0].([]interface{})
+	nodeInfo, ok := nodesArr[0].([]any)
 	assert.True(t, ok)
 	// node 为 key/value 扁平数组，包含标准字段
 	hasKey := func(key string) bool {
@@ -675,7 +675,7 @@ func TestHandleCalls(t *testing.T) {
 	// 未注入 provider：回退 globalClusterStats（恒 0）
 	result, err := cmd.HandleCommand([]string{"CALLS"})
 	assert.NoError(t, err)
-	calls, ok := result.([]interface{})
+	calls, ok := result.([]any)
 	assert.True(t, ok)
 	// Should have at least myself in the result
 	assert.Equal(t, 4, len(calls)) // 1 node × 4 fields (ID, CommandsProcessed, NetInputBytes, NetOutputBytes)
@@ -692,7 +692,7 @@ func TestHandleCalls(t *testing.T) {
 
 	result, err = cmd.HandleCommand([]string{"CALLS"})
 	assert.NoError(t, err)
-	calls, ok = result.([]interface{})
+	calls, ok = result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, int64(42), calls[1])
 	assert.Equal(t, int64(1024), calls[2])
@@ -767,7 +767,7 @@ func TestClusterInfo_PartialAssignment(t *testing.T) {
 	cmd := NewClusterCommands(cluster)
 
 	// Release all slots from the single node (simulate incomplete cluster).
-	for i := uint32(0); i < SlotCount; i++ {
+	for i := range uint32(SlotCount) {
 		cluster.Slots[i] = nil
 	}
 	cluster.Myself.ClearSlots()

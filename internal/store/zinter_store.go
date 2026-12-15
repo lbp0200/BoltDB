@@ -1,8 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"errors"
-	"sort"
+	"slices"
 	"strconv"
 
 	"github.com/dgraph-io/badger/v4"
@@ -133,11 +134,11 @@ func (s *BotreonStore) ZInter(keys []string, weights []float64, aggregate string
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].Score != result[j].Score {
-			return result[i].Score < result[j].Score
+	slices.SortFunc(result, func(a, b ZSetMember) int {
+		if c := cmp.Compare(a.Score, b.Score); c != 0 {
+			return c
 		}
-		return result[i].Member < result[j].Member
+		return cmp.Compare(a.Member, b.Member)
 	})
 	return result, nil
 }
@@ -195,11 +196,11 @@ func (s *BotreonStore) ZUnion(keys []string, weights []float64, aggregate string
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].Score != result[j].Score {
-			return result[i].Score < result[j].Score
+	slices.SortFunc(result, func(a, b ZSetMember) int {
+		if c := cmp.Compare(a.Score, b.Score); c != 0 {
+			return c
 		}
-		return result[i].Member < result[j].Member
+		return cmp.Compare(a.Member, b.Member)
 	})
 	return result, nil
 }

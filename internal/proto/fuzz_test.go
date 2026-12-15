@@ -198,7 +198,7 @@ func FuzzReadRESPInlineCommand(f *testing.F) {
 }
 
 func exceedsLimit(data []byte) bool {
-	for i := 0; i < len(data); i++ {
+	for i := range data {
 		if data[i] == '*' || data[i] == '$' {
 			j := i + 1
 			for j < len(data) && data[j] >= '0' && data[j] <= '9' {

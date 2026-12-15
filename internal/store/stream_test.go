@@ -197,7 +197,7 @@ func TestStreamXReadBlockingConcurrent(t *testing.T) {
 	const numReaders = 5
 	done := make(chan int, numReaders)
 
-	for i := 0; i < numReaders; i++ {
+	for i := range numReaders {
 		go func(id int) {
 			key := fmt.Sprintf("stream_%d", id)
 			result, err := store.XRead(context.Background(), 10, 2000, key, "$")
@@ -210,13 +210,13 @@ func TestStreamXReadBlockingConcurrent(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// Push data for each stream
-	for i := 0; i < numReaders; i++ {
+	for i := range numReaders {
 		key := fmt.Sprintf("stream_%d", i)
 		_, err := store.XAdd(key, StreamXAddOptions{}, "*", map[string]string{"data": "hello"})
 		assert.NoError(t, err)
 	}
 
-	for i := 0; i < numReaders; i++ {
+	for i := range numReaders {
 		select {
 		case id := <-done:
 			t.Logf("Reader %d completed", id)
@@ -717,7 +717,7 @@ func TestWriteCommandXAddMaxLen(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Replay 3 XADD with MAXLEN 2
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		err := WriteCommand(store, [][]byte{
 			[]byte("XADD"), []byte("mystream"), []byte("MAXLEN"), []byte("2"), []byte("*"), []byte("f"), []byte("v"),
 		}, context.Background())

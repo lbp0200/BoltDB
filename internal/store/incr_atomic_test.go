@@ -28,11 +28,9 @@ func TestConcurrentINCRAtomicity(t *testing.T) {
 	returns := make(map[int64]struct{}, total)
 	errCh := make(chan error, goroutines)
 
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < perGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range perGoroutine {
 				v, err := s.INCR("atomic:counter")
 				if err != nil {
 					errCh <- err
@@ -42,7 +40,7 @@ func TestConcurrentINCRAtomicity(t *testing.T) {
 				returns[v] = struct{}{}
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errCh)

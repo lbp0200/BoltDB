@@ -3,6 +3,7 @@ package replication
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -50,7 +51,7 @@ func TestCatchUpAndEnableSlaveTS_SendFailureReturnsErr(t *testing.T) {
 	assert.True(t, rm.GetMasterReplOffset() > 0)
 
 	conn := newMockConn()
-	conn.writeErr = fmt.Errorf("write boom")
+	conn.writeErr = errors.New("write boom")
 	slave := NewSlaveConnection(conn)
 	rm.AddSlave(slave)
 
@@ -75,7 +76,7 @@ func TestCatchUpAndEnableSlaveTS_ConcurrentPropagateNoDupNoHole(t *testing.T) {
 		writers   = 8
 		perWriter = 40
 	)
-	for i := 0; i < prefill; i++ {
+	for i := range prefill {
 		if err := s.Set(fmt.Sprintf("pre:%d", i), "1"); err != nil {
 			t.Fatal(err)
 		}
@@ -93,10 +94,10 @@ func TestCatchUpAndEnableSlaveTS_ConcurrentPropagateNoDupNoHole(t *testing.T) {
 		nextKey atomic.Int64
 	)
 	wg.Add(writers)
-	for w := 0; w < writers; w++ {
+	for range writers {
 		go func() {
 			defer wg.Done()
-			for i := 0; i < perWriter; i++ {
+			for range perWriter {
 				n := nextKey.Add(1)
 				key := fmt.Sprintf("live:%d", n)
 				// 镜像生产路径：真实 store 写（推进 ts）→ PropagateCommand（feed 推给从侧）。

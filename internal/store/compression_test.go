@@ -73,12 +73,11 @@ func BenchmarkCompressionRatio(b *testing.B) {
 	for _, size := range dataSizes {
 		// 生成不同大小的测试数据
 		var data []byte
-		for i := 0; i < size; i++ {
+		for i := range size {
 			data = append(data, byte('A'+i%26))
 		}
 
 		for _, tc := range testCases {
-			tc := tc
 			size := size
 			b.Run(fmt.Sprintf("%s-%dB", tc.name, size), func(b *testing.B) {
 				for b.Loop() {
@@ -108,7 +107,6 @@ func BenchmarkStoreCompression(b *testing.B) {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		b.Run(tc.name, func(b *testing.B) {
 			dbPath := b.TempDir()
 			store, err := NewBotreonStoreWithCompression(dbPath, tc.algo)

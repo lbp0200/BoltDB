@@ -62,7 +62,7 @@ func TestSlaveInstance_InfoErrorThresholdMarksOffline(t *testing.T) {
 	si := NewSlaveInstance("s1", "127.0.0.1:6380")
 
 	// Threshold is > 3 (4th error)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		si.RecordInfoError()
 		assert.Equal(t, "online", si.GetState())
 		assert.True(t, si.IsOnline())
@@ -94,7 +94,7 @@ func TestSlaveInstance_ConcurrentHeartbeat(t *testing.T) {
 	var wg sync.WaitGroup
 	const n = 50
 	wg.Add(n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		go func(off int64) {
 			defer wg.Done()
 			si.RecordHeartbeat(off)

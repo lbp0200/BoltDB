@@ -41,7 +41,7 @@ func respKeys(data []byte) [][2]string {
 			}
 			i += 2 // past length '\r\n'
 			argStart := i
-			for i < len(data) && !(data[i] == '\r' && i+1 < len(data) && data[i+1] == '\n') {
+			for i < len(data) && (data[i] != '\r' || i+1 >= len(data) || data[i+1] != '\n') {
 				i++
 			}
 			if a < 2 {
@@ -69,7 +69,7 @@ func TestReplLogShadowDualWriteConsistency(t *testing.T) {
 
 	const n = 25
 	var expected [][2]string
-	for i := 0; i < n; i++ {
+	for i := range n {
 		k := fmt.Sprintf("probe:key:%d", i)
 		if err := s.Set(k, "v"); err != nil {
 			t.Fatal(err)

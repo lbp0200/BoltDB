@@ -72,7 +72,7 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 
 	var writeWg sync.WaitGroup
 	writeWg.Add(3)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		id := i
 		go writeUniqueToken(ctx, &writeWg, stop, &writeCounter, id, master.Client, errCh)
 	}
@@ -81,7 +81,7 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 	time.Sleep(1 * time.Second)
 
 	// 5 partition cycles: kill slave → wait reconnect → CONTINUE/FULLRESYNC
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_ = master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave")
 		time.Sleep(3 * time.Second) // allow reconnect + sync
 		if i%2 == 0 {
@@ -109,7 +109,7 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 	// Wait for slave offset to converge
 	converged := false
 	mOff := master.GetMasterOffset()
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		sOff := int64(slave.GetSlaveAppliedTS())
 		lag := mOff - sOff
 		if lag <= 200 && lag >= -200 {

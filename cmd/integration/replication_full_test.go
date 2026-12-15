@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,12 +20,7 @@ import (
 
 // containsString checks if a string is present in a slice
 func containsString(slice []string, item string) bool {
-	for _, s := range slice {
-		if s == item {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(slice, item)
 }
 
 // setupMasterSlaveServer 创建一个主从复制测试环境
@@ -214,7 +210,7 @@ func TestReplicationMasterSlaveMultipleKeys(t *testing.T) {
 	ctx := context.Background()
 
 	// 在主节点写入多个键
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		key := "key_" + string(rune('a'+i))
 		err := masterClient.Set(ctx, key, "value_"+string(rune('a'+i)), 0).Err()
 		assert.NoError(t, err)
@@ -224,7 +220,7 @@ func TestReplicationMasterSlaveMultipleKeys(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	// 在从节点验证所有键
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		key := "key_" + string(rune('a'+i))
 		val, err := slaveClient.Get(ctx, key).Result()
 		assert.NoError(t, err)
@@ -449,14 +445,14 @@ func TestReplicationMasterSlaveRole(t *testing.T) {
 	// 检查主节点ROLE
 	result, err := masterClient.Do(ctx, "ROLE").Result()
 	assert.NoError(t, err)
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, "master", arr[0])
 
 	// 检查从节点ROLE
 	result, err = slaveClient.Do(ctx, "ROLE").Result()
 	assert.NoError(t, err)
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, "slave", arr[0])
 }
@@ -761,7 +757,7 @@ func TestReplicationChaos_Load(t *testing.T) {
 	written := make(map[string]string, totalKeys)
 
 	// 持续写入并验证
-	for i := 0; i < totalKeys; i++ {
+	for i := range totalKeys {
 		key := fmt.Sprintf("chaos:load:%d", i)
 		val := fmt.Sprintf("v:%d", i)
 		err := master.Set(ctx, key, val, 0).Err()
@@ -802,7 +798,7 @@ func TestReplicationChaos_RapidWrite(t *testing.T) {
 	// 多类型高速写入
 	n := 50
 	keys := make([]string, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		key := fmt.Sprintf("chaos:rapid:%d", i)
 		keys[i] = key
 
@@ -867,7 +863,7 @@ func TestReplicationChaos_SlowClient(t *testing.T) {
 
 	// 大量写入，SlaveReconnector 会不断接收数据
 	// 不设 OutputBufferLimit，验证默认行为正常
-	for i := 0; i < 500; i++ {
+	for i := range 500 {
 		err := master.Set(ctx, fmt.Sprintf("chaos:slow:%d", i), fmt.Sprintf("v:%d", i), 0).Err()
 		assert.NoError(t, err)
 	}

@@ -403,7 +403,7 @@ func TestListEdgeCases(t *testing.T) {
 	assert.Equal(t, uint64(0), length)
 
 	// 大量元素
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		_, _ = store.RPush(key, "item")
 	}
 	length, _ = store.LLen(key)
@@ -596,7 +596,7 @@ func TestBLPOPBlockingRace(t *testing.T) {
 
 	// Stress the TOCTOU race: start BLPOP before data exists, then LPush.
 	// With the fix (register-then-recheck), BLPOP should never miss data.
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		key := fmt.Sprintf("race_list_%d", i)
 		done := make(chan struct{})
 		go func() {
@@ -624,7 +624,7 @@ func TestBRPOPBlockingRace(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		key := fmt.Sprintf("race_rlist_%d", i)
 		done := make(chan struct{})
 		go func() {
@@ -652,7 +652,7 @@ func TestBLPOPBlockingMultipleKeysRace(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Multiple keys, only one gets data after registration
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		key := fmt.Sprintf("multi_blpop_%d", i)
 		done := make(chan struct{})
 		go func() {
@@ -695,7 +695,7 @@ func TestBLPOPBlockingConcurrentPushers(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 
 	var wg sync.WaitGroup
-	for i := 0; i < numPushers; i++ {
+	for i := range numPushers {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()

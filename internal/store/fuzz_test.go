@@ -514,7 +514,7 @@ func FuzzScanPattern(f *testing.F) {
 		defer store.Close()
 
 		// Seed some data
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			_ = store.Set(string(rune('a'+i))+"key", "val")
 		}
 

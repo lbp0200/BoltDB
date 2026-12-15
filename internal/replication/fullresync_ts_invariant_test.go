@@ -32,7 +32,7 @@ func TestFullresyncTsDomainInvariant(t *testing.T) {
 	defer rm.Stop()
 
 	const n = 10
-	for i := 0; i < n; i++ {
+	for i := range n {
 		k := fmt.Sprintf("fsync:k:%d", i)
 		if err := s.Set(k, "v"); err != nil {
 			t.Fatal(err)

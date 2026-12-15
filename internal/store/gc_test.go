@@ -82,7 +82,7 @@ func TestRunValueLogGC(t *testing.T) {
 	for i := range value {
 		value[i] = byte(rng.Intn(256))
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if err := s.Set(fmt.Sprintf("gc:key:%d", i), string(value)); err != nil {
 			t.Fatalf("set %d: %v", i, err)
 		}
@@ -95,7 +95,7 @@ func TestRunValueLogGC(t *testing.T) {
 	}
 
 	// Delete 80% of them → those become vlog garbage.
-	for i := 0; i < n-12000; i++ {
+	for i := range n - 12000 {
 		if _, err := s.Del(fmt.Sprintf("gc:key:%d", i)); err != nil {
 			t.Fatalf("del %d: %v", i, err)
 		}

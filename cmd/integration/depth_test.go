@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -25,26 +26,24 @@ func TestStringConcurrent_ReadWriteConflict(t *testing.T) {
 	results := make(chan int64, goroutines*opsPerGoroutine)
 
 	// Writer goroutines
-	for i := 0; i < goroutines/2; i++ {
+	for i := range goroutines / 2 {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				sharedClient.Set(ctx, "concurrent_key", idx*1000+j, 0)
 			}
 		}(i)
 	}
 
 	// Reader goroutines
-	for i := 0; i < goroutines/2; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+	for range goroutines / 2 {
+		wg.Go(func() {
+			for range opsPerGoroutine {
 				val, _ := sharedClient.Get(ctx, "concurrent_key").Int64()
 				results <- val
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -70,14 +69,12 @@ func TestStringConcurrent_ConcurrentIncrement(t *testing.T) {
 	assert.NoError(t, err)
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < incrsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range incrsPerGoroutine {
 				_, _ = sharedClient.Incr(ctx, "incr_counter").Result()
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -100,11 +97,11 @@ func TestStringConcurrent_AppendRace(t *testing.T) {
 	sharedClient.Set(ctx, "append_race_key", "init", 0)
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < appendsPerGoroutine; j++ {
+			for range appendsPerGoroutine {
 				sharedClient.Append(ctx, "append_race_key", string(rune('A'+idx)))
 			}
 		}(i)
@@ -132,14 +129,12 @@ func TestStringConcurrent_DecrRace(t *testing.T) {
 	assert.NoError(t, err)
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < decrsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range decrsPerGoroutine {
 				_, _ = sharedClient.Decr(ctx, "decr_counter").Result()
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -160,11 +155,11 @@ func TestStringConcurrent_SetexRace(t *testing.T) {
 	const opsPerGoroutine = 20
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				sharedClient.SetEx(ctx, "setex_concurrent_key", fmt.Sprintf("value%d_%d", idx, j), 10*time.Second)
 			}
 		}(i)
@@ -193,26 +188,24 @@ func TestStringConcurrent_GetrangeSetrangeRace(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// SETRANGE goroutines
-	for i := 0; i < goroutines/2; i++ {
+	for i := range goroutines / 2 {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				offset := int64(j % 10)
-				sharedClient.SetRange(ctx, "range_race_key", offset, fmt.Sprintf("%d", idx))
+				sharedClient.SetRange(ctx, "range_race_key", offset, strconv.Itoa(idx))
 			}
 		}(i)
 	}
 
 	// GETRANGE goroutines
-	for i := 0; i < goroutines/2; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+	for range goroutines / 2 {
+		wg.Go(func() {
+			for range opsPerGoroutine {
 				sharedClient.GetRange(ctx, "range_race_key", 0, -1)
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -235,11 +228,11 @@ func TestListConcurrent_PushPopRace(t *testing.T) {
 	sharedClient.Del(ctx, "race_list")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				if j%2 == 0 {
 					sharedClient.LPush(ctx, "race_list", idx*1000+j)
 				} else {
@@ -294,11 +287,11 @@ func TestHashConcurrent_HgetHsetRace(t *testing.T) {
 	sharedClient.Del(ctx, "race_hash")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				field := fmt.Sprintf("field%d", j%10) // Use only 10 fields
 				if j%2 == 0 {
 					sharedClient.HSet(ctx, "race_hash", field, idx*1000+j)
@@ -374,11 +367,11 @@ func TestListConcurrent_LpushxRace(t *testing.T) {
 	sharedClient.RPush(ctx, "lpushx_race_key", "initial")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				sharedClient.LPushX(ctx, "lpushx_race_key", fmt.Sprintf("val%d_%d", idx, j))
 			}
 		}(i)
@@ -402,19 +395,17 @@ func TestListConcurrent_LmoveRace(t *testing.T) {
 	const opsPerGoroutine = 20
 
 	// Initialize source list with enough elements
-	for i := 0; i < goroutines*opsPerGoroutine; i++ {
+	for i := range goroutines * opsPerGoroutine {
 		sharedClient.RPush(ctx, "lmove_source", fmt.Sprintf("item%d", i))
 	}
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range opsPerGoroutine {
 				sharedClient.LMove(ctx, "lmove_source", "lmove_dest", "LEFT", "RIGHT")
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -465,14 +456,12 @@ func TestHashConcurrent_HincrbyRace(t *testing.T) {
 	sharedClient.HSet(ctx, "incr_hash", "counter", "0")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < incrsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range incrsPerGoroutine {
 				sharedClient.HIncrBy(ctx, "incr_hash", "counter", 1)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -495,11 +484,11 @@ func TestSetConcurrent_SaddSremRace(t *testing.T) {
 	sharedClient.Del(ctx, "race_set")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				member := fmt.Sprintf("member%d", j%20)
 				if j%2 == 0 {
 					sharedClient.SAdd(ctx, "race_set", member)
@@ -531,14 +520,12 @@ func TestSetConcurrent_SismemberRace(t *testing.T) {
 	sharedClient.SAdd(ctx, "race_set", "target_member")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range opsPerGoroutine {
 				sharedClient.SIsMember(ctx, "race_set", "target_member")
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -596,11 +583,11 @@ func TestSortedSetConcurrent_ZaddZremRace(t *testing.T) {
 	sharedClient.Del(ctx, "race_zset")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				member := fmt.Sprintf("member%d", j%20)
 				score := float64(j%100) + 0.5
 				if j%2 == 0 {
@@ -633,14 +620,12 @@ func TestSortedSetConcurrent_ZscoreRace(t *testing.T) {
 	sharedClient.ZAdd(ctx, "race_zset", redis.Z{Member: "target_member", Score: 42.0})
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range opsPerGoroutine {
 				sharedClient.ZScore(ctx, "race_zset", "target_member")
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -897,16 +882,14 @@ func TestClusterConcurrent_ClusterCallsRace(t *testing.T) {
 	const opsPerGoroutine = 100
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range opsPerGoroutine {
 				// CLUSTER INFO returns error in non-cluster mode - verify no crash
 				_, err := sharedClient.Do(ctx, "CLUSTER", "INFO").Result()
 				assert.True(t, err != nil) // Should return error, not crash
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -940,14 +923,12 @@ func TestReplicationConcurrent_RoleRace(t *testing.T) {
 	const opsPerGoroutine = 100
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range opsPerGoroutine {
 				sharedClient.Do(ctx, "ROLE")
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -964,14 +945,12 @@ func TestReplicationConcurrent_ReplconfRace(t *testing.T) {
 	const opsPerGoroutine = 100
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range opsPerGoroutine {
 				sharedClient.Do(ctx, "REPLCONF", "LISTENING-PORT", "6379")
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -1012,14 +991,12 @@ func TestSentinelConcurrent_InfoReplicationRace(t *testing.T) {
 	const opsPerGoroutine = 100
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range opsPerGoroutine {
 				sharedClient.Do(ctx, "INFO", "replication")
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -1087,14 +1064,12 @@ func TestStringConcurrent_HighScaleIncrement(t *testing.T) {
 	assert.NoError(t, err)
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < incrsPerGoroutine; j++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range incrsPerGoroutine {
 				sharedClient.Incr(ctx, "highscale_counter")
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -1113,11 +1088,11 @@ func TestStringConcurrent_HighScaleReadWrite(t *testing.T) {
 	const opsPerGoroutine = 50
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				key := fmt.Sprintf("hsc:k%d", j%50)
 				if j%3 == 0 {
 					sharedClient.Set(ctx, key, idx*1000+j, 0)
@@ -1151,11 +1126,11 @@ func TestListConcurrent_HighScalePushPop(t *testing.T) {
 	sharedClient.Del(ctx, "hsc_list")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				if j%2 == 0 {
 					sharedClient.LPush(ctx, "hsc_list", idx*1000+j)
 				} else {
@@ -1184,11 +1159,11 @@ func TestHashConcurrent_HighScaleHset(t *testing.T) {
 	sharedClient.Del(ctx, "hsc_hash")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				field := fmt.Sprintf("f%d", j%20)
 				sharedClient.HSet(ctx, "hsc_hash", field, idx*1000+j)
 			}
@@ -1214,11 +1189,11 @@ func TestSetConcurrent_HighScaleSadd(t *testing.T) {
 	sharedClient.Del(ctx, "hsc_set")
 
 	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			for j := 0; j < opsPerGoroutine; j++ {
+			for j := range opsPerGoroutine {
 				member := fmt.Sprintf("m%d", j%30)
 				if j%2 == 0 {
 					sharedClient.SAdd(ctx, "hsc_set", member)

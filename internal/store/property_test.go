@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"pgregory.net/rapid"
@@ -109,13 +110,13 @@ func TestProperty_LPushLPop(t *testing.T) {
 		}
 
 		// LPush followed by LPop is LIFO
-		for i := len(vals) - 1; i >= 0; i-- {
+		for i, val := range slices.Backward(vals) {
 			got, err := s.LPop(key)
 			if err != nil {
 				rt.Fatalf("LPop: %v", err)
 			}
-			if got != vals[i] {
-				rt.Fatalf("LPop: got %q, want %q (index %d)", got, vals[i], i)
+			if got != val {
+				rt.Fatalf("LPop: got %q, want %q (index %d)", got, val, i)
 			}
 		}
 
@@ -184,7 +185,7 @@ func TestProperty_INCR_Monotonic(t *testing.T) {
 		ops := rapid.IntRange(1, 20).Draw(rt, "ops")
 
 		var prev int64
-		for i := 0; i < ops; i++ {
+		for i := range ops {
 			val, err := s.INCR(key)
 			if err != nil {
 				rt.Fatalf("INCR attempt %d: %v", i, err)

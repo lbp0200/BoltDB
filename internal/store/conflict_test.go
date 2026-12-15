@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -275,11 +276,9 @@ func TestDeterministicConflict_LRemWithSourceConflict(t *testing.T) {
 	var remErr error
 	var removed int
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		removed, remErr = s.LRem(key, 2, "dup0")
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -649,11 +648,9 @@ func TestDeterministicConflict_GeoRemoveBatchWithConflict(t *testing.T) {
 	var removeErr error
 	var removed int64
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		removed, removeErr = s.GeoRemove(key, "drop1", "drop2", "missing")
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -810,11 +807,9 @@ func TestDeterministicConflict_ZRemRangeByRankWithMetaConflict(t *testing.T) {
 	var removed int64
 	var remErr error
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		removed, remErr = s.ZRemRangeByRank(zSetName, 1, 2)
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -1227,13 +1222,7 @@ func TestConcurrentSET_EventualConsistency(t *testing.T) {
 	}
 
 	// Verify final value is one of the written values (eventual consistency)
-	found := false
-	for _, w := range written {
-		if val == w {
-			found = true
-			break
-		}
-	}
+	found := slices.Contains(written, val)
 	if !found {
 		t.Errorf("final value %q is not one of the written values", val)
 	}
@@ -1264,7 +1253,7 @@ func TestConcurrentSET_DistinctKeys(t *testing.T) {
 	}
 
 	// Verify each key has the correct value
-	for i := 0; i < keys; i++ {
+	for i := range keys {
 		val, err := s.Get(fmt.Sprintf("set:distinct:%d", i))
 		if err != nil {
 			t.Fatalf("Get key %d: %v", i, err)
@@ -1299,11 +1288,9 @@ func TestDeterministicConflict_ZUnionStoreWithSourceConflict(t *testing.T) {
 	var wg sync.WaitGroup
 	var unionErr error
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		_, unionErr = s.ZUnionStore("zus:dest", []string{"zus:1", "zus:2"}, nil, "")
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -1364,11 +1351,9 @@ func TestDeterministicConflict_ZInterStoreWithSourceConflict(t *testing.T) {
 	var wg sync.WaitGroup
 	var interErr error
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		_, interErr = s.ZInterStore("zis:dest", []string{"zis:1", "zis:2"}, nil, "")
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -1430,11 +1415,9 @@ func TestDeterministicConflict_ZDiffStoreWithSourceConflict(t *testing.T) {
 	var wg sync.WaitGroup
 	var diffErr error
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		_, diffErr = s.ZDiffStore("zds:dest", []string{"zds:1", "zds:2"})
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -1496,11 +1479,9 @@ func TestDeterministicConflict_GeoSearchStoreWithSourceConflict(t *testing.T) {
 	var wg sync.WaitGroup
 	var storeErr error
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		_, storeErr = s.GeoSearchStore("gss:dest", "gss:src", 116.4, 39.9, 500, "km", 10, false, "RADIUS", 0)
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -1551,11 +1532,9 @@ func TestDeterministicConflict_LMoveWithSourceConflict(t *testing.T) {
 	var moveErr error
 	var moved string
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		moved, moveErr = s.LMove("lm:src", "lm:dst", "LEFT", "RIGHT")
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -1605,11 +1584,9 @@ func TestDeterministicConflict_RPopLPushWithSourceConflict(t *testing.T) {
 	var moveErr error
 	var moved string
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		moved, moveErr = s.RPopLPush("rpl:src", "rpl:dst")
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -1747,7 +1724,7 @@ func TestConcurrentINCR_PreciseCount(t *testing.T) {
 	const goroutines = 200
 
 	// Start from 0 — INCR returns 1 on first call, so final must be goroutines.
-	for i := 0; i < goroutines; i++ {
+	for range goroutines {
 		if err := s.Set(key, "0"); err != nil {
 			t.Fatalf("Set: %v", err)
 		}
@@ -1790,7 +1767,7 @@ func TestConcurrentINCR_MultipleKeys(t *testing.T) {
 	const opsPerKey = 50
 
 	// Initialize all keys to 0
-	for i := 0; i < keys; i++ {
+	for i := range keys {
 		key := fmt.Sprintf("incr:multi:%d", i)
 		if err := s.Set(key, "0"); err != nil {
 			t.Fatalf("Set %q: %v", key, err)
@@ -1800,9 +1777,9 @@ func TestConcurrentINCR_MultipleKeys(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, keys*opsPerKey)
 	idx := 0
-	for i := 0; i < keys; i++ {
+	for i := range keys {
 		key := fmt.Sprintf("incr:multi:%d", i)
-		for j := 0; j < opsPerKey; j++ {
+		for range opsPerKey {
 			wg.Add(1)
 			go func(k string, eidx int) {
 				defer wg.Done()
@@ -1819,7 +1796,7 @@ func TestConcurrentINCR_MultipleKeys(t *testing.T) {
 		}
 	}
 
-	for i := 0; i < keys; i++ {
+	for i := range keys {
 		key := fmt.Sprintf("incr:multi:%d", i)
 		val, err := s.Get(key)
 		if err != nil {
@@ -2119,11 +2096,9 @@ func TestDeterministicConflict_LPushXWithSourceConflict(t *testing.T) {
 	var pushErr error
 	var length int
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		length, pushErr = s.LPUSHX(key, "xval")
-	}()
+	})
 
 	for i := range writers {
 		wg.Add(1)
@@ -2170,7 +2145,7 @@ func TestDeterministicConflict_RetryUpdateSuccessAfterConflict(t *testing.T) {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			for j := 0; j < opsPerWriter; j++ {
+			for j := range opsPerWriter {
 				err := deterministicConflictWrite(s, key, 30)
 				if err != nil {
 					t.Errorf("writer %d op %d: %v", id, j, err)

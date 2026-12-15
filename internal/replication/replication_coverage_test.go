@@ -3,6 +3,7 @@ package replication
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -642,7 +643,7 @@ func TestPropagateCommand_SendFailureIncrementsDropCount(t *testing.T) {
 	}
 
 	// 从现在起 conn 写失败——live push 失败 → drop count 递增
-	conn.writeErr = fmt.Errorf("write boom")
+	conn.writeErr = errors.New("write boom")
 	if err := testStore.Set("k", "v"); err != nil {
 		t.Fatal(err)
 	}
@@ -664,7 +665,7 @@ func TestReplicationManager_MultipleSlaves(t *testing.T) {
 	defer rm.Stop()
 
 	// Add multiple slaves
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		conn := newMockConn()
 		slaveConn := NewSlaveConnection(conn)
 		rm.AddSlave(slaveConn)
@@ -2098,7 +2099,7 @@ func TestErrorsIsStop(t *testing.T) {
 
 	assert.False(t, errorsIsStop(nil, nil))
 
-	err := fmt.Errorf("test error")
+	err := errors.New("test error")
 	assert.False(t, errorsIsStop(err, nil))
 
 	stopCh := make(chan struct{})
@@ -2315,15 +2316,15 @@ func TestIsTransientReplicationError(t *testing.T) {
 	t.Parallel()
 
 	assert.False(t, isTransientReplicationError(nil, "", 0))
-	assert.False(t, isTransientReplicationError(fmt.Errorf("max retries exhausted after 3 attempts"), "", 0))
-	assert.False(t, isTransientReplicationError(fmt.Errorf("write rejected by backpressure"), "", 0))
+	assert.False(t, isTransientReplicationError(errors.New("max retries exhausted after 3 attempts"), "", 0))
+	assert.False(t, isTransientReplicationError(errors.New("write rejected by backpressure"), "", 0))
 	// Exact phrases produced by store/retry_update.go and set.go backpressure paths
-	assert.False(t, isTransientReplicationError(fmt.Errorf("write rejected: L0 score 21.0 exceeds hard threshold 20"), "", 0))
-	assert.False(t, isTransientReplicationError(fmt.Errorf("max retries exhausted (30): %w", fmt.Errorf("txn conflict")), "", 0))
-	assert.True(t, isTransientReplicationError(fmt.Errorf("key not found"), "HDEL", 100))
-	assert.True(t, isTransientReplicationError(fmt.Errorf("ERR key not found"), "SREM", 200))
-	assert.False(t, isTransientReplicationError(fmt.Errorf("connection refused"), "", 0))
-	assert.False(t, isTransientReplicationError(fmt.Errorf(""), "", 0))
+	assert.False(t, isTransientReplicationError(errors.New("write rejected: L0 score 21.0 exceeds hard threshold 20"), "", 0))
+	assert.False(t, isTransientReplicationError(fmt.Errorf("max retries exhausted (30): %w", errors.New("txn conflict")), "", 0))
+	assert.True(t, isTransientReplicationError(errors.New("key not found"), "HDEL", 100))
+	assert.True(t, isTransientReplicationError(errors.New("ERR key not found"), "SREM", 200))
+	assert.False(t, isTransientReplicationError(errors.New("connection refused"), "", 0))
+	assert.False(t, isTransientReplicationError(errors.New(""), "", 0))
 }
 
 // TestReplicationApplyErrorDisposition encodes the oracle for slave apply:
@@ -2344,9 +2345,9 @@ func TestReplicationApplyErrorDisposition(t *testing.T) {
 	}
 
 	assert.Equal(t, "advance", disposition(nil))
-	assert.Equal(t, "skip", disposition(fmt.Errorf("key not found")))
-	assert.Equal(t, "resync", disposition(fmt.Errorf("write rejected: L0 score 25.0 exceeds hard threshold 20")))
-	assert.Equal(t, "resync", disposition(fmt.Errorf("max retries exhausted (30): conflict")))
-	assert.Equal(t, "resync", disposition(fmt.Errorf("WRONGTYPE Operation against a key holding the wrong kind of value")))
-	assert.Equal(t, "resync", disposition(fmt.Errorf("unknown replicated command XYZ")))
+	assert.Equal(t, "skip", disposition(errors.New("key not found")))
+	assert.Equal(t, "resync", disposition(errors.New("write rejected: L0 score 25.0 exceeds hard threshold 20")))
+	assert.Equal(t, "resync", disposition(errors.New("max retries exhausted (30): conflict")))
+	assert.Equal(t, "resync", disposition(errors.New("WRONGTYPE Operation against a key holding the wrong kind of value")))
+	assert.Equal(t, "resync", disposition(errors.New("unknown replicated command XYZ")))
 }

@@ -172,7 +172,7 @@ func TestSoak(t *testing.T) {
 	errCh := make(chan error, concurrency*2)
 	var wg sync.WaitGroup
 
-	for i := 0; i < concurrency; i++ {
+	for i := range concurrency {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -320,7 +320,7 @@ func runSoakPubSub(ctx context.Context, addr string, rng *rand.Rand, errCh chan<
 	// subscribe
 	_ = sendRESPLine(conn, fmt.Sprintf("*2\r\n$9\r\nSUBSCRIBE\r\n$%d\r\n%s\r\n", len(ch), ch))
 	// read subscribe response (3 messages: subscribe + 2 pattern messages)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if _, err := proto.ReadRESP(reader); err != nil {
 			return
 		}
@@ -339,7 +339,7 @@ func runSoakPubSub(ctx context.Context, addr string, rng *rand.Rand, errCh chan<
 
 	// unsubscribe
 	_ = sendRESPLine(conn, fmt.Sprintf("*2\r\n$11\r\nUNSUBSCRIBE\r\n$%d\r\n%s\r\n", len(ch), ch))
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if _, err := proto.ReadRESP(reader); err != nil {
 			return
 		}
@@ -449,7 +449,7 @@ func runSoakPipeline(ctx context.Context, addr string, rng *rand.Rand, errCh cha
 	// send a burst of commands in pipeline
 	cmds := rng.Intn(10) + 2
 	var buf []byte
-	for i := 0; i < cmds; i++ {
+	for range cmds {
 		key := fmt.Sprintf("soak:pipe:%d", rng.Intn(20))
 		val := fmt.Sprintf("pv%d", rng.Intn(1000))
 		buf = append(buf, []byte(fmt.Sprintf("*3\r\n$3\r\nSET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(key), key, len(val), val))...)
@@ -459,7 +459,7 @@ func runSoakPipeline(ctx context.Context, addr string, rng *rand.Rand, errCh cha
 	}
 
 	// read all responses
-	for i := 0; i < cmds; i++ {
+	for range cmds {
 		if _, err := proto.ReadRESP(reader); err != nil {
 			return
 		}

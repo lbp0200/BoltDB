@@ -67,9 +67,7 @@ func runTearProbe(t *testing.T, name string, useFence bool, samples int) int {
 	var writes atomic.Uint64
 	var writeErr atomic.Value
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			select {
 			case <-stop:
@@ -93,10 +91,10 @@ func runTearProbe(t *testing.T, name string, useFence bool, samples int) int {
 				return
 			}
 		}
-	}()
+	})
 
 	torn := 0
-	for i := 0; i < samples; i++ {
+	for range samples {
 		// 与 handler 的 FULLRESYNC 分支同构：写锁跨整个 RDB 迭代。
 		s.SnapshotMuLock()
 		rdb, err := GenerateRDBWithSnapshotLock(s)

@@ -192,7 +192,7 @@ func TestZLex(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "ZRANGEBYLEX", "zlex", "[b", "[c").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	// Convert []interface{} to []string
 	strArr := make([]string, len(arr))
@@ -205,7 +205,7 @@ func TestZLex(t *testing.T) {
 	result, err = sharedClient.Do(ctx, "ZRANGEBYLEX", "zlex", "(b", "(d").Result()
 	assert.NoError(t, err)
 
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
 	strArr = make([]string, len(arr))
 	for i, v := range arr {
@@ -228,7 +228,7 @@ func TestZRevRangeByLex(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "ZREVRANGEBYLEX", "zrevlex", "[d", "[b").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	// 逆序应该返回 d, c, b
 	assert.Equal(t, 3, len(arr))
@@ -274,13 +274,13 @@ func TestZScan(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "ZSCAN", "zscan", "0").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr)) // [cursor, [members...]]
 	cursor, _ := arr[0].(int64)
 	assert.Equal(t, int64(0), cursor)
 
-	members, ok := arr[1].([]interface{})
+	members, ok := arr[1].([]any)
 	assert.True(t, ok)
 	// 应该有3个成员 * 2 (member + score) = 6个元素
 	assert.Equal(t, 6, len(members))
@@ -289,9 +289,9 @@ func TestZScan(t *testing.T) {
 	result, err = sharedClient.Do(ctx, "ZSCAN", "zscan", "0", "MATCH", "a*").Result()
 	assert.NoError(t, err)
 
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
-	members, ok = arr[1].([]interface{})
+	members, ok = arr[1].([]any)
 	assert.True(t, ok)
 	// 应该只有a
 	assert.Equal(t, 2, len(members))
@@ -336,14 +336,14 @@ func TestZRangeByRankWithScores(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "ZRANGE", "zrankws", "0", "1", "WITHSCORES").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	// RESP3: [[member, score], ...]
 	assert.Equal(t, 2, len(arr))
-	p0, ok := arr[0].([]interface{})
+	p0, ok := arr[0].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, "a", p0[0])
-	p1, ok := arr[1].([]interface{})
+	p1, ok := arr[1].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, "b", p1[0])
 }

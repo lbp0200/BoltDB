@@ -42,7 +42,7 @@ func TestRegressionHalfUpgradeByteSlave(t *testing.T) {
 
 	// seed 全部写入（MakeSlave 之前——FULLRESYNC 快照包含全部）
 	const n = 20
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if err := master.Client.Set(ctx, fmt.Sprintf("half:k:%d", i), "v", 0).Err(); err != nil {
 			t.Fatalf("half: seed: %v", err)
 		}
@@ -79,9 +79,9 @@ func TestRegressionHalfUpgradeByteSlave(t *testing.T) {
 // waitKeysOnSlave 轮询从侧读全 n 个键（数据面同步判据——不依赖字节/ts offset
 // 域假设）。
 func waitKeysOnSlave(ctx context.Context, sc *redis.Client, n int, format string) bool {
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		cnt := 0
-		for j := 0; j < n; j++ {
+		for j := range n {
 			if v, err := sc.Get(ctx, fmt.Sprintf(format, j)).Result(); err == nil && v == "v" {
 				cnt++
 			}

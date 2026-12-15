@@ -125,7 +125,7 @@ func TestSnapshot_JSON_Empty(t *testing.T) {
 	t.Parallel()
 	s := Snapshot{}
 	b := s.JSON()
-	var decoded map[string]interface{}
+	var decoded map[string]any
 	err := json.Unmarshal(b, &decoded)
 	assert.NoError(t, err)
 	assert.Equal(t, "0001-01-01T00:00:00Z", decoded["time"])

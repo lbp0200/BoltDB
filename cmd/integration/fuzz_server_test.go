@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -343,7 +344,7 @@ func FuzzServerRawBytes(f *testing.F) {
 
 		// Try to drain responses
 		reader := bufio.NewReaderSize(conn, 4096)
-		for i := 0; i < 100; i++ {
+		for range 100 {
 			if _, err := proto.ReadRESP(reader); err != nil {
 				break
 			}
@@ -459,7 +460,7 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 		return true
 	case opZADD:
 		key := randKey(rng)
-		score := fmt.Sprintf("%d", rng.Intn(1000))
+		score := strconv.Itoa(rng.Intn(1000))
 		member := randString(rng, 8)
 		sendRESP(conn, "ZADD", key, score, member)
 		return true
@@ -480,7 +481,7 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 		return true
 	case opEXPIRE:
 		key := randKey(rng)
-		ttl := fmt.Sprintf("%d", rng.Intn(100)+1)
+		ttl := strconv.Itoa(rng.Intn(100) + 1)
 		sendRESP(conn, "EXPIRE", key, ttl)
 		return true
 	case opRPUSH:
@@ -517,7 +518,7 @@ const randKeyLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123
 func randString(rng *rand.Rand, n int) string {
 	var b strings.Builder
 	b.Grow(n)
-	for i := 0; i < n; i++ {
+	for range n {
 		b.WriteByte(randKeyLetters[rng.Intn(len(randKeyLetters))])
 	}
 	return b.String()
@@ -572,7 +573,7 @@ func FuzzServerPipeline(f *testing.F) {
 		}
 
 		reader := bufio.NewReaderSize(conn, 4096)
-		for i := 0; i < 200; i++ {
+		for range 200 {
 			if _, err := proto.ReadRESP(reader); err != nil {
 				break
 			}
@@ -614,15 +615,9 @@ func FuzzServerConcurrent(f *testing.F) {
 			return
 		}
 
-		numClients := int(params[0]) % 15
-		if numClients < 2 {
-			numClients = 2
-		}
+		numClients := max(int(params[0])%15, 2)
 		sharedKeys := int(params[1]) % 2 // 0 = each client has own keys, 1 = shared key range
-		opsPerClient := int(params[2]) % 8
-		if opsPerClient < 1 {
-			opsPerClient = 1
-		}
+		opsPerClient := max(int(params[2])%8, 1)
 
 		startFuzzServer(t)
 		resetFuzzData(t)
@@ -632,7 +627,7 @@ func FuzzServerConcurrent(f *testing.F) {
 
 		var wg sync.WaitGroup
 
-		for i := 0; i < numClients; i++ {
+		for i := range numClients {
 			wg.Add(1)
 			go func(clientID int) {
 				defer wg.Done()
@@ -644,7 +639,7 @@ func FuzzServerConcurrent(f *testing.F) {
 				defer conn.Close()
 				reader := bufio.NewReaderSize(conn, 256)
 
-				for j := 0; j < opsPerClient; j++ {
+				for j := range opsPerClient {
 					if ctx.Err() != nil {
 						return
 					}

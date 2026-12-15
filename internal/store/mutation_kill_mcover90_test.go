@@ -309,7 +309,7 @@ func TestHLenMultipleFields(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		s.HSet("hlen_many", "field"+string(rune('a'+i%26)), "v")
 	}
 	length, err := s.HLen("hlen_many")
@@ -474,7 +474,7 @@ func TestDeleteBatchRetryLogic(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create many keys to exercise batch delete
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		s.Set("dbt_key", "v")
 	}
 

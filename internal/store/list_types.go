@@ -5,9 +5,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"uuid"
 
 	"github.com/dgraph-io/badger/v4"
-	"github.com/google/uuid"
 	"github.com/lbp0200/BoltDB/internal/helper"
 )
 

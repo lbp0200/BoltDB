@@ -12,7 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -470,8 +470,8 @@ func correlateCommits(r *AnomalyReport, runs []EvolutionRun, repoDir string) {
 	for h := range commitMap {
 		hashes = append(hashes, h)
 	}
-	sort.Slice(hashes, func(i, j int) bool {
-		return commitMap[hashes[i]].When.After(commitMap[hashes[j]].When)
+	slices.SortFunc(hashes, func(a, b string) int {
+		return commitMap[b].When.Compare(commitMap[a].When)
 	})
 
 	for i := range r.Anomalies {
@@ -535,8 +535,8 @@ func getCommitsInWindow(repoDir string, since, until time.Time) []CommitInfo {
 			When: time.Unix(ts, 0),
 		})
 	}
-	sort.Slice(commits, func(i, j int) bool {
-		return commits[i].When.After(commits[j].When)
+	slices.SortFunc(commits, func(a, b CommitInfo) int {
+		return b.When.Compare(a.When)
 	})
 	return commits
 }

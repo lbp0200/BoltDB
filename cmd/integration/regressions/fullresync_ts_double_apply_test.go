@@ -47,7 +47,7 @@ func TestRegressionFullresyncTsDoubleApplyGuard(t *testing.T) {
 	defer cancel()
 
 	// 预置写入：让 currentTS 起步非零（FULLRESYNC 响应 ts > 0）
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		if err := master.Client.Set(ctx, fmt.Sprintf("guard:seed:%d", i), "v", 0).Err(); err != nil {
 			t.Fatalf("guard: seed SET: %v", err)
 		}
@@ -59,7 +59,7 @@ func TestRegressionFullresyncTsDoubleApplyGuard(t *testing.T) {
 	var hookOnce sync.Once
 	replication.HandlePSyncAfterTSRead = func() {
 		hookOnce.Do(func() {
-			for i := 0; i < K; i++ {
+			for i := range K {
 				if err := master.Client.Incr(ctx, "guard:ctr").Err(); err != nil {
 					t.Errorf("guard: window INCR %d: %v", i, err)
 					return
@@ -88,7 +88,7 @@ func TestRegressionFullresyncTsDoubleApplyGuard(t *testing.T) {
 	// 等重连 + 收敛（ts 域判据——字节 offset 在 feed-only 下已退役恒 0——
 	// 从侧 lastAppliedTS 追平主侧 currentTS 即收敛）
 	converged := false
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		if slave.GetSlaveAppliedTS() >= uint64(master.GetMasterOffset()) {
 			converged = true
 			break

@@ -64,7 +64,7 @@ func BenchmarkPipeline_10(b *testing.B) {
 
 	for i := 0; b.Loop(); i++ {
 		pipe := sharedClient.Pipeline()
-		for j := 0; j < 10; j++ {
+		for j := range 10 {
 			pipe.Set(ctx, fmt.Sprintf("bench:pipe:%d:%d", i, j), "value", 0)
 		}
 		_, err := pipe.Exec(ctx)
@@ -82,7 +82,7 @@ func BenchmarkPipeline_100(b *testing.B) {
 
 	for i := 0; b.Loop(); i++ {
 		pipe := sharedClient.Pipeline()
-		for j := 0; j < 100; j++ {
+		for j := range 100 {
 			pipe.Set(ctx, fmt.Sprintf("bench:pipe100:%d:%d", i, j), "value", 0)
 		}
 		_, err := pipe.Exec(ctx)
@@ -97,7 +97,7 @@ func BenchmarkMGET_100(b *testing.B) {
 	ctx := context.Background()
 
 	keys := make([]string, 100)
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		key := fmt.Sprintf("bench:mget:%d", i)
 		err := sharedClient.Set(ctx, key, "value", 0).Err()
 		if err != nil {
@@ -120,7 +120,7 @@ func BenchmarkLRANGE_1000(b *testing.B) {
 	setupBenchmark(b)
 	ctx := context.Background()
 
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		err := sharedClient.RPush(ctx, "bench:lrange", fmt.Sprintf("item:%d", i)).Err()
 		if err != nil {
 			b.Fatal(err)
@@ -143,7 +143,7 @@ func BenchmarkPubSubFanout_10(b *testing.B) {
 
 	const numSubs = 10
 	subs := make([]*redis.PubSub, numSubs)
-	for i := 0; i < numSubs; i++ {
+	for i := range numSubs {
 		sub := sharedClient.Subscribe(ctx, "bench:pubsub")
 		subs[i] = sub
 		// wait for subscription confirmation via Receive (which returns *Subscription)
@@ -216,7 +216,7 @@ func BenchmarkXReadRange(b *testing.B) {
 	ctx := context.Background()
 
 	// pre-populate 100 entries
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
 			Stream: "bench:read",
 			Values: map[string]any{"field": fmt.Sprintf("value%d", i)},
@@ -306,7 +306,7 @@ func BenchmarkMSET_10(b *testing.B) {
 
 	for i := 0; b.Loop(); i++ {
 		pairs := make([]any, 0, 20)
-		for j := 0; j < 10; j++ {
+		for j := range 10 {
 			pairs = append(pairs, fmt.Sprintf("bench:mset:%d:%d", i, j), "value")
 		}
 		err := sharedClient.MSet(ctx, pairs...).Err()
@@ -320,7 +320,7 @@ func BenchmarkDEL(b *testing.B) {
 	setupBenchmark(b)
 	ctx := context.Background()
 
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		err := sharedClient.Set(ctx, fmt.Sprintf("bench:del:%d", i), "value", 0).Err()
 		if err != nil {
 			b.Fatal(err)

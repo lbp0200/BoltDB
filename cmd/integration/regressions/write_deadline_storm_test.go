@@ -105,7 +105,7 @@ func TestRegressionWriteDeadlineStorm(t *testing.T) {
 	// Convergence barrier
 	t.Log("write-deadline: convergence barrier — waiting for monitor sample...")
 	var barrierOk bool
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		l := pm.Latest()
 		moff := master.GetMasterOffset()
 		lag := moff - l.SlaveOffset

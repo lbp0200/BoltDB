@@ -67,7 +67,7 @@ func TestRegressionReplicationThrash(t *testing.T) {
 	}()
 
 	// Partition cycles: kill slave connection every 6 seconds
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		select {
 		case <-ctx.Done():
 			t.Fatal("context cancelled during partition cycles")
@@ -115,7 +115,7 @@ func TestRegressionReplicationThrash(t *testing.T) {
 	// Monitor samples every 3s — FULLRESYNC may take 4-6s, so we wait up to 10s.
 	t.Log("repl-thrash: convergence barrier — waiting for monitor sample...")
 	var barrierOk bool
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		l := pm.Latest()
 		moff := master.GetMasterOffset()
 		lag := moff - l.SlaveOffset
@@ -241,7 +241,7 @@ func TestRegressionReplicationThrashFullresync(t *testing.T) {
 	// Convergence barrier: wait for monitor to sample after FULLRESYNC converges
 	t.Log("repl-fullresync: convergence barrier — waiting for monitor sample...")
 	var barrierOk bool
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		l := pm.Latest()
 		moff := master.GetMasterOffset()
 		lag := moff - l.SlaveOffset

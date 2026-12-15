@@ -3,6 +3,7 @@ package regressions
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -294,7 +295,7 @@ func TestRegressionCanonicalXAdd(t *testing.T) {
 	// Write stream entry with * auto-ID (after sync — flows through backlog)
 	if err := master.Client.XAdd(ctx, &redis.XAddArgs{
 		Stream: "xadd:stream",
-		Values: map[string]interface{}{"field0": "val0"},
+		Values: map[string]any{"field0": "val0"},
 	}).Err(); err != nil {
 		t.Fatalf("XAdd failed: %v", err)
 	}
@@ -535,7 +536,7 @@ func TestRegressionSlaveConnectionOwnership(t *testing.T) {
 	}
 
 	// Write more commands to exercise the active connection
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		key := fmt.Sprintf("ownership:batch:%d", i)
 		if err := master.Client.Set(ctx, key, "data", 0).Err(); err != nil {
 			t.Fatalf("SET %s failed: %v", key, err)
@@ -544,7 +545,7 @@ func TestRegressionSlaveConnectionOwnership(t *testing.T) {
 	if !slave.WaitForReplicaSync(ctx, master, slave, 10*time.Second) {
 		t.Fatal("slave did not sync after batch SETs")
 	}
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		key := fmt.Sprintf("ownership:batch:%d", i)
 		val, err := slave.Client.Get(ctx, key).Result()
 		if err != nil {
@@ -606,7 +607,7 @@ func TestRegressionFullResyncGeo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("slave GEOPOS failed: %v", err)
 	}
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	if !ok {
 		t.Fatalf("GEOPOS result is not array")
 	}
@@ -614,7 +615,7 @@ func TestRegressionFullResyncGeo(t *testing.T) {
 		t.Fatalf("expected 2 positions, got %d", len(arr))
 	}
 	for i, elem := range arr {
-		coord, ok := elem.([]interface{})
+		coord, ok := elem.([]any)
 		if !ok || len(coord) != 2 {
 			t.Fatalf("position %d: expected [lon, lat] array, got %T %v", i, elem, elem)
 		}
@@ -645,8 +646,8 @@ func TestRegressionFullResyncGeo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("slave GEOSEARCH failed: %v", err)
 	}
-	masterArr := masterSearch.([]interface{})
-	slaveArr := slaveSearch.([]interface{})
+	masterArr := masterSearch.([]any)
+	slaveArr := slaveSearch.([]any)
 	if len(masterArr) != len(slaveArr) {
 		t.Fatalf("geo search results mismatch: master=%d slave=%d", len(masterArr), len(slaveArr))
 	}
@@ -672,7 +673,7 @@ func TestRegressionLiveXClaimPEL(t *testing.T) {
 
 	id, err := master.Client.XAdd(ctx, &redis.XAddArgs{
 		Stream: "xclaim:live",
-		Values: map[string]interface{}{"f": "v"},
+		Values: map[string]any{"f": "v"},
 	}).Result()
 	if err != nil {
 		t.Fatalf("XADD: %v", err)
@@ -784,7 +785,7 @@ func TestRegressionLiveXAutoClaimPEL(t *testing.T) {
 
 	id, err := master.Client.XAdd(ctx, &redis.XAddArgs{
 		Stream: "xac:live",
-		Values: map[string]interface{}{"f": "v"},
+		Values: map[string]any{"f": "v"},
 	}).Result()
 	if err != nil {
 		t.Fatalf("XADD: %v", err)
@@ -942,15 +943,15 @@ func TestRegressionLiveNonIdempotentWrites(t *testing.T) {
 	}
 
 	const nIncr = 50
-	for i := 0; i < nIncr; i++ {
+	for range nIncr {
 		if err := master.Client.Incr(ctx, "live:counter").Err(); err != nil {
 			t.Fatalf("INCR: %v", err)
 		}
 	}
-	waitSlaveEqualString(t, slave, "live:counter", fmt.Sprintf("%d", nIncr), 20*time.Second)
+	waitSlaveEqualString(t, slave, "live:counter", strconv.Itoa(nIncr), 20*time.Second)
 
 	const nPush = 30
-	for i := 0; i < nPush; i++ {
+	for i := range nPush {
 		if err := master.Client.LPush(ctx, "live:list", fmt.Sprintf("v%d", i)).Err(); err != nil {
 			t.Fatalf("LPUSH: %v", err)
 		}

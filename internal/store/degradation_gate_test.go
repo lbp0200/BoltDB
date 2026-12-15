@@ -12,7 +12,7 @@ func TestDegradationGate_RetryMetrics(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		assert.NoError(t, s.Set("k", "v"))
 	}
 
@@ -27,7 +27,7 @@ func TestDegradationGate_L0Score(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	for i := 0; i < 5000; i++ {
+	for range 5000 {
 		assert.NoError(t, s.Set("lg:k", "v"))
 	}
 
@@ -47,7 +47,7 @@ func TestDegradationGate_BackpressureRecovery(t *testing.T) {
 	}
 	s := setupTestStore(t)
 
-	for i := 0; i < 2000; i++ {
+	for range 2000 {
 		assert.NoError(t, s.Set("bp:k", "v"))
 	}
 

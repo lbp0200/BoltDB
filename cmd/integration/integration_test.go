@@ -426,7 +426,7 @@ func TestStringExtended(t *testing.T) {
 	_ = sharedClient.Set(ctx, "mkey2", "value2", 0).Err()
 	vals, err := sharedClient.MGet(ctx, "mkey1", "mkey2", "mkey3").Result()
 	assert.NoError(t, err)
-	assert.Equal(t, []interface{}{"value1", "value2", nil}, vals)
+	assert.Equal(t, []any{"value1", "value2", nil}, vals)
 
 	// MSET - 批量设置
 	err = sharedClient.MSet(ctx, "mskey1", "value1", "mskey2", "value2").Err()
@@ -1021,7 +1021,7 @@ func TestSetAdvancedCommands(t *testing.T) {
 	result, err = sharedClient.Do(ctx, "SMISMEMBER", "smismem1", "a", "b").Result()
 	assert.NoError(t, err)
 	// 返回 [1, 1] 表示 a和b都存在
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
 }
@@ -1046,7 +1046,7 @@ func TestHashAdvancedCommands(t *testing.T) {
 	result, err = sharedClient.Do(ctx, "HRANDFIELD", "hashrand", "3").Result()
 	assert.NoError(t, err)
 	// 多个字段时返回数组
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	// 应该返回3个字段
 	assert.Equal(t, 3, len(arr))
@@ -1054,7 +1054,7 @@ func TestHashAdvancedCommands(t *testing.T) {
 	// HRANDFIELD with WITHVALUES - 获取字段和值
 	result, err = sharedClient.Do(ctx, "HRANDFIELD", "hashrand", "2", "WITHVALUES").Result()
 	assert.NoError(t, err)
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 4, len(arr)) // 2个字段 + 2个值
 
@@ -1066,7 +1066,7 @@ func TestHashAdvancedCommands(t *testing.T) {
 	// HRANDFIELD - 获取所有字段（count大于字段数量）
 	result, err = sharedClient.Do(ctx, "HRANDFIELD", "hashrand", "10").Result()
 	assert.NoError(t, err)
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
 	// count >= 字段数量时，返回所有字段（至少5个）
 	assert.Equal(t, 5, len(arr)) // exactly 5 fields (f1-f5), count=10 returns all
@@ -1165,21 +1165,21 @@ func TestZRandMember(t *testing.T) {
 	// ZRANDMEMBER key WITHSCORES - RESP3 returns array of [member, Double] pairs.
 	val, err = sharedClient.Do(ctx, "ZRANDMEMBER", "zrand_test", "1", "WITHSCORES").Result()
 	assert.NoError(t, err)
-	arr, ok := val.([]interface{})
+	arr, ok := val.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr))
-	pair, ok := arr[0].([]interface{})
+	pair, ok := arr[0].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(pair))
 
 	// ZRANDMEMBER key count WITHSCORES - RESP3: one entry per member.
 	val, err = sharedClient.Do(ctx, "ZRANDMEMBER", "zrand_test", 2, "WITHSCORES").Result()
 	assert.NoError(t, err)
-	arr, ok = val.([]interface{})
+	arr, ok = val.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
 	for _, e := range arr {
-		p, ok := e.([]interface{})
+		p, ok := e.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 2, len(p))
 	}
@@ -1221,7 +1221,7 @@ func TestZDIFF(t *testing.T) {
 	// ZDIFF 2 zdiff_a zdiff_b → {a, c}
 	result, err := sharedClient.Do(ctx, "ZDIFF", 2, "zdiff_a", "zdiff_b").Result()
 	assert.NoError(t, err)
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
 	members := make([]string, len(arr))
@@ -1234,11 +1234,11 @@ func TestZDIFF(t *testing.T) {
 	// ZDIFF WITHSCORES - RESP3: array of [member, Double] pairs.
 	result, err = sharedClient.Do(ctx, "ZDIFF", 2, "zdiff_a", "zdiff_b", "WITHSCORES").Result()
 	assert.NoError(t, err)
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
 	for _, e := range arr {
-		p, ok := e.([]interface{})
+		p, ok := e.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 2, len(p))
 	}
@@ -1246,7 +1246,7 @@ func TestZDIFF(t *testing.T) {
 	// ZDIFF 不存在的 key → 空数组
 	result, err = sharedClient.Do(ctx, "ZDIFF", 1, "nonexistent").Result()
 	assert.NoError(t, err)
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr))
 
@@ -1301,13 +1301,13 @@ func TestXAutoClaim(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Redis shape: [nextID, [[id, [field, value...]], ...]]
-	arr, ok := autoClaimResult.([]interface{})
+	arr, ok := autoClaimResult.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(arr) >= 2)
-	entries, ok := arr[1].([]interface{})
+	entries, ok := arr[1].([]any)
 	assert.True(t, ok)
 	assert.True(t, len(entries) >= 1)
-	entry, ok := entries[0].([]interface{})
+	entry, ok := entries[0].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, id1, entry[0].(string))
 
@@ -1331,7 +1331,7 @@ func TestXInfoHelp(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "XINFO", "HELP").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(arr) > 0)
 
@@ -1489,18 +1489,18 @@ func TestXREADBlocking(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotEqual(t, nil, result)
 
-	m, ok := result.(map[interface{}]interface{})
+	m, ok := result.(map[any]any)
 	assert.True(t, ok)
 	entries, ok := m["mystream"]
 	assert.True(t, ok)
-	slice, ok := entries.([]interface{})
+	slice, ok := entries.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(slice) >= 1)
 }
 
 // jsonEqual compares two JSON strings semantically (ignoring field order)
 func jsonEqual(a, b string) bool {
-	var aVal, bVal interface{}
+	var aVal, bVal any
 	if err := json.Unmarshal([]byte(a), &aVal); err != nil {
 		return false
 	}
@@ -1660,7 +1660,7 @@ func TestJSONObjKeys(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "JSON.OBJKEYS", "user:1", "$").Result()
 	assert.NoError(t, err)
 	// Result is an array of keys
-	keys, ok := result.([]interface{})
+	keys, ok := result.([]any)
 	assert.Equal(t, true, ok)
 	assert.Equal(t, 3, len(keys))
 }
@@ -1758,7 +1758,7 @@ func TestJSONDebugMemoryPath(t *testing.T) {
 	assert.NoError(t, err)
 	fullMemory, ok := result.(int64)
 	assert.Equal(t, true, ok)
-	if !(fullMemory > nameMemory) {
+	if fullMemory <= nameMemory {
 		t.Errorf("expected full memory (%d) > name memory (%d)", fullMemory, nameMemory)
 	}
 
@@ -1784,7 +1784,7 @@ func TestJSONMGet(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "JSON.MGET", "user:1", "user:2", "$").Result()
 	assert.NoError(t, err)
 	// Result is an array
-	values, ok := result.([]interface{})
+	values, ok := result.([]any)
 	assert.Equal(t, true, ok)
 	assert.Equal(t, 2, len(values))
 }
@@ -1901,7 +1901,7 @@ func TestSlowLog(t *testing.T) {
 	// SLOWLOG GET should return empty array after RESET
 	result, err = isolated.Client.Do(ctx, "SLOWLOG", "GET", "10").Result()
 	assert.NoError(t, err)
-	_, ok := result.([]interface{})
+	_, ok := result.([]any)
 	assert.True(t, ok) // Should be empty array
 
 	// Trigger a slow command and verify it appears in slowlog
@@ -1911,7 +1911,7 @@ func TestSlowLog(t *testing.T) {
 	assert.Equal(t, int64(1), result)
 	result, err = isolated.Client.Do(ctx, "SLOWLOG", "GET", "10").Result()
 	assert.NoError(t, err)
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(arr) > 0)
 	// Reset via isolated SLOWLOG RESET should return OK
@@ -1922,7 +1922,7 @@ func TestSlowLog(t *testing.T) {
 	// SLOWLOG HELP should return help text
 	result, err = isolated.Client.Do(ctx, "SLOWLOG", "HELP").Result()
 	assert.NoError(t, err)
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(arr) > 0)
 }
@@ -1952,13 +1952,13 @@ func TestMemoryUsage(t *testing.T) {
 	// MEMORY DOCTOR should return info
 	result, err = sharedClient.Do(ctx, "MEMORY", "DOCTOR").Result()
 	assert.NoError(t, err)
-	_, ok = result.([]interface{})
+	_, ok = result.([]any)
 	assert.True(t, ok)
 
 	// MEMORY HELP should return help text
 	result, err = sharedClient.Do(ctx, "MEMORY", "HELP").Result()
 	assert.NoError(t, err)
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(arr) > 0)
 }
@@ -1997,7 +1997,7 @@ func TestLatency(t *testing.T) {
 	// LATENCY LATEST should return empty array
 	result, err := sharedClient.Do(ctx, "LATENCY", "LATEST").Result()
 	assert.NoError(t, err)
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr))
 
@@ -2014,14 +2014,14 @@ func TestLatency(t *testing.T) {
 	// LATENCY HELP should return help text
 	result, err = sharedClient.Do(ctx, "LATENCY", "HELP").Result()
 	assert.NoError(t, err)
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(arr) > 0)
 
 	// LATENCY DOCTOR should return info
 	result, err = sharedClient.Do(ctx, "LATENCY", "DOCTOR").Result()
 	assert.NoError(t, err)
-	_, ok = result.([]interface{})
+	_, ok = result.([]any)
 	assert.True(t, ok)
 }
 
@@ -2225,7 +2225,7 @@ func TestConcurrentTransaction(t *testing.T) {
 	// Client A: 并发事务写入
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 10; i++ {
+		for range 10 {
 			err := clientA.Watch(ctx, func(tx *redis.Tx) error {
 				_, err := tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
 					pipe.Set(ctx, "concurrent_key", "value_a", 0)
@@ -2243,7 +2243,7 @@ func TestConcurrentTransaction(t *testing.T) {
 	// Client B: 并发事务写入
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 10; i++ {
+		for range 10 {
 			err := clientB.Watch(ctx, func(tx *redis.Tx) error {
 				_, err := tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
 					pipe.Set(ctx, "concurrent_key", "value_b", 0)
@@ -2448,13 +2448,13 @@ func TestMGetWrongTypeRegression(t *testing.T) {
 
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 20; i++ {
+		for range 20 {
 			_, _ = sharedClient.MGet(ctx, "mget_concur", "mget_str", "mget_nope").Result()
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 5; i++ {
+		for range 5 {
 			sharedClient.HSet(ctx, "mget_concur", "f", "v")
 			time.Sleep(2 * time.Millisecond)
 			sharedClient.Del(ctx, "mget_concur")
@@ -2991,14 +2991,14 @@ func TestACLIntegration(t *testing.T) {
 	// ACL CAT → Array of categories
 	val, err = sharedClient.Do(ctx, "ACL", "CAT").Result()
 	assert.NoError(t, err)
-	cats, ok := val.([]interface{})
+	cats, ok := val.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(cats) >= 4)
 
 	// ACL LIST → Array of rules
 	val, err = sharedClient.Do(ctx, "ACL", "LIST").Result()
 	assert.NoError(t, err)
-	rules, ok := val.([]interface{})
+	rules, ok := val.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(rules) >= 1)
 }
@@ -3015,15 +3015,15 @@ func TestZINTERIntegration(t *testing.T) {
 	// ZINTER without WITHSCORES → array of members
 	val, err := sharedClient.Do(ctx, "ZINTER", "2", "zi_a", "zi_b").Result()
 	assert.NoError(t, err)
-	members, ok := val.([]interface{})
+	members, ok := val.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(members)) // {a,b} ∩ {a,c} = {a}
 	val, err = sharedClient.Do(ctx, "ZINTER", "2", "zi_a", "zi_b", "WITHSCORES").Result()
 	assert.NoError(t, err)
-	withScores, ok := val.([]interface{})
+	withScores, ok := val.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(withScores))
-	pair, ok := withScores[0].([]interface{})
+	pair, ok := withScores[0].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(pair))
 
@@ -3031,7 +3031,7 @@ func TestZINTERIntegration(t *testing.T) {
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zi_empty", redis.Z{Score: 1, Member: "x"}).Err())
 	val, err = sharedClient.Do(ctx, "ZINTER", "2", "zi_a", "zi_empty").Result()
 	assert.NoError(t, err)
-	empty, ok := val.([]interface{})
+	empty, ok := val.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(empty))
 }
@@ -3048,18 +3048,18 @@ func TestZUNIONIntegration(t *testing.T) {
 	// ZUNION → array of all members (a, b, c)
 	val, err := sharedClient.Do(ctx, "ZUNION", "2", "zu_a", "zu_b").Result()
 	assert.NoError(t, err)
-	members, ok := val.([]interface{})
+	members, ok := val.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(members)) // a, b, c
 
 	// ZUNION WITHSCORES - RESP3: array of [member, Double] pairs.
 	val, err = sharedClient.Do(ctx, "ZUNION", "2", "zu_a", "zu_b", "WITHSCORES").Result()
 	assert.NoError(t, err)
-	withScores, ok := val.([]interface{})
+	withScores, ok := val.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(withScores))
 	for _, e := range withScores {
-		p, ok := e.([]interface{})
+		p, ok := e.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 2, len(p))
 	}
@@ -3067,7 +3067,7 @@ func TestZUNIONIntegration(t *testing.T) {
 	// ZUNION with empty key → members from non-empty key only
 	val, err = sharedClient.Do(ctx, "ZUNION", "2", "zu_a", "nonexistent_zu").Result()
 	assert.NoError(t, err)
-	partial, ok := val.([]interface{})
+	partial, ok := val.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(partial)) // a, b from zu_a only
 }

@@ -37,7 +37,7 @@ func TestRegressionPubSubFanOutStorm(t *testing.T) {
 	subCount := 50
 	subs := make([]*redis.PubSub, subCount)
 	var subWg sync.WaitGroup
-	for i := 0; i < subCount; i++ {
+	for i := range subCount {
 		sub := srv.Client.Subscribe(ctx, "storm:ch")
 		subs[i] = sub
 		subWg.Add(1)
@@ -67,7 +67,7 @@ func TestRegressionPubSubFanOutStorm(t *testing.T) {
 	floodCtx, floodCancel := context.WithTimeout(ctx, 10*time.Second)
 	defer floodCancel()
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		pubWg.Add(1)
 		go func(id int) {
 			defer pubWg.Done()

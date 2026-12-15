@@ -482,7 +482,7 @@ func TestXTRIM_Maxlen(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		handler.executeCommand(state, "XADD", [][]byte{[]byte("xtrim_maxlen"), []byte("*"), []byte("f"), []byte("v")}, "127.0.0.1:12345")
 	}
 

@@ -163,7 +163,7 @@ func TestXGroupDestroy(t *testing.T) {
 
 	// 验证消费组已销毁
 	result, _ = sharedClient.Do(ctx, "XINFO", "GROUPS", "dstream").Result()
-	arr, _ := result.([]interface{})
+	arr, _ := result.([]any)
 	assert.Equal(t, 0, len(arr))
 }
 
@@ -236,11 +236,11 @@ func TestXReadGroup(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "XREADGROUP", "GROUP", "mygroup", "consumer1", "COUNT", "1", "STREAMS", "readstream", ">").Result()
 	assert.NoError(t, err)
 
-	m, ok := result.(map[interface{}]interface{})
+	m, ok := result.(map[any]any)
 	assert.True(t, ok)
 	entries, ok := m["readstream"]
 	assert.True(t, ok)
-	slice, ok := entries.([]interface{})
+	slice, ok := entries.([]any)
 	assert.True(t, ok)
 	assert.True(t, len(slice) >= 1)
 }
@@ -271,14 +271,14 @@ func TestXClaim(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "XCLAIM", "claimstream", "mygroup", "consumer2", "0", id1).Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr))
-	entry, ok := arr[0].([]interface{})
+	entry, ok := arr[0].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(entry))
 	assert.Equal(t, id1, entry[0].(string))
-	fields, ok := entry[1].([]interface{})
+	fields, ok := entry[1].([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(fields)) // field + value1
 	// go-redis typed API must also parse full entry shape
@@ -319,7 +319,7 @@ func TestXPending(t *testing.T) {
 	// XPENDING summary: [count, minID, maxID, [[consumer, n], ...]]
 	result, err := sharedClient.Do(ctx, "XPENDING", "pendingstream", "mygroup").Result()
 	assert.NoError(t, err)
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 4, len(arr))
 	assert.Equal(t, int64(1), arr[0].(int64))
@@ -359,11 +359,11 @@ func TestXInfoGroups(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "XINFO", "GROUPS", "infostream").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr))
 
-	group, ok := arr[0].(map[interface{}]interface{})
+	group, ok := arr[0].(map[any]any)
 	assert.True(t, ok)
 	assert.True(t, len(group) >= 4)
 	_, has := group["name"]
@@ -392,7 +392,7 @@ func TestXInfoConsumers(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "XINFO", "CONSUMERS", "constream", "mygroup").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	// 没有消费者时返回空数组
 	assert.Equal(t, 0, len(arr))
@@ -406,7 +406,7 @@ func TestXTrim(t *testing.T) {
 	ctx := context.Background()
 
 	// 添加多条消息
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
 			Stream: "trimstream",
 			Values: map[string]any{"field": i},
@@ -447,7 +447,7 @@ func TestXRange(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "XRANGE", "rangestream", "-", "+").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
 
@@ -455,7 +455,7 @@ func TestXRange(t *testing.T) {
 	result, err = sharedClient.Do(ctx, "XRANGE", "rangestream", "-", "+", "COUNT", "1").Result()
 	assert.NoError(t, err)
 
-	arr, ok = result.([]interface{})
+	arr, ok = result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr))
 }
@@ -483,7 +483,7 @@ func TestXRevRange(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "XREVRANGE", "revstream", "+", "-").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	// 逆序应该先返回最新的消息
 	assert.Equal(t, 2, len(arr))
@@ -507,7 +507,7 @@ func TestXInfoStream(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "XINFO", "STREAM", "infostream").Result()
 	assert.NoError(t, err)
 
-	m, ok := result.(map[interface{}]interface{})
+	m, ok := result.(map[any]any)
 	assert.True(t, ok)
 	assert.True(t, len(m) >= 8)
 	_, has := m["length"]

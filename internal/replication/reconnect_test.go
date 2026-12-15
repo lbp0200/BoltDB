@@ -55,7 +55,7 @@ func TestSlaveReconnector_GoroutineLeak(t *testing.T) {
 	t.Parallel()
 	before := runtime.NumGoroutine()
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		testStore := setupTestStore(t)
 		rm := NewReplicationManager(testStore)
 		sr := NewSlaveReconnector(rm, testStore, "127.0.0.1:59999")
@@ -71,7 +71,7 @@ func TestSlaveReconnector_GoroutineLeak(t *testing.T) {
 
 	// Give goroutines time to fully exit (BadgerDB compaction/GC goroutines
 	// may not terminate immediately after Close returns).
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		runtime.GC()
 		runtime.Gosched()
 		time.Sleep(10 * time.Millisecond)
@@ -198,7 +198,7 @@ func TestSlaveReconnector_sendHandshake(t *testing.T) {
 	go func() {
 		defer close(done)
 		br := bufio.NewReader(serverEnd)
-		for i := 0; i < 4; i++ {
+		for range 4 {
 			_, err := proto.ReadRESP(br)
 			if err != nil {
 				return
@@ -497,7 +497,7 @@ func TestSlaveReconnector_readCommandLoop_SET(t *testing.T) {
 	_, err := serverEnd.Write([]byte("*3\r\n$3\r\nSET\r\n$5\r\nmykey\r\n$5\r\nmyval\r\n"))
 	assert.NoError(t, err)
 
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		val, err := testStore.Get("mykey")
 		if err == nil {
 			assert.Equal(t, "myval", val)
@@ -550,7 +550,7 @@ func TestSlaveReconnector_readCommandLoop_ApplyIdleTracking(t *testing.T) {
 	_, err := serverEnd.Write([]byte("*3\r\n$3\r\nSET\r\n$5\r\nmykey\r\n$5\r\nmyval\r\n"))
 	assert.NoError(t, err)
 
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		val, err := testStore.Get("mykey")
 		if err == nil {
 			assert.Equal(t, "myval", val)
@@ -661,7 +661,7 @@ func TestSlaveReconnector_readCommandLoop_OffsetTracking(t *testing.T) {
 	assert.NoError(t, err)
 
 	var offset int64
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		offset = sr.lastOffset.Load()
 		if offset > 0 {
 			break
@@ -674,7 +674,7 @@ func TestSlaveReconnector_readCommandLoop_OffsetTracking(t *testing.T) {
 	assert.NoError(t, err)
 
 	var offset2 int64
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		offset2 = sr.lastOffset.Load()
 		if offset2 > offset {
 			break
@@ -720,7 +720,7 @@ func TestSlaveReconnector_readCommandLoop_MultipleCommands(t *testing.T) {
 	_, err := serverEnd.Write([]byte("*3\r\n$3\r\nSET\r\n$1\r\na\r\n$3\r\nAAA\r\n"))
 	assert.NoError(t, err)
 
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		if _, err := testStore.Get("a"); err == nil {
 			break
 		}
@@ -738,7 +738,7 @@ func TestSlaveReconnector_readCommandLoop_MultipleCommands(t *testing.T) {
 	_, err = serverEnd.Write([]byte("*3\r\n$3\r\nSET\r\n$1\r\nb\r\n$3\r\nBBB\r\n"))
 	assert.NoError(t, err)
 
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		if _, err := testStore.Get("b"); err == nil {
 			break
 		}
@@ -785,7 +785,7 @@ func TestSlaveReconnector_readCommandLoop_ApplyIdleDistinguishesStall(t *testing
 	// 1) 正常应用 SET：lastApplyTime 推进——apply_idle 回落
 	_, err := serverEnd.Write([]byte("*3\r\n$3\r\nSET\r\n$1\r\na\r\n$3\r\nAAA\r\n"))
 	assert.NoError(t, err)
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		if _, err := testStore.Get("a"); err == nil {
 			break
 		}
@@ -808,7 +808,7 @@ func TestSlaveReconnector_readCommandLoop_ApplyIdleDistinguishesStall(t *testing
 
 	// 等待 skip 处理完成（offset 按 skip 命令字节数增量推进）
 	var skipSeen bool
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		if sr.lastOffset.Load() == baseOffset+int64(len(skipBytes)) {
 			skipSeen = true
 			break
@@ -885,7 +885,7 @@ func TestSlaveReconnector_readCommandLoop_ApplyStallForcesReconnect(t *testing.T
 	assert.NoError(t, err)
 
 	var offset int64
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		offset = sr.lastOffset.Load()
 		if offset > 0 {
 			break
@@ -979,7 +979,7 @@ func TestSlaveReconnector_readCommandLoop_ApplySkipIncrementsCount(t *testing.T)
 	_, err := serverEnd.Write(skipBytes)
 	assert.NoError(t, err)
 
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		if rm.GetReplApplySkipCount() == 1 && sr.lastOffset.Load() == int64(len(skipBytes)) {
 			break
 		}
@@ -995,7 +995,7 @@ func TestSlaveReconnector_readCommandLoop_ApplySkipIncrementsCount(t *testing.T)
 
 	// SET 先写入 store，随后才推进 lastOffset；必须两个条件一起等（否则在
 	// 两条指令间被调度抢先时会看到值已就位而 offset 还没动）。
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		if _, gerr := testStore.Get("after-skip"); gerr == nil &&
 			sr.lastOffset.Load() == int64(len(skipBytes)+len(setBytes)) {
 			break
@@ -1101,7 +1101,7 @@ func TestSlaveReconnector_readCommandLoop_StallForcesReconnect(t *testing.T) {
 	assert.NoError(t, err)
 
 	var offset int64
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		offset = sr.lastOffset.Load()
 		if offset > 0 {
 			break
@@ -1181,7 +1181,7 @@ func TestSlaveReconnector_readCommandLoop_NoStallWhenDataFlows(t *testing.T) {
 	assert.NoError(t, err)
 
 	var offset int64
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		offset = sr.lastOffset.Load()
 		if offset > 0 {
 			break
@@ -1262,7 +1262,7 @@ func TestSlaveReconnector_readCommandLoop_NoStallDuringDrainAfterPreviousConverg
 	assert.NoError(t, err)
 
 	var offset int64
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		offset = sr.lastOffset.Load()
 		if offset > 0 {
 			break
@@ -1349,7 +1349,7 @@ func TestSlaveReconnector_readCommandLoop_DrainFreezeForcesReconnect(t *testing.
 	assert.NoError(t, err)
 
 	var offset int64
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		offset = sr.lastOffset.Load()
 		if offset > 0 {
 			break

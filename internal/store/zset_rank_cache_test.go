@@ -11,7 +11,7 @@ import (
 func TestZSetRankCacheBounded(t *testing.T) {
 	s := setupTestStore(t)
 
-	for i := 0; i < maxZSetRankCaches*2; i++ {
+	for i := range maxZSetRankCaches * 2 {
 		name := fmt.Sprintf("zrankcache:%d", i)
 		if err := s.ZAdd(name, []ZSetMember{{Member: "m", Score: float64(i)}}); err != nil {
 			t.Fatalf("ZAdd %s: %v", name, err)

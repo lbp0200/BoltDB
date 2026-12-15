@@ -104,7 +104,7 @@ func TestHGetAll_ManyFields(t *testing.T) {
 	assert.NoError(t, err)
 	defer store.Close()
 
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		key := fmt.Sprintf("field_%03d", i)
 		val := fmt.Sprintf("value_%03d", i)
 		assert.NoError(t, store.HSet("big", key, val))
@@ -114,7 +114,7 @@ func TestHGetAll_ManyFields(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 100, len(all))
 
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		key := fmt.Sprintf("field_%03d", i)
 		val := fmt.Sprintf("value_%03d", i)
 		assert.Equal(t, val, string(all[key]))

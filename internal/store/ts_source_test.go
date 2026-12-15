@@ -13,7 +13,7 @@ func TestTSSourceMonotonic(t *testing.T) {
 	src := newTSSource()
 	const n = 100000
 	seen := make(map[uint64]struct{}, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		v := src.Begin()
 		if _, dup := seen[v]; dup {
 			t.Fatalf("duplicate ts %d at iteration %d", v, i)

@@ -6,7 +6,6 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/dgraph-io/badger/v4 v4.9.6
 	github.com/golang/snappy v1.0.0
-	github.com/google/uuid v1.6.0
 	github.com/klauspost/compress v1.21.0
 	github.com/pierrec/lz4/v4 v4.1.35
 	github.com/redis/go-redis/v9 v9.22.0

@@ -92,7 +92,7 @@ func setupClusterSoak(t *testing.T, nodeCount int) *clusterSoakEnv {
 
 	nodes := make([]*clusterSoakNode, nodeCount)
 
-	for i := 0; i < nodeCount; i++ {
+	for i := range nodeCount {
 		dbPath := t.TempDir()
 		db, err := store.NewBotreonStore(dbPath)
 		assert.NoError(t, err)
@@ -139,7 +139,7 @@ func setupClusterSoak(t *testing.T, nodeCount int) *clusterSoakEnv {
 	// MEET: node0 connects to all others
 	for i := 1; i < nodeCount; i++ {
 		_, err := nodes[0].client.Do(context.Background(),
-			"CLUSTER", "MEET", "127.0.0.1", fmt.Sprintf("%d", nodes[i].port)).Result()
+			"CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(nodes[i].port)).Result()
 		assert.NoError(t, err)
 	}
 
@@ -185,11 +185,8 @@ func batchAssignSlots(t *testing.T, cli *redis.Client, start, end int) {
 	t.Helper()
 	batchSize := 500
 	for s := start; s < end; s += batchSize {
-		e := s + batchSize
-		if e > end {
-			e = end
-		}
-		args := []interface{}{"CLUSTER", "ADDSLOTS"}
+		e := min(s+batchSize, end)
+		args := []any{"CLUSTER", "ADDSLOTS"}
 		for slot := s; slot < e; slot++ {
 			args = append(args, strconv.Itoa(slot))
 		}
@@ -261,7 +258,7 @@ func TestClusterSoak(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// Writer goroutines: each uses a regular client to write to all nodes
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -275,15 +272,10 @@ func TestClusterSoak(t *testing.T) {
 	}
 
 	// Slot chaos goroutine: periodically reassign slot ranges between nodes
-	chaosInterval := duration / 10
-	if chaosInterval < 10*time.Second {
-		chaosInterval = 10 * time.Second
-	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	chaosInterval := max(duration/10, 10*time.Second)
+	wg.Go(func() {
 		runClusterSlotChaos(soakCtx, t, env, chaosInterval, errCh)
-	}()
+	})
 
 	// Drain errors
 	var errs []error
@@ -420,12 +412,12 @@ func refreshSlotMap(ctx context.Context, env *clusterSoakEnv) []int {
 	// CLUSTER SLOTS format: [[start, end, [host, port, id]], ...]
 	// Use go-redis type assertion
 	switch v := slots.(type) {
-	case []interface{}:
+	case []any:
 		for _, entry := range v {
-			if arr, ok := entry.([]interface{}); ok && len(arr) >= 3 {
+			if arr, ok := entry.([]any); ok && len(arr) >= 3 {
 				start, _ := arr[0].(int64)
 				end, _ := arr[1].(int64)
-				if nodeInfo, ok := arr[2].([]interface{}); ok && len(nodeInfo) >= 2 {
+				if nodeInfo, ok := arr[2].([]any); ok && len(nodeInfo) >= 2 {
 					host, _ := nodeInfo[0].(string)
 					port, _ := nodeInfo[1].(int64)
 					addr := fmt.Sprintf("%s:%d", host, port)

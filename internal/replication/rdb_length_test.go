@@ -105,7 +105,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "set_members_63",
 			setup: func(t *testing.T, s *store.BotreonStore) {
-				for i := 0; i < 63; i++ {
+				for i := range 63 {
 					_, err := s.SAdd("set63", memberName(i))
 					assert.NoError(t, err)
 				}
@@ -119,7 +119,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "set_members_64",
 			setup: func(t *testing.T, s *store.BotreonStore) {
-				for i := 0; i < 64; i++ {
+				for i := range 64 {
 					_, err := s.SAdd("set64", memberName(i))
 					assert.NoError(t, err)
 				}
@@ -165,7 +165,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "hash_fields_63",
 			setup: func(t *testing.T, s *store.BotreonStore) {
-				for i := 0; i < 63; i++ {
+				for i := range 63 {
 					err := s.HSet("h63", fieldName(i), "v")
 					assert.NoError(t, err)
 				}
@@ -179,7 +179,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "hash_fields_64",
 			setup: func(t *testing.T, s *store.BotreonStore) {
-				for i := 0; i < 64; i++ {
+				for i := range 64 {
 					err := s.HSet("h64", fieldName(i), "v")
 					assert.NoError(t, err)
 				}
@@ -257,7 +257,6 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			src := setupTestStore(t)

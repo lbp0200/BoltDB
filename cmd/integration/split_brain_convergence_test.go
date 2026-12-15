@@ -234,8 +234,7 @@ func TestSplitBrainConvergenceReplay(t *testing.T) {
 	defer s3.Stop()
 
 	pm := monitor.NewPressureMonitor(master.DB, master.replMgr)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	pm.Start(ctx, 500*time.Millisecond)
 
 	sentinels := []*sentinel.Sentinel{s1, s2, s3}

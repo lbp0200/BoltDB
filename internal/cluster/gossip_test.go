@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -100,7 +101,7 @@ func TestGossip_PingManyPeersRespectsFanout(t *testing.T) {
 	defer cleanup()
 
 	cluster.mu.Lock()
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		id := "peer" + string(rune('0'+i))
 		cluster.Nodes[id] = NewNode(id, "127.0.0.1:6380")
 	}
@@ -176,13 +177,7 @@ func TestGossip_CheckFailures_MarksPFAIL(t *testing.T) {
 	g.checkFailures()
 
 	cluster.mu.RLock()
-	foundPFail := false
-	for _, flag := range peer.Flags {
-		if flag == FlagPFail {
-			foundPFail = true
-			break
-		}
-	}
+	foundPFail := slices.Contains(peer.Flags, FlagPFail)
 	assert.True(t, foundPFail)
 	cluster.mu.RUnlock()
 }
@@ -226,7 +221,7 @@ func TestGossip_CheckFailures_StaleNodeSlotReassigned(t *testing.T) {
 
 	cluster.mu.Lock()
 	cluster.Nodes["peer1"] = peer
-	for i := uint32(0); i < 10; i++ {
+	for i := range uint32(10) {
 		cluster.Slots[i] = peer
 	}
 	cluster.mu.Unlock()
@@ -235,7 +230,7 @@ func TestGossip_CheckFailures_StaleNodeSlotReassigned(t *testing.T) {
 	g.checkFailures()
 
 	cluster.mu.RLock()
-	for i := uint32(0); i < 10; i++ {
+	for i := range uint32(10) {
 		assert.Equal(t, cluster.Myself.ID, cluster.Slots[i].ID)
 	}
 	cluster.mu.RUnlock()

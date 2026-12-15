@@ -232,19 +232,16 @@ func (s *BotreonStore) Check() error {
 				candidate := strings.TrimSuffix(rest, ":next")
 				candidate = strings.TrimSuffix(candidate, ":prev")
 				// candidate 现在是 keyname:UUID，提取 keyname
-				lastColon := strings.LastIndex(candidate, ":")
-				if lastColon > 0 {
-					return candidate[:lastColon]
+				if before, _, ok := strings.CutLast(candidate, ":"); ok && before != "" {
+					return before
 				}
 				return candidate
 			}
 			// 检查最后一段是否是 UUID (36字符: 8-4-4-4-12)
-			lastColon := strings.LastIndex(rest, ":")
-			if lastColon > 0 {
-				lastPart := rest[lastColon+1:]
+			if keyName, lastPart, ok := strings.CutLast(rest, ":"); ok && keyName != "" {
 				if len(lastPart) == 36 && isUUIDFormat(lastPart) {
 					// 提取 keyname (UUID 之前的部分)
-					return rest[:lastColon]
+					return keyName
 				}
 			}
 			// 如果没找到后缀，返回原样

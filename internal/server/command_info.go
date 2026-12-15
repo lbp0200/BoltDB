@@ -1,8 +1,9 @@
 package server
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
@@ -306,8 +307,8 @@ func init() {
 	for _, c := range commands {
 		commandMap[c.name] = c
 	}
-	sort.Slice(commandRegistry, func(i, j int) bool {
-		return commandRegistry[i].name < commandRegistry[j].name
+	slices.SortFunc(commandRegistry, func(a, b cmdInfo) int {
+		return cmp.Compare(a.name, b.name)
 	})
 }
 

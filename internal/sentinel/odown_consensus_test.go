@@ -39,7 +39,7 @@ func TestODown_SingleSentinelCannotTrigger(t *testing.T) {
 	master := NewMasterInstanceWithDownAfter("mymaster", "127.0.0.1:6379", 2, 1*time.Second)
 
 	// 同一个哨兵报告 10 次 → 不应触发 ODOWN（去重后只有 1 个）
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		master.ReportSdown("sentinel-A")
 	}
 	assert.Equal(t, 1, master.GetSdownCount())

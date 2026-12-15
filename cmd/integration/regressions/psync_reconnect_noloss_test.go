@@ -69,7 +69,7 @@ func TestRegressionPsyncReconnectNoLoss(t *testing.T) {
 
 	var writeWg sync.WaitGroup
 	writeWg.Add(3)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		id := i
 		go writeUniqueToken(ctx, &writeWg, stop, &writeCounter, id, master.Client, errCh)
 	}
@@ -78,7 +78,7 @@ func TestRegressionPsyncReconnectNoLoss(t *testing.T) {
 	time.Sleep(1 * time.Second)
 
 	// 5 partition cycles: kill slave → wait reconnect → CONTINUE/FULLRESYNC
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_ = master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave")
 		time.Sleep(3 * time.Second) // allow reconnect + sync
 		if i%2 == 0 {
@@ -106,7 +106,7 @@ func TestRegressionPsyncReconnectNoLoss(t *testing.T) {
 	// Wait for slave offset to converge
 	converged := false
 	mOff := master.GetMasterOffset()
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		sOff := int64(slave.GetSlaveAppliedTS())
 		lag := mOff - sOff
 		if lag <= 200 && lag >= -200 {
@@ -162,7 +162,7 @@ func TestRegressionPsyncReconnectNoLoss(t *testing.T) {
 }
 
 func seedUniqueTokens(ctx context.Context, t *testing.T, c *redis.Client, n int) {
-	for i := 0; i < n; i++ {
+	for i := range n {
 		key := fmt.Sprintf("unq:seed:%d", i)
 		if err := c.Set(ctx, key, fmt.Sprintf("sv%d", i), 0).Err(); err != nil {
 			t.Fatalf("seed SET %s failed: %v", key, err)

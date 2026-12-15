@@ -123,7 +123,7 @@ func TestPFAddUnique(t *testing.T) {
 	ctx := context.Background()
 
 	// 添加大量元素
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		_, err := sharedClient.Do(ctx, "PFADD", "hllunique", i).Result()
 		if err != nil {
 			t.Fatalf("PFADD failed: %v", err)
@@ -153,7 +153,7 @@ func TestPFInfo(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "PFINFO", "hllinfo").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	// 应该返回 key-value 对
 	assert.True(t, len(arr) >= 2)

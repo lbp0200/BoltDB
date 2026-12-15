@@ -1726,19 +1726,19 @@ func TestSRandMemberRandomnessDistribution(t *testing.T) {
 
 	const members = 10
 	const draws = 200
-	for i := 0; i < members; i++ {
+	for i := range members {
 		handler.Db.SAdd("sranddist", fmt.Sprintf("m%d", i))
 	}
 
 	seen := make(map[string]int, members)
-	for i := 0; i < draws; i++ {
+	for range draws {
 		resp := handler.executeCommand(state, "SRANDMEMBER", [][]byte{[]byte("sranddist")}, "127.0.0.1:12345")
 		bs, ok := resp.(*proto.BulkString)
 		assert.True(t, ok)
 		seen[string(*bs)]++
 	}
 
-	for i := 0; i < members; i++ {
+	for i := range members {
 		want := fmt.Sprintf("m%d", i)
 		if seen[want] == 0 {
 			t.Errorf("SRANDMEMBER never drew member %s over %d draws (distribution biased)", want, draws)
@@ -1763,13 +1763,13 @@ func TestHRandFieldRandomnessDistribution(t *testing.T) {
 	const fields = 10
 	const draws = 200
 	args := [][]byte{[]byte("hranddist")}
-	for i := 0; i < fields; i++ {
+	for i := range fields {
 		args = append(args, []byte(fmt.Sprintf("f%d", i)), []byte(fmt.Sprintf("v%d", i)))
 	}
 	handler.executeCommand(state, "HSET", args, "127.0.0.1:12345")
 
 	seen := make(map[string]int, fields)
-	for i := 0; i < draws; i++ {
+	for range draws {
 		resp := handler.executeCommand(state, "HRANDFIELD", [][]byte{[]byte("hranddist")}, "127.0.0.1:12345")
 		arr, ok := resp.(*proto.Array)
 		assert.True(t, ok)
@@ -1777,7 +1777,7 @@ func TestHRandFieldRandomnessDistribution(t *testing.T) {
 		seen[string(arr.Args[0])]++
 	}
 
-	for i := 0; i < fields; i++ {
+	for i := range fields {
 		want := fmt.Sprintf("f%d", i)
 		if seen[want] == 0 {
 			t.Errorf("HRANDFIELD never drew field %s over %d draws (distribution biased)", want, draws)

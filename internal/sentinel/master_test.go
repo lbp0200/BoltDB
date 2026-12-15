@@ -249,7 +249,7 @@ func TestMasterInstance_StartMonitoring(t *testing.T) {
 	// Wait for goroutine to start without busy sleep
 	// Use a retry loop to verify the master is still tracked
 	var m *MasterInstance
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		time.Sleep(10 * time.Millisecond)
 		m = sentinel.GetMaster("test-master")
 		if m != nil {

@@ -42,7 +42,7 @@ port %d
 dir %s
 `, redisPort, t.TempDir())
 
-	configFile := fmt.Sprintf("%s/redis.conf", t.TempDir())
+	configFile := t.TempDir() + "/redis.conf"
 	if err := os.WriteFile(configFile, []byte(redisConfig), 0644); err != nil {
 		t.Fatalf("Failed to write Redis config: %v", err)
 	}

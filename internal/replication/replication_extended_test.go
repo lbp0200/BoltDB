@@ -178,7 +178,7 @@ func TestReplicationManager_PersistedOffsetWithBacklog(t *testing.T) {
 	assert.NoError(t, err)
 	rm1 := NewReplicationManager(s1)
 	rm1.SetRole(RoleMaster)
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		// 真实 store 写推进 ts（repl log 键）——ts 域下 watermark 只由 store 写入推进。
 		assert.NoError(t, s1.Set(fmt.Sprintf("k:%d", i), "v"))
 	}

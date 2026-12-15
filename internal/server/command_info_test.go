@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -299,11 +300,8 @@ func TestHandleCommandFlagConsistency(t *testing.T) {
 	t.Parallel()
 	writeCommands := make(map[string]bool)
 	for _, c := range commandRegistry {
-		for _, f := range c.flags {
-			if f == flagWrite {
-				writeCommands[c.name] = true
-				break
-			}
+		if slices.Contains(c.flags, flagWrite) {
+			writeCommands[c.name] = true
 		}
 	}
 	assert.True(t, writeCommands["SET"])
@@ -413,13 +411,7 @@ func TestCommandInfoFlagCheck(t *testing.T) {
 		if !ok {
 			t.Fatalf("command %s missing from registry", tt.name)
 		}
-		found := false
-		for _, f := range c.flags {
-			if f == tt.flag {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(c.flags, tt.flag)
 		if found != tt.want {
 			t.Fatalf("command %s flag %s: got %v, want %v", tt.name, tt.flag, found, tt.want)
 		}
@@ -436,13 +428,7 @@ func TestCommandInfoAdminCommands(t *testing.T) {
 		if !ok {
 			t.Fatalf("admin command %s missing from registry", name)
 		}
-		hasAdmin := false
-		for _, f := range c.flags {
-			if f == flagAdmin {
-				hasAdmin = true
-				break
-			}
-		}
+		hasAdmin := slices.Contains(c.flags, flagAdmin)
 		if !hasAdmin {
 			t.Fatalf("admin command %s missing admin flag", name)
 		}
@@ -457,13 +443,7 @@ func TestCommandInfoPubSubCommands(t *testing.T) {
 		if !ok {
 			t.Fatalf("pubsub command %s missing from registry", name)
 		}
-		hasPubSub := false
-		for _, f := range c.flags {
-			if f == flagPubSub {
-				hasPubSub = true
-				break
-			}
-		}
+		hasPubSub := slices.Contains(c.flags, flagPubSub)
 		if !hasPubSub {
 			t.Fatalf("pubsub command %s missing pubsub flag", name)
 		}
@@ -560,9 +540,11 @@ func TestHandleCommandHelp(t *testing.T) {
 	assert.True(t, ok)
 	// 帮助文本含子命令说明
 	joined := ""
+	var joinedSb543 strings.Builder
 	for _, a := range arr.Args {
-		joined += string(a) + "\n"
+		joinedSb543.WriteString(string(a) + "\n")
 	}
+	joined += joinedSb543.String()
 	assert.True(t, strings.Contains(joined, "GETKEYS"))
 	assert.True(t, strings.Contains(joined, "LIST"))
 }

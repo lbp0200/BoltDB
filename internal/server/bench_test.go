@@ -89,7 +89,7 @@ func BenchmarkExecuteCommand_DEL(b *testing.B) {
 	defer handler.Db.Close()
 
 	// Pre-populate
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		handler.executeCommand(state, "SET", [][]byte{[]byte("key"), []byte("value")}, "127.0.0.1:12345")
 	}
 

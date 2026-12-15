@@ -135,7 +135,7 @@ func TestBitField(t *testing.T) {
 	result, err = sharedClient.Do(ctx, "BITFIELD", "bitfieldkey2", "SET", "i8", "8", "100", "GET", "u8", "8").Result()
 	assert.NoError(t, err)
 	// 返回数组 [old_value, new_value]
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
 }

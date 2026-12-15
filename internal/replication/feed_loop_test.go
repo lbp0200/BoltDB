@@ -39,7 +39,7 @@ func TestFeedLoopIncrementalSend(t *testing.T) {
 	errCh := make(chan error, 1)
 	go func() {
 		reader := bufio.NewReader(client)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			resp, err := proto.ReadRESP(reader)
 			if err != nil {
 				errCh <- fmt.Errorf("frame %d read: %w", i, err)
@@ -64,7 +64,7 @@ func TestFeedLoopIncrementalSend(t *testing.T) {
 		errCh <- nil
 	}()
 
-	for i := 0; i < n; i++ {
+	for i := range n {
 		k := fmt.Sprintf("feed:k:%d", i)
 		if err := s.Set(k, "v"); err != nil {
 			t.Fatal(err)
@@ -73,7 +73,7 @@ func TestFeedLoopIncrementalSend(t *testing.T) {
 	}
 
 	var lastTS uint64
-	for i := 0; i < n; i++ {
+	for i := range n {
 		fr := <-frames
 		if i > 0 && fr.ts <= lastTS {
 			t.Fatalf("frame %d ts %d not ascending (prev %d)", i, fr.ts, lastTS)

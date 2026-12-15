@@ -381,8 +381,7 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 
 	// PressureMonitor and oscillation tracker
 	pm := monitor.NewPressureMonitor(master.DB, master.replMgr)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	pm.Start(ctx, 1*time.Second)
 
 	tracker := newOscillationTracker(sentinels, "mymaster")
@@ -425,7 +424,7 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	// (convergence may take 8-10s with 3 concurrent failover attempts)
 	var promotedAddr string
 	failoverStartedA := int64(0)
-	for wait := 0; wait < 50; wait++ {
+	for wait := range 50 {
 		time.Sleep(500 * time.Millisecond)
 		views = tracker.CurrentViews()
 		for _, v := range views {
@@ -562,7 +561,7 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	t.Logf("=== Phase B2: Wait for second failover ===")
 	killTimeB = time.Now()
 	var secondPromotedAddr string
-	for wait := 0; wait < 50; wait++ {
+	for range 50 {
 		time.Sleep(500 * time.Millisecond)
 		views = tracker.CurrentViews()
 		for _, v := range views {
@@ -762,7 +761,7 @@ func TestRegressionFailoverOscillationScenarioC(t *testing.T) {
 
 		// Wait for failover to complete
 		var promotedAddr string
-		for wait := 0; wait < 50; wait++ {
+		for wait := range 50 {
 			time.Sleep(500 * time.Millisecond)
 			m := s1.GetMaster("mymaster")
 			addr := m.GetAddr()
@@ -786,13 +785,14 @@ func TestRegressionFailoverOscillationScenarioC(t *testing.T) {
 		t.Logf("  Cycle %d promoted: %s", cycle, promotedAddr)
 
 		// Map promoted address to testBoltNode for next cycle
-		if promotedAddr == slaveA.Addr {
+		switch promotedAddr {
+		case slaveA.Addr:
 			currentMaster = slaveA
-		} else if promotedAddr == slaveB.Addr {
+		case slaveB.Addr:
 			currentMaster = slaveB
-		} else if promotedAddr == slaveC.Addr {
+		case slaveC.Addr:
 			currentMaster = slaveC
-		} else {
+		default:
 			t.Fatalf("cycle %d: promoted address %s doesn't match any slave", cycle, promotedAddr)
 		}
 
@@ -916,8 +916,7 @@ func TestRegressionFailoverOscillationScenarioD(t *testing.T) {
 	defer s3.Stop()
 
 	pm := monitor.NewPressureMonitor(master.DB, master.replMgr)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	pm.Start(ctx, 1*time.Second)
 
 	tracker := newOscillationTracker(sentinels, "mymaster")
@@ -955,7 +954,7 @@ func TestRegressionFailoverOscillationScenarioD(t *testing.T) {
 	master.Kill()
 
 	var promotedAddr string
-	for wait := 0; wait < 50; wait++ {
+	for wait := range 50 {
 		time.Sleep(500 * time.Millisecond)
 		views = tracker.CurrentViews()
 		for _, v := range views {
@@ -1005,9 +1004,10 @@ func TestRegressionFailoverOscillationScenarioD(t *testing.T) {
 	t.Logf("\n========== ASSERTIONS (Scenario D) ==========")
 
 	// Must have selected slaveB (the live one), NOT the dead slaveA
-	if promotedAddr == slaveA.Addr {
+	switch promotedAddr {
+	case slaveA.Addr:
 		t.Errorf("FAIL: failover selected dead slaveA (expected live slaveB)")
-	} else if promotedAddr == slaveB.Addr {
+	case slaveB.Addr:
 		t.Logf("PASS: failover correctly selected live slaveB over dead slaveA")
 	}
 

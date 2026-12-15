@@ -80,7 +80,7 @@ func TestConnectionInterrupt_DuringCommand(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 20
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		conn, _ := dial(t, srv.Addr)
 		// Send a valid SET command, then immediately close
 		sendRespCmd(t, conn, "SET", "interrupt:key", "value")
@@ -108,7 +108,7 @@ func TestConnectionInterrupt_DuringBigResponse(t *testing.T) {
 
 	// Populate a large list
 	pipe := srv.Client.Pipeline()
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		pipe.RPush(ctx, "biglist", "val")
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
@@ -118,7 +118,7 @@ func TestConnectionInterrupt_DuringBigResponse(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 10
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		conn, reader := dial(t, srv.Addr)
 		// Send LRANGE for 1000 elements
 		sendRespCmd(t, conn, "LRANGE", "biglist", "0", "-1")
@@ -158,7 +158,7 @@ func TestConnectionInterrupt_GarbageData(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 20
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		conn, _ := dial(t, srv.Addr)
 		// Send random garbage
 		garbage := make([]byte, 64)
@@ -189,7 +189,7 @@ func TestConnectionInterrupt_PartialRESP(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 20
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		conn, _ := dial(t, srv.Addr)
 		// Partial RESP: *3\r\n$3\r\nSET\r\n (only 1 of 3 args)
 		sendRaw(t, conn, "*3\r\n$3\r\nSET\r\n")
@@ -217,10 +217,10 @@ func TestConnectionInterrupt_PipelinedCommands(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 20
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		conn, _ := dial(t, srv.Addr)
 		// Pipeline 5 commands
-		for j := 0; j < 5; j++ {
+		for range 5 {
 			sendRespCmd(t, conn, "SET", "pipe:key", "val")
 		}
 		conn.Close()
@@ -246,7 +246,7 @@ func TestConnectionInterrupt_RapidConnectDisconnect(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 50
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		conn, err := net.DialTimeout("tcp", srv.Addr, time.Second)
 		if err != nil {
 			t.Fatalf("dial %d: %v", i, err)
@@ -273,7 +273,7 @@ func TestConnectionInterrupt_ServerSurvivesAndServesNewClients(t *testing.T) {
 	ctx := context.Background()
 
 	// Phase 1: interrupt many connections
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		conn, _ := dial(t, srv.Addr)
 		sendRespCmd(t, conn, "SET", "interrupted", "yes")
 		conn.Close()
@@ -300,21 +300,21 @@ func TestConnectionInterrupt_ServerSurvivesAfterGarbageAndInterruption(t *testin
 	ctx := context.Background()
 
 	// Garbage data
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		conn, _ := dial(t, srv.Addr)
 		conn.Write([]byte{0xFF, 0xFE, 0x00, 0x01})
 		conn.Close()
 	}
 
 	// Partial RESP
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		conn, _ := dial(t, srv.Addr)
 		sendRaw(t, conn, "*2\r\n$3\r\nGET\r\n")
 		conn.Close()
 	}
 
 	// Mid-response disconnect
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		conn, _ := dial(t, srv.Addr)
 		sendRespCmd(t, conn, "SET", "key", strings.Repeat("v", 10000))
 		// Read a little then close
@@ -344,7 +344,7 @@ func TestConnectionInterrupt_ConcurrentInterrupts(t *testing.T) {
 
 	const goroutines = 30
 	done := make(chan struct{}, goroutines)
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		go func(idx int) {
 			defer func() { done <- struct{}{} }()
 			conn, err := net.DialTimeout("tcp", srv.Addr, time.Second)
@@ -357,7 +357,7 @@ func TestConnectionInterrupt_ConcurrentInterrupts(t *testing.T) {
 		}(i)
 	}
 
-	for i := 0; i < goroutines; i++ {
+	for range goroutines {
 		<-done
 	}
 
@@ -380,7 +380,7 @@ func TestConnectionInterrupt_EmptyConnection(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 50
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		conn, err := net.DialTimeout("tcp", srv.Addr, time.Second)
 		if err != nil {
 			t.Fatalf("dial %d: %v", i, err)
@@ -407,7 +407,7 @@ func TestConnectionInterrupt_BlankLineThenClose(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 20
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		conn, _ := dial(t, srv.Addr)
 		sendRaw(t, conn, "\r\n")
 		conn.Close()
@@ -434,7 +434,7 @@ func TestConnectionInterrupt_MultipleCmdThenClose(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 20
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		conn, reader := dial(t, srv.Addr)
 		sendRespCmd(t, conn, "SET", "multi:cmd", "v")
 		sendRespCmd(t, conn, "GET", "multi:cmd")
@@ -469,7 +469,7 @@ func TestConnectionInterrupt_SlowReadDuringResponse(t *testing.T) {
 
 	// Populate a list
 	pipe := srv.Client.Pipeline()
-	for i := 0; i < 500; i++ {
+	for range 500 {
 		pipe.RPush(ctx, "slowlist", "data")
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
@@ -479,13 +479,13 @@ func TestConnectionInterrupt_SlowReadDuringResponse(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	const iterations = 10
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		conn, _ := dial(t, srv.Addr)
 		sendRespCmd(t, conn, "LRANGE", "slowlist", "0", "-1")
 
 		// Read byte-by-byte for a bit, then close
 		buf := make([]byte, 1)
-		for j := 0; j < 200; j++ {
+		for range 200 {
 			if _, err := conn.Read(buf); err != nil {
 				break
 			}
@@ -522,7 +522,7 @@ func TestConnectionInterrupt_MassiveConcurrentStress(t *testing.T) {
 
 	const goroutines = 100
 	done := make(chan struct{}, goroutines)
-	for i := 0; i < goroutines; i++ {
+	for i := range goroutines {
 		go func(idx int) {
 			defer func() { done <- struct{}{} }()
 			conn, err := net.DialTimeout("tcp", srv.Addr, time.Second)
@@ -540,7 +540,7 @@ func TestConnectionInterrupt_MassiveConcurrentStress(t *testing.T) {
 		}(i)
 	}
 
-	for i := 0; i < goroutines; i++ {
+	for range goroutines {
 		<-done
 	}
 

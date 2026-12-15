@@ -3,6 +3,7 @@ package regressions
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	type expectedKey struct {
 		key       string
 		typeStr   string // "string", "hash", "list", "set", "zset", "stream", "geo"
-		masterVal interface{}
+		masterVal any
 	}
 	var expected []expectedKey
 
@@ -78,11 +79,11 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	expected = append(expected, expectedKey{key: "z:scores", typeStr: "zset"})
 
 	// --- STREAM ---
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		master.Client.XAdd(ctx, &redis.XAddArgs{
 			Stream: "stream:events",
 			ID:     fmt.Sprintf("100-%d", i),
-			Values: map[string]interface{}{"event": fmt.Sprintf("e%d", i), "ts": fmt.Sprintf("%d", i)},
+			Values: map[string]any{"event": fmt.Sprintf("e%d", i), "ts": strconv.Itoa(i)},
 		})
 	}
 	expected = append(expected, expectedKey{key: "stream:events", typeStr: "stream"})
@@ -127,8 +128,8 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	type keyDiff struct {
 		key       string
 		issue     string
-		masterVal interface{}
-		slaveVal  interface{}
+		masterVal any
+		slaveVal  any
 	}
 	var diffs []keyDiff
 
@@ -173,7 +174,7 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 		}
 
 		// 3d. Check VALUE matches (using type-specific reading)
-		var masterVal, slaveVal interface{}
+		var masterVal, slaveVal any
 		var readErr error
 
 		switch ek.typeStr {
@@ -329,7 +330,7 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 				if mPos[i] == nil || sPos[i] == nil {
 					diffs = append(diffs, keyDiff{
 						key:       ek.key,
-						issue:     fmt.Sprintf("%s: one side has nil position", name),
+						issue:     name + ": one side has nil position",
 						masterVal: mPos[i],
 						slaveVal:  sPos[i],
 					})
@@ -340,7 +341,7 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 				if latDiff*latDiff+lonDiff*lonDiff > 0.0001 {
 					diffs = append(diffs, keyDiff{
 						key:       ek.key,
-						issue:     fmt.Sprintf("%s: position mismatch", name),
+						issue:     name + ": position mismatch",
 						masterVal: fmt.Sprintf("lat=%.4f lon=%.4f", mPos[i].Latitude, mPos[i].Longitude),
 						slaveVal:  fmt.Sprintf("lat=%.4f lon=%.4f", sPos[i].Latitude, sPos[i].Longitude),
 					})

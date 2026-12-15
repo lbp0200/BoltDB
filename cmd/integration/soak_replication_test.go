@@ -242,7 +242,7 @@ func TestSoakReplication(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// writer goroutines
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -399,7 +399,7 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 	errCh := make(chan error, writers*10)
 	var wg sync.WaitGroup
 
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -526,7 +526,7 @@ func TestSoakShutdownClientErr(t *testing.T) {
 	if !soakShutdownClientErr(context.Canceled) {
 		t.Fatal("canceled must be treated as soak-end noise")
 	}
-	if soakShutdownClientErr(fmt.Errorf("SET soak:str:1: WRONGTYPE")) {
+	if soakShutdownClientErr(errors.New("SET soak:str:1: WRONGTYPE")) {
 		t.Fatal("real writer errors must still fail the soak")
 	}
 }
@@ -701,7 +701,7 @@ func replSoakCounter(ctx context.Context, master *redis.Client, rng *rand.Rand, 
 func replSoakTransaction(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
 	pipe := master.TxPipeline()
 	n := rng.Intn(5) + 1
-	for i := 0; i < n; i++ {
+	for i := range n {
 		key := fmt.Sprintf("soak:txn:%d:%d", rng.Intn(10), i)
 		val := fmt.Sprintf("txv%d", rng.Intn(1000))
 		pipe.Set(ctx, key, val, 0)
@@ -860,7 +860,7 @@ func TestReplicationOffsetsConverged(t *testing.T) {
 	// so=1843962, declared "converged with stable lag=142".
 	const formerStableSamples = 3
 	const mo, so int64 = 1844104, 1843962
-	for i := 0; i < formerStableSamples; i++ {
+	for i := range formerStableSamples {
 		if replicationOffsetsConverged(mo, so) {
 			t.Fatalf("frozen lag=%d treated as converged at sample %d/%d", mo-so, i+1, formerStableSamples)
 		}
@@ -915,9 +915,9 @@ func waitReplicationConvergence(ctx context.Context, master, slave *redis.Client
 }
 
 func parseConnectedSlaves(info string) int {
-	for _, line := range strings.Split(info, "\n") {
-		if strings.HasPrefix(line, "connected_slaves:") {
-			n, _ := strconv.Atoi(strings.TrimPrefix(line, "connected_slaves:"))
+	for line := range strings.SplitSeq(info, "\n") {
+		if after, ok := strings.CutPrefix(line, "connected_slaves:"); ok {
+			n, _ := strconv.Atoi(after)
 			return n
 		}
 	}
@@ -925,9 +925,9 @@ func parseConnectedSlaves(info string) int {
 }
 
 func parseMasterReplOffset(info string) int64 {
-	for _, line := range strings.Split(info, "\n") {
-		if strings.HasPrefix(line, "master_repl_offset:") {
-			n, _ := strconv.ParseInt(strings.TrimPrefix(line, "master_repl_offset:"), 10, 64)
+	for line := range strings.SplitSeq(info, "\n") {
+		if after, ok := strings.CutPrefix(line, "master_repl_offset:"); ok {
+			n, _ := strconv.ParseInt(after, 10, 64)
 			return n
 		}
 	}
@@ -935,9 +935,9 @@ func parseMasterReplOffset(info string) int64 {
 }
 
 func parseSlaveAppliedTS(info string) uint64 {
-	for _, line := range strings.Split(info, "\n") {
-		if strings.HasPrefix(line, "slave_applied_ts:") {
-			n, _ := strconv.ParseUint(strings.TrimPrefix(line, "slave_applied_ts:"), 10, 64)
+	for line := range strings.SplitSeq(info, "\n") {
+		if after, ok := strings.CutPrefix(line, "slave_applied_ts:"); ok {
+			n, _ := strconv.ParseUint(after, 10, 64)
 			return n
 		}
 	}
@@ -945,9 +945,9 @@ func parseSlaveAppliedTS(info string) uint64 {
 }
 
 func parseSlaveReplOffset(info string) int64 {
-	for _, line := range strings.Split(info, "\n") {
-		if strings.HasPrefix(line, "slave_repl_offset:") {
-			n, _ := strconv.ParseInt(strings.TrimPrefix(line, "slave_repl_offset:"), 10, 64)
+	for line := range strings.SplitSeq(info, "\n") {
+		if after, ok := strings.CutPrefix(line, "slave_repl_offset:"); ok {
+			n, _ := strconv.ParseInt(after, 10, 64)
 			return n
 		}
 	}

@@ -42,7 +42,7 @@ func TestRegressionFeedModeTSSemantics(t *testing.T) {
 	defer cancel()
 
 	// 预置写入（currentTS > 0）+ 数据面同步标记键
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if err := master.Client.Set(ctx, fmt.Sprintf("sem:k:%d", i), "v", 0).Err(); err != nil {
 			t.Fatalf("sem: seed: %v", err)
 		}
@@ -59,7 +59,7 @@ func TestRegressionFeedModeTSSemantics(t *testing.T) {
 	sc := redis.NewClient(&redis.Options{Addr: slave.Addr, DialTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second})
 	defer sc.Close()
 	synced := false
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		if v, err := sc.Get(ctx, "sem:sync").Result(); err == nil && v == "probe" {
 			synced = true
 			break
@@ -81,9 +81,9 @@ func TestRegressionFeedModeTSSemantics(t *testing.T) {
 	// (i) INFO master_repl_offset == currentTS（阶段 1 ts 语义）
 	info := master.Client.Info(ctx, "replication").Val()
 	infoOffset := int64(-1)
-	for _, line := range strings.Split(info, "\n") {
-		if strings.HasPrefix(line, "master_repl_offset:") {
-			infoOffset, _ = strconv.ParseInt(strings.TrimPrefix(line, "master_repl_offset:"), 10, 64)
+	for line := range strings.SplitSeq(info, "\n") {
+		if after, ok := strings.CutPrefix(line, "master_repl_offset:"); ok {
+			infoOffset, _ = strconv.ParseInt(after, 10, 64)
 		}
 	}
 	if infoOffset != int64(curTS) {
@@ -97,7 +97,7 @@ func TestRegressionFeedModeTSSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sem: ROLE: %v", err)
 	}
-	role, ok := roleRes.([]interface{})
+	role, ok := roleRes.([]any)
 	if !ok || len(role) < 2 {
 		t.Fatalf("sem: ROLE shape: %v", roleRes)
 	}

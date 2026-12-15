@@ -36,7 +36,7 @@ func TestRegressionRdbConcurrentConfigChange(t *testing.T) {
 
 	// Phase 1: seed data
 	t.Log("rdb-config: phase 1 — seed data")
-	for i := 0; i < 200; i++ {
+	for i := range 200 {
 		key := "rdb:seed:" + string(rune('A'+i%26)) + string(rune('0'+i/26))
 		srv.Client.Set(ctx, key, "value", 0)
 	}
@@ -54,7 +54,7 @@ func TestRegressionRdbConcurrentConfigChange(t *testing.T) {
 	}()
 
 	// Issue BGSAVE 3 times with CONFIG SET in between
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		// BGSAVE
 		result, err := srv.Client.Do(ctx, "BGSAVE").Result()
 		if err != nil {
@@ -89,7 +89,7 @@ func TestRegressionRdbConcurrentConfigChange(t *testing.T) {
 
 	// Convergence barrier
 	var barrierOk bool
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		if pm.Latest().Goroutines > 0 {
 			barrierOk = true
 			break

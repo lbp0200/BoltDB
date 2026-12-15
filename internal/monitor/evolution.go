@@ -6,7 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -141,8 +141,8 @@ func LoadEvolutionHistory(dir, prefix string) ([]EvolutionRun, error) {
 		runs = append(runs, run)
 	}
 
-	sort.Slice(runs, func(i, j int) bool {
-		return runs[i].Timestamp.Before(runs[j].Timestamp)
+	slices.SortFunc(runs, func(a, b EvolutionRun) int {
+		return a.Timestamp.Compare(b.Timestamp)
 	})
 	return runs, nil
 }

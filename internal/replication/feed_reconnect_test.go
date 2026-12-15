@@ -25,7 +25,7 @@ func TestFeedModeReconnectResume(t *testing.T) {
 	defer rm.Stop()
 
 	const n = 12
-	for i := 0; i < n; i++ {
+	for i := range n {
 		k := fmt.Sprintf("recon:k:%d", i)
 		if err := s.Set(k, "v"); err != nil {
 			t.Fatal(err)
@@ -109,7 +109,7 @@ func TestFeedModeReconnectTsCatchUp(t *testing.T) {
 	defer rm.Stop()
 
 	const n = 10
-	for i := 0; i < n; i++ {
+	for i := range n {
 		k := fmt.Sprintf("catchup:k:%d", i)
 		if err := s.Set(k, "v"); err != nil {
 			t.Fatal(err)
@@ -163,7 +163,7 @@ func TestFeedModeReconnectTsCatchUp(t *testing.T) {
 	errCh := make(chan error, 1)
 	go func() {
 		reader := bufio.NewReader(client)
-		for i := 0; i < m; i++ {
+		for i := range m {
 			resp, err := proto.ReadRESP(reader)
 			if err != nil {
 				errCh <- fmt.Errorf("frame %d read: %w", i, err)
@@ -199,7 +199,7 @@ func TestFeedModeReconnectTsCatchUp(t *testing.T) {
 
 	// 帧核验：ts 从 resumeTS+1 严格升序——命令 == gap 写入（无丢失无重复）
 	lastTS := resumeTS
-	for i := 0; i < m; i++ {
+	for i := range m {
 		fr := <-frames
 		wantTS := resumeTS + uint64(i) + 1
 		if fr.ts != wantTS {

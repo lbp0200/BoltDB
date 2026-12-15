@@ -51,7 +51,7 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	}
 
 	// Seed data so we can verify data integrity later
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		key := "osc:pre-failover:" + string(rune('A'+i%26))
 		master.Client.Set(ctx, key, "val", 10*time.Second)
 	}
@@ -124,7 +124,7 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	// Convergence barrier
 	t.Log("failover-osc: convergence barrier — waiting for monitor sample...")
 	var barrierOk bool
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		l := pm.Latest()
 		if l.Goroutines > 0 {
 			barrierOk = true

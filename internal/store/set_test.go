@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/zeebo/assert"
@@ -577,7 +578,7 @@ func TestSetEdgeCases(t *testing.T) {
 
 	// 测试大量成员
 	key := "large"
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		store.SAdd(key, string(rune('a'+i)))
 	}
 	count, _ = store.SCard(key)
@@ -664,7 +665,7 @@ func TestSScan(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Create a set with many members
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		store.SAdd("myset", fmt.Sprintf("member%d", i))
 	}
 
@@ -672,13 +673,7 @@ func TestSScan(t *testing.T) {
 	result, err := store.SScan("myset", 0, "*member5*", 10)
 	assert.NoError(t, err)
 	assert.True(t, len(result.Members) > 0)
-	found := false
-	for _, m := range result.Members {
-		if m == "member5" {
-			found = true
-			break
-		}
-	}
+	found := slices.Contains(result.Members, "member5")
 	assert.True(t, found)
 
 	// Test with non-existent key

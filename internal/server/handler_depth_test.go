@@ -97,7 +97,7 @@ func TestIncrBoundary_NegativeToPositive(t *testing.T) {
 	assert.Equal(t, int64(-4), int64(*integer))
 
 	// Cross zero
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		handler.executeCommand(state, "INCR", [][]byte{[]byte("neg_counter")}, "127.0.0.1:12345")
 	}
 	resp = handler.executeCommand(state, "INCR", [][]byte{[]byte("neg_counter")}, "127.0.0.1:12345")
@@ -208,7 +208,7 @@ func TestListBoundary_IndexOverflow(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Push 1000 elements
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		handler.executeCommand(state, "RPUSH", [][]byte{[]byte("large_list"), []byte(string(rune('A' + i%26)))}, "127.0.0.1:12345")
 	}
 

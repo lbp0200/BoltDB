@@ -73,14 +73,12 @@ func TestWriteSlot_ConcurrentAcquireRelease(t *testing.T) {
 	ws := newWriteSlot(5)
 	var wg sync.WaitGroup
 
-	for i := 0; i < 20; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 20 {
+		wg.Go(func() {
 			ws.Acquire()
 			time.Sleep(time.Microsecond)
 			ws.Release()
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -90,13 +88,13 @@ func TestWriteSlot_ConcurrentAcquireRelease(t *testing.T) {
 func TestWriteSlot_MaxCapacity(t *testing.T) {
 	t.Parallel()
 	ws := newWriteSlot(3)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		ws.Acquire()
 	}
 	assert.Equal(t, 3, len(ws.ch))
 
 	// Release all
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		ws.Release()
 	}
 	assert.Equal(t, 0, len(ws.ch))

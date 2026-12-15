@@ -117,7 +117,7 @@ func TestCumulativeLimitReader_MultipleSmallReads(t *testing.T) {
 
 	// Read 3, then 3, then 3 — third should hit limit
 	buf := make([]byte, 3)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		n, err := r.Read(buf)
 		if err != nil {
 			t.Fatalf("read %d unexpected error: %v", i, err)

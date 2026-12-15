@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -118,14 +119,12 @@ func TestClusterBusSaveIfDirtyConcurrent(t *testing.T) {
 	bus := NewClusterBus(cl, context.Background())
 
 	var wg sync.WaitGroup
-	for i := 0; i < 32; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < 50; j++ {
+	for range 32 {
+		wg.Go(func() {
+			for range 50 {
 				bus.saveIfDirty(true)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }
@@ -225,13 +224,7 @@ func TestBuildGossipPayloadWithPFail(t *testing.T) {
 	assert.Equal(t, "peer1", payload.Nodes[0].ID)
 	assert.Equal(t, "127.0.0.1:6380", payload.Nodes[0].Addr)
 	assert.Equal(t, int64(5), payload.Nodes[0].Epoch)
-	foundPFailFlag := false
-	for _, flag := range payload.Nodes[0].Flags {
-		if flag == FlagPFail {
-			foundPFailFlag = true
-			break
-		}
-	}
+	foundPFailFlag := slices.Contains(payload.Nodes[0].Flags, FlagPFail)
 	assert.True(t, foundPFailFlag)
 }
 

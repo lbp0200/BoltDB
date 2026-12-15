@@ -43,13 +43,13 @@ func TestGeoPos(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "GEOPOS", "mygeopos", "beijing", "shanghai").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
 
 	// Validate nested [lon, lat] structure for each coordinate
 	for _, elem := range arr {
-		coord, ok := elem.([]interface{})
+		coord, ok := elem.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 2, len(coord))
 		lon, ok := coord[0].(string)
@@ -63,7 +63,7 @@ func TestGeoPos(t *testing.T) {
 	// Verify non-existent member returns nil
 	result, err = sharedClient.Do(ctx, "GEOPOS", "mygeopos", "nonexistent").Result()
 	assert.NoError(t, err)
-	nilArr, ok := result.([]interface{})
+	nilArr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(nilArr))
 	assert.Nil(t, nilArr[0])
@@ -83,7 +83,7 @@ func TestGeoHash(t *testing.T) {
 	result, err := sharedClient.Do(ctx, "GEOHASH", "mygeohash", "beijing").Result()
 	assert.NoError(t, err)
 
-	arr, ok := result.([]interface{})
+	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr))
 
@@ -147,44 +147,44 @@ func TestGeoSearchWithModifiers(t *testing.T) {
 	// WITHCOORD — 返回 nested [member, [lon, lat]]
 	result, err := sharedClient.Do(ctx, "GEOSEARCH", "searchmod", "FROMLONLAT", "116.40", "39.90", "BYRADIUS", "2000", "km", "WITHCOORD").Result()
 	assert.NoError(t, err)
-	arr := result.([]interface{})
+	arr := result.([]any)
 	assert.Equal(t, 2, len(arr)) // 2 cities within 2000km
 	for _, elem := range arr {
-		entry := elem.([]interface{})
+		entry := elem.([]any)
 		assert.Equal(t, 2, len(entry)) // WITHCOORD: [member, [lon, lat]]
-		coord := entry[1].([]interface{})
+		coord := entry[1].([]any)
 		assert.Equal(t, 2, len(coord))
 	}
 
 	// WITHDIST — 返回 nested [member, dist]
 	result, err = sharedClient.Do(ctx, "GEOSEARCH", "searchmod", "FROMLONLAT", "116.40", "39.90", "BYRADIUS", "2000", "km", "WITHDIST").Result()
 	assert.NoError(t, err)
-	arr = result.([]interface{})
+	arr = result.([]any)
 	assert.Equal(t, 2, len(arr))
 	for _, elem := range arr {
-		entry := elem.([]interface{})
+		entry := elem.([]any)
 		assert.Equal(t, 2, len(entry)) // WITHDIST: [member, dist]
 	}
 
 	// WITHHASH — 返回 nested [member, hash]
 	result, err = sharedClient.Do(ctx, "GEOSEARCH", "searchmod", "FROMLONLAT", "116.40", "39.90", "BYRADIUS", "2000", "km", "WITHHASH").Result()
 	assert.NoError(t, err)
-	arr = result.([]interface{})
+	arr = result.([]any)
 	assert.Equal(t, 2, len(arr))
 	for _, elem := range arr {
-		entry := elem.([]interface{})
+		entry := elem.([]any)
 		assert.Equal(t, 2, len(entry)) // WITHHASH: [member, hash]
 	}
 
 	// WITHDIST WITHCOORD — 返回 nested [member, dist, [lon, lat]]
 	result, err = sharedClient.Do(ctx, "GEOSEARCH", "searchmod", "FROMLONLAT", "116.40", "39.90", "BYRADIUS", "2000", "km", "WITHDIST", "WITHCOORD").Result()
 	assert.NoError(t, err)
-	arr = result.([]interface{})
+	arr = result.([]any)
 	assert.Equal(t, 2, len(arr))
 	for _, elem := range arr {
-		entry := elem.([]interface{})
+		entry := elem.([]any)
 		assert.Equal(t, 3, len(entry)) // WITHDIST+WITHCOORD: [member, dist, [lon, lat]]
-		coord := entry[2].([]interface{})
+		coord := entry[2].([]any)
 		assert.Equal(t, 2, len(coord))
 	}
 }

@@ -59,14 +59,14 @@ func TestRegressionShutdownRace(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// Phase 1: concurrent writers
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
 			client := redis.NewClient(&redis.Options{Addr: addr})
 			defer client.Close()
 			bg := context.Background()
-			for j := 0; j < 50; j++ {
+			for j := range 50 {
 				client.Set(bg, "shutdown:k", "v", 0)
 				client.Incr(bg, "shutdown:counter")
 				client.LPush(bg, "shutdown:list", j)
@@ -75,10 +75,8 @@ func TestRegressionShutdownRace(t *testing.T) {
 	}
 
 	// Phase 2: blocking BLPOP
-	for i := 0; i < 4; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 4 {
+		wg.Go(func() {
 			conn, dialErr := net.Dial("tcp", addr)
 			if dialErr != nil {
 				return
@@ -89,14 +87,12 @@ func TestRegressionShutdownRace(t *testing.T) {
 			conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 			buf := make([]byte, 256)
 			_, _ = conn.Read(buf)
-		}()
+		})
 	}
 
 	// Phase 3: SUBSCRIBE
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 3 {
+		wg.Go(func() {
 			conn, dialErr := net.Dial("tcp", addr)
 			if dialErr != nil {
 				return
@@ -109,14 +105,12 @@ func TestRegressionShutdownRace(t *testing.T) {
 			conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 			buf := make([]byte, 256)
 			_, _ = conn.Read(buf)
-		}()
+		})
 	}
 
 	// Phase 4: MONITOR
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 2 {
+		wg.Go(func() {
 			conn, dialErr := net.Dial("tcp", addr)
 			if dialErr != nil {
 				return
@@ -127,7 +121,7 @@ func TestRegressionShutdownRace(t *testing.T) {
 			conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 			buf := make([]byte, 256)
 			_, _ = conn.Read(buf)
-		}()
+		})
 	}
 
 	time.Sleep(300 * time.Millisecond)

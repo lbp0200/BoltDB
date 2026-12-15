@@ -49,7 +49,7 @@ func TestReplicationCommandProp(t *testing.T) {
 	ctx := context.Background()
 
 	// 添加一些数据
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		err := sharedClient.Set(ctx, "prop_key_"+string(rune('a'+i)), "value_"+string(rune('a'+i)), 0).Err()
 		assert.NoError(t, err)
 	}
@@ -147,7 +147,7 @@ func TestReplicationStress(t *testing.T) {
 	ctx := context.Background()
 
 	// 快速添加大量数据
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		key := "stress_key_" + string(rune('a'+i%26)) + "_" + string(rune('0'+i/26))
 		err := sharedClient.Set(ctx, key, "stress_value_"+string(rune('a'+i)), 0).Err()
 		assert.NoError(t, err)

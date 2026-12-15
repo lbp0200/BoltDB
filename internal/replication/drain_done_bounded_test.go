@@ -27,7 +27,7 @@ func TestDrainDoneBoundedNoGap(t *testing.T) {
 		writers   = 8
 		perWriter = 40
 	)
-	for i := 0; i < prefill; i++ {
+	for i := range prefill {
 		if err := s.Set(fmt.Sprintf("pre:%d", i), "1"); err != nil {
 			t.Fatal(err)
 		}
@@ -41,11 +41,11 @@ func TestDrainDoneBoundedNoGap(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
-	for w := 0; w < writers; w++ {
+	for w := range writers {
 		wg.Add(1)
 		go func(w int) {
 			defer wg.Done()
-			for i := 0; i < perWriter; i++ {
+			for i := range perWriter {
 				if err := s.Set(fmt.Sprintf("live:%d-%d", w, i), "1"); err != nil {
 					t.Error(err)
 					return

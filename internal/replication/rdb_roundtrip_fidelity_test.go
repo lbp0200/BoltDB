@@ -42,17 +42,17 @@ func TestRDBSnapshot_RoundTripFidelity(t *testing.T) {
 	)
 
 	seed := func(bump int64) {
-		for i := 0; i < counters; i++ {
+		for i := range counters {
 			if _, err := s.INCRBY(fmt.Sprintf("rt:ctr:%d", i), 1+bump); err != nil {
 				t.Fatalf("INCRBY: %v", err)
 			}
 		}
-		for i := 0; i < listElems; i++ {
+		for i := range listElems {
 			if _, err := s.RPush("rt:list", fmt.Sprintf("e%d-%d", bump, i)); err != nil {
 				t.Fatalf("RPush: %v", err)
 			}
 		}
-		for i := 0; i < hashField; i++ {
+		for i := range hashField {
 			if err := s.HSet("rt:hash", fmt.Sprintf("f%d", i), fmt.Sprintf("v%d-%d", i, bump)); err != nil {
 				t.Fatalf("HSet: %v", err)
 			}
@@ -60,7 +60,7 @@ func TestRDBSnapshot_RoundTripFidelity(t *testing.T) {
 		// set / zset（非字符串类型走 flushStrings 分批 apply 路径——错位风险面）
 		mem := make([]string, 0, 8)
 		zm := make([]store.ZSetMember, 0, 8)
-		for i := 0; i < 8; i++ {
+		for i := range 8 {
 			mem = append(mem, fmt.Sprintf("m%d-%d", i, bump))
 			zm = append(zm, store.ZSetMember{Member: fmt.Sprintf("z%d-%d", i, bump), Score: float64(i) + float64(bump)})
 		}
@@ -92,7 +92,7 @@ func TestRDBSnapshot_RoundTripFidelity(t *testing.T) {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	var writes atomic.Uint64
-	for w := 0; w < 4; w++ {
+	for w := range 4 {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -121,7 +121,7 @@ func TestRDBSnapshot_RoundTripFidelity(t *testing.T) {
 	seed(1) // 静默后再补一批，制造第二轮确定状态
 	total := 0
 	const rounds = 30
-	for r := 0; r < rounds; r++ {
+	for r := range rounds {
 		total += snapshotCompare(s, t, fmt.Sprintf("B/round%d", r))
 		seed(int64(r + 2))
 	}
@@ -154,7 +154,7 @@ func snapshotCompare(src *store.BotreonStore, t *testing.T, tag string) int {
 
 	var mismatches int
 	// string 计数键
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		k := fmt.Sprintf("rt:ctr:%d", i)
 		sv, serr := src.Get(k)
 		dv, derr := dst.Get(k)

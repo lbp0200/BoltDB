@@ -68,7 +68,7 @@ func TestRegressionSplitBrainConvergence(t *testing.T) {
 		master.GetMasterOffset(), slave1.GetSlaveOffset(), slave2.GetSlaveOffset())
 
 	// Seed data
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		key := "split:pre:" + string(rune('A'+i%26))
 		master.Client.Set(ctx, key, "pre", 0)
 	}
@@ -116,7 +116,7 @@ func TestRegressionSplitBrainConvergence(t *testing.T) {
 	// Convergence barrier
 	t.Log("split-brain: convergence barrier — waiting for monitor sample...")
 	var barrierOk bool
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		l := pm.Latest()
 		moff := master.GetMasterOffset()
 		lag := moff - l.SlaveOffset

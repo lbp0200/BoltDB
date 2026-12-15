@@ -36,8 +36,8 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 	defer src.Close()
 
 	// ---- 构造一段混合历史（全部经真实 store API，故 log 帧按生产的覆盖程度生成）----
-	for i := 0; i < 6; i++ {
-		for c := 0; c < 4; c++ {
+	for i := range 6 {
+		for c := range 4 {
 			if _, err := src.INCRBY(fmt.Sprintf("eq:ctr:%d", c), 3); err != nil {
 				t.Fatalf("INCRBY: %v", err)
 			}
@@ -179,7 +179,7 @@ func stateDigest(t *testing.T, s *store.BotreonStore) map[string]string {
 	}
 	d["__dbsize__"] = strconv.FormatInt(total, 10)
 
-	for c := 0; c < 4; c++ {
+	for c := range 4 {
 		k := fmt.Sprintf("eq:ctr:%d", c)
 		d[k] = getOrMissing(s, k)
 	}
@@ -537,7 +537,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			}
 		}, func(s *store.BotreonStore) string {
 			n, _ := s.XLen("sw:x")
-			return fmt.Sprintf("%d", n)
+			return strconv.FormatInt(n, 10)
 		}},
 
 		{"RENAME", func(t *testing.T, s *store.BotreonStore) {
@@ -659,7 +659,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			}
 		}, func(s *store.BotreonStore) string {
 			n, _ := s.XLen("sw:xack")
-			return fmt.Sprintf("%d", n)
+			return strconv.FormatInt(n, 10)
 		}},
 
 		{"GEOADD/GEOSEARCHSTORE", func(t *testing.T, s *store.BotreonStore) {
@@ -767,7 +767,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			}
 		}, func(s *store.BotreonStore) string {
 			n, _ := s.XLen("sw:xsi")
-			return fmt.Sprintf("%d", n)
+			return strconv.FormatInt(n, 10)
 		}},
 
 		{"SETEX/PSETEX", func(t *testing.T, s *store.BotreonStore) {

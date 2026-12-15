@@ -12,7 +12,7 @@ func BenchmarkExecuteCommand_MGET_5(b *testing.B) {
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		handler.executeCommand(state, "SET", [][]byte{[]byte(fmt.Sprintf("key%d", i)), []byte("value")}, "127.0.0.1:12345")
 	}
 
@@ -29,7 +29,7 @@ func BenchmarkExecuteCommand_MGET_10(b *testing.B) {
 	handler, state := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		handler.executeCommand(state, "SET", [][]byte{[]byte(fmt.Sprintf("key%d", i)), []byte("value")}, "127.0.0.1:12345")
 	}
 
@@ -103,7 +103,7 @@ func BenchmarkPubSub_Publish_10(b *testing.B) {
 	handler, _ := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		sub := store.NewSubscriber(fmt.Sprintf("bench-sub-%d", i))
 		handler.PubSub.Subscribe(sub, "ch")
 	}
@@ -121,7 +121,7 @@ func BenchmarkPubSub_Publish_100(b *testing.B) {
 	handler, _ := setupBenchmarkHandler(b)
 	defer handler.Db.Close()
 
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		sub := store.NewSubscriber(fmt.Sprintf("bench-sub-%d", i))
 		handler.PubSub.Subscribe(sub, "ch")
 	}

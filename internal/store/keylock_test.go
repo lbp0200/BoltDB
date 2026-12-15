@@ -1,7 +1,7 @@
 package store
 
 import (
-	"fmt"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -57,32 +57,28 @@ func TestKeyLockManager_Lock_ExcludesOtherGoroutine(t *testing.T) {
 	proceed := make(chan struct{})
 
 	// Goroutine 1: acquires lock, signals, waits
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		klm.Lock("contended")
 		close(locked)
 		<-proceed
 		klm.Unlock("contended")
-	}()
+	})
 
 	// Wait for goroutine 1 to acquire lock
 	<-locked
 
 	// Goroutine 2: tries to acquire same lock — should block
 	blocked := make(chan struct{})
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		klm.Lock("contended")
 		close(blocked)
 		klm.Unlock("contended")
-	}()
+	})
 
 	// Verify goroutine 2 is blocked (lock not acquired within 10ms)
 	select {
 	case <-blocked:
-		errCh <- fmt.Errorf("goroutine 2 should be blocked by goroutine 1's lock")
+		errCh <- errors.New("goroutine 2 should be blocked by goroutine 1's lock")
 	case <-time.After(10 * time.Millisecond):
 		// Expected — goroutine 2 is waiting
 	}
@@ -95,7 +91,7 @@ func TestKeyLockManager_Lock_ExcludesOtherGoroutine(t *testing.T) {
 	case <-blocked:
 		// OK
 	case <-time.After(time.Second):
-		errCh <- fmt.Errorf("goroutine 2 should have acquired lock after release")
+		errCh <- errors.New("goroutine 2 should have acquired lock after release")
 	}
 
 	wg.Wait()
@@ -115,7 +111,7 @@ func TestKeyLockManager_DifferentKeysNoContention(t *testing.T) {
 
 	// Find two keys that map to different shards
 	var keyA, keyB string
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		ka := string(rune('a' + i%26))
 		kb := string(rune('A' + i%26))
 		if klm.getShard(ka) != klm.getShard(kb) {
@@ -132,26 +128,22 @@ func TestKeyLockManager_DifferentKeysNoContention(t *testing.T) {
 	lockedB := make(chan struct{})
 
 	// Goroutine A: lock keyA
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		klm.Lock(keyA)
 		close(lockedA)
 		time.Sleep(50 * time.Millisecond) // hold lock
 		klm.Unlock(keyA)
-	}()
+	})
 
 	// Wait for A to acquire
 	<-lockedA
 
 	// Goroutine B: lock keyB — should NOT block (different shard)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		klm.Lock(keyB)
 		close(lockedB)
 		klm.Unlock(keyB)
-	}()
+	})
 
 	// B should acquire immediately (no contention)
 	select {
@@ -170,7 +162,7 @@ func TestKeyLockManager_SameShardContention(t *testing.T) {
 
 	// Find two keys that collide on the same shard
 	var keyA, keyB string
-	for i := 0; i < 500; i++ {
+	for i := range 500 {
 		for j := i + 1; j < 500; j++ {
 			ka := string(rune('a' + i%26))
 			kb := string(rune('A' + j%26))
@@ -223,27 +215,23 @@ func TestKeyLockManager_RLockAllowsMultipleReaders(t *testing.T) {
 	reader1Done := make(chan struct{})
 
 	// Reader 1: acquire RLock and hold
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		klm.RLock("shared")
 		close(reader1Ready)
 		time.Sleep(50 * time.Millisecond)
 		klm.RUnlock("shared")
 		close(reader1Done)
-	}()
+	})
 
 	<-reader1Ready
 
 	// Reader 2: acquire RLock on same key — should NOT block (RLock allows multiple readers)
 	reader2Done := make(chan struct{})
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		klm.RLock("shared")
 		klm.RUnlock("shared")
 		close(reader2Done)
-	}()
+	})
 
 	select {
 	case <-reader2Done:
@@ -295,11 +283,11 @@ func TestKeyLockManager_ConcurrentStress(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// 20 goroutines hammering Lock+write+Unlock on shared keys
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			for j := 0; j < 50; j++ {
+			for j := range 50 {
 				key := string(rune('a' + (id+j)%10))
 				klm.Lock(key)
 				mu.Lock()
@@ -318,11 +306,11 @@ func TestKeyLockManager_ConcurrentReadWriteStress(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// Mix of readers and writers on overlapping keys
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			for j := 0; j < 30; j++ {
+			for j := range 30 {
 				key := string(rune('a' + (id+j)%5))
 				if j%3 == 0 {
 					klm.Lock(key)

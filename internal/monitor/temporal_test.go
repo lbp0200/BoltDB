@@ -153,7 +153,7 @@ func TestComputePersistenceStats_ReplicationDegraded(t *testing.T) {
 	t.Parallel()
 	snaps := makeTemporalSnaps([]float64{0.9, 0.9, 0.9, 0.9, 0.9, 0.9}, "100ms")
 	// Override health scores
-	for i := 0; i < len(snaps); i++ {
+	for i := range snaps {
 		score := 0.9
 		if i >= 4 {
 			score = 0.9 // overall stays high
@@ -182,7 +182,7 @@ func TestComputePersistenceStats_ClusterDegraded(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
 	snaps := []TemporalSnapshot{}
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		snaps = append(snaps, TemporalSnapshot{
 			Time: now.Add(time.Duration(i) * 100 * time.Millisecond),
 			Health: HealthScore{
@@ -465,7 +465,7 @@ func TestAnalyzeTemporal_DimensionSlopes(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
 	snaps := []TemporalSnapshot{}
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		storage := 1.0 - float64(i)*0.05 // degrading storage
 		repl := 0.5 + float64(i)*0.05    // recovering replication
 		cluster := 1.0                   // stable cluster
@@ -496,7 +496,7 @@ func TestTemporalAnalyzer_RingBuffer(t *testing.T) {
 	t.Parallel()
 	ta := NewTemporalAnalyzer()
 	// Fill beyond capacity (capacity is 300)
-	for i := 0; i < 310; i++ {
+	for range 310 {
 		ta.RecordHealth(HealthScore{
 			Overall:           0.9,
 			HealthStorage:     0.9,
@@ -512,7 +512,7 @@ func TestTemporalAnalyzer_RingBuffer(t *testing.T) {
 func TestTemporalAnalyzer_RecordAndAnalyze(t *testing.T) {
 	t.Parallel()
 	ta := NewTemporalAnalyzer()
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		ta.RecordHealth(HealthScore{
 			Overall:           0.9,
 			HealthStorage:     0.9,
@@ -753,7 +753,7 @@ func TestComputeOscillationStats_Realistic(t *testing.T) {
 	t.Parallel()
 	// Simulate a realistic oscillation: slow damping around 0.7
 	overalls := []float64{}
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		decay := math.Exp(-float64(i) / 10.0)
 		val := 0.7 + 0.2*decay*math.Sin(float64(i)*1.5)
 		overalls = append(overalls, val)

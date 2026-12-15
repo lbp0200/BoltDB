@@ -1,8 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"errors"
-	"sort"
+	"slices"
 )
 
 // MaxLCSInputSize 是 LCS 算法输入的最大字节数。
@@ -190,8 +191,8 @@ func ComputeLCSMatches(a, b string, minMatchLen int) []LCIMatch {
 	}
 
 	// Sort by position in A
-	sort.Slice(matches, func(i, j int) bool {
-		return matches[i].StartA < matches[j].StartA
+	slices.SortFunc(matches, func(a, b LCIMatch) int {
+		return cmp.Compare(a.StartA, b.StartA)
 	})
 
 	return matches

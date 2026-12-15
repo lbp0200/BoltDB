@@ -42,21 +42,21 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 	t.Log("backlog-wrap: phase 1 — pre-populating 5K keys")
 
 	popCtx, popCancel := context.WithTimeout(ctx, 60*time.Second)
-	for i := 0; i < 3000; i++ {
+	for i := range 3000 {
 		if popCtx.Err() != nil {
 			popCancel()
 			t.Fatalf("pre-populate timeout at key %d", i)
 		}
 		master.Client.Set(popCtx, fmt.Sprintf("pre:s:%04d", i), fmt.Sprintf("v%d", i), 0)
 	}
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		if popCtx.Err() != nil {
 			popCancel()
 			t.Fatalf("pre-populate hash timeout at %d", i)
 		}
 		master.Client.HSet(popCtx, fmt.Sprintf("pre:h:%04d", i), "f1", "v1", "f2", "v2")
 	}
-	for i := 0; i < 500; i++ {
+	for i := range 500 {
 		if popCtx.Err() != nil {
 			popCancel()
 			t.Fatalf("pre-populate list timeout at %d", i)
@@ -65,7 +65,7 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 		p.RPush(popCtx, fmt.Sprintf("pre:l:%04d", i), "a", "b", "c")
 		p.Exec(popCtx)
 	}
-	for i := 0; i < 500; i++ {
+	for i := range 500 {
 		if popCtx.Err() != nil {
 			popCancel()
 			t.Fatalf("pre-populate set timeout at %d", i)
@@ -87,11 +87,9 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 	errCh := make(chan error, 200)
 	var loadWg sync.WaitGroup
 
-	for w := 0; w < 4; w++ {
+	for w := range 4 {
 		writerID := w
-		loadWg.Add(1)
-		go func() {
-			defer loadWg.Done()
+		loadWg.Go(func() {
 			rng := rand.New(rand.NewSource(int64(writerID)))
 			for loadCtx.Err() == nil {
 				key := fmt.Sprintf("storm:s:%06d", rng.Intn(50000))
@@ -104,7 +102,7 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 				}
 				time.Sleep(time.Duration(rng.Intn(1000)) * time.Microsecond)
 			}
-		}()
+		})
 	}
 
 	// Let writes ramp up

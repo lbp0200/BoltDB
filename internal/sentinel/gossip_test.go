@@ -408,7 +408,7 @@ func TestGossipProtocol_Stop_WaitsForMultipleConnections(t *testing.T) {
 
 	// Create 3 concurrent connections.
 	var conns []net.Conn
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(port))
 		assert.Nil(t, err)
 		conns = append(conns, conn)

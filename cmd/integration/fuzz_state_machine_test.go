@@ -101,7 +101,7 @@ func TestFuzzServerStateMachineChaos(t *testing.T) {
 	t.Logf("fsm-chaos: iterations=%d", iterations)
 	t.Logf("fsm-chaos: set FSM_ITERATIONS env to change (default=200)")
 
-	for seq := 0; seq < iterations; seq++ {
+	for seq := range iterations {
 		setupTest(t)
 
 		if t.Failed() {
@@ -291,7 +291,7 @@ func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rn
 		sendRESP(conn, "SADD", fsmRandKey(rng), fsmRandString(rng, 8))
 		return true
 	case fsmZADD:
-		sendRESP(conn, "ZADD", fsmRandKey(rng), fmt.Sprintf("%d", rng.Intn(1000)), fsmRandString(rng, 8))
+		sendRESP(conn, "ZADD", fsmRandKey(rng), strconv.Itoa(rng.Intn(1000)), fsmRandString(rng, 8))
 		return true
 	case fsmHSET:
 		sendRESP(conn, "HSET", fsmRandKey(rng), fsmRandString(rng, 8), fsmRandString(rng, 16))
@@ -300,7 +300,7 @@ func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rn
 		sendRESP(conn, "INCR", fsmRandKey(rng))
 		return true
 	case fsmEXPIRE:
-		sendRESP(conn, "EXPIRE", fsmRandKey(rng), fmt.Sprintf("%d", rng.Intn(100)+1))
+		sendRESP(conn, "EXPIRE", fsmRandKey(rng), strconv.Itoa(rng.Intn(100)+1))
 		return true
 	case fsmMONITOR:
 		sendRESP(conn, "MONITOR")
@@ -329,7 +329,7 @@ const fsmRandLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123
 func fsmRandString(rng *rand.Rand, n int) string {
 	var b strings.Builder
 	b.Grow(n)
-	for i := 0; i < n; i++ {
+	for range n {
 		b.WriteByte(fsmRandLetters[rng.Intn(len(fsmRandLetters))])
 	}
 	return b.String()
@@ -350,7 +350,7 @@ func TestFuzzServerBlockingKill(t *testing.T) {
 
 	t.Logf("blocking-kill: iterations=%d", iterations)
 
-	for seq := 0; seq < iterations; seq++ {
+	for seq := range iterations {
 		setupTest(t)
 		if t.Failed() {
 			return
@@ -428,7 +428,7 @@ func TestFuzzServerSubscriberChaos(t *testing.T) {
 
 	t.Logf("subscriber-chaos: iterations=%d", iterations)
 
-	for seq := 0; seq < iterations; seq++ {
+	for seq := range iterations {
 		setupTest(t)
 		if t.Failed() {
 			return
@@ -516,7 +516,7 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 		conn.Close()
 
 	case 8: // PSUBSCRIBE → MONITOR → disconnect (stacked modes)
-		sendRESP(conn, "PSUBSCRIBE", fmt.Sprintf("fsm:pat:*"))
+		sendRESP(conn, "PSUBSCRIBE", "fsm:pat:*")
 		readWithTimeout(reader, 200*time.Millisecond)
 		// PSUBSCRIBE should set subscriber, MONITOR as a command should fail
 		sendRESP(conn, "MONITOR")
@@ -559,7 +559,7 @@ func TestFuzzServerConcurrentStateChaos(t *testing.T) {
 
 	t.Logf("concurrent-state-chaos: iterations=%d", iterations)
 
-	for seq := 0; seq < iterations; seq++ {
+	for seq := range iterations {
 		setupTest(t)
 		if t.Failed() {
 			return
@@ -580,7 +580,7 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 	var wg sync.WaitGroup
 	clients := rng.Intn(6) + 3
 
-	for i := 0; i < clients; i++ {
+	for i := range clients {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
@@ -594,7 +594,7 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 			creader := bufio.NewReaderSize(conn, 512)
 
 			ops := crng.Intn(8) + 2
-			for j := 0; j < ops; j++ {
+			for range ops {
 				if ctx.Err() != nil {
 					return
 				}
