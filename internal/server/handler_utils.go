@@ -69,10 +69,12 @@ func (h *Handler) clientListRESP() proto.RESP {
 	defer h.connsMu.RUnlock()
 
 	if len(h.conns) == 0 {
-		return proto.NewBulkString([]byte("id=1 addr=127.0.0.1:0 fd=0 name= age=0 idle=0 flags=N db=0 sub=0 psub=0 multi=-1 cmd=client events=r oFlags= keys=0"))
+		return proto.NewBulkString([]byte(
+			"id=1 addr=127.0.0.1:0 fd=0 name= age=0 idle=0 flags=N db=0 sub=0 psub=0 " +
+				"multi=-1 cmd=client events=r oFlags= keys=0"))
 	}
 
-	var lines []string
+	lines := []string{}
 	now := time.Now()
 	for state, meta := range h.conns {
 		id := meta.id
@@ -116,8 +118,21 @@ func (h *Handler) clientListRESP() proto.RESP {
 		if h.OutputBufferLimit > 0 && meta.outputBytes > h.OutputBufferLimit/2 {
 			oFlags = ">"
 		}
-		line := fmt.Sprintf("id=%d addr=%s fd=0 name=%s age=%d idle=%d flags=%s db=0 sub=%d psub=%d multi=%d cmd=client events=r obl=0 oll=0 omem=%d oFlags=%s keys=0",
-			id, addr, name, age, idle, flags, sub, psub, multi, meta.outputBytes, oFlags)
+		line := fmt.Sprintf(
+			"id=%d addr=%s fd=0 name=%s age=%d idle=%d flags=%s db=0 sub=%d "+
+				"psub=%d multi=%d cmd=client events=r obl=0 oll=0 omem=%d oFlags=%s keys=0",
+			id,
+			addr,
+			name,
+			age,
+			idle,
+			flags,
+			sub,
+			psub,
+			multi,
+			meta.outputBytes,
+			oFlags,
+		)
 		lines = append(lines, line)
 	}
 	return proto.NewBulkString([]byte(strings.Join(lines, "\n")))

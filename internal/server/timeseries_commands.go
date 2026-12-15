@@ -410,7 +410,13 @@ func (h *Handler) handleTS_MRANGE(state *connState, args [][]byte, remoteAddr st
 	if err != nil {
 		return wrapLogError(err)
 	}
-	results, err := h.Db.TSMRange(strings.Join(filters, ","), keys, start, stop, count)
+	results, err := h.Db.TSMRange(store.TSMRangeOptions{
+		Filter: strings.Join(filters, ","),
+		Keys:   keys,
+		Start:  start,
+		Stop:   stop,
+		Count:  count,
+	})
 	if err != nil {
 		return wrapLogError(err)
 	}
@@ -481,7 +487,7 @@ func (h *Handler) handleTS_MREVRANGE(state *connState, args [][]byte, remoteAddr
 	if err != nil {
 		return wrapLogError(err)
 	}
-	var results [][]any
+	results := [][]any{}
 	for _, key := range keys {
 		dps, err := h.Db.TSRevRange(key, start, stop, count)
 		if err != nil {

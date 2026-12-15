@@ -118,7 +118,13 @@ func TestLPosExtremeNegativeRank(t *testing.T) {
 	s.LPush("lpos_neg", "a", "b", "c", "d", "e") // length=5, order: e,d,c,b,a (head to tail)
 
 	// rank=-100, length=5, startIdx = 5 + (-100) = -95 < 0 → clamped to 0
-	results, err := s.LPos("lpos_neg", "a", -100, 0, 0)
+	results, err := s.LPos(LPosOptions{
+		Key:     "lpos_neg",
+		Element: "a",
+		Rank:    -100,
+		Count:   0,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	// With rank=-100, we search from index 0 and need to find the 100th occurrence
 	// Since list only has 5 elements, "a" appears once
@@ -136,7 +142,13 @@ func TestLPosNegativeRankExactBoundary(t *testing.T) {
 
 	// rank=-3, length=3, startIdx = 3 + (-3) = 0 → NOT < 0, so no clamping
 	// This tests the boundary condition at list.go:808
-	results, err := s.LPos("lpos_bound", "x", -3, 0, 0)
+	results, err := s.LPos(LPosOptions{
+		Key:     "lpos_bound",
+		Element: "x",
+		Rank:    -3,
+		Count:   0,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	// rank=-3 means search backward 3 times for "x"
 	// "x" is at index 2 (0-based, LIFO), so we search backward: z(0), y(1), x(2)

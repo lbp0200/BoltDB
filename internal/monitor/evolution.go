@@ -122,7 +122,7 @@ func LoadEvolutionHistory(dir, prefix string) ([]EvolutionRun, error) {
 		return nil, fmt.Errorf("read history dir %s: %w", dir, err)
 	}
 
-	var runs []EvolutionRun
+	runs := []EvolutionRun{}
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasPrefix(e.Name(), prefix+"-") || !strings.HasSuffix(e.Name(), ".json") {
 			continue
@@ -176,12 +176,42 @@ func AnalyzeEvolution(runs []EvolutionRun) EvolutionReport {
 		slope  *float64
 		result *string
 	}{
-		{"health_overall", extractFloat(runs, func(v EvolutionRun) float64 { return v.HealthOverall }), &r.HealthSlope, &r.HealthTrend},
-		{"health_storage", extractFloat(runs, func(v EvolutionRun) float64 { return v.HealthStorage }), &r.StorageSlope, &r.StorageTrend},
-		{"health_replication", extractFloat(runs, func(v EvolutionRun) float64 { return v.HealthRepl }), &r.ReplicationSlope, &r.ReplicationTrend},
-		{"health_cluster", extractFloat(runs, func(v EvolutionRun) float64 { return v.HealthCluster }), &r.ClusterSlope, &r.ClusterTrend},
-		{"basin_depth", extractFloat(runs, func(v EvolutionRun) float64 { return v.BasinDepth }), &r.BasinDepthSlope, &r.BasinDepthTrend},
-		{"l0_peak", extractFloat(runs, func(v EvolutionRun) float64 { return v.L0Peak }), &r.L0PeakSlope, nil},
+		{
+			name:   "health_overall",
+			values: extractFloat(runs, func(v EvolutionRun) float64 { return v.HealthOverall }),
+			slope:  &r.HealthSlope,
+			result: &r.HealthTrend,
+		},
+		{
+			name:   "health_storage",
+			values: extractFloat(runs, func(v EvolutionRun) float64 { return v.HealthStorage }),
+			slope:  &r.StorageSlope,
+			result: &r.StorageTrend,
+		},
+		{
+			name:   "health_replication",
+			values: extractFloat(runs, func(v EvolutionRun) float64 { return v.HealthRepl }),
+			slope:  &r.ReplicationSlope,
+			result: &r.ReplicationTrend,
+		},
+		{
+			name:   "health_cluster",
+			values: extractFloat(runs, func(v EvolutionRun) float64 { return v.HealthCluster }),
+			slope:  &r.ClusterSlope,
+			result: &r.ClusterTrend,
+		},
+		{
+			name:   "basin_depth",
+			values: extractFloat(runs, func(v EvolutionRun) float64 { return v.BasinDepth }),
+			slope:  &r.BasinDepthSlope,
+			result: &r.BasinDepthTrend,
+		},
+		{
+			name:   "l0_peak",
+			values: extractFloat(runs, func(v EvolutionRun) float64 { return v.L0Peak }),
+			slope:  &r.L0PeakSlope,
+			result: nil,
+		},
 	}
 
 	for _, t := range trends {
@@ -222,7 +252,8 @@ func AnalyzeEvolution(runs []EvolutionRun) EvolutionReport {
 
 // fixTrendDirection corrects the slope-to-trend mapping.
 // For health metrics: positive slope = improving
-// For non-health metrics (basin depth, L0, persistence, recovery time): positive slope = degrading
+// For non-health metrics (basin depth, L0, persistence, recovery time): positive slope = degrading.
+// trend 为输出参数（*string 有意为之）。
 func fixTrendDirection(trend *string, slope float64, isHealth bool) {
 	if math.Abs(slope) < 0.005 {
 		*trend = trendStable
@@ -276,7 +307,7 @@ func computeRecentSlope(runs []EvolutionRun, fn func(EvolutionRun) float64) floa
 // computeSparseSlope computes slope across non-zero values only.
 // If fewer than 2 non-zero values, returns 0.
 func computeSparseSlope(runs []EvolutionRun, fn func(EvolutionRun) float64) float64 {
-	var vals []float64
+	vals := []float64{}
 	for _, r := range runs {
 		v := fn(r)
 		if v > 0 {
@@ -316,7 +347,10 @@ func detectRegimeShiftToWorse(runs []EvolutionRun) bool {
 		prevOrder, prevOk := basinOrder[runs[i-1].Basin]
 		curOrder, curOk := basinOrder[runs[i].Basin]
 		nextOrder, nextOk := basinOrder[runs[i+1].Basin]
-		if prevOk && curOk && nextOk && curOrder > prevOrder && curOrder == nextOrder {
+		if !prevOk || !curOk || !nextOk {
+			continue
+		}
+		if curOrder > prevOrder && curOrder == nextOrder {
 			return true
 		}
 	}
@@ -385,7 +419,7 @@ func detectEscalation(runs []EvolutionRun) bool {
 }
 
 func buildWarnings(runs []EvolutionRun, r EvolutionReport) []string {
-	var warnings []string
+	warnings := []string{}
 	if r.RegimeShiftDetected {
 		warnings = append(warnings, r.RegimeShiftDescription)
 	}
@@ -413,7 +447,7 @@ func computeEvolutionLevel(r EvolutionReport) (DegradationLevel, []string) {
 		return LevelOK, nil
 	}
 
-	var reasons []string
+	reasons := []string{}
 
 	// === FAIL CONDITIONS ===
 
@@ -457,7 +491,7 @@ func computeEvolutionLevel(r EvolutionReport) (DegradationLevel, []string) {
 
 	// 5. Multi-dimension trend clustering: 2+ system dimensions degrading concurrently
 	dimDegrading := 0
-	var dimParts []string
+	dimParts := []string{}
 	if r.StorageTrend == trendDegrading {
 		dimDegrading++
 		dimParts = append(dimParts, "storage")
@@ -471,7 +505,8 @@ func computeEvolutionLevel(r EvolutionReport) (DegradationLevel, []string) {
 		dimParts = append(dimParts, "cluster")
 	}
 	if dimDegrading >= 2 {
-		reasons = append(reasons, fmt.Sprintf("%d system dimensions degrading: %s", dimDegrading, strings.Join(dimParts, ", ")))
+		reasons = append(reasons, fmt.Sprintf("%d system dimensions degrading: %s",
+			dimDegrading, strings.Join(dimParts, ", ")))
 	}
 
 	// 6. Degradation persistence increasing across runs
@@ -631,8 +666,10 @@ func (r EvolutionReport) FormatReport() string {
 	}
 
 	b.WriteString("## Run History\n\n")
-	b.WriteString("| # | Date | Health | Storage | Repl | Cluster | Basin | Depth | L0 Peak | Osc | Deg? | Conv | Recov(s) | Persist(s) |\n")
-	b.WriteString("|---|------|--------|---------|------|---------|-------|-------|---------|-----|------|------|----------|------------|\n")
+	b.WriteString("| # | Date | Health | Storage | Repl | Cluster | Basin | Depth | " +
+		"L0 Peak | Osc | Deg? | Conv | Recov(s) | Persist(s) |\n")
+	b.WriteString("|---|------|--------|---------|------|---------|-------|-------|" +
+		"---------|-----|------|------|----------|------------|\n")
 	for i, run := range r.Runs {
 		osc := ""
 		if run.OscillationDetected {
@@ -759,12 +796,48 @@ func (r EvolutionReport) ComputeDrift(windowSize int) DriftReport {
 	}
 
 	drift.Metrics = []DriftMetric{
-		{"Health (Overall)", last.HealthOverall, avgHealth, last.HealthOverall - avgHealth, signal(last.HealthOverall-avgHealth, true)},
-		{"Health (Storage)", last.HealthStorage, avgStorage, last.HealthStorage - avgStorage, signal(last.HealthStorage-avgStorage, true)},
-		{"Health (Repl)", last.HealthRepl, avgRepl, last.HealthRepl - avgRepl, signal(last.HealthRepl-avgRepl, true)},
-		{"Health (Cluster)", last.HealthCluster, avgCluster, last.HealthCluster - avgCluster, signal(last.HealthCluster-avgCluster, true)},
-		{"Basin Depth", last.BasinDepth, avgBasinDepth, last.BasinDepth - avgBasinDepth, signal(last.BasinDepth-avgBasinDepth, false)},
-		{"L0 Peak", last.L0Peak, avgL0Peak, last.L0Peak - avgL0Peak, signal(last.L0Peak-avgL0Peak, false)},
+		{
+			Name:      "Health (Overall)",
+			LastValue: last.HealthOverall,
+			AvgValue:  avgHealth,
+			Delta:     last.HealthOverall - avgHealth,
+			Signal:    signal(last.HealthOverall-avgHealth, true),
+		},
+		{
+			Name:      "Health (Storage)",
+			LastValue: last.HealthStorage,
+			AvgValue:  avgStorage,
+			Delta:     last.HealthStorage - avgStorage,
+			Signal:    signal(last.HealthStorage-avgStorage, true),
+		},
+		{
+			Name:      "Health (Repl)",
+			LastValue: last.HealthRepl,
+			AvgValue:  avgRepl,
+			Delta:     last.HealthRepl - avgRepl,
+			Signal:    signal(last.HealthRepl-avgRepl, true),
+		},
+		{
+			Name:      "Health (Cluster)",
+			LastValue: last.HealthCluster,
+			AvgValue:  avgCluster,
+			Delta:     last.HealthCluster - avgCluster,
+			Signal:    signal(last.HealthCluster-avgCluster, true),
+		},
+		{
+			Name:      "Basin Depth",
+			LastValue: last.BasinDepth,
+			AvgValue:  avgBasinDepth,
+			Delta:     last.BasinDepth - avgBasinDepth,
+			Signal:    signal(last.BasinDepth-avgBasinDepth, false),
+		},
+		{
+			Name:      "L0 Peak",
+			LastValue: last.L0Peak,
+			AvgValue:  avgL0Peak,
+			Delta:     last.L0Peak - avgL0Peak,
+			Signal:    signal(last.L0Peak-avgL0Peak, false),
+		},
 	}
 
 	// Basin drift: check if basin order is worsening

@@ -312,7 +312,14 @@ func TestSoakReplication(t *testing.T) {
 
 	// 保存结构化报告
 	if rdir := os.Getenv("SOAK_REPORT_DIR"); rdir != "" {
-		saveSoakReport(rdir, "replication", pm, baseline, duration, level)
+		saveSoakReport(saveSoakReportOptions{
+			Dir:      rdir,
+			Name:     "replication",
+			Pm:       pm,
+			Baseline: baseline,
+			Duration: duration,
+			DegLevel: level,
+		})
 		t.Logf("soak-repl: report saved to %s", rdir)
 		saveEvolutionReport(rdir, "replication")
 		t.Logf("soak-repl: evolution report saved to %s", rdir)
@@ -454,7 +461,14 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 	t.Log(ba.FormatReport())
 
 	if rdir := os.Getenv("SOAK_REPORT_DIR"); rdir != "" {
-		saveSoakReport(rdir, "replication-short-strict", pm, baseline, duration, level)
+		saveSoakReport(saveSoakReportOptions{
+			Dir:      rdir,
+			Name:     "replication-short-strict",
+			Pm:       pm,
+			Baseline: baseline,
+			Duration: duration,
+			DegLevel: level,
+		})
 		t.Logf("soak-repl-short: report saved to %s", rdir)
 	}
 
@@ -1372,7 +1386,7 @@ func printTypeBreakdown(t *testing.T, m map[string]int) {
 	}
 	sorted := make([]pair, 0, len(m))
 	for typ, count := range m {
-		sorted = append(sorted, pair{typ, count})
+		sorted = append(sorted, pair{typ: typ, count: count})
 	}
 	// Simple insertion sort by count desc (small N = at most 6 types)
 	for i := 1; i < len(sorted); i++ {

@@ -81,7 +81,11 @@ type CheckResult struct {
 }
 
 // CheckDegradation 执行退化不变性断言
-func (pm *PressureMonitor) CheckDegradation(t TestingT, a DegradationAssertion, baselineGoroutines int) DegradationLevel {
+func (pm *PressureMonitor) CheckDegradation(
+	t TestingT,
+	a DegradationAssertion,
+	baselineGoroutines int,
+) DegradationLevel {
 	latest := pm.Latest()
 	samples := pm.Samples()
 	level := LevelOK
@@ -104,7 +108,8 @@ func (pm *PressureMonitor) CheckDegradation(t TestingT, a DegradationAssertion, 
 		t.Logf("[pm]   goroutine: final delta=%d, stable or OK (steady-state load)", finalDelta)
 	}
 
-	t.Logf("[pm]   active retries: final=%d (warn=%d, fail=%d)", latest.ActiveRetries, a.ActiveRetriesWarn, a.MaxActiveRetries)
+	t.Logf("[pm]   active retries: final=%d (warn=%d, fail=%d)",
+		latest.ActiveRetries, a.ActiveRetriesWarn, a.MaxActiveRetries)
 	if latest.ActiveRetries > a.MaxActiveRetries {
 		level = max(level, LevelFail)
 		t.Errorf("DEGRADATION FAIL: active retries exceeded: %d > %d", latest.ActiveRetries, a.MaxActiveRetries)
@@ -141,7 +146,8 @@ func (pm *PressureMonitor) CheckDegradation(t TestingT, a DegradationAssertion, 
 		t.Errorf("DEGRADATION FAIL: L0 score peak exceeded: %.1f > %.1f", peakL0, a.MaxL0Score)
 	}
 
-	t.Logf("[pm]   reconnect count: %d (warn=%d, fail=%d)", latest.ReconnectCount, a.ReconnectWarnThreshold, a.MaxReconnectCount)
+	t.Logf("[pm]   reconnect count: %d (warn=%d, fail=%d)",
+		latest.ReconnectCount, a.ReconnectWarnThreshold, a.MaxReconnectCount)
 	if latest.ReconnectCount > a.MaxReconnectCount {
 		level = max(level, LevelFail)
 		t.Errorf("DEGRADATION FAIL: excessive reconnects: %d > %d", latest.ReconnectCount, a.MaxReconnectCount)
@@ -205,7 +211,11 @@ func (pm *PressureMonitor) CheckDegradation(t TestingT, a DegradationAssertion, 
 	return level
 }
 
-func (pm *PressureMonitor) checkDimensionHealth(t TestingT, latest PressureSample, samples []PressureSample) DegradationLevel {
+func (pm *PressureMonitor) checkDimensionHealth(
+	t TestingT,
+	latest PressureSample,
+	samples []PressureSample,
+) DegradationLevel {
 	if len(samples) == 0 {
 		return LevelOK
 	}

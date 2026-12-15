@@ -1260,7 +1260,7 @@ func setupTestClusterHandler(t *testing.T) (*Handler, *connState) {
 	db, err := store.NewBotreonStore(dbPath)
 	assert.NoError(t, err)
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
+	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
 	assert.NoError(t, err)
 
 	handler := &Handler{

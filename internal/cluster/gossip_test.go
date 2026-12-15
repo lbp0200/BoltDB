@@ -309,7 +309,7 @@ func TestApplyGossipPayload_UsurpReturnedAfterRestart(t *testing.T) {
 	t.Parallel()
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	peer := NewNode("peer1", "127.0.0.1:6380")
 	cluster.mu.Lock()

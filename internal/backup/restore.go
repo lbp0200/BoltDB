@@ -37,7 +37,6 @@ func (rm *RestoreManager) RestoreFromRDB(rdbFile string) error {
 	logger.Logger.Info().Str("rdb_file", rdbFile).Msg("开始从RDB文件恢复")
 
 	// 检测是否为 gzip 压缩文件
-	var rdbData []byte
 	file, err := os.Open(rdbFile)
 	if err != nil {
 		logger.Logger.Error().Err(err).Str("rdb_file", rdbFile).Msg("打开RDB文件失败")
@@ -58,14 +57,13 @@ func (rm *RestoreManager) RestoreFromRDB(rdbFile string) error {
 		logger.Logger.Warn().Err(err).Msg("关闭RDB文件失败")
 	}
 
+	readRDB := os.ReadFile
 	if header[0] == 0x1F && header[1] == 0x8B {
 		// gzip 压缩格式
 		logger.Logger.Info().Msg("检测到gzip压缩格式，先解压")
-		rdbData, err = rm.readCompressedRDB(rdbFile)
-	} else {
-		// 普通 RDB 格式
-		rdbData, err = os.ReadFile(rdbFile)
+		readRDB = rm.readCompressedRDB
 	}
+	rdbData, err := readRDB(rdbFile)
 	if err != nil {
 		return err
 	}
@@ -105,7 +103,7 @@ func (rm *RestoreManager) readCompressedRDB(rdbFile string) ([]byte, error) {
 	}()
 
 	// 读取所有解压后的数据
-	var decompressed []byte
+	decompressed := []byte{}
 	buf := make([]byte, 32*1024) // 32KB buffer
 	for {
 		n, err := gzReader.Read(buf)

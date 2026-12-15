@@ -63,24 +63,24 @@ func (dec *RDBDecoder) readLength() (uint64, error) {
 	if b&0xC0 == 0 {
 		// 6位长度 (00xxxxxx)
 		return uint64(b & 0x3F), nil
-	} else if b&0x80 == 0 {
+	}
+	if b&0x80 == 0 {
 		// 14位长度 (01xxxxxx)
 		if dec.buf.Len() < 1 {
 			return 0, errors.New("unexpected end of buffer")
 		}
 		b2 := dec.buf.Next(1)[0]
 		return uint64(((uint64(b) & 0x3F) << 8) | uint64(b2)), nil
-	} else {
-		// 32位长度 (10xxxxxx)
-		if dec.buf.Len() < 4 {
-			return 0, errors.New("unexpected end of buffer")
-		}
-		var length uint32
-		if err := binary.Read(dec.buf, binary.LittleEndian, &length); err != nil {
-			return 0, err
-		}
-		return uint64(length), nil
 	}
+	// 32位长度 (10xxxxxx)
+	if dec.buf.Len() < 4 {
+		return 0, errors.New("unexpected end of buffer")
+	}
+	var length uint32
+	if err := binary.Read(dec.buf, binary.LittleEndian, &length); err != nil {
+		return 0, err
+	}
+	return uint64(length), nil
 }
 
 // readString 读取字符串（长度编码）
@@ -170,7 +170,7 @@ func LoadRDBWithStore(data []byte, s *store.BotreonStore) error {
 func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 	logger.Logger.Info().Str("version", dec.version).Msg("开始加载RDB数据")
 
-	var entries []store.StringEntry
+	entries := []store.StringEntry{}
 
 	// 刷新字符串批量缓冲区
 	flushStrings := func() error {
@@ -477,7 +477,7 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 			if err != nil {
 				return fmt.Errorf("读取geo长度失败 key=%s: %w", key, err)
 			}
-			var geoMembers []store.GeoMember
+			geoMembers := []store.GeoMember{}
 			for range length {
 				member, err := dec.readString()
 				if err != nil {
@@ -508,7 +508,13 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 			if err != nil {
 				return fmt.Errorf("读取JSON值失败 key=%s: %w", key, err)
 			}
-			if _, _, err := s.JSONSet(key, "$", value, false, false); err != nil {
+			if _, _, err := s.JSONSet(store.JSONSetOptions{
+				Key:   key,
+				Path:  "$",
+				Value: value,
+				NX:    false,
+				XX:    false,
+			}); err != nil {
 				logger.Logger.Warn().Str("key", key).Err(err).Msg("存储JSON值失败")
 			}
 			if ttl > 0 {

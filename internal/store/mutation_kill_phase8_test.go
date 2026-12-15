@@ -26,7 +26,13 @@ func TestZRangeByLexMaxPlus(t *testing.T) {
 	})
 
 	// max = "+" means unbounded
-	results, err := s.ZRangeByLex("zrbl_p", "-", "+", 0, -1)
+	results, err := s.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zrbl_p",
+		Min:      "-",
+		Max:      "+",
+		Offset:   0,
+		Count:    -1,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(results))
 }
@@ -42,7 +48,13 @@ func TestZRangeByLexMaxExclusive(t *testing.T) {
 	})
 
 	// max = "(c" means exclusive
-	results, err := s.ZRangeByLex("zrbl_me", "-", "(c", 0, -1)
+	results, err := s.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zrbl_me",
+		Min:      "-",
+		Max:      "(c",
+		Offset:   0,
+		Count:    -1,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results)) // a, b only
 }
@@ -58,7 +70,13 @@ func TestZRangeByLexMaxInclusive(t *testing.T) {
 	})
 
 	// max = "[c" means inclusive
-	results, err := s.ZRangeByLex("zrbl_mi", "-", "[c", 0, -1)
+	results, err := s.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zrbl_mi",
+		Min:      "-",
+		Max:      "[c",
+		Offset:   0,
+		Count:    -1,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(results)) // a, b, c
 }
@@ -74,7 +92,13 @@ func TestZRangeByLexMaxPlain(t *testing.T) {
 	})
 
 	// max = "c" (plain, inclusive)
-	results, err := s.ZRangeByLex("zrbl_mp", "-", "c", 0, -1)
+	results, err := s.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zrbl_mp",
+		Min:      "-",
+		Max:      "c",
+		Offset:   0,
+		Count:    -1,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(results)) // a, b, c
 }

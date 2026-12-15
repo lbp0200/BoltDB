@@ -224,10 +224,24 @@ func (h *Handler) instantaneousOps() int64 {
 	}
 }
 
+// maybeSlowlogOptions holds parameters for maybeSlowlog.
+type maybeSlowlogOptions struct {
+	Start      time.Time
+	State      *connState
+	Cmd        string
+	Args       [][]byte
+	RemoteAddr string
+}
+
 // maybeSlowlog 在命令耗时超过 SLOWLOG 阈值时记录慢日志。
 // 先用原子阈值/上限做无锁预判（默认 10ms 阈值下几乎所有命令直接返回），
 // 命中后才取时钟、拿 state.mu 读 clientInfo 并构造参数拷贝。
-func (h *Handler) maybeSlowlog(start time.Time, state *connState, cmd string, args [][]byte, remoteAddr string) {
+func (h *Handler) maybeSlowlog(opts maybeSlowlogOptions) {
+	start := opts.Start
+	state := opts.State
+	cmd := opts.Cmd
+	args := opts.Args
+	remoteAddr := opts.RemoteAddr
 	sl := h.ensureSlowlog()
 	th := sl.threshold.Load()
 	if th < 0 || sl.maxLen.Load() == 0 {
@@ -243,13 +257,33 @@ func (h *Handler) maybeSlowlog(start time.Time, state *connState, cmd string, ar
 		clientName = state.clientInfo.Name
 		state.mu.Unlock()
 	}
-	sl.add(elapsed, cmd, args, remoteAddr, clientName)
+	sl.add(addOptions{
+		Duration:   elapsed,
+		Cmd:        cmd,
+		Args:       args,
+		ClientAddr: remoteAddr,
+		ClientName: clientName,
+	})
+}
+
+// addOptions holds parameters for add.
+type addOptions struct {
+	Duration   time.Duration
+	Cmd        string
+	Args       [][]byte
+	ClientAddr string
+	ClientName string
 }
 
 // add 记录一条慢日志，需在命令执行后调用。
 // add 记录一条慢命令。cmd 非空时作为首元素拼到 args 前（热路径不在调用方
 // 预先构造 fullArgs——绝大多数命令没超阀值，不应为 SLOWLOG 分配而买单）。
-func (s *slowlogState) add(duration time.Duration, cmd string, args [][]byte, clientAddr, clientName string) {
+func (s *slowlogState) add(opts addOptions) {
+	duration := opts.Duration
+	cmd := opts.Cmd
+	args := opts.Args
+	clientAddr := opts.ClientAddr
+	clientName := opts.ClientName
 	us := duration.Microseconds()
 	th := s.threshold.Load()
 	if th < 0 || s.maxLen.Load() == 0 || us < th {

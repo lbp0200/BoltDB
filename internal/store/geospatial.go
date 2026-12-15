@@ -317,7 +317,7 @@ func (s *BotreonStore) GeoAddWithOptions(key string, opts GeoAddOptions, members
 
 // GeoPos returns the positions of all members
 func (s *BotreonStore) GeoPos(key string, members ...string) ([][2]float64, error) {
-	var results [][2]float64
+	results := [][2]float64{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeGeo); err != nil {
 			return err
@@ -350,7 +350,7 @@ func (s *BotreonStore) GeoPos(key string, members ...string) ([][2]float64, erro
 
 // GeoHash returns the geohash strings for members
 func (s *BotreonStore) GeoHash(key string, members ...string) ([]string, error) {
-	var results []string
+	results := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeGeo); err != nil {
 			return err
@@ -459,8 +459,22 @@ func geoHashToBoundingBox(hash uint64) (minLat, maxLat, minLon, maxLon float64) 
 	return
 }
 
+// expandBoundingBoxOptions holds parameters for expandBoundingBox.
+type expandBoundingBoxOptions struct {
+	MinLat       float64
+	MaxLat       float64
+	MinLon       float64
+	MaxLon       float64
+	RadiusMeters float64
+}
+
 // expandBoundingBox expands a bounding box to include adjacent areas
-func expandBoundingBox(minLat, maxLat, minLon, maxLon float64, radiusMeters float64) (newMinLat, newMaxLat, newMinLon, newMaxLon float64) {
+func expandBoundingBox(opts expandBoundingBoxOptions) (newMinLat, newMaxLat, newMinLon, newMaxLon float64) {
+	minLat := opts.MinLat
+	maxLat := opts.MaxLat
+	minLon := opts.MinLon
+	maxLon := opts.MaxLon
+	radiusMeters := opts.RadiusMeters
 	// Convert radius to degrees (approximate)
 	latDelta := radiusMeters / earthRadiusMeters * 180 / math.Pi
 	lonDelta := radiusMeters / (earthRadiusMeters * math.Cos(minLat*math.Pi/180)) * 180 / math.Pi
@@ -517,15 +531,47 @@ func formatGeoDistance(distM float64, unit string) float64 {
 	}
 }
 
+// geoRadiusInTxnOptions holds parameters for geoRadiusInTxn.
+type geoRadiusInTxnOptions struct {
+	S         *BotreonStore
+	Txn       *badger.Txn
+	Key       string
+	Lon       float64
+	Lat       float64
+	RadiusM   float64
+	Unit      string
+	Count     int
+	WithDist  bool
+	WithHash  bool
+	WithCoord bool
+}
+
 // geoRadiusInTxn searches geo members within radius inside an open transaction.
-func geoRadiusInTxn(s *BotreonStore, txn *badger.Txn, key string, lon, lat, radiusM float64, unit string, count int, withDist, withHash, withCoord bool) ([]GeoSearchResult, error) {
+func geoRadiusInTxn(options geoRadiusInTxnOptions) ([]GeoSearchResult, error) {
+	s := options.S
+	txn := options.Txn
+	key := options.Key
+	lon := options.Lon
+	lat := options.Lat
+	radiusM := options.RadiusM
+	unit := options.Unit
+	count := options.Count
+	withDist := options.WithDist
+	withHash := options.WithHash
+	withCoord := options.WithCoord
 	if err := checkKeyType(txn, key, KeyTypeGeo); err != nil {
 		return nil, err
 	}
 
 	centerHash := encodeGeoHash(lat, lon)
 	minLat, maxLat, minLon, maxLon := geoHashToBoundingBox(centerHash)
-	minLat, maxLat, minLon, maxLon = expandBoundingBox(minLat, maxLat, minLon, maxLon, radiusM)
+	minLat, maxLat, minLon, maxLon = expandBoundingBox(expandBoundingBoxOptions{
+		MinLat:       minLat,
+		MaxLat:       maxLat,
+		MinLon:       minLon,
+		MaxLon:       maxLon,
+		RadiusMeters: radiusM,
+	})
 	minScore := float64(encodeGeoHash(minLat, minLon))
 	maxScore := float64(encodeGeoHash(maxLat, maxLon))
 
@@ -537,7 +583,7 @@ func geoRadiusInTxn(s *BotreonStore, txn *badger.Txn, key string, lon, lat, radi
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	var results []GeoSearchResult
+	results := []GeoSearchResult{}
 	var scanCount int64
 	// prefix 来自 keyBadgerGet（append 构造，cap 可能大于 len），
 	// 直接 append 会与其共享底层数组（zsetIndexSeekKey 内部复制豁免）。
@@ -588,16 +634,66 @@ func geoRadiusInTxn(s *BotreonStore, txn *badger.Txn, key string, lon, lat, radi
 	return results, nil
 }
 
+// GeoRadiusOptions holds parameters for GeoRadius.
+type GeoRadiusOptions struct {
+	Key       string
+	Lon       float64
+	Lat       float64
+	Radius    float64
+	Unit      string
+	Count     int
+	WithDist  bool
+	WithHash  bool
+	WithCoord bool
+}
+
 // GeoRadius searches for members within a radius
-func (s *BotreonStore) GeoRadius(key string, lon, lat, radius float64, unit string, count int, withDist, withHash, withCoord bool) ([]GeoSearchResult, error) {
+func (s *BotreonStore) GeoRadius(opts GeoRadiusOptions) ([]GeoSearchResult, error) {
+	key := opts.Key
+	lon := opts.Lon
+	lat := opts.Lat
+	radius := opts.Radius
+	unit := opts.Unit
+	count := opts.Count
+	withDist := opts.WithDist
+	withHash := opts.WithHash
+	withCoord := opts.WithCoord
 	radiusM := convertGeoRadiusToMeters(radius, unit)
-	var results []GeoSearchResult
+	results := []GeoSearchResult{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		var err error
-		results, err = geoRadiusInTxn(s, txn, key, lon, lat, radiusM, unit, count, withDist, withHash, withCoord)
+		results, err = geoRadiusInTxn(geoRadiusInTxnOptions{
+			S:         s,
+			Txn:       txn,
+			Key:       key,
+			Lon:       lon,
+			Lat:       lat,
+			RadiusM:   radiusM,
+			Unit:      unit,
+			Count:     count,
+			WithDist:  withDist,
+			WithHash:  withHash,
+			WithCoord: withCoord,
+		})
 		return err
 	})
 	return results, err
+}
+
+// geoBoxInTxnOptions holds parameters for geoBoxInTxn.
+type geoBoxInTxnOptions struct {
+	S         *BotreonStore
+	Txn       *badger.Txn
+	Key       string
+	Lon       float64
+	Lat       float64
+	WidthM    float64
+	HeightM   float64
+	Unit      string
+	Count     int
+	WithDist  bool
+	WithHash  bool
+	WithCoord bool
 }
 
 // geoBoxInTxn searches geo members inside an axis-aligned bounding box
@@ -609,7 +705,18 @@ func (s *BotreonStore) GeoRadius(key string, lon, lat, radius float64, unit stri
 // The scan walks every zset index entry of the key and filters in memory:
 // the geohash score is not space-contiguous, so a score-range seek cannot
 // bound a rectangular box the way it can bound a circle.
-func geoBoxInTxn(s *BotreonStore, txn *badger.Txn, key string, lon, lat, widthM, heightM float64, unit string, count int, withDist, withHash, withCoord bool) ([]GeoSearchResult, error) {
+func geoBoxInTxn(options geoBoxInTxnOptions) ([]GeoSearchResult, error) {
+	s := options.S
+	txn := options.Txn
+	key := options.Key
+	lon := options.Lon
+	lat := options.Lat
+	widthM := options.WidthM
+	heightM := options.HeightM
+	unit := options.Unit
+	count := options.Count
+	withDist := options.WithDist
+	withHash := options.WithHash
 	if err := checkKeyType(txn, key, KeyTypeGeo); err != nil {
 		return nil, err
 	}
@@ -620,7 +727,7 @@ func geoBoxInTxn(s *BotreonStore, txn *badger.Txn, key string, lon, lat, widthM,
 	halfLonDeg := (widthM / 2) / (earthRadiusMeters * math.Cos(lat*math.Pi/180)) * 180 / math.Pi
 	minLat, maxLat := lat-halfLatDeg, lat+halfLatDeg
 
-	var results []GeoSearchResult
+	results := []GeoSearchResult{}
 	var scanCount int64
 	prefix := keyBadgerGet(prefixKeySortedSetBytes, []byte(key+sortedSetIndex))
 	opts := badger.DefaultIteratorOptions
@@ -672,29 +779,122 @@ func geoBoxInTxn(s *BotreonStore, txn *badger.Txn, key string, lon, lat, widthM,
 	return results, nil
 }
 
+// GeoSearchOptions holds parameters for GeoSearch.
+type GeoSearchOptions struct {
+	Key       string
+	CenterLon float64
+	CenterLat float64
+	Radius    float64
+	Unit      string
+	Count     int
+	WithDist  bool
+	WithHash  bool
+	WithCoord bool
+}
+
 // GeoSearch searches for members by various criteria.
-func (s *BotreonStore) GeoSearch(key string, centerLon, centerLat float64, radius float64, unit string, count int, withDist, withHash, withCoord bool) ([]GeoSearchResult, error) {
-	return s.GeoRadius(key, centerLon, centerLat, radius, unit, count, withDist, withHash, withCoord)
+func (s *BotreonStore) GeoSearch(opts GeoSearchOptions) ([]GeoSearchResult, error) {
+	key := opts.Key
+	centerLon := opts.CenterLon
+	centerLat := opts.CenterLat
+	radius := opts.Radius
+	unit := opts.Unit
+	count := opts.Count
+	withDist := opts.WithDist
+	withHash := opts.WithHash
+	withCoord := opts.WithCoord
+	return s.GeoRadius(GeoRadiusOptions{
+		Key:       key,
+		Lon:       centerLon,
+		Lat:       centerLat,
+		Radius:    radius,
+		Unit:      unit,
+		Count:     count,
+		WithDist:  withDist,
+		WithHash:  withHash,
+		WithCoord: withCoord,
+	})
+}
+
+// GeoSearchBoxOptions holds parameters for GeoSearchBox.
+type GeoSearchBoxOptions struct {
+	Key       string
+	CenterLon float64
+	CenterLat float64
+	Width     float64
+	Height    float64
+	Unit      string
+	Count     int
+	WithDist  bool
+	WithHash  bool
+	WithCoord bool
 }
 
 // GeoSearchBox searches for members inside a BYBOX rectangle centered at
 // (centerLon, centerLat) with the given width/height in the given unit.
-func (s *BotreonStore) GeoSearchBox(key string, centerLon, centerLat, width, height float64, unit string, count int, withDist, withHash, withCoord bool) ([]GeoSearchResult, error) {
+func (s *BotreonStore) GeoSearchBox(opts GeoSearchBoxOptions) ([]GeoSearchResult, error) {
+	key := opts.Key
+	centerLon := opts.CenterLon
+	centerLat := opts.CenterLat
+	width := opts.Width
+	height := opts.Height
+	unit := opts.Unit
+	count := opts.Count
+	withDist := opts.WithDist
+	withHash := opts.WithHash
+	withCoord := opts.WithCoord
 	widthM := convertGeoRadiusToMeters(width, unit)
 	heightM := convertGeoRadiusToMeters(height, unit)
-	var results []GeoSearchResult
+	results := []GeoSearchResult{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		var err error
-		results, err = geoBoxInTxn(s, txn, key, centerLon, centerLat, widthM, heightM, unit, count, withDist, withHash, withCoord)
+		results, err = geoBoxInTxn(geoBoxInTxnOptions{
+			S:         s,
+			Txn:       txn,
+			Key:       key,
+			Lon:       centerLon,
+			Lat:       centerLat,
+			WidthM:    widthM,
+			HeightM:   heightM,
+			Unit:      unit,
+			Count:     count,
+			WithDist:  withDist,
+			WithHash:  withHash,
+			WithCoord: withCoord,
+		})
 		return err
 	})
 	return results, err
 }
 
+// GeoSearchStoreOptions holds parameters for GeoSearchStore.
+type GeoSearchStoreOptions struct {
+	DstKey    string
+	SrcKey    string
+	CenterLon float64
+	CenterLat float64
+	Radius    float64
+	Unit      string
+	Count     int
+	StoreDist bool
+	Shape     string
+	BoxHeight float64
+}
+
 // GeoSearchStore searches and stores results to a destination key.
 // shape selects the search geometry: "RADIUS" (circle) or "BOX" (BYBOX, where
 // radius carries the box width and boxHeight carries the box height).
-func (s *BotreonStore) GeoSearchStore(dstKey, srcKey string, centerLon, centerLat float64, radius float64, unit string, count int, storeDist bool, shape string, boxHeight float64) (int64, error) {
+func (s *BotreonStore) GeoSearchStore(opts GeoSearchStoreOptions) (int64, error) {
+	dstKey := opts.DstKey
+	srcKey := opts.SrcKey
+	centerLon := opts.CenterLon
+	centerLat := opts.CenterLat
+	radius := opts.Radius
+	unit := opts.Unit
+	count := opts.Count
+	storeDist := opts.StoreDist
+	shape := opts.Shape
+	boxHeight := opts.BoxHeight
 	unlock := s.keyLockMgr.LockMulti([]string{dstKey, srcKey})
 	defer unlock()
 	radiusM := convertGeoRadiusToMeters(radius, unit)
@@ -707,9 +907,34 @@ func (s *BotreonStore) GeoSearchStore(dstKey, srcKey string, centerLon, centerLa
 		var err error
 		if shape == "BOX" {
 			heightM := convertGeoRadiusToMeters(boxHeight, unit)
-			results, err = geoBoxInTxn(s, txn, srcKey, centerLon, centerLat, radiusM, heightM, unit, count, storeDist, false, false)
+			results, err = geoBoxInTxn(geoBoxInTxnOptions{
+				S:         s,
+				Txn:       txn,
+				Key:       srcKey,
+				Lon:       centerLon,
+				Lat:       centerLat,
+				WidthM:    radiusM,
+				HeightM:   heightM,
+				Unit:      unit,
+				Count:     count,
+				WithDist:  storeDist,
+				WithHash:  false,
+				WithCoord: false,
+			})
 		} else {
-			results, err = geoRadiusInTxn(s, txn, srcKey, centerLon, centerLat, radiusM, unit, count, storeDist, false, false)
+			results, err = geoRadiusInTxn(geoRadiusInTxnOptions{
+				S:         s,
+				Txn:       txn,
+				Key:       srcKey,
+				Lon:       centerLon,
+				Lat:       centerLat,
+				RadiusM:   radiusM,
+				Unit:      unit,
+				Count:     count,
+				WithDist:  storeDist,
+				WithHash:  false,
+				WithCoord: false,
+			})
 		}
 		if err != nil {
 			return err
@@ -844,10 +1069,30 @@ func (s *BotreonStore) GeoDel(key, member string) error {
 	}, 20, encodePropagateCommand([]byte("ZREM"), []byte(key), []byte(member)))
 }
 
+// GeoRadiusByMemberOptions holds parameters for GeoRadiusByMember.
+type GeoRadiusByMemberOptions struct {
+	Key       string
+	Member    string
+	Radius    float64
+	Unit      string
+	Count     int
+	WithDist  bool
+	WithHash  bool
+	WithCoord bool
+}
+
 // GeoRadiusByMember searches for members near a member
-func (s *BotreonStore) GeoRadiusByMember(key, member string, radius float64, unit string, count int, withDist, withHash, withCoord bool) ([]GeoSearchResult, error) {
+func (s *BotreonStore) GeoRadiusByMember(opts GeoRadiusByMemberOptions) ([]GeoSearchResult, error) {
+	key := opts.Key
+	member := opts.Member
+	radius := opts.Radius
+	unit := opts.Unit
+	count := opts.Count
+	withDist := opts.WithDist
+	withHash := opts.WithHash
+	withCoord := opts.WithCoord
 	radiusM := convertGeoRadiusToMeters(radius, unit)
-	var results []GeoSearchResult
+	results := []GeoSearchResult{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeGeo); err != nil {
 			return err
@@ -868,7 +1113,19 @@ func (s *BotreonStore) GeoRadiusByMember(key, member string, radius float64, uni
 			return err
 		}
 		lat, lon := DecodeGeoHash(hash)
-		results, err = geoRadiusInTxn(s, txn, key, lon, lat, radiusM, unit, count, withDist, withHash, withCoord)
+		results, err = geoRadiusInTxn(geoRadiusInTxnOptions{
+			S:         s,
+			Txn:       txn,
+			Key:       key,
+			Lon:       lon,
+			Lat:       lat,
+			RadiusM:   radiusM,
+			Unit:      unit,
+			Count:     count,
+			WithDist:  withDist,
+			WithHash:  withHash,
+			WithCoord: withCoord,
+		})
 		return err
 	})
 	return results, err
@@ -902,7 +1159,7 @@ func geoAllPositionsInTxn(txn *badger.Txn, key string) (map[string][2]float64, e
 
 // GeoMembers returns all members in a geo set
 func (s *BotreonStore) GeoMembers(key string) ([]string, error) {
-	var members []string
+	members := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		opts := badger.DefaultIteratorOptions
 		prefix := keyBadgerGet(prefixKeySortedSetBytes, []byte(key+sortedSetIndex))
@@ -1010,7 +1267,7 @@ func (s *BotreonStore) GeoGetAllHashes(key string) (map[string]string, error) {
 
 // GetAllGeoPositions returns positions for all members
 func (s *BotreonStore) GeoGetAllPositions(key string) (map[string][2]float64, error) {
-	var result map[string][2]float64
+	result := map[string][2]float64{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		var err error
 		result, err = geoAllPositionsInTxn(txn, key)

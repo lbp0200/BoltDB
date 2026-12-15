@@ -61,7 +61,13 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 		if cmd == "SLOWLOG" {
 			return
 		}
-		h.maybeSlowlog(start, state, cmd, args, remoteAddr)
+		h.maybeSlowlog(maybeSlowlogOptions{
+			Start:      start,
+			State:      state,
+			Cmd:        cmd,
+			Args:       args,
+			RemoteAddr: remoteAddr,
+		})
 	}()
 
 	// CLIENT PAUSE 窗口：暂停期间除豁免命令（CLIENT/QUIT/AUTH/HELLO/

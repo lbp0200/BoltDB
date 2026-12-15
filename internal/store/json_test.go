@@ -11,7 +11,13 @@ func TestJSONSet(t *testing.T) {
 	var err error
 
 	// Test JSON.SET with simple object
-	result, _, err := db.JSONSet("user:1", "$", `{"name":"John","age":30}`, false, false)
+	result, _, err := db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"John","age":30}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -29,7 +35,13 @@ func TestJSONSet(t *testing.T) {
 	}
 
 	// Test JSON.SET with NX (should not update existing key)
-	result, _, err = db.JSONSet("user:1", "$", `{"name":"Jane"}`, true, false)
+	result, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"Jane"}`,
+		NX:    true,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET NX failed: %v", err)
 	}
@@ -38,7 +50,13 @@ func TestJSONSet(t *testing.T) {
 	}
 
 	// Test JSON.SET with XX (should update existing key)
-	result, _, err = db.JSONSet("user:1", "$", `{"name":"Jane","city":"NYC"}`, false, true)
+	result, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"Jane","city":"NYC"}`,
+		NX:    false,
+		XX:    true,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET XX failed: %v", err)
 	}
@@ -53,7 +71,13 @@ func TestJSONGet(t *testing.T) {
 	var err error
 
 	// Set up test data
-	_, _, err = db.JSONSet("user:1", "$", `{"name":"John","age":30}`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"John","age":30}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -74,7 +98,13 @@ func TestJSONDel(t *testing.T) {
 	var err error
 
 	// Set up test data
-	_, _, err = db.JSONSet("user:1", "$", `{"name":"John","age":30}`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"John","age":30}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -104,7 +134,13 @@ func TestJSONType(t *testing.T) {
 	var err error
 
 	// Set up test data
-	_, _, err = db.JSONSet("user:1", "$", `{"name":"John","age":30}`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"John","age":30}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -125,7 +161,13 @@ func TestJSONArrAppend(t *testing.T) {
 	var err error
 
 	// Set up array
-	_, _, err = db.JSONSet("arr", "$", `[]`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "arr",
+		Path:  "$",
+		Value: `[]`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -155,7 +197,13 @@ func TestJSONObjKeys(t *testing.T) {
 	var err error
 
 	// Set up object
-	_, _, err = db.JSONSet("user:1", "$", `{"name":"John","age":30,"city":"NYC"}`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"John","age":30,"city":"NYC"}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -176,7 +224,13 @@ func TestJSONNumIncrBy(t *testing.T) {
 	var err error
 
 	// Set up number
-	_, _, err = db.JSONSet("counter", "$", `10`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "counter",
+		Path:  "$",
+		Value: `10`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -197,7 +251,13 @@ func TestJSONNumMultBy(t *testing.T) {
 	var err error
 
 	// Set up number
-	_, _, err = db.JSONSet("counter", "$", `10`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "counter",
+		Path:  "$",
+		Value: `10`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -218,7 +278,13 @@ func TestJSONClear(t *testing.T) {
 	var err error
 
 	// Set up object
-	_, _, err = db.JSONSet("user:1", "$", `{"name":"John","age":30}`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"John","age":30}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -239,7 +305,13 @@ func TestJSONDebugMemory(t *testing.T) {
 	var err error
 
 	// Set up object
-	_, _, err = db.JSONSet("user:1", "$", `{"name":"John"}`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"John"}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -259,7 +331,13 @@ func TestJSONDebugMemoryPath(t *testing.T) {
 	db := setupTestStore(t)
 
 	// Set up nested object
-	_, _, err := db.JSONSet("user:2", "$", `{"name":"Alice","age":25,"address":{"city":"NYC","zip":"10001"}}`, false, false)
+	_, _, err := db.JSONSet(JSONSetOptions{
+		Key:   "user:2",
+		Path:  "$",
+		Value: `{"name":"Alice","age":25,"address":{"city":"NYC","zip":"10001"}}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -295,11 +373,23 @@ func TestJSONMGet(t *testing.T) {
 	var err error
 
 	// Set up test data
-	_, _, err = db.JSONSet("user:1", "$", `{"name":"John"}`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:1",
+		Path:  "$",
+		Value: `{"name":"John"}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
-	_, _, err = db.JSONSet("user:2", "$", `{"name":"Jane"}`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "user:2",
+		Path:  "$",
+		Value: `{"name":"Jane"}`,
+		NX:    false,
+		XX:    false,
+	})
 	if err != nil {
 		t.Fatalf("JSON.SET failed: %v", err)
 	}
@@ -336,7 +426,13 @@ func TestJSONSetWrongType(t *testing.T) {
 	}
 
 	// Try to set JSON on the same key - should return ErrWrongType
-	_, _, err = db.JSONSet("mykey", "$", `{"name":"John"}`, false, false)
+	_, _, err = db.JSONSet(JSONSetOptions{
+		Key:   "mykey",
+		Path:  "$",
+		Value: `{"name":"John"}`,
+		NX:    false,
+		XX:    false,
+	})
 	if !errors.Is(err, ErrWrongType) {
 		t.Errorf("Expected ErrWrongType, got %v", err)
 	}
@@ -382,7 +478,13 @@ func BenchmarkJSONSet(b *testing.B) {
 
 	b.ResetTimer()
 	for b.Loop() {
-		_, _, _ = db.JSONSet("key", "$", `{"name":"John","age":30,"city":"NYC"}`, false, false)
+		_, _, _ = db.JSONSet(JSONSetOptions{
+			Key:   "key",
+			Path:  "$",
+			Value: `{"name":"John","age":30,"city":"NYC"}`,
+			NX:    false,
+			XX:    false,
+		})
 	}
 }
 
@@ -395,7 +497,13 @@ func BenchmarkJSONGet(b *testing.B) {
 	}
 	defer db.Close()
 
-	_, _, _ = db.JSONSet("key", "$", `{"name":"John","age":30,"city":"NYC"}`, false, false)
+	_, _, _ = db.JSONSet(JSONSetOptions{
+		Key:   "key",
+		Path:  "$",
+		Value: `{"name":"John","age":30,"city":"NYC"}`,
+		NX:    false,
+		XX:    false,
+	})
 
 	b.ResetTimer()
 	for b.Loop() {

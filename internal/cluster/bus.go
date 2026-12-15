@@ -84,7 +84,7 @@ type ClusterBus struct {
 	lastSaveUnix atomic.Int64
 }
 
-func NewClusterBus(cluster *Cluster, ctx context.Context) *ClusterBus {
+func NewClusterBus(ctx context.Context, cluster *Cluster) *ClusterBus {
 	busCtx, cancel := context.WithCancel(ctx)
 	return &ClusterBus{
 		cluster: cluster,
@@ -127,7 +127,10 @@ func (b *ClusterBus) Start(host string, dataPort int) error {
 			// Port conflict (e.g. TIME_WAIT from previous test) — fall back to random port.
 			// In production this should never happen because the bus port is always unique;
 			// in tests, rapid start/stop cycles can leave the port in TIME_WAIT.
-			logger.Logger.Warn().Err(err).Str("addr", addr).Msg("cluster bus: preferred port in use, falling back to random port")
+			logger.Logger.Warn().
+				Err(err).
+				Str("addr", addr).
+				Msg("cluster bus: preferred port in use, falling back to random port")
 			ln, err = net.Listen("tcp", host+":0")
 		}
 	}
@@ -450,8 +453,8 @@ func (b *ClusterBus) ApplyGossipPayloadFrom(reporterID string, payload *GossipPa
 			// 否则 node 重启后槽位被旧 usurp 清单永久占用。
 			// 注意：此处已持有 b.cluster.mu 写锁，直接读 map（勿用 RLock 方法）。
 			_, usurped := b.cluster.usurpedSlots[gi.ID]
-			if !existing.HasFailFlag() && usurped &&
-				gi.PongRecv > 0 && now-gi.PongRecv < failTimeout.Milliseconds() {
+			pongFresh := gi.PongRecv > 0 && now-gi.PongRecv < failTimeout.Milliseconds()
+			if !existing.HasFailFlag() && usurped && pongFresh {
 				if b.cluster.recoverFailedNode(gi.ID) {
 					dirty = true
 				}
@@ -462,7 +465,7 @@ func (b *ClusterBus) ApplyGossipPayloadFrom(reporterID string, payload *GossipPa
 			if nodeByAddr := findNodeByAddr(b.cluster.Nodes, gi.Addr); nodeByAddr != nil {
 				continue
 			}
-			node := NewNodeFromGossip(gi.ID, gi.Addr, gi.Flags, gi.Epoch, gi.PingSent, gi.PongRecv)
+			node := NewNodeFromGossip(NewNodeFromGossipOptions(gi))
 			b.cluster.Nodes[gi.ID] = node
 			logger.Logger.Info().Str("peer", gi.ID).Str("addr", gi.Addr).Msg("cluster gossip: learned new node")
 		}

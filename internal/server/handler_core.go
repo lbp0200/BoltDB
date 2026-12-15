@@ -282,8 +282,8 @@ func (h *Handler) checkAndHandleRedirect(state *connState, key string) proto.RES
 					cmd = state.currentCmd
 				}
 				slot := cluster.Slot(key)
-				if cmd != "" && isWriteCommand(cmd) && cmd != "RESTORE" &&
-					h.Cluster.IsMigratingSlot(slot) {
+				isFencedWrite := cmd != "" && isWriteCommand(cmd) && cmd != "RESTORE"
+				if isFencedWrite && h.Cluster.IsMigratingSlot(slot) {
 					return proto.NewError(fmt.Sprintf(
 						"ERR slot %d is MIGRATING: client writes fenced during migration",
 						slot))
@@ -415,6 +415,16 @@ func (h *Handler) Shutdown() {
 
 	h.wg.Wait()
 	logger.Logger.Info().Msg("handler 所有 goroutine 已退出")
+}
+
+// exceedsOutputBufferLimit reports whether a client connection should be
+// disconnected for exceeding the configured output buffer limit. CLIENT
+// NOEVICT ON suppresses the disconnect.
+func (h *Handler) exceedsOutputBufferLimit(tracked bool, outputBytes int64, noEvict bool) bool {
+	if !tracked || h.OutputBufferLimit <= 0 || noEvict {
+		return false
+	}
+	return outputBytes > h.OutputBufferLimit
 }
 
 func (h *Handler) handleConnection(conn net.Conn) {
@@ -570,11 +580,18 @@ func (h *Handler) handleConnection(conn net.Conn) {
 		h.connsMu.Unlock()
 
 		// 收集所有响应
-		var responses []proto.RESP
+		responses := []proto.RESP{}
 		commandsProcessed := 0
 
 		// 处理第一个命令
-		if resp := h.processRequest(req, reader, remoteAddr, writer, conn, state); resp != nil {
+		if resp := h.processRequest(processRequestOptions{
+			Req:        req,
+			Reader:     reader,
+			RemoteAddr: remoteAddr,
+			Writer:     writer,
+			Conn:       conn,
+			State:      state,
+		}); resp != nil {
 			// 检查是否是复制接管信号
 			if _, isTakeover := resp.(ReplicationTakeoverSignal); isTakeover {
 				replicationOwned = true
@@ -599,7 +616,14 @@ func (h *Handler) handleConnection(conn net.Conn) {
 				break
 			}
 
-			if resp := h.processRequest(req, reader, remoteAddr, writer, conn, state); resp != nil {
+			if resp := h.processRequest(processRequestOptions{
+				Req:        req,
+				Reader:     reader,
+				RemoteAddr: remoteAddr,
+				Writer:     writer,
+				Conn:       conn,
+				State:      state,
+			}); resp != nil {
 				// 检查是否是复制接管信号
 				if _, isTakeover := resp.(ReplicationTakeoverSignal); isTakeover {
 					replicationOwned = true
@@ -669,7 +693,7 @@ func (h *Handler) handleConnection(conn net.Conn) {
 		}
 		h.connsMu.Unlock()
 		// CLIENT NOEVICT ON：输出缓冲区超限不主动断开该连接
-		if tracked && h.OutputBufferLimit > 0 && m.outputBytes > h.OutputBufferLimit && !state.noEvict.Load() {
+		if h.exceedsOutputBufferLimit(tracked, m.outputBytes, state.noEvict.Load()) {
 			logger.Logger.Warn().
 				Str("remote_addr", remoteAddr).
 				Int64("output_bytes", m.outputBytes).
@@ -683,7 +707,13 @@ func (h *Handler) handleConnection(conn net.Conn) {
 		inPubSub := state.subscriber != nil
 		state.mu.Unlock()
 		if inPubSub {
-			h.runPubSubLoop(ctx, conn, reader, writer, state, remoteAddr)
+			h.runPubSubLoop(ctx, runPubSubLoopOptions{
+				Conn:       conn,
+				Reader:     reader,
+				Writer:     writer,
+				State:      state,
+				RemoteAddr: remoteAddr,
+			})
 			return
 		}
 
@@ -703,10 +733,26 @@ func (h *Handler) handleConnection(conn net.Conn) {
 	}
 }
 
+// processRequestOptions holds parameters for processRequest.
+type processRequestOptions struct {
+	Req        *proto.Array
+	Reader     *bufio.Reader
+	RemoteAddr string
+	Writer     *bufio.Writer
+	Conn       net.Conn
+	State      *connState
+}
+
 // processRequest 处理单个请求，返回响应
 // PSYNC特殊处理：如果需要全量同步，会在返回响应后发送RDB数据
 // 返回 nil 表示连接已由复制接管，需要关闭处理循环
-func (h *Handler) processRequest(req *proto.Array, reader *bufio.Reader, remoteAddr string, writer *bufio.Writer, conn net.Conn, state *connState) proto.RESP {
+func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
+	req := opts.Req
+	reader := opts.Reader
+	remoteAddr := opts.RemoteAddr
+	writer := opts.Writer
+	conn := opts.Conn
+	state := opts.State
 	args := req.Args
 	if len(args) == 0 {
 		logger.Logger.Warn().Str("remote_addr", remoteAddr).Msg("收到空命令")
@@ -721,7 +767,13 @@ func (h *Handler) processRequest(req *proto.Array, reader *bufio.Reader, remoteA
 
 	// PSYNC特殊处理
 	if cmd == "PSYNC" && h.Replication != nil && h.Replication.IsMaster() {
-		resp := h.handlePSyncWithRDB(args[1:], remoteAddr, conn, reader, writer)
+		resp := h.handlePSyncWithRDB(handlePSyncWithRDBOptions{
+			Args:       args[1:],
+			RemoteAddr: remoteAddr,
+			Conn:       conn,
+			Reader:     reader,
+			Writer:     writer,
+		})
 		// 如果返回nil，表示连接已由复制接管，需要关闭处理循环
 		if resp == nil {
 			return nil // 信号: 关闭连接

@@ -34,6 +34,23 @@
 >
 > **轻量待观察（非阻塞）**：
 >
+> - **golang-code-style 全库审计与修复（2026-12-15 第 2 轮，cc-skills-golang skill）**：
+>   - 控制流：`else`-after-jump 13 处改早返回 / 6 处改 tagless `switch`；复杂条件 14 处提取命名布尔或
+>     辅助方法（`exceedsOutputBufferLimit`、`isUUIDFormat` switch、`hasAnyPrefix` 等）；测试 3 处无字段名
+>     literal 改 keyed。
+>   - 函数设计：`context.Context` 移到首参（`NewClusterBus` / `NewCluster` /
+>     `executeReplicatedCommand` / `WriteCommand`，同步 271 处调用点）；44 个 >4 参数函数改 options
+>     struct（geospatial/zset/stream/server 等，剩 `XClaim`/`XAutoClaim` 已有 Options，加注释例外）。
+>   - 变量声明：非测试 203 个 `var x []T` / `map[K]V` 改显式初始化（`:= []T{}` / `map{}`）；保留 10 处
+>     刻意 `var`（nil 哨兵契约：`migrationJournal` / `readTTLFromValueTxn` / `LPos`；分支赋值避免
+>     ineffassign：`GeoSearch` / `ZRANGESTORE` / `ZPOP` 等，均加注释）。
+>   - 行宽：非测试 117 → **0**（长 flag 描述、logger 链、`fmt.Fprintf` 参数、`encodePropagateCommand`、
+>     长函数签名、composite literal 逐项换行）；测试文件 860 处长行与 4941 处 4+ 实参调用**刻意保留**
+>     （`golangci-lint tests:false`，避免与 modernize 的 98 个测试文件 diff 叠加，后续可单独批次治理）。
+>   - 测试暴露的语义回归（nil→empty 哨兵）已修：`ZIncrBy` 用 `memberExists` 替代 `oldIndexKey != nil`、
+>     `Dump` / `HGet` 出错返回 nil、`LPos` 无匹配返回 nil；`HSet`/`HMGet` 复用 `encodeHashValue` 去重。
+>   - 验证：gofmt / go vet / golangci-lint 0 issues / go fix -diff 空 / `go tool govulncheck` 无漏洞 /
+>     远程 `-race -short` 全 ok / `--full` 全绿（2.16）。
 > - **golang-modernize 全量扫描（2026-12-15 第 2 轮，cc-skills-golang skill）**：
 >   - 代码：`math/rand` → `math/rand/v2`（19 文件）、测试 `context.Background/TODO` → `t.Context()`
 >     （84 文件 870 处；fuzz target 保留 Background，因 vet 禁止 *F 方法）、测试 `wg.Add(1)+go func`

@@ -346,7 +346,7 @@ func parseInlineCommand(line []byte) (*Array, error) {
 // Unquoted tokens are split on whitespace; quoted tokens preserve internal spaces.
 // Adjacent quotes produce empty strings (e.g. SET "" value → [SET, "", value]).
 func parseInlineArgs(s string) []string {
-	var result []string
+	result := []string{}
 	var current strings.Builder
 	inQuote := false
 

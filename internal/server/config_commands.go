@@ -37,7 +37,8 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 				return h.configArrayToMap(results)
 			}
 			return &proto.Array{Args: results}
-		} else if len(args) >= 2 {
+		}
+		if len(args) >= 2 {
 			key := string(args[1])
 			var value string
 			switch strings.ToLower(key) {
@@ -61,9 +62,8 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 				return h.configArrayToMap([][]byte{[]byte(key), []byte(value)})
 			}
 			return &proto.Array{Args: [][]byte{[]byte(key), []byte(value)}}
-		} else {
-			return proto.NewError("ERR wrong number of arguments for 'CONFIG GET' command")
 		}
+		return proto.NewError("ERR wrong number of arguments for 'CONFIG GET' command")
 	case "SET":
 		if len(args) < 3 {
 			return proto.NewError("ERR wrong number of arguments for 'CONFIG SET' command")

@@ -42,7 +42,7 @@ func writeRDBBytes(buf *bytes.Buffer, b []byte) {
 
 // Dump 实现 Redis DUMP 命令，使用标准 RDB 格式序列化键值
 func (s *BotreonStore) Dump(key string) ([]byte, error) {
-	var serializedData []byte
+	serializedData := []byte{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		// 获取键类型
 		typeKey := TypeOfKeyGet(key)
@@ -272,8 +272,10 @@ func (s *BotreonStore) Dump(key string) ([]byte, error) {
 		serializedData = buf.Bytes()
 		return nil
 	})
-
-	return serializedData, err
+	if err != nil {
+		return nil, err
+	}
+	return serializedData, nil
 }
 
 // readRDBLength 读取 RDB 长度编码
@@ -625,7 +627,12 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 				if err != nil {
 					return fmt.Errorf("ERR invalid RDB format: %v", err)
 				}
-				group := &StreamGroup{Name: gName, LastDeliveredID: lastDelID, Consumers: make(map[string]*StreamConsumer), Pending: make(map[string]*StreamPendingEntry)}
+				group := &StreamGroup{
+					Name:            gName,
+					LastDeliveredID: lastDelID,
+					Consumers:       make(map[string]*StreamConsumer),
+					Pending:         make(map[string]*StreamPendingEntry),
+				}
 				nCons, err := readRDBLength(buf)
 				if err != nil {
 					return fmt.Errorf("ERR invalid RDB format: %v", err)
@@ -684,7 +691,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		if err != nil {
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
-		var geoMembers []GeoMember
+		geoMembers := []GeoMember{}
 		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
@@ -720,7 +727,13 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		if err != nil {
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
-		if _, _, err := s.JSONSet(key, "$", val, false, false); err != nil {
+		if _, _, err := s.JSONSet(JSONSetOptions{
+			Key:   key,
+			Path:  "$",
+			Value: val,
+			NX:    false,
+			XX:    false,
+		}); err != nil {
 			return err
 		}
 		if finalTTL > 0 {
@@ -848,7 +861,7 @@ func (s *BotreonStore) getListData(key string) ([]string, error) {
 		return []string{}, nil
 	}
 
-	var elements []string
+	elements := []string{}
 	for i := range length {
 		val, err := s.LIndex(key, int64(i))
 		if err != nil {

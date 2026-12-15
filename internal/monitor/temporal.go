@@ -475,7 +475,12 @@ func computeRecoveryStats(snaps []TemporalSnapshot, overalls []float64) Recovery
 	}
 }
 
-func classifyTrajectory(slope SlopeStats, osc OscillationStats, persist PersistenceStats, currentOverall float64) string {
+func classifyTrajectory(
+	slope SlopeStats,
+	osc OscillationStats,
+	persist PersistenceStats,
+	currentOverall float64,
+) string {
 	if osc.Oscillating && (persist.AnyDegraded || currentOverall < warnThreshold) {
 		return TrajectoryOscillating
 	}

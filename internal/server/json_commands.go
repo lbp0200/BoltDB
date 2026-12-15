@@ -30,7 +30,13 @@ func (h *Handler) handleJSON_SET(state *connState, args [][]byte, remoteAddr str
 			xx = true
 		}
 	}
-	result, wrote, err := h.Db.JSONSet(key, path, value, nx, xx)
+	result, wrote, err := h.Db.JSONSet(store.JSONSetOptions{
+		Key:   key,
+		Path:  path,
+		Value: value,
+		NX:    nx,
+		XX:    xx,
+	})
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")

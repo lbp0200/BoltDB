@@ -27,8 +27,14 @@ type XAutoClaimResult struct {
 	Messages   []StreamEntry
 }
 
-// XAutoClaim automatically claims pending messages
-func (s *BotreonStore) XAutoClaim(key, group, consumer string, minIdleTime int64, start string, opts XAutoClaimOptions) (*XAutoClaimResult, error) {
+// XAutoClaim automatically claims pending messages.
+// 参数超过 4 个但可选参数已归入 XAutoClaimOptions。
+func (s *BotreonStore) XAutoClaim(
+	key, group, consumer string,
+	minIdleTime int64,
+	start string,
+	opts XAutoClaimOptions,
+) (*XAutoClaimResult, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	var result XAutoClaimResult
@@ -122,7 +128,7 @@ func (s *BotreonStore) XAutoClaim(key, group, consumer string, minIdleTime int64
 			dataKey := streamDataKey(key, id)
 			msgItem, err := txn.Get(dataKey)
 			if err == nil {
-				var fields map[string]string
+				fields := map[string]string{}
 				if err := msgItem.Value(func(val []byte) error {
 					return json.Unmarshal(val, &fields)
 				}); err == nil {

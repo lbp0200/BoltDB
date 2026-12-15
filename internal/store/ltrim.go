@@ -118,6 +118,17 @@ func (s *BotreonStore) LTrim(key string, start, stop int64) error {
 		}
 
 		newLength := uint64(stop - start + 1)
-		return s.listUpdateMeta(txn, key, newLength, newStartID, newEndID)
-	}, 30, encodePropagateCommand([]byte("LTRIM"), []byte(key), []byte(strconv.FormatInt(start, 10)), []byte(strconv.FormatInt(stop, 10))))
+		return s.listUpdateMeta(listUpdateMetaOptions{
+			Txn:    txn,
+			Key:    key,
+			Length: newLength,
+			Start:  newStartID,
+			End:    newEndID,
+		})
+	}, 30, encodePropagateCommand(
+		[]byte("LTRIM"),
+		[]byte(key),
+		[]byte(strconv.FormatInt(start, 10)),
+		[]byte(strconv.FormatInt(stop, 10)),
+	))
 }

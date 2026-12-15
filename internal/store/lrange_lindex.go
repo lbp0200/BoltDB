@@ -50,7 +50,7 @@ func (s *BotreonStore) LSet(key string, index int64, value string) error {
 
 // LRange 实现 Redis LRANGE 命令
 func (s *BotreonStore) LRange(key string, start, stop int64) ([]string, error) {
-	var result []string
+	result := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeList); err != nil {
 			return err
@@ -86,21 +86,49 @@ func (s *BotreonStore) LRange(key string, start, stop int64) ([]string, error) {
 			if err2 != nil {
 				return err2
 			}
-			r, err := s.lRangeReverse(txn, key, start, stop, count, length, endID)
+			r, err := s.lRangeReverse(lRangeReverseOptions{
+				Txn:    txn,
+				Key:    key,
+				Start:  start,
+				Stop:   stop,
+				Count:  count,
+				Length: length,
+				EndID:  endID,
+			})
 			result = r
 			return err
 		}
 
-		r, err := s.lRangeForward(txn, key, start, stop, startID)
+		r, err := s.lRangeForward(lRangeForwardOptions{
+			Txn:     txn,
+			Key:     key,
+			Start:   start,
+			Stop:    stop,
+			StartID: startID,
+		})
 		result = r
 		return err
 	})
 	return result, err
 }
 
+// lRangeForwardOptions holds parameters for lRangeForward.
+type lRangeForwardOptions struct {
+	Txn     *badger.Txn
+	Key     string
+	Start   int64
+	Stop    int64
+	StartID string
+}
+
 // lRangeForward 从头部正向遍历
-func (s *BotreonStore) lRangeForward(txn *badger.Txn, key string, start, stop int64, startID string) ([]string, error) {
-	var result []string
+func (s *BotreonStore) lRangeForward(opts lRangeForwardOptions) ([]string, error) {
+	txn := opts.Txn
+	key := opts.Key
+	start := opts.Start
+	stop := opts.Stop
+	startID := opts.StartID
+	result := []string{}
 	currentNodeID := startID
 	currentIndex := int64(0)
 	visitedStart := make(map[string]bool)
@@ -157,8 +185,25 @@ func (s *BotreonStore) lRangeForward(txn *badger.Txn, key string, start, stop in
 	return result, nil
 }
 
+// lRangeReverseOptions holds parameters for lRangeReverse.
+type lRangeReverseOptions struct {
+	Txn    *badger.Txn
+	Key    string
+	Start  int64
+	Stop   int64
+	Count  int64
+	Length uint64
+	EndID  string
+}
+
 // lRangeReverse 从尾部反向遍历
-func (s *BotreonStore) lRangeReverse(txn *badger.Txn, key string, start, stop int64, count int64, length uint64, endID string) ([]string, error) {
+func (s *BotreonStore) lRangeReverse(opts lRangeReverseOptions) ([]string, error) {
+	txn := opts.Txn
+	key := opts.Key
+	stop := opts.Stop
+	count := opts.Count
+	length := opts.Length
+	endID := opts.EndID
 	currentNodeID := endID
 	stepsFromEnd := int64(length-1) - stop
 	visitedStart := make(map[string]bool)
@@ -225,11 +270,31 @@ func (s *BotreonStore) getNodeByIndex(txn *badger.Txn, key string, index int64) 
 	if err != nil {
 		return "", "", err
 	}
-	return s.getNodeByIndexWithMeta(txn, key, index, length, start)
+	return s.getNodeByIndexWithMeta(getNodeByIndexWithMetaOptions{
+		Txn:    txn,
+		Key:    key,
+		Index:  index,
+		Length: length,
+		Start:  start,
+	})
+}
+
+// getNodeByIndexWithMetaOptions holds parameters for getNodeByIndexWithMeta.
+type getNodeByIndexWithMetaOptions struct {
+	Txn    *badger.Txn
+	Key    string
+	Index  int64
+	Length uint64
+	Start  string
 }
 
 // getNodeByIndexWithMeta 根据索引获取节点ID和值，接受预取的元数据
-func (s *BotreonStore) getNodeByIndexWithMeta(txn *badger.Txn, key string, index int64, length uint64, start string) (string, string, error) {
+func (s *BotreonStore) getNodeByIndexWithMeta(opts getNodeByIndexWithMetaOptions) (string, string, error) {
+	txn := opts.Txn
+	key := opts.Key
+	index := opts.Index
+	length := opts.Length
+	start := opts.Start
 	if length == 0 {
 		return "", "", nil
 	}
@@ -302,9 +367,23 @@ func (s *BotreonStore) getNodeByIndexWithMeta(txn *badger.Txn, key string, index
 	return currentNodeID, string(valueBytes), nil
 }
 
+// LPosOptions holds parameters for LPos.
+type LPosOptions struct {
+	Key     string
+	Element string
+	Rank    int64
+	Count   int64
+	Maxlen  int64
+}
+
 // LPos 实现 Redis LPOS 命令
-func (s *BotreonStore) LPos(key string, element string, rank, count, maxlen int64) ([]int64, error) {
-	var results []int64
+func (s *BotreonStore) LPos(opts LPosOptions) ([]int64, error) {
+	key := opts.Key
+	element := opts.Element
+	rank := opts.Rank
+	count := opts.Count
+	maxlen := opts.Maxlen
+	var results []int64 // nil 表示无匹配（既有返回契约）
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		length, startID, _, err := s.listGetMetaTxn(txn, key)

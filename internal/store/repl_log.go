@@ -35,7 +35,7 @@ func noopLogValue() []byte {
 // encodePropagateCommand 将命令参数编码为 RESP 数组字节（与复制层 serializeCommand
 // 同格式——复制层日志键消费者可直接解码重放）。格式在消费者增量前保持冻结。
 func encodePropagateCommand(args ...[]byte) []byte {
-	var b []byte
+	b := []byte{}
 	b = append(b, '*')
 	b = append(b, strconv.Itoa(len(args))...)
 	b = append(b, '\r', '\n')
@@ -122,7 +122,7 @@ func (s *BotreonStore) ReplLogEntries() ([]ReplLogEntry, error) {
 // 大于 done，根本不可见（旧无界读 View@MaxUint64 会把扫描窗口内提交的键带入
 // 遍历造成瞬时空洞——本单根因）。upto < since 时返回空（等提交推进水位，不报错）。
 func (s *BotreonStore) ReplLogEntriesRange(since, upto uint64) ([]ReplLogEntry, error) {
-	var out []ReplLogEntry
+	out := []ReplLogEntry{}
 	if upto < since {
 		return out, nil
 	}
@@ -150,7 +150,7 @@ func (s *BotreonStore) ReplLogEntriesRange(since, upto uint64) ([]ReplLogEntry, 
 // 键序即 ts 升序——首个 ts >= since 的日志键起）。诊断/测试/探针用无界读保留；
 // drain 发送面改用 ReplLogEntriesRange（done 水位限界——TODO §9 真修）。
 func (s *BotreonStore) ReplLogEntriesFrom(since uint64) ([]ReplLogEntry, error) {
-	var out []ReplLogEntry
+	out := []ReplLogEntry{}
 	seekKey := replLogKey(since)
 	err := s.db.View(func(txn *badger.Txn) error {
 		it := txn.NewIterator(badger.DefaultIteratorOptions)

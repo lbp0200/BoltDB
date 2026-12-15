@@ -85,20 +85,17 @@ func (h *Handler) handleLCS(state *connState, args [][]byte, remoteAddr string) 
 		// Build response: [matches..., [val1_len, val2_len]]
 		elems := make([]proto.RESP, 0, len(matches)+1)
 		for _, m := range matches {
-			var matchElems []proto.RESP
+			size := 4
 			if withMatchLen {
-				matchElems = make([]proto.RESP, 5)
-				matchElems[0] = proto.NewBulkString([]byte(strconv.Itoa(m.StartA)))
-				matchElems[1] = proto.NewBulkString([]byte(strconv.Itoa(m.EndA)))
-				matchElems[2] = proto.NewBulkString([]byte(strconv.Itoa(m.StartB)))
-				matchElems[3] = proto.NewBulkString([]byte(strconv.Itoa(m.EndB)))
+				size = 5
+			}
+			matchElems := make([]proto.RESP, size)
+			matchElems[0] = proto.NewBulkString([]byte(strconv.Itoa(m.StartA)))
+			matchElems[1] = proto.NewBulkString([]byte(strconv.Itoa(m.EndA)))
+			matchElems[2] = proto.NewBulkString([]byte(strconv.Itoa(m.StartB)))
+			matchElems[3] = proto.NewBulkString([]byte(strconv.Itoa(m.EndB)))
+			if withMatchLen {
 				matchElems[4] = proto.NewBulkString([]byte(strconv.Itoa(m.MatchLen)))
-			} else {
-				matchElems = make([]proto.RESP, 4)
-				matchElems[0] = proto.NewBulkString([]byte(strconv.Itoa(m.StartA)))
-				matchElems[1] = proto.NewBulkString([]byte(strconv.Itoa(m.EndA)))
-				matchElems[2] = proto.NewBulkString([]byte(strconv.Itoa(m.StartB)))
-				matchElems[3] = proto.NewBulkString([]byte(strconv.Itoa(m.EndB)))
 			}
 
 			na := &proto.NestedArray{Elems: matchElems}
@@ -271,7 +268,16 @@ func (h *Handler) handleSET(state *connState, args [][]byte, remoteAddr string) 
 	// 普通 SET 仅在非条件写入或条件满足时才标脏；SET 的 NX/XX 空转
 	// 分支会在 setKeyWithOpts 内返回 nil 且不写入，因此这里不提前脏标记
 	// 由 setKeyWithOpts 成功写入后再脏（与 MSETNX/HSETNX 成功才脏一致）。
-	return h.setKeyWithOpts(state, key, value, ttl, nx, xx, get, keepTTL)
+	return h.setKeyWithOpts(setKeyWithOptsOptions{
+		State:   state,
+		Key:     key,
+		Value:   value,
+		TTL:     ttl,
+		NX:      nx,
+		XX:      xx,
+		Get:     get,
+		KeepTTL: keepTTL,
+	})
 }
 
 // handleGET 实现 GET 命令

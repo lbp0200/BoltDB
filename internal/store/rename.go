@@ -176,7 +176,13 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 		case KeyTypeList:
 			// 复制所有LIST键
 			prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeList, key))
-			if err := copyKeysByPrefix(txn, prefix, key, newKey, KeyTypeList); err != nil {
+			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+				Txn:       txn,
+				OldPrefix: prefix,
+				OldKey:    key,
+				NewKey:    newKey,
+				KeyType:   KeyTypeList,
+			}); err != nil {
 				return err
 			}
 			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
@@ -189,7 +195,13 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 			return txn.Delete(typeKey)
 		case KeyTypeHash:
 			prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, key))
-			if err := copyKeysByPrefix(txn, prefix, key, newKey, KeyTypeHash); err != nil {
+			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+				Txn:       txn,
+				OldPrefix: prefix,
+				OldKey:    key,
+				NewKey:    newKey,
+				KeyType:   KeyTypeHash,
+			}); err != nil {
 				return err
 			}
 			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
@@ -202,7 +214,13 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 			return txn.Delete(typeKey)
 		case KeyTypeSet:
 			prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, key))
-			if err := copyKeysByPrefix(txn, prefix, key, newKey, KeyTypeSet); err != nil {
+			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+				Txn:       txn,
+				OldPrefix: prefix,
+				OldKey:    key,
+				NewKey:    newKey,
+				KeyType:   KeyTypeSet,
+			}); err != nil {
 				return err
 			}
 			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
@@ -215,7 +233,13 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 			return txn.Delete(typeKey)
 		case KeyTypeSortedSet:
 			prefix := []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key))
-			if err := copyKeysByPrefix(txn, prefix, key, newKey, KeyTypeSortedSet); err != nil {
+			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+				Txn:       txn,
+				OldPrefix: prefix,
+				OldKey:    key,
+				NewKey:    newKey,
+				KeyType:   KeyTypeSortedSet,
+			}); err != nil {
 				return err
 			}
 			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
@@ -270,12 +294,24 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 			return txn.Delete(oldJSONKey)
 		case KeyTypeGeo:
 			prefix := []byte("geo:" + key + ":")
-			if err := copyKeysByPrefix(txn, prefix, key, newKey, KeyTypeGeo); err != nil {
+			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+				Txn:       txn,
+				OldPrefix: prefix,
+				OldKey:    key,
+				NewKey:    newKey,
+				KeyType:   KeyTypeGeo,
+			}); err != nil {
 				return err
 			}
 			// GEO additionally stores zset index/data keys (zset:<key>:*) for range queries.
 			zsetPrefix := []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key))
-			if err := copyKeysByPrefix(txn, zsetPrefix, key, newKey, KeyTypeSortedSet); err != nil {
+			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+				Txn:       txn,
+				OldPrefix: zsetPrefix,
+				OldKey:    key,
+				NewKey:    newKey,
+				KeyType:   KeyTypeSortedSet,
+			}); err != nil {
 				return err
 			}
 			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
@@ -296,7 +332,13 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 			return nil
 		case KeyTypeStream:
 			prefix := []byte("stream:" + key + ":")
-			if err := copyKeysByPrefix(txn, prefix, key, newKey, KeyTypeStream); err != nil {
+			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+				Txn:       txn,
+				OldPrefix: prefix,
+				OldKey:    key,
+				NewKey:    newKey,
+				KeyType:   KeyTypeStream,
+			}); err != nil {
 				return err
 			}
 			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
@@ -308,7 +350,13 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 			return txn.Delete(typeKey)
 		case KeyTypeTimeSeries:
 			prefix := []byte(fmt.Sprintf("%s%s:", prefixTS, key))
-			if err := copyKeysByPrefix(txn, prefix, key, newKey, KeyTypeTimeSeries); err != nil {
+			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+				Txn:       txn,
+				OldPrefix: prefix,
+				OldKey:    key,
+				NewKey:    newKey,
+				KeyType:   KeyTypeTimeSeries,
+			}); err != nil {
 				return err
 			}
 			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
@@ -392,8 +440,22 @@ func (s *BotreonStore) RenameNX(key, newKey string) (bool, error) {
 	return success, err
 }
 
+// copyKeysByPrefixOptions holds parameters for copyKeysByPrefix.
+type copyKeysByPrefixOptions struct {
+	Txn       *badger.Txn
+	OldPrefix []byte
+	OldKey    string
+	NewKey    string
+	KeyType   string
+}
+
 // copyKeysByPrefix 复制指定前缀的键到新键名
-func copyKeysByPrefix(txn *badger.Txn, oldPrefix []byte, oldKey, newKey, keyType string) error {
+func copyKeysByPrefix(options copyKeysByPrefixOptions) error {
+	txn := options.Txn
+	oldPrefix := options.OldPrefix
+	oldKey := options.OldKey
+	newKey := options.NewKey
+	keyType := options.KeyType
 	opts := badger.DefaultIteratorOptions
 	opts.PrefetchValues = true
 	iter := txn.NewIterator(opts)

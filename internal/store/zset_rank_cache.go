@@ -61,7 +61,7 @@ func (s *BotreonStore) buildZSetRankCache(txn *badger.Txn, c *zsetRankCache, zse
 		member string
 		score  float64
 	}
-	var entries []entry
+	entries := []entry{}
 
 	it := txn.NewIterator(opts)
 	defer it.Close()

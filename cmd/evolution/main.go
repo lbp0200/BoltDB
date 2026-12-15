@@ -93,7 +93,8 @@ func main() {
 	flag.Parse()
 
 	if *historyDir == "" {
-		fmt.Fprintln(os.Stderr, "usage: evolution -dir=<history-dir> [-prefix=<name>] [-json] [-drift] [-anomaly] [-anomaly-json]")
+		fmt.Fprintln(os.Stderr, "usage: evolution -dir=<history-dir> [-prefix=<name>] "+
+			"[-json] [-drift] [-anomaly] [-anomaly-json]")
 		os.Exit(2)
 	}
 

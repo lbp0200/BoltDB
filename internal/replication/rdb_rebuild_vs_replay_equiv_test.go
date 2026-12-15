@@ -87,7 +87,13 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 	if err := src.XGroupCreate("eq:xg", "g1", "0"); err != nil {
 		t.Fatalf("XGroupCreate: %v", err)
 	}
-	if _, err := src.XReadGroup(t.Context(), "g1", "c1", 10, 0, "eq:xg"); err != nil {
+	if _, err := src.XReadGroup(t.Context(), store.XReadGroupOptions{
+		Group:    "g1",
+		Consumer: "c1",
+		Count:    10,
+		Block:    0,
+		Keys:     []string{"eq:xg"},
+	}); err != nil {
 		t.Fatalf("XReadGroup: %v", err)
 	}
 	if _, err := src.XNack("eq:xg", "g1", "c1", id1); err != nil {
@@ -136,7 +142,7 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 		for i, a := range args {
 			cmdArgs[i] = []byte(a)
 		}
-		if err := executeReplicatedCommand(replayed, cmdArgs, ctx); err != nil {
+		if err := executeReplicatedCommand(ctx, replayed, cmdArgs); err != nil {
 			t.Errorf("帧 ts=%d 重放失败 %s: %v", e.TS, args[0], err)
 			continue
 		}
@@ -511,11 +517,31 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if _, err := s.GeoAdd("sw:g", []store.GeoMember{{Member: "p2", Lat: 38.71, Lon: 15.52}}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.GeoSearch("sw:g", 13.5, 38.5, 500, "km", 10, false, false, false); err != nil {
+			if _, err := s.GeoSearch(store.GeoSearchOptions{
+				Key:       "sw:g",
+				CenterLon: 13.5,
+				CenterLat: 38.5,
+				Radius:    500,
+				Unit:      "km",
+				Count:     10,
+				WithDist:  false,
+				WithHash:  false,
+				WithCoord: false,
+			}); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
-			res, _ := s.GeoSearch("sw:g", 0, 0, 20000, "km", 10, false, false, false)
+			res, _ := s.GeoSearch(store.GeoSearchOptions{
+				Key:       "sw:g",
+				CenterLon: 0,
+				CenterLat: 0,
+				Radius:    20000,
+				Unit:      "km",
+				Count:     10,
+				WithDist:  false,
+				WithHash:  false,
+				WithCoord: false,
+			})
 			o := make([]string, 0, len(res))
 			for _, r := range res {
 				o = append(o, r.Member)
@@ -665,7 +691,18 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if _, err := s.GeoAdd("sw:gs", []store.GeoMember{{Member: "p1", Lat: 38.11, Lon: 13.36}, {Member: "p2", Lat: 38.71, Lon: 15.52}}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.GeoSearchStore("sw:gsd", "sw:gs", 13.5, 38.5, 500, "km", 10, false, "RADIUS", 0); err != nil {
+			if _, err := s.GeoSearchStore(store.GeoSearchStoreOptions{
+				DstKey:    "sw:gsd",
+				SrcKey:    "sw:gs",
+				CenterLon: 13.5,
+				CenterLat: 38.5,
+				Radius:    500,
+				Unit:      "km",
+				Count:     10,
+				StoreDist: false,
+				Shape:     "RADIUS",
+				BoxHeight: 0,
+			}); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -716,7 +753,13 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if err := s.XGroupCreate("sw:xn", "g1", "0"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XReadGroup(t.Context(), "g1", "c1", 10, 0, "sw:xn"); err != nil {
+			if _, err := s.XReadGroup(t.Context(), store.XReadGroupOptions{
+				Group:    "g1",
+				Consumer: "c1",
+				Count:    10,
+				Block:    0,
+				Keys:     []string{"sw:xn"},
+			}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.XNack("sw:xn", "g1", "c1", id1); err != nil {
@@ -739,7 +782,13 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if err := s.XGroupCreate("sw:xc", "g1", "0"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XReadGroup(t.Context(), "g1", "c1", 10, 0, "sw:xc"); err != nil {
+			if _, err := s.XReadGroup(t.Context(), store.XReadGroupOptions{
+				Group:    "g1",
+				Consumer: "c1",
+				Count:    10,
+				Block:    0,
+				Keys:     []string{"sw:xc"},
+			}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.XClaim("sw:xc", "g1", "c2", store.XClaimOptions{}, id1); err != nil {
@@ -937,7 +986,7 @@ func replayFrames(t *testing.T, src, dst *store.BotreonStore, until uint64) int 
 		for i, a := range args {
 			cmdArgs[i] = []byte(a)
 		}
-		if err := executeReplicatedCommand(dst, cmdArgs, ctx); err != nil {
+		if err := executeReplicatedCommand(ctx, dst, cmdArgs); err != nil {
 			t.Errorf("帧 ts=%d 重放失败 %v: %v", e.TS, args, err)
 			continue
 		}

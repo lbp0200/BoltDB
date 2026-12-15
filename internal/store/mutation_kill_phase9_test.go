@@ -20,12 +20,24 @@ func TestJSONSetNX(t *testing.T) {
 	s := setupTestStore(t)
 
 	// NX=true, key doesn't exist → should set
-	result, _, err := s.JSONSet("jsnx1", "$", `{"a":1}`, true, false)
+	result, _, err := s.JSONSet(JSONSetOptions{
+		Key:   "jsnx1",
+		Path:  "$",
+		Value: `{"a":1}`,
+		NX:    true,
+		XX:    false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// NX=true, key exists → should skip
-	result, _, err = s.JSONSet("jsnx1", "$", `{"b":2}`, true, false)
+	result, _, err = s.JSONSet(JSONSetOptions{
+		Key:   "jsnx1",
+		Path:  "$",
+		Value: `{"b":2}`,
+		NX:    true,
+		XX:    false,
+	})
 	assert.NoError(t, err)
 	// skipped but still returns OK
 }
@@ -35,15 +47,33 @@ func TestJSONSetXX(t *testing.T) {
 	s := setupTestStore(t)
 
 	// XX=true, key doesn't exist → should skip
-	result, _, err := s.JSONSet("jsxx1", "$", `{"a":1}`, false, true)
+	result, _, err := s.JSONSet(JSONSetOptions{
+		Key:   "jsxx1",
+		Path:  "$",
+		Value: `{"a":1}`,
+		NX:    false,
+		XX:    true,
+	})
 	assert.NoError(t, err)
 	_ = result
 
 	// Now set without XX
-	_, _, _ = s.JSONSet("jsxx1", "$", `{"a":1}`, false, false)
+	_, _, _ = s.JSONSet(JSONSetOptions{
+		Key:   "jsxx1",
+		Path:  "$",
+		Value: `{"a":1}`,
+		NX:    false,
+		XX:    false,
+	})
 
 	// XX=true, key exists → should set
-	result, _, err = s.JSONSet("jsxx1", "$", `{"b":2}`, false, true)
+	result, _, err = s.JSONSet(JSONSetOptions{
+		Key:   "jsxx1",
+		Path:  "$",
+		Value: `{"b":2}`,
+		NX:    false,
+		XX:    true,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -53,14 +83,26 @@ func TestJSONSetNXAndXX(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Both NX and XX → always skip
-	_, _, _ = s.JSONSet("jsnxexx", "$", `{"a":1}`, true, true)
+	_, _, _ = s.JSONSet(JSONSetOptions{
+		Key:   "jsnxexx",
+		Path:  "$",
+		Value: `{"a":1}`,
+		NX:    true,
+		XX:    true,
+	})
 }
 
 func TestJSONClearP9(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _, _ = s.JSONSet("jclr", "$", `{"a":1,"b":2}`, false, false)
+	_, _, _ = s.JSONSet(JSONSetOptions{
+		Key:   "jclr",
+		Path:  "$",
+		Value: `{"a":1,"b":2}`,
+		NX:    false,
+		XX:    false,
+	})
 	cleared, err := s.JSONClear("jclr", "$")
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), cleared)
@@ -78,7 +120,13 @@ func TestJSONDebugMemoryP9(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _, _ = s.JSONSet("jsdm", "$", `{"key":"value"}`, false, false)
+	_, _, _ = s.JSONSet(JSONSetOptions{
+		Key:   "jsdm",
+		Path:  "$",
+		Value: `{"key":"value"}`,
+		NX:    false,
+		XX:    false,
+	})
 	size, err := s.JSONDebugMemory("jsdm", "$")
 	assert.NoError(t, err)
 	assert.True(t, size > 0)
@@ -88,7 +136,13 @@ func TestJSONTypeP9(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _, _ = s.JSONSet("jst", "$", `{"key":"value"}`, false, false)
+	_, _, _ = s.JSONSet(JSONSetOptions{
+		Key:   "jst",
+		Path:  "$",
+		Value: `{"key":"value"}`,
+		NX:    false,
+		XX:    false,
+	})
 	jtype, err := s.JSONType("jst", "$")
 	assert.NoError(t, err)
 	assert.Equal(t, "object", jtype)
@@ -98,7 +152,13 @@ func TestJSONTypeArray(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _, _ = s.JSONSet("jsta", "$", `[1,2,3]`, false, false)
+	_, _, _ = s.JSONSet(JSONSetOptions{
+		Key:   "jsta",
+		Path:  "$",
+		Value: `[1,2,3]`,
+		NX:    false,
+		XX:    false,
+	})
 	jtype, err := s.JSONType("jsta", "$")
 	assert.NoError(t, err)
 	assert.Equal(t, "array", jtype)

@@ -123,7 +123,7 @@ func port() string {
 	return "6337"
 }
 
-var results []bool
+var results = []bool{}
 
 func ok(label string, passed bool) {
 	results = append(results, passed)

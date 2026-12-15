@@ -29,8 +29,8 @@ type cmdInfo struct {
 	step     int
 }
 
-var commandRegistry []cmdInfo
-var commandMap map[string]cmdInfo
+var commandRegistry = []cmdInfo{}
+var commandMap = map[string]cmdInfo{}
 
 func init() {
 	commands := []cmdInfo{
@@ -48,13 +48,55 @@ func init() {
 		{name: "BITLEN", arity: 2, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "BITOP", arity: -4, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 2, lastKey: -1, step: 1},
 		{name: "BITPOS", arity: -3, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: 1, step: 1},
-		{name: "BLMOVE", arity: 6, flags: []commandFlag{flagWrite, flagDenyOOM, flagNoscript}, firstKey: 1, lastKey: 2, step: 1},
-		{name: "BLPOP", arity: -3, flags: []commandFlag{flagWrite, flagDenyOOM, flagNoscript}, firstKey: 1, lastKey: -2, step: 1},
-		{name: "BRPOP", arity: -3, flags: []commandFlag{flagWrite, flagDenyOOM, flagNoscript}, firstKey: 1, lastKey: -2, step: 1},
+		{
+			name:     "BLMOVE",
+			arity:    6,
+			flags:    []commandFlag{flagWrite, flagDenyOOM, flagNoscript},
+			firstKey: 1,
+			lastKey:  2,
+			step:     1,
+		},
+		{
+			name:     "BLPOP",
+			arity:    -3,
+			flags:    []commandFlag{flagWrite, flagDenyOOM, flagNoscript},
+			firstKey: 1,
+			lastKey:  -2,
+			step:     1,
+		},
+		{
+			name:     "BRPOP",
+			arity:    -3,
+			flags:    []commandFlag{flagWrite, flagDenyOOM, flagNoscript},
+			firstKey: 1,
+			lastKey:  -2,
+			step:     1,
+		},
 		{name: "BLMPOP", arity: -5, flags: []commandFlag{flagWrite, flagDenyOOM, flagNoscript}},
-		{name: "BRPOPLPUSH", arity: 4, flags: []commandFlag{flagWrite, flagDenyOOM, flagNoscript}, firstKey: 1, lastKey: 2, step: 1},
-		{name: "BZPOPMAX", arity: -3, flags: []commandFlag{flagWrite, flagDenyOOM, flagNoscript}, firstKey: 1, lastKey: -2, step: 1},
-		{name: "BZPOPMIN", arity: -3, flags: []commandFlag{flagWrite, flagDenyOOM, flagNoscript}, firstKey: 1, lastKey: -2, step: 1},
+		{
+			name:     "BRPOPLPUSH",
+			arity:    4,
+			flags:    []commandFlag{flagWrite, flagDenyOOM, flagNoscript},
+			firstKey: 1,
+			lastKey:  2,
+			step:     1,
+		},
+		{
+			name:     "BZPOPMAX",
+			arity:    -3,
+			flags:    []commandFlag{flagWrite, flagDenyOOM, flagNoscript},
+			firstKey: 1,
+			lastKey:  -2,
+			step:     1,
+		},
+		{
+			name:     "BZPOPMIN",
+			arity:    -3,
+			flags:    []commandFlag{flagWrite, flagDenyOOM, flagNoscript},
+			firstKey: 1,
+			lastKey:  -2,
+			step:     1,
+		},
 		{name: "CLIENT", arity: -2, flags: []commandFlag{flagAdmin, flagNoscript}},
 		{name: "CLUSTER", arity: -2, flags: []commandFlag{flagAdmin, flagReadonly}},
 		{name: "COMMAND", arity: -1, flags: []commandFlag{flagReadonly, flagNoscript}},
@@ -165,7 +207,14 @@ func init() {
 		{name: "PING", arity: -1, flags: []commandFlag{flagReadonly}},
 		{name: "PSETEX", arity: 4, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "PSUBSCRIBE", arity: -2, flags: []commandFlag{flagPubSub, flagNoscript, flagReadonly}},
-		{name: "SSUBSCRIBE", arity: -2, flags: []commandFlag{flagPubSub, flagNoscript, flagReadonly}, firstKey: 1, lastKey: -1, step: 1},
+		{
+			name:     "SSUBSCRIBE",
+			arity:    -2,
+			flags:    []commandFlag{flagPubSub, flagNoscript, flagReadonly},
+			firstKey: 1,
+			lastKey:  -1,
+			step:     1,
+		},
 		{name: "PTTL", arity: 2, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "PUBLISH", arity: 3, flags: []commandFlag{flagPubSub, flagWrite}},
 		{name: "SPUBLISH", arity: 3, flags: []commandFlag{flagPubSub, flagWrite}, firstKey: 1, lastKey: 1, step: 1},
@@ -173,7 +222,14 @@ func init() {
 		{name: "SYNC", arity: 1, flags: []commandFlag{flagAdmin, flagNoscript}},
 		{name: "PUBSUB", arity: -2, flags: []commandFlag{flagPubSub, flagReadonly}},
 		{name: "PUNSUBSCRIBE", arity: -1, flags: []commandFlag{flagPubSub, flagNoscript, flagReadonly}},
-		{name: "SUNSUBSCRIBE", arity: -1, flags: []commandFlag{flagPubSub, flagNoscript, flagReadonly}, firstKey: 1, lastKey: -1, step: 1},
+		{
+			name:     "SUNSUBSCRIBE",
+			arity:    -1,
+			flags:    []commandFlag{flagPubSub, flagNoscript, flagReadonly},
+			firstKey: 1,
+			lastKey:  -1,
+			step:     1,
+		},
 		{name: "QUIT", arity: -1, flags: []commandFlag{flagReadonly, flagNoscript}},
 		{name: "RANDOMKEY", arity: 1, flags: []commandFlag{flagReadonly}},
 		{name: "READONLY", arity: 1, flags: []commandFlag{flagReadonly}},

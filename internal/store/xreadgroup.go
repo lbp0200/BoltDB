@@ -24,8 +24,22 @@ func (e *ErrNOGroup) Error() string {
 	return fmt.Sprintf("NOGROUP No such key '%s' or consumer group '%s'", e.Key, e.Group)
 }
 
+// XReadGroupOptions holds parameters for XReadGroup.
+type XReadGroupOptions struct {
+	Group    string
+	Consumer string
+	Count    int64
+	Block    int64
+	Keys     []string
+}
+
 // XReadGroup reads from a consumer group
-func (s *BotreonStore) XReadGroup(ctx context.Context, group, consumer string, count int64, block int64, keys ...string) ([]map[string][]StreamEntry, error) {
+func (s *BotreonStore) XReadGroup(ctx context.Context, opts XReadGroupOptions) ([]map[string][]StreamEntry, error) {
+	group := opts.Group
+	consumer := opts.Consumer
+	count := opts.Count
+	block := opts.Block
+	keys := opts.Keys
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -91,7 +105,7 @@ func (s *BotreonStore) XReadGroup(ctx context.Context, group, consumer string, c
 					continue
 				}
 
-				var fields map[string]string
+				fields := map[string]string{}
 				if err := item.Value(func(val []byte) error {
 					return json.Unmarshal(val, &fields)
 				}); err != nil {
@@ -164,14 +178,37 @@ func (s *BotreonStore) XReadGroup(ctx context.Context, group, consumer string, c
 	unlock()
 
 	if block >= 0 && len(result) == 0 && len(keys) > 0 {
-		r, e := s.xReadGroupBlocking(ctx, group, consumer, count, block, keys)
+		r, e := s.xReadGroupBlocking(ctx, xReadGroupBlockingOptions{
+			Group:    group,
+			Consumer: consumer,
+			Count:    count,
+			Block:    block,
+			Keys:     keys,
+		})
 		return r, e
 	}
 	return result, err
 }
 
+// xReadGroupBlockingOptions holds parameters for xReadGroupBlocking.
+type xReadGroupBlockingOptions struct {
+	Group    string
+	Consumer string
+	Count    int64
+	Block    int64
+	Keys     []string
+}
+
 // xReadGroupBlocking implements blocking XREADGROUP
-func (s *BotreonStore) xReadGroupBlocking(ctx context.Context, group, consumer string, count int64, block int64, keys []string) ([]map[string][]StreamEntry, error) {
+func (s *BotreonStore) xReadGroupBlocking(
+	ctx context.Context,
+	opts xReadGroupBlockingOptions,
+) ([]map[string][]StreamEntry, error) {
+	group := opts.Group
+	consumer := opts.Consumer
+	count := opts.Count
+	block := opts.Block
+	keys := opts.Keys
 	resultCh := make(chan StreamReadResult, 1)
 
 	s.streamBlockingMu.Lock()
@@ -180,7 +217,13 @@ func (s *BotreonStore) xReadGroupBlocking(ctx context.Context, group, consumer s
 	}
 	s.streamBlockingMu.Unlock()
 
-	result, err := s.XReadGroup(ctx, group, consumer, count, -1, keys...)
+	result, err := s.XReadGroup(ctx, XReadGroupOptions{
+		Group:    group,
+		Consumer: consumer,
+		Count:    count,
+		Block:    -1,
+		Keys:     keys,
+	})
 	if err != nil {
 		s.unregisterStreamBlocking(resultCh, keys)
 		return nil, err
@@ -200,7 +243,13 @@ func (s *BotreonStore) xReadGroupBlocking(ctx context.Context, group, consumer s
 				s.unregisterStreamBlocking(resultCh, keys)
 				return nil, nil
 			case <-resultCh:
-				result, err = s.XReadGroup(ctx, group, consumer, count, -1, keys...)
+				result, err = s.XReadGroup(ctx, XReadGroupOptions{
+					Group:    group,
+					Consumer: consumer,
+					Count:    count,
+					Block:    -1,
+					Keys:     keys,
+				})
 				if err != nil {
 					s.unregisterStreamBlocking(resultCh, keys)
 					return nil, err
@@ -235,7 +284,13 @@ func (s *BotreonStore) xReadGroupBlocking(ctx context.Context, group, consumer s
 		s.unregisterStreamBlocking(resultCh, keys)
 		return nil, nil
 	case <-resultCh:
-		result, err = s.XReadGroup(ctx, group, consumer, count, -1, keys...)
+		result, err = s.XReadGroup(ctx, XReadGroupOptions{
+			Group:    group,
+			Consumer: consumer,
+			Count:    count,
+			Block:    -1,
+			Keys:     keys,
+		})
 		if err != nil {
 			s.unregisterStreamBlocking(resultCh, keys)
 			return nil, err

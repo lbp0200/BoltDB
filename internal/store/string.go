@@ -686,7 +686,12 @@ func (s *BotreonStore) SetBit(key string, offset int, value int) (int, error) {
 		}
 		strKey := s.stringKey(key)
 		return s.setValueWithCompression(txn, []byte(strKey), data)
-	}, 30, encodePropagateCommand([]byte("SETBIT"), []byte(key), []byte(strconv.Itoa(offset)), []byte(strconv.Itoa(value))))
+	}, 30, encodePropagateCommand(
+		[]byte("SETBIT"),
+		[]byte(key),
+		[]byte(strconv.Itoa(offset)),
+		[]byte(strconv.Itoa(value)),
+	))
 	return oldBit, err
 }
 
@@ -851,12 +856,32 @@ func (s *BotreonStore) BitOp(op string, destKey string, keys ...string) (int, er
 
 // BitPos 实现 Redis BITPOS 命令，查找第一个设置或清除的位
 func (s *BotreonStore) BitPos(key string, bit int, start, end int) (int, error) {
-	return s.BitPosWithUnit(key, bit, start, end, "BYTE")
+	return s.BitPosWithUnit(BitPosWithUnitOptions{
+		Key:   key,
+		Bit:   bit,
+		Start: start,
+		End:   end,
+		Unit:  "BYTE",
+	})
+}
+
+// BitPosWithUnitOptions holds parameters for BitPosWithUnit.
+type BitPosWithUnitOptions struct {
+	Key   string
+	Bit   int
+	Start int
+	End   int
+	Unit  string
 }
 
 // BitPosWithUnit 实现 BITPOS 的 BYTE/BIT 单位（Redis 7 语义）：
 // BYTE 时 start/end 是字节索引；BIT 时是位索引，返回位索引位置。
-func (s *BotreonStore) BitPosWithUnit(key string, bit int, start, end int, unit string) (int, error) {
+func (s *BotreonStore) BitPosWithUnit(opts BitPosWithUnitOptions) (int, error) {
+	key := opts.Key
+	bit := opts.Bit
+	start := opts.Start
+	end := opts.End
+	unit := opts.Unit
 	pos := -1
 	err := s.db.View(func(txn *badger.Txn) error {
 		data, err := s.getStringBytes(txn, key)

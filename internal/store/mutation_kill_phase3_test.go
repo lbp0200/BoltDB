@@ -254,7 +254,13 @@ func TestXAck(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Read from group
-	results, _ := s.XReadGroup(t.Context(), "mygroup", "consumer1", 1, 0, "xack_ok")
+	results, _ := s.XReadGroup(t.Context(), XReadGroupOptions{
+		Group:    "mygroup",
+		Consumer: "consumer1",
+		Count:    1,
+		Block:    0,
+		Keys:     []string{"xack_ok"},
+	})
 	assert.True(t, len(results) > 0)
 
 	// Get the ID from the first entry

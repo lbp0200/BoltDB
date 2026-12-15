@@ -18,7 +18,13 @@ func TestRenameAllTypes(t *testing.T) {
 		{
 			name: "JSON",
 			setup: func(s *BotreonStore) error {
-				_, _, err := s.JSONSet("rn_json_src", "$", `{"a":1}`, false, false)
+				_, _, err := s.JSONSet(JSONSetOptions{
+					Key:   "rn_json_src",
+					Path:  "$",
+					Value: `{"a":1}`,
+					NX:    false,
+					XX:    false,
+				})
 				return err
 			},
 			verify: func(s *BotreonStore, dst string) error {
@@ -148,7 +154,13 @@ func TestRenameTTLPreservedAllTypes(t *testing.T) {
 	assert.True(t, ttl > 0 && ttl <= 60)
 
 	s2 := setupTestStore(t)
-	_, _, _ = s2.JSONSet("rn_json_ttl_src2", "$", `{"x":1}`, false, false)
+	_, _, _ = s2.JSONSet(JSONSetOptions{
+		Key:   "rn_json_ttl_src2",
+		Path:  "$",
+		Value: `{"x":1}`,
+		NX:    false,
+		XX:    false,
+	})
 	s2.Expire("rn_json_ttl_src2", 60)
 	assert.NoError(t, s2.Rename("rn_json_ttl_src2", "rn_json_ttl_dst2"))
 	ttl2, err := s2.TTL("rn_json_ttl_dst2")

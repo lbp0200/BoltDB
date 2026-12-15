@@ -376,7 +376,13 @@ func TestCopyKeysByPrefix_List(t *testing.T) {
 	mustRPush(t, s, "oldlist", "a", "b", "c")
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		return copyKeysByPrefix(txn, []byte("LIST:oldlist:"), "oldlist", "newlist", KeyTypeList)
+		return copyKeysByPrefix(copyKeysByPrefixOptions{
+			Txn:       txn,
+			OldPrefix: []byte("LIST:oldlist:"),
+			OldKey:    "oldlist",
+			NewKey:    "newlist",
+			KeyType:   KeyTypeList,
+		})
 	}, 30)
 	assert.NoError(t, err)
 

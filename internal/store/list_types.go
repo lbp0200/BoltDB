@@ -112,7 +112,21 @@ func (s *BotreonStore) listGetMetaTxn(txn *badger.Txn, keyRedis string) (length 
 	return
 }
 
-func (s *BotreonStore) listUpdateMeta(txn *badger.Txn, key string, length uint64, start, end string) error {
+// listUpdateMetaOptions holds parameters for listUpdateMeta.
+type listUpdateMetaOptions struct {
+	Txn    *badger.Txn
+	Key    string
+	Length uint64
+	Start  string
+	End    string
+}
+
+func (s *BotreonStore) listUpdateMeta(opts listUpdateMetaOptions) error {
+	txn := opts.Txn
+	key := opts.Key
+	length := opts.Length
+	start := opts.Start
+	end := opts.End
 	if err := txn.Set([]byte(s.listKey(key, "length")), helper.Uint64ToBytes(length)); err != nil {
 		return err
 	}

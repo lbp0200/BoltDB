@@ -231,7 +231,14 @@ func TestProcessRequest_EmptyArgs_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	emptyReq := &proto.Array{Args: [][]byte{}}
-	resp := handler.processRequest(emptyReq, nil, "127.0.0.1:12345", nil, nil, state)
+	resp := handler.processRequest(processRequestOptions{
+		Req:        emptyReq,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:12345",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*err), "no command"))

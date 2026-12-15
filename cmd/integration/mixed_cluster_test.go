@@ -82,7 +82,7 @@ dir %s
 	}
 	defer boltDB.Close()
 
-	c, err := cluster.NewCluster(boltDB, "", "", t.Context())
+	c, err := cluster.NewCluster(t.Context(), boltDB, "", "")
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestMixedClusterReplication(t *testing.T) {
 	// Create replication manager
 	rm := replication.NewReplicationManager(boltDB)
 
-	c, err := cluster.NewCluster(boltDB, "", "", t.Context())
+	c, err := cluster.NewCluster(t.Context(), boltDB, "", "")
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -337,7 +337,7 @@ func TestMixedClusterRoleSwitch(t *testing.T) {
 
 	rm := replication.NewReplicationManager(boltDB)
 
-	c, err := cluster.NewCluster(boltDB, "", "", t.Context())
+	c, err := cluster.NewCluster(t.Context(), boltDB, "", "")
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -437,7 +437,7 @@ func TestMixedClusterDataIsolation(t *testing.T) {
 	}
 	defer boltDB.Close()
 
-	c, err := cluster.NewCluster(boltDB, "", "", t.Context())
+	c, err := cluster.NewCluster(t.Context(), boltDB, "", "")
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}

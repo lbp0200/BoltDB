@@ -14,7 +14,20 @@ import (
 	"github.com/lbp0200/BoltDB/internal/store"
 )
 
-func (h *Handler) runPubSubLoop(ctx context.Context, conn net.Conn, reader *bufio.Reader, writer *bufio.Writer, state *connState, remoteAddr string) {
+// runPubSubLoopOptions holds parameters for runPubSubLoop.
+type runPubSubLoopOptions struct {
+	Conn       net.Conn
+	Reader     *bufio.Reader
+	Writer     *bufio.Writer
+	State      *connState
+	RemoteAddr string
+}
+
+func (h *Handler) runPubSubLoop(ctx context.Context, opts runPubSubLoopOptions) {
+	reader := opts.Reader
+	writer := opts.Writer
+	state := opts.State
+	remoteAddr := opts.RemoteAddr
 	subscriber := state.subscriber
 	if subscriber == nil {
 		return
@@ -92,7 +105,13 @@ func (h *Handler) runPubSubLoop(ctx context.Context, conn net.Conn, reader *bufi
 			if len(req.Args) > 0 {
 				cmd := strings.ToUpper(string(req.Args[0]))
 				if cmd != "SLOWLOG" {
-					h.maybeSlowlog(start, state, "", req.Args, remoteAddr)
+					h.maybeSlowlog(maybeSlowlogOptions{
+						Start:      start,
+						State:      state,
+						Cmd:        "",
+						Args:       req.Args,
+						RemoteAddr: remoteAddr,
+					})
 				}
 			}
 			switch r := resp.(type) {
@@ -123,7 +142,7 @@ func (h *Handler) runPubSubLoop(ctx context.Context, conn net.Conn, reader *bufi
 				}
 				h.connsMu.Unlock()
 				// CLIENT NOEVICT ON：输出缓冲区超限不主动断开该连接
-				if tracked && h.OutputBufferLimit > 0 && m.outputBytes > h.OutputBufferLimit && !state.noEvict.Load() {
+				if h.exceedsOutputBufferLimit(tracked, m.outputBytes, state.noEvict.Load()) {
 					logger.Logger.Warn().
 						Str("remote_addr", remoteAddr).
 						Int64("output_bytes", m.outputBytes).
@@ -143,26 +162,26 @@ func (h *Handler) runPubSubLoop(ctx context.Context, conn net.Conn, reader *bufi
 // buildPubSubPush constructs a RESP push message from a store.Message.
 // For RESP3 (respVersion == 3), uses Push type; for RESP2, uses Array.
 func buildPubSubPush(msg *store.Message, respVersion int) proto.RESP {
-	var elems []proto.RESP
+	elems := make([]proto.RESP, 0, 4)
 	if msg.Shard {
-		elems = []proto.RESP{
+		elems = append(elems,
 			proto.NewBulkString([]byte("smessage")),
 			proto.NewBulkString([]byte(msg.Channel)),
 			proto.NewBulkString(msg.Data),
-		}
+		)
 	} else if msg.Pattern != "" {
-		elems = []proto.RESP{
+		elems = append(elems,
 			proto.NewBulkString([]byte("pmessage")),
 			proto.NewBulkString([]byte(msg.Pattern)),
 			proto.NewBulkString([]byte(msg.Channel)),
 			proto.NewBulkString(msg.Data),
-		}
+		)
 	} else {
-		elems = []proto.RESP{
+		elems = append(elems,
 			proto.NewBulkString([]byte("message")),
 			proto.NewBulkString([]byte(msg.Channel)),
 			proto.NewBulkString(msg.Data),
-		}
+		)
 	}
 	if respVersion == 3 {
 		return &proto.Push{Elems: elems}
@@ -240,16 +259,11 @@ func (h *Handler) processPubSubCommand(state *connState, req *proto.Array, remot
 		if h.PubSub == nil {
 			return proto.NewError("ERR pubsub not enabled")
 		}
-		var unsubscribed []string
-		if len(args) > 1 {
-			channels := make([]string, len(args)-1)
-			for i, arg := range args[1:] {
-				channels[i] = string(arg)
-			}
-			unsubscribed = h.PubSub.Unsubscribe(state.subscriber, channels...)
-		} else {
-			unsubscribed = h.PubSub.Unsubscribe(state.subscriber)
+		channels := make([]string, len(args)-1)
+		for i, arg := range args[1:] {
+			channels[i] = string(arg)
 		}
+		unsubscribed := h.PubSub.Unsubscribe(state.subscriber, channels...)
 		if len(unsubscribed) == 0 {
 			return makePushOrArray([]proto.RESP{
 				proto.NewBulkString([]byte("unsubscribe")),
@@ -273,16 +287,11 @@ func (h *Handler) processPubSubCommand(state *connState, req *proto.Array, remot
 		if h.PubSub == nil {
 			return proto.NewError("ERR pubsub not enabled")
 		}
-		var unsubscribed []string
-		if len(args) > 1 {
-			patterns := make([]string, len(args)-1)
-			for i, arg := range args[1:] {
-				patterns[i] = string(arg)
-			}
-			unsubscribed = h.PubSub.PUnsubscribe(state.subscriber, patterns...)
-		} else {
-			unsubscribed = h.PubSub.PUnsubscribe(state.subscriber)
+		patterns := make([]string, len(args)-1)
+		for i, arg := range args[1:] {
+			patterns[i] = string(arg)
 		}
+		unsubscribed := h.PubSub.PUnsubscribe(state.subscriber, patterns...)
 		if len(unsubscribed) == 0 {
 			return makePushOrArray([]proto.RESP{
 				proto.NewBulkString([]byte("punsubscribe")),
@@ -333,16 +342,11 @@ func (h *Handler) processPubSubCommand(state *connState, req *proto.Array, remot
 		if h.PubSub == nil {
 			return proto.NewError("ERR pubsub not enabled")
 		}
-		var unsubscribed []string
-		if len(args) > 1 {
-			channels := make([]string, len(args)-1)
-			for i, arg := range args[1:] {
-				channels[i] = string(arg)
-			}
-			unsubscribed = h.PubSub.SUnsubscribe(state.subscriber, channels...)
-		} else {
-			unsubscribed = h.PubSub.SUnsubscribe(state.subscriber)
+		channels := make([]string, len(args)-1)
+		for i, arg := range args[1:] {
+			channels[i] = string(arg)
 		}
+		unsubscribed := h.PubSub.SUnsubscribe(state.subscriber, channels...)
 		if len(unsubscribed) == 0 {
 			return makePushOrArray([]proto.RESP{
 				proto.NewBulkString([]byte("sunsubscribe")),
@@ -515,7 +519,13 @@ func (h *Handler) runMonitorLoop(conn net.Conn, writer *bufio.Writer, state *con
 			if len(req.Args) > 0 {
 				cmd := strings.ToUpper(string(req.Args[0]))
 				if cmd != "SLOWLOG" {
-					h.maybeSlowlog(start, state, "", req.Args, remoteAddr)
+					h.maybeSlowlog(maybeSlowlogOptions{
+						Start:      start,
+						State:      state,
+						Cmd:        "",
+						Args:       req.Args,
+						RemoteAddr: remoteAddr,
+					})
 				}
 			}
 			if _, isQuit := resp.(*PubSubQuitSignal); isQuit {
@@ -539,7 +549,7 @@ func (h *Handler) runMonitorLoop(conn net.Conn, writer *bufio.Writer, state *con
 				}
 				h.connsMu.Unlock()
 				// CLIENT NOEVICT ON：输出缓冲区超限不主动断开该连接
-				if tracked && h.OutputBufferLimit > 0 && m.outputBytes > h.OutputBufferLimit && !state.noEvict.Load() {
+				if h.exceedsOutputBufferLimit(tracked, m.outputBytes, state.noEvict.Load()) {
 					logger.Logger.Warn().
 						Str("remote_addr", remoteAddr).
 						Int64("output_bytes", m.outputBytes).

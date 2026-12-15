@@ -63,7 +63,7 @@ func (s *BotreonStore) XInfo(key string) (*StreamInfo, error) {
 
 // XInfoGroups returns information about consumer groups
 func (s *BotreonStore) XInfoGroups(key string) ([]*StreamGroup, error) {
-	var groups []*StreamGroup
+	groups := []*StreamGroup{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeStream); err != nil {
@@ -91,7 +91,7 @@ func (s *BotreonStore) XInfoGroups(key string) ([]*StreamGroup, error) {
 
 // XInfoConsumers returns information about consumers in a group
 func (s *BotreonStore) XInfoConsumers(key, group string) ([]*StreamConsumer, error) {
-	var consumers []*StreamConsumer
+	consumers := []*StreamConsumer{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeStream); err != nil {
@@ -139,7 +139,7 @@ func (s *BotreonStore) GetStreamEntry(key, id string) (*StreamEntry, error) {
 			return err
 		}
 
-		var fields map[string]string
+		fields := map[string]string{}
 		if err := item.Value(func(val []byte) error {
 			return json.Unmarshal(val, &fields)
 		}); err != nil {

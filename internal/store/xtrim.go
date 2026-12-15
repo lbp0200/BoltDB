@@ -39,7 +39,7 @@ func (s *BotreonStore) XTrim(key string, maxLen int64, minID string) (int64, err
 		it := txn.NewIterator(badger.DefaultIteratorOptions)
 		defer it.Close()
 
-		var entriesToDelete []string
+		entriesToDelete := []string{}
 
 		if maxLen > 0 && meta.Length > maxLen {
 			entriesToDelete = append(entriesToDelete, "")

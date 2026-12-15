@@ -376,7 +376,7 @@ func (s *BotreonStore) Check() error {
 		return fmt.Errorf("failed to iterate keys: %w", err)
 	}
 
-	var orphanType, orphanData []string
+	orphanType, orphanData := []string{}, []string{}
 	for rawKey, info := range keyMap {
 		if info.hasType && !info.hasData {
 			orphanType = append(orphanType, rawKey)
@@ -386,7 +386,10 @@ func (s *BotreonStore) Check() error {
 	}
 
 	if len(orphanType) > 0 || len(orphanData) > 0 {
-		return fmt.Errorf("consistency check failed: %d orphan type keys (TYPE_ exists but data missing: %v), %d orphan data keys (data exists but TYPE_ missing: %v)",
+		return fmt.Errorf(
+			"consistency check failed: %d orphan type keys (TYPE_ exists but "+
+				"data missing: %v), %d orphan data keys (data exists but "+
+				"TYPE_ missing: %v)",
 			len(orphanType), orphanType, len(orphanData), orphanData)
 	}
 
@@ -409,7 +412,7 @@ func (s *BotreonStore) migrateTTLFormat() error {
 		key    []byte
 		newExp uint64
 	}
-	var keysToFix []fixEntry
+	keysToFix := []fixEntry{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		opts := badger.DefaultIteratorOptions
@@ -696,7 +699,7 @@ func (s *BotreonStore) SaveBacklogLocked(offset int64, buffer []byte, size int64
 // 返回 (offset, buffer, size, error)。buffer 为 nil 表示首次启动或无持久化数据。
 func (s *BotreonStore) LoadBacklog() (int64, []byte, int64, error) {
 	var offset int64
-	var buffer []byte
+	buffer := []byte{}
 	var size int64
 	err := s.db.View(func(txn *badger.Txn) error {
 		item, err := txn.Get(backlogKey)
@@ -853,7 +856,7 @@ func isSystemKey(key []byte) bool {
 
 // collectAllKeys 只读扫描所有键
 func (s *BotreonStore) collectAllKeys() ([][]byte, error) {
-	var keys [][]byte
+	keys := [][]byte{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		opts := badger.DefaultIteratorOptions
 		opts.PrefetchValues = false
@@ -918,11 +921,12 @@ func isUUIDFormat(s string) bool {
 		return false
 	}
 	for i, c := range s {
-		if i == 8 || i == 13 || i == 18 || i == 23 {
+		switch i {
+		case 8, 13, 18, 23:
 			if c != '-' {
 				return false
 			}
-		} else {
+		default:
 			if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 				return false
 			}

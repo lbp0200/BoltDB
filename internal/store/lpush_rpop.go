@@ -59,7 +59,13 @@ func (s *BotreonStore) LPush(key string, values ...string) (int, error) {
 			length++
 		}
 		finalLength = length
-		return s.listUpdateMeta(txn, key, length, start, end)
+		return s.listUpdateMeta(listUpdateMetaOptions{
+			Txn:    txn,
+			Key:    key,
+			Length: length,
+			Start:  start,
+			End:    end,
+		})
 	}, 30, encodePropagateStringArgs([]byte("LPUSH"), append([]string{key}, values...)))
 
 	s.notifyBlockingPop(key, values[0])
@@ -117,7 +123,13 @@ func (s *BotreonStore) RPush(key string, values ...string) (int, error) {
 			length++
 		}
 		finalLength = length
-		return s.listUpdateMeta(txn, key, length, start, end)
+		return s.listUpdateMeta(listUpdateMetaOptions{
+			Txn:    txn,
+			Key:    key,
+			Length: length,
+			Start:  start,
+			End:    end,
+		})
 	}, 30, encodePropagateStringArgs([]byte("RPUSH"), append([]string{key}, values...)))
 
 	s.notifyBlockingPop(key, values[0])
@@ -190,7 +202,13 @@ func (s *BotreonStore) RPop(key string) (string, error) {
 			return err
 		}
 
-		return s.listUpdateMeta(txn, key, length-1, start, newEnd)
+		return s.listUpdateMeta(listUpdateMetaOptions{
+			Txn:    txn,
+			Key:    key,
+			Length: length - 1,
+			Start:  start,
+			End:    newEnd,
+		})
 	}, 30, encodePropagateCommand([]byte("RPOP"), []byte(key)))
 	return value, err
 }
@@ -260,7 +278,13 @@ func (s *BotreonStore) LPop(key string) (string, error) {
 			return err
 		}
 
-		return s.listUpdateMeta(txn, key, length-1, newStart, end)
+		return s.listUpdateMeta(listUpdateMetaOptions{
+			Txn:    txn,
+			Key:    key,
+			Length: length - 1,
+			Start:  newStart,
+			End:    end,
+		})
 	}, 30, encodePropagateCommand([]byte("LPOP"), []byte(key)))
 	return value, err
 }
@@ -336,7 +360,7 @@ func (s *BotreonStore) LMPop(keys []string, modifier string, count int) (string,
 			return "", nil, err
 		}
 		s.keyLockMgr.Lock(key)
-		var results []string
+		results := []string{}
 		err = s.retryUpdate(func(txn *badger.Txn) error {
 			length, start, end, err := s.listGetMetaTxn(txn, key)
 			if err != nil {
@@ -425,7 +449,13 @@ func (s *BotreonStore) LMPop(keys []string, modifier string, count int) (string,
 				currentLength--
 			}
 
-			return s.listUpdateMeta(txn, key, currentLength, currentStart, currentEnd)
+			return s.listUpdateMeta(listUpdateMetaOptions{
+				Txn:    txn,
+				Key:    key,
+				Length: currentLength,
+				Start:  currentStart,
+				End:    currentEnd,
+			})
 		}, 30, func() []byte {
 			// D4 全重放：LMPOP numkeys key... <LEFT|RIGHT> COUNT count
 			args := make([][]byte, 0, 3+len(keys)+2)

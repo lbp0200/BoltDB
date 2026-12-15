@@ -30,7 +30,7 @@ func (h *Handler) handleMIGRATE(state *connState, args [][]byte, remoteAddr stri
 	// Parse options
 	copyKey := false
 	replace := false
-	var keysToMigrate []string
+	keysToMigrate := []string{}
 
 	// key is at args[2], can be "" meaning "use KEYS option"
 	keyArg := string(args[2])
@@ -69,7 +69,7 @@ func (h *Handler) handleMIGRATE(state *connState, args [][]byte, remoteAddr stri
 	_ = conn.SetDeadline(time.Now().Add(timeout))
 
 	reader := bufio.NewReader(conn)
-	var migratedKeys []string
+	migratedKeys := []string{}
 
 	for _, migrateKey := range keysToMigrate {
 		data, err := h.Db.Dump(migrateKey)
@@ -83,14 +83,11 @@ func (h *Handler) handleMIGRATE(state *connState, args [][]byte, remoteAddr stri
 		}
 
 		// Build RESTORE command using raw RESP format
-		var restoreData []byte
+		headerFmt := "*4\r\n$7\r\nRESTORE\r\n$%d\r\n%s\r\n$1\r\n0\r\n$%d\r\n"
 		if replace {
-			restoreData = []byte(fmt.Sprintf("*5\r\n$7\r\nRESTORE\r\n$%d\r\n%s\r\n$1\r\n0\r\n$%d\r\n",
-				len(migrateKey), migrateKey, len(data)))
-		} else {
-			restoreData = []byte(fmt.Sprintf("*4\r\n$7\r\nRESTORE\r\n$%d\r\n%s\r\n$1\r\n0\r\n$%d\r\n",
-				len(migrateKey), migrateKey, len(data)))
+			headerFmt = "*5\r\n$7\r\nRESTORE\r\n$%d\r\n%s\r\n$1\r\n0\r\n$%d\r\n"
 		}
+		restoreData := []byte(fmt.Sprintf(headerFmt, len(migrateKey), migrateKey, len(data)))
 		restoreData = append(restoreData, data...)
 		restoreData = append(restoreData, "\r\n"...)
 		if replace {

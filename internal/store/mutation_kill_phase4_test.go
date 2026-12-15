@@ -187,7 +187,13 @@ func TestZRangeByLexEmptyP4(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	results, err := s.ZRangeByLex("zbl_empty", "-", "+", 0, -1)
+	results, err := s.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zbl_empty",
+		Min:      "-",
+		Max:      "+",
+		Offset:   0,
+		Count:    -1,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(results))
 }
@@ -203,7 +209,13 @@ func TestZRangeByLexWithOffsetP4(t *testing.T) {
 		{Member: "d", Score: 0},
 	})
 
-	results, err := s.ZRangeByLex("zbl_offset", "-", "+", 1, 2)
+	results, err := s.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zbl_offset",
+		Min:      "-",
+		Max:      "+",
+		Offset:   1,
+		Count:    2,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results))
 	assert.Equal(t, "b", results[0])
@@ -222,7 +234,13 @@ func TestZRevRangeByLexP4(t *testing.T) {
 		{Member: "c", Score: 0},
 	})
 
-	results, err := s.ZRevRangeByLex("zrbl_ok", "[c", "[a", 0, -1)
+	results, err := s.ZRevRangeByLex(ZRevRangeByLexOptions{
+		ZSetName: "zrbl_ok",
+		Max:      "[c",
+		Min:      "[a",
+		Offset:   0,
+		Count:    -1,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(results))
 	assert.Equal(t, "c", results[0]) // reverse order
@@ -315,7 +333,13 @@ func TestLPosP4(t *testing.T) {
 
 	s.LPush("lpos_ok", "c", "b", "a")
 
-	pos, err := s.LPos("lpos_ok", "b", 0, 0, 0)
+	pos, err := s.LPos(LPosOptions{
+		Key:     "lpos_ok",
+		Element: "b",
+		Rank:    0,
+		Count:   0,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(pos))
 	assert.Equal(t, int64(1), pos[0])
@@ -327,7 +351,13 @@ func TestLPosNotFoundP4(t *testing.T) {
 
 	s.LPush("lpos_nf", "a", "b")
 
-	pos, err := s.LPos("lpos_nf", "x", 0, 0, 0)
+	pos, err := s.LPos(LPosOptions{
+		Key:     "lpos_nf",
+		Element: "x",
+		Rank:    0,
+		Count:   0,
+		Maxlen:  0,
+	})
 	// Not found returns empty result
 	_ = err
 	assert.Equal(t, 0, len(pos))
@@ -340,7 +370,13 @@ func TestLPosWithRankP4(t *testing.T) {
 	s.LPush("lpos_rk", "a", "b", "a")
 
 	// Find second occurrence of "a"
-	pos, err := s.LPos("lpos_rk", "a", 2, 0, 0)
+	pos, err := s.LPos(LPosOptions{
+		Key:     "lpos_rk",
+		Element: "a",
+		Rank:    2,
+		Count:   0,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	if len(pos) > 0 {
 		assert.Equal(t, int64(2), pos[0])

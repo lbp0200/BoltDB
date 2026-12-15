@@ -87,7 +87,7 @@ func (s *BotreonStore) Scan(cursor uint64, pattern string, count int) (ScanResul
 		}
 
 		collected := 0
-		var lastKey []byte
+		lastKey := []byte{}
 		for iter.ValidForPrefix(prefix) && collected < count {
 			item := iter.Item()
 			keyBytes := item.KeyCopy(nil)
@@ -133,7 +133,7 @@ func (s *BotreonStore) DBSize() (int64, error) {
 
 // Keys 实现 Keys 命令，返回匹配模式的键列表
 func (s *BotreonStore) Keys(pattern string) ([]string, error) {
-	var keys []string
+	keys := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		opts := badger.DefaultIteratorOptions
 		opts.PrefetchValues = false

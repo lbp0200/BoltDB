@@ -27,28 +27,61 @@ import (
 
 // Command-line flags - defined at package level for testability
 var (
-	addrFlag                = flag.String("addr", getEnv("BOLTDB_ADDR", ":6337"), "listen addr (or BOLTDB_ADDR env)")
-	dbPathFlag              = flag.String("dir", getEnv("BOLTDB_DIR", os.TempDir()), "badger dir (or BOLTDB_DIR env)")
-	logLevelFlag            = flag.String("log-level", "", "log level: DEBUG, INFO, WARNING, ERROR (default: WARNING, or BOLTDB_LOG_LEVEL env)")
+	addrFlag     = flag.String("addr", getEnv("BOLTDB_ADDR", ":6337"), "listen addr (or BOLTDB_ADDR env)")
+	dbPathFlag   = flag.String("dir", getEnv("BOLTDB_DIR", os.TempDir()), "badger dir (or BOLTDB_DIR env)")
+	logLevelFlag = flag.String("log-level", "", "log level: DEBUG, INFO, WARNING, ERROR "+
+		"(default: WARNING, or BOLTDB_LOG_LEVEL env)")
 	clusterEnabledFlag      = flag.Bool("cluster", false, "enable cluster mode")
 	replicaofFlag           = flag.String("replicaof", "", "replicaof master host:port")
 	skipStartupCleanup      = flag.Bool("skip-startup-cleanup", false, "skip startup cleanup (data integrity check)")
-	clientOutputBufferLimit = flag.Int64("client-output-buffer-limit", 32<<20, "per-client output buffer hard limit in bytes (default 32MB, 0 = unlimited)")
-	gossipIntervalFlag      = flag.Duration("gossip-interval", 1*time.Second, "cluster gossip PING interval (default 1s, e.g. 5s to reduce idle CPU)")
-	metricsAddrFlag         = flag.String("metrics-addr", "", "metrics HTTP listen addr (e.g. :6338, empty = disabled)")
-	pprofFlag               = flag.Bool("pprof", false, "enable pprof on the metrics addr (requires -pprof-user/-pprof-pass)")
-	pprofUserFlag           = flag.String("pprof-user", getEnv("BOLTDB_PPROF_USER", ""), "pprof basic auth user (or BOLTDB_PPROF_USER)")
-	pprofPassFlag           = flag.String("pprof-pass", getEnv("BOLTDB_PPROF_PASS", ""), "pprof basic auth password (or BOLTDB_PPROF_PASS)")
-	maxClientsFlag          = flag.Int("maxclients", 10000, "max number of connected clients (0 = unlimited)")
-	idleTimeoutFlag         = flag.Int("timeout", 0, "idle client timeout in seconds (0 = no timeout)")
-	protoMaxBulkLenFlag     = flag.Int64("proto-max-bulk-len", 64*1024*1024, "max bulk string length in bytes (default 64MB, recommended for 4C8G)")
-	maxInputBytesFlag       = flag.Int64("max-input-bytes", 1<<30, "per-client cumulative input byte limit (default 1GB, 0 = unlimited)")
-	tlsCertFlag             = flag.String("tls-cert", "", "path to TLS certificate PEM file (empty = no TLS)")
-	tlsKeyFlag              = flag.String("tls-key", "", "path to TLS private key PEM file (empty = no TLS)")
-	tlsCAFlag               = flag.String("tls-ca", "", "path to CA certificate PEM file for client verification (optional)")
-	tlsRequireFlag          = flag.Bool("tls-require", false, "reject non-TLS connections when TLS is enabled")
-	configFileFlag          = flag.String("config", "", "path to TOML config file")
-	dumpConfigFlag          = flag.Bool("dump-config", false, "print default config template and exit")
+	clientOutputBufferLimit = flag.Int64(
+		"client-output-buffer-limit",
+		32<<20,
+		"per-client output buffer hard limit in bytes (default 32MB, 0 = unlimited)",
+	)
+	gossipIntervalFlag = flag.Duration(
+		"gossip-interval",
+		1*time.Second,
+		"cluster gossip PING interval (default 1s, e.g. 5s to reduce idle CPU)",
+	)
+	metricsAddrFlag = flag.String("metrics-addr", "", "metrics HTTP listen addr (e.g. :6338, empty = disabled)")
+	pprofFlag       = flag.Bool(
+		"pprof",
+		false,
+		"enable pprof on the metrics addr (requires -pprof-user/-pprof-pass)",
+	)
+	pprofUserFlag = flag.String(
+		"pprof-user",
+		getEnv("BOLTDB_PPROF_USER", ""),
+		"pprof basic auth user (or BOLTDB_PPROF_USER)",
+	)
+	pprofPassFlag = flag.String(
+		"pprof-pass",
+		getEnv("BOLTDB_PPROF_PASS", ""),
+		"pprof basic auth password (or BOLTDB_PPROF_PASS)",
+	)
+	maxClientsFlag      = flag.Int("maxclients", 10000, "max number of connected clients (0 = unlimited)")
+	idleTimeoutFlag     = flag.Int("timeout", 0, "idle client timeout in seconds (0 = no timeout)")
+	protoMaxBulkLenFlag = flag.Int64(
+		"proto-max-bulk-len",
+		64*1024*1024,
+		"max bulk string length in bytes (default 64MB, recommended for 4C8G)",
+	)
+	maxInputBytesFlag = flag.Int64(
+		"max-input-bytes",
+		1<<30,
+		"per-client cumulative input byte limit (default 1GB, 0 = unlimited)",
+	)
+	tlsCertFlag = flag.String("tls-cert", "", "path to TLS certificate PEM file (empty = no TLS)")
+	tlsKeyFlag  = flag.String("tls-key", "", "path to TLS private key PEM file (empty = no TLS)")
+	tlsCAFlag   = flag.String(
+		"tls-ca",
+		"",
+		"path to CA certificate PEM file for client verification (optional)",
+	)
+	tlsRequireFlag = flag.Bool("tls-require", false, "reject non-TLS connections when TLS is enabled")
+	configFileFlag = flag.String("config", "", "path to TOML config file")
+	dumpConfigFlag = flag.Bool("dump-config", false, "print default config template and exit")
 	// queryBudgetMaxScan=0 means unlimited (compat default). Large deployments should set e.g. 1_000_000.
 	queryBudgetMaxScanFlag = flag.Int64("query-budget-max-scan", 0, "max iterations per scan (GEO/Z* etc); 0 = unlimited")
 )
@@ -142,7 +175,9 @@ func main() {
 
 	// 启动时校验 isWriteCommand map 与 dispatch switch 一致性
 	if err := server.ValidateWriteCommandConsistency(); err != nil {
-		logger.Logger.Fatal().Err(err).Msg("Write command consistency check failed: isWriteCommand map out of sync with dispatch switch")
+		logger.Logger.Fatal().Err(err).Msg(
+			"Write command consistency check failed: " +
+				"isWriteCommand map out of sync with dispatch switch")
 	}
 
 	// 设置日志级别
@@ -232,7 +267,12 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\n")
 		fmt.Fprintf(os.Stderr, "Active config:\n")
 		fmt.Fprintf(os.Stderr, "  GOMEMLIMIT=%s  max-input-bytes=%s\n", gomemlimit, formatBytes(*maxInputBytesFlag))
-		fmt.Fprintf(os.Stderr, "  client-output-buffer-limit=%s  max-clients=%d\n", formatBytes(*clientOutputBufferLimit), *maxClientsFlag)
+		fmt.Fprintf(
+			os.Stderr,
+			"  client-output-buffer-limit=%s  max-clients=%d\n",
+			formatBytes(*clientOutputBufferLimit),
+			*maxClientsFlag,
+		)
 		fmt.Fprintf(os.Stderr, "  proto-max-bulk-len=%s\n", formatBytes(*protoMaxBulkLenFlag))
 		fmt.Fprintf(os.Stderr, "============================\n\n")
 	}
@@ -383,7 +423,7 @@ func main() {
 
 	// 初始化集群（如果启用了集群模式）
 	if *clusterEnabledFlag {
-		c, err := cluster.NewCluster(db, "", *addrFlag, ctx)
+		c, err := cluster.NewCluster(ctx, db, "", *addrFlag)
 		if err != nil {
 			logger.Logger.Fatal().Err(err).Msg("Failed to create cluster")
 		}

@@ -85,7 +85,7 @@ func compareLex(a, b string, inclusive bool) bool {
 
 // zFilterMemberNamesByLex filters members by a lexicographic range.
 func zFilterMemberNamesByLex(members []ZSetMember, min, max string) []string {
-	var filtered []string
+	filtered := []string{}
 	for _, member := range members {
 		if memberInLexRange(member.Member, min, max) {
 			filtered = append(filtered, member.Member)
@@ -112,9 +112,23 @@ func (s *BotreonStore) ZLexCount(zSetName, min, max string) (int64, error) {
 	return count, err
 }
 
+// ZRangeByLexOptions holds parameters for ZRangeByLex.
+type ZRangeByLexOptions struct {
+	ZSetName string
+	Min      string
+	Max      string
+	Offset   int
+	Count    int
+}
+
 // ZRangeByLex 实现 Redis ZRANGEBYLEX 命令
-func (s *BotreonStore) ZRangeByLex(zSetName, min, max string, offset, count int) ([]string, error) {
-	var filtered []string
+func (s *BotreonStore) ZRangeByLex(opts ZRangeByLexOptions) ([]string, error) {
+	zSetName := opts.ZSetName
+	min := opts.Min
+	max := opts.Max
+	offset := opts.Offset
+	count := opts.Count
+	filtered := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		members, err := zReadZSetMembersInTxn(txn, zSetName)
 		if err != nil {
@@ -127,7 +141,7 @@ func (s *BotreonStore) ZRangeByLex(zSetName, min, max string, offset, count int)
 		return nil, err
 	}
 
-	var results []string
+	results := []string{}
 	if offset < 0 {
 		offset = 0
 	}
@@ -141,9 +155,23 @@ func (s *BotreonStore) ZRangeByLex(zSetName, min, max string, offset, count int)
 	return results, nil
 }
 
+// ZRevRangeByLexOptions holds parameters for ZRevRangeByLex.
+type ZRevRangeByLexOptions struct {
+	ZSetName string
+	Max      string
+	Min      string
+	Offset   int
+	Count    int
+}
+
 // ZRevRangeByLex 实现 Redis ZREVRANGEBYLEX 命令
-func (s *BotreonStore) ZRevRangeByLex(zSetName, max, min string, offset, count int) ([]string, error) {
-	var filtered []string
+func (s *BotreonStore) ZRevRangeByLex(opts ZRevRangeByLexOptions) ([]string, error) {
+	zSetName := opts.ZSetName
+	max := opts.Max
+	min := opts.Min
+	offset := opts.Offset
+	count := opts.Count
+	filtered := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		members, err := zReadZSetMembersInTxn(txn, zSetName)
 		if err != nil {
@@ -160,7 +188,7 @@ func (s *BotreonStore) ZRevRangeByLex(zSetName, max, min string, offset, count i
 		filtered[i], filtered[j] = filtered[j], filtered[i]
 	}
 
-	var results []string
+	results := []string{}
 	if offset < 0 {
 		offset = 0
 	}

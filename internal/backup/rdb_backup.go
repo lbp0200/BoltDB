@@ -144,7 +144,7 @@ func ListRDBBackups(backupDir string) ([]string, error) {
 		return nil, fmt.Errorf("read backup directory failed: %w", err)
 	}
 
-	var backups []string
+	backups := []string{}
 	for _, file := range files {
 		if file.IsDir() {
 			continue

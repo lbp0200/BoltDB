@@ -295,9 +295,9 @@ func (h *Handler) handleXRANGE(state *connState, args [][]byte, remoteAddr strin
 	if len(entries) == 0 {
 		return &proto.Array{Args: [][]byte{}}
 	}
-	var resultElems []proto.RESP
+	resultElems := []proto.RESP{}
 	for _, entry := range entries {
-		var fieldElems []proto.RESP
+		fieldElems := []proto.RESP{}
 		for k, v := range entry.Fields {
 			bsK := proto.BulkString(k)
 			bsV := proto.BulkString(v)
@@ -364,9 +364,9 @@ func (h *Handler) handleXREVRANGE(state *connState, args [][]byte, remoteAddr st
 	if len(entries) == 0 {
 		return &proto.Array{Args: [][]byte{}}
 	}
-	var resultElems []proto.RESP
+	resultElems := []proto.RESP{}
 	for _, entry := range entries {
-		var fieldElems []proto.RESP
+		fieldElems := []proto.RESP{}
 		for k, v := range entry.Fields {
 			bsK := proto.BulkString(k)
 			bsV := proto.BulkString(v)
@@ -665,7 +665,13 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 	if block >= 0 {
 		state.blocking.Store(true)
 	}
-	results, err := h.Db.XReadGroup(h.Ctx, group, consumer, count, block, streamKeys...)
+	results, err := h.Db.XReadGroup(h.Ctx, store.XReadGroupOptions{
+		Group:    group,
+		Consumer: consumer,
+		Count:    count,
+		Block:    block,
+		Keys:     streamKeys,
+	})
 	if block >= 0 {
 		state.blocking.Store(false)
 	}
@@ -713,12 +719,12 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 	}
 
 	// Format response - XREADGROUP returns [[stream, [[entry1], [entry2], ...]], ...]
-	var response []proto.RESP
+	response := []proto.RESP{}
 	for _, streamMap := range results {
 		for streamKey, entries := range streamMap {
-			var entryArrayElems []proto.RESP
+			entryArrayElems := []proto.RESP{}
 			for _, entry := range entries {
-				var fieldElems []proto.RESP
+				fieldElems := []proto.RESP{}
 				for k, v := range entry.Fields {
 					bsK := proto.BulkString(k)
 					bsV := proto.BulkString(v)
@@ -1250,7 +1256,7 @@ func (h *Handler) handleXINFO(state *connState, args [][]byte, remoteAddr string
 		if err == nil {
 			h.recordKeyspaceHit()
 		}
-		var response []proto.RESP
+		response := []proto.RESP{}
 		for _, g := range groups {
 			groupInfo := []proto.RESP{
 				proto.NewBulkString([]byte("name")),
@@ -1286,7 +1292,7 @@ func (h *Handler) handleXINFO(state *connState, args [][]byte, remoteAddr string
 		if err == nil {
 			h.recordKeyspaceHit()
 		}
-		var response []proto.RESP
+		response := []proto.RESP{}
 		now := time.Now().UnixMilli()
 		for _, c := range consumers {
 			idle := max(now-c.LastSeen, 0)
@@ -1421,7 +1427,13 @@ func (h *Handler) handleXACKDEL(state *connState, args [][]byte, remoteAddr stri
 		for i := range numIDs {
 			ids[i] = string(args[5+i])
 		}
-		return h.executeXACKDEL(state, key, group, mode, ids)
+		return h.executeXACKDEL(executeXACKDELOptions{
+			State: state,
+			Key:   key,
+			Group: group,
+			Mode:  mode,
+			IDs:   ids,
+		})
 	}
 
 	// Without mode keyword: args[2] should be "IDS"
@@ -1442,11 +1454,31 @@ func (h *Handler) handleXACKDEL(state *connState, args [][]byte, remoteAddr stri
 	for i := range numIDs {
 		ids[i] = string(args[4+i])
 	}
-	return h.executeXACKDEL(state, key, group, mode, ids)
+	return h.executeXACKDEL(executeXACKDELOptions{
+		State: state,
+		Key:   key,
+		Group: group,
+		Mode:  mode,
+		IDs:   ids,
+	})
+}
+
+// executeXACKDELOptions holds parameters for executeXACKDEL.
+type executeXACKDELOptions struct {
+	State *connState
+	Key   string
+	Group string
+	Mode  string
+	IDs   []string
 }
 
 // executeXACKDEL 执行 XACKDEL 的核心逻辑
-func (h *Handler) executeXACKDEL(state *connState, key, group, mode string, ids []string) proto.RESP {
+func (h *Handler) executeXACKDEL(opts executeXACKDELOptions) proto.RESP {
+	state := opts.State
+	key := opts.Key
+	group := opts.Group
+	mode := opts.Mode
+	ids := opts.IDs
 	h.markDirtyKeys(state, key)
 
 	// Step 1: Acknowledge in the consumer group

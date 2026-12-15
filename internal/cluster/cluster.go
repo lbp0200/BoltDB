@@ -36,7 +36,7 @@ type Cluster struct {
 }
 
 // NewCluster 创建新集群
-func NewCluster(store *store.BotreonStore, nodeID, addr string, ctx context.Context) (*Cluster, error) {
+func NewCluster(ctx context.Context, store *store.BotreonStore, nodeID, addr string) (*Cluster, error) {
 	if nodeID == "" {
 		// 尝试从持久化配置恢复节点 ID，确保重启后 ID 不变
 		persistedID := loadPersistedNodeID(store.GetDB(), addr)
@@ -93,7 +93,7 @@ func NewCluster(store *store.BotreonStore, nodeID, addr string, ctx context.Cont
 	cluster.Gossip = NewGossiper(ctx, cluster)
 
 	// 初始化 cluster bus
-	cluster.Bus = NewClusterBus(cluster, ctx)
+	cluster.Bus = NewClusterBus(ctx, cluster)
 
 	return cluster, nil
 }
@@ -155,7 +155,7 @@ func (c *Cluster) RemoveNode(nodeID string) {
 // 以便节点恢复后归还（P3：避免视图永久错位）。
 // 调用者必须持有 c.mu 写锁。
 func (c *Cluster) usurpFailedNodeSlots(failedNodeID string) {
-	var taken []uint32
+	taken := []uint32{}
 	for i := range uint32(SlotCount) {
 		if c.Slots[i] != nil && c.Slots[i].ID == failedNodeID {
 			c.Slots[i] = c.Myself
@@ -230,7 +230,7 @@ func (c *Cluster) recoverFailedNode(nodeID string) bool {
 // rebuildMyselfSlotRanges 根据 Slots 映射重建本节点的槽位范围。
 // 调用者必须持有 c.mu 写锁。
 func (c *Cluster) rebuildMyselfSlotRanges() {
-	var mine []uint32
+	mine := []uint32{}
 	for i := range uint32(SlotCount) {
 		if c.Slots[i] != nil && c.Slots[i].ID == c.Myself.ID {
 			mine = append(mine, i)
@@ -310,8 +310,9 @@ func (c *Cluster) RemoveSlot(slot uint32) error {
 	c.Slots[slot] = nil
 
 	if owner.ID == c.Myself.ID {
-		var updated []SlotRange
+		updated := []SlotRange{}
 		for _, r := range c.Myself.GetSlotRanges() {
+			// 各分支交错 append/continue，保留 else-if 链表达区间拆分语义
 			if slot < r.Start || slot > r.End {
 				updated = append(updated, r)
 			} else if r.Start == r.End {
@@ -472,7 +473,7 @@ func (c *Cluster) mergeSlotRanges() []SlotRange {
 	}
 
 	// 为每个节点合并连续的槽位
-	var allRanges []SlotRange
+	allRanges := []SlotRange{}
 	for _, slots := range nodeSlots {
 		ranges := mergeConsecutiveSlots(slots)
 		allRanges = append(allRanges, ranges...)
@@ -685,7 +686,7 @@ func (c *Cluster) MigrateSlot(slot uint32, targetNodeID string, copyKeys bool) e
 		Msg("MigrateSlot: starting slot migration")
 
 	// 收集所有属于该 slot 的 key
-	var keys []string
+	keys := []string{}
 	err := c.Store.IterateRawKeys(func(rawKey string) bool {
 		if Slot(rawKey) == slot {
 			keys = append(keys, rawKey)
@@ -709,7 +710,7 @@ func (c *Cluster) MigrateSlot(slot uint32, targetNodeID string, copyKeys bool) e
 	defer func() { _ = conn.Close() }()
 
 	reader := bufio.NewReader(conn)
-	var migratedKeys []string
+	migratedKeys := []string{}
 
 	// 逐个迁移 key
 	for _, key := range keys {

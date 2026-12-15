@@ -129,7 +129,7 @@ func ComputeLCSMatches(a, b string, minMatchLen int) []LCIMatch {
 	// when dp[i-1][j] == dp[i][j-1], we branch left (decrement j only)
 	// to avoid finding duplicate segments.
 	type pair struct{ aIdx, bIdx int }
-	var pairs []pair
+	pairs := []pair{}
 
 	var backtrack func(i, j int)
 	backtrack = func(i, j int) {
@@ -154,10 +154,10 @@ func ComputeLCSMatches(a, b string, minMatchLen int) []LCIMatch {
 
 	// Group consecutive position pairs into contiguous segments.
 	// Consecutive meaning: pair[i+1].aIdx == pair[i].aIdx+1 && pair[i+1].bIdx == pair[i].bIdx+1
-	var segments []struct {
+	segments := []struct {
 		startA, startB int
 		length         int
-	}
+	}{}
 
 	i := 0
 	for i < len(pairs) {

@@ -73,7 +73,9 @@ func (h *Handler) buildInfoResponse(section string) string {
 
 				slaves := h.Replication.GetSlaves()
 				for i, slave := range slaves {
-					builder.WriteString("slave" + strconv.Itoa(i) + ":ip=" + slave.Addr + ",port=6379,state=online,offset=" + strconv.FormatInt(slave.GetReplOffset(), 10) + ",lag=0\n")
+					builder.WriteString("slave" + strconv.Itoa(i) + ":ip=" + slave.Addr +
+						",port=6379,state=online,offset=" + strconv.FormatInt(slave.GetReplOffset(), 10) +
+						",lag=0\n")
 				}
 			case replication.RoleSlave:
 				masterAddr := h.Replication.GetMasterAddr()
@@ -226,7 +228,8 @@ func (h *Handler) buildInfoResponse(section string) string {
 				if n == 0 {
 					continue
 				}
-				builder.WriteString("cmdstat_" + strings.ToLower(cmd) + ":calls=" + strconv.FormatInt(n, 10) + ",usec=0,usec_per_call=0.00\n")
+				builder.WriteString("cmdstat_" + strings.ToLower(cmd) +
+					":calls=" + strconv.FormatInt(n, 10) + ",usec=0,usec_per_call=0.00\n")
 			}
 		}
 		h.cmdCountersMu.RUnlock()

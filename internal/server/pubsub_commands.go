@@ -86,16 +86,11 @@ func (h *Handler) handleSUNSUBSCRIBE(state *connState, args [][]byte, remoteAddr
 			proto.NewInteger(0),
 		}, state.respVersion)
 	}
-	var unsubscribed []string
-	if len(args) >= 1 {
-		channels := make([]string, len(args))
-		for i, arg := range args {
-			channels[i] = string(arg)
-		}
-		unsubscribed = h.PubSub.SUnsubscribe(state.subscriber, channels...)
-	} else {
-		unsubscribed = h.PubSub.SUnsubscribe(state.subscriber)
+	channels := make([]string, len(args))
+	for i, arg := range args {
+		channels[i] = string(arg)
 	}
+	unsubscribed := h.PubSub.SUnsubscribe(state.subscriber, channels...)
 	if len(unsubscribed) == 0 {
 		return makePushOrArray([]proto.RESP{
 			proto.NewBulkString([]byte("sunsubscribe")),
@@ -195,16 +190,11 @@ func (h *Handler) handleUNSUBSCRIBE(state *connState, args [][]byte, remoteAddr 
 			proto.NewInteger(0),
 		}, state.respVersion)
 	}
-	var unsubscribed []string
-	if len(args) >= 1 {
-		channels := make([]string, len(args))
-		for i, arg := range args {
-			channels[i] = string(arg)
-		}
-		unsubscribed = h.PubSub.Unsubscribe(state.subscriber, channels...)
-	} else {
-		unsubscribed = h.PubSub.Unsubscribe(state.subscriber)
+	channels := make([]string, len(args))
+	for i, arg := range args {
+		channels[i] = string(arg)
 	}
+	unsubscribed := h.PubSub.Unsubscribe(state.subscriber, channels...)
 	if len(unsubscribed) == 0 {
 		return makePushOrArray([]proto.RESP{
 			proto.NewBulkString([]byte("unsubscribe")),
@@ -242,16 +232,11 @@ func (h *Handler) handlePUNSUBSCRIBE(state *connState, args [][]byte, remoteAddr
 			proto.NewInteger(0),
 		}, state.respVersion)
 	}
-	var unsubscribed []string
-	if len(args) >= 1 {
-		patterns := make([]string, len(args))
-		for i, arg := range args {
-			patterns[i] = string(arg)
-		}
-		unsubscribed = h.PubSub.PUnsubscribe(state.subscriber, patterns...)
-	} else {
-		unsubscribed = h.PubSub.PUnsubscribe(state.subscriber)
+	patterns := make([]string, len(args))
+	for i, arg := range args {
+		patterns[i] = string(arg)
 	}
+	unsubscribed := h.PubSub.PUnsubscribe(state.subscriber, patterns...)
 	if len(unsubscribed) == 0 {
 		return makePushOrArray([]proto.RESP{
 			proto.NewBulkString([]byte("punsubscribe")),

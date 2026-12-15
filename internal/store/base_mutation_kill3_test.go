@@ -22,7 +22,13 @@ func TestDelJSONKey(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	_, _, err := s.JSONSet("del_json_key", "$", `{"a":1}`, false, false)
+	_, _, err := s.JSONSet(JSONSetOptions{
+		Key:   "del_json_key",
+		Path:  "$",
+		Value: `{"a":1}`,
+		NX:    false,
+		XX:    false,
+	})
 	assert.NoError(t, err)
 
 	deleted, err := s.Del("del_json_key")
@@ -49,9 +55,21 @@ func TestDelJSONKeyMultiple(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	_, _, err := s.JSONSet("del_json_a", "$", `{"x":1}`, false, false)
+	_, _, err := s.JSONSet(JSONSetOptions{
+		Key:   "del_json_a",
+		Path:  "$",
+		Value: `{"x":1}`,
+		NX:    false,
+		XX:    false,
+	})
 	assert.NoError(t, err)
-	_, _, err = s.JSONSet("del_json_b", "$", `{"y":2}`, false, false)
+	_, _, err = s.JSONSet(JSONSetOptions{
+		Key:   "del_json_b",
+		Path:  "$",
+		Value: `{"y":2}`,
+		NX:    false,
+		XX:    false,
+	})
 	assert.NoError(t, err)
 
 	deleted1, err := s.Del("del_json_a")
@@ -109,7 +127,13 @@ func TestDelMultipleKeyTypesInOneCall(t *testing.T) {
 	s.HSet("del_multi_hash", "f", "v")
 	s.SAdd("del_multi_set", "m")
 	mustZAdd(t, s, "del_multi_zset", []ZSetMember{{Member: "m1", Score: 1.0}})
-	_, _, _ = s.JSONSet("del_multi_json", "$", `{"k":"v"}`, false, false)
+	_, _, _ = s.JSONSet(JSONSetOptions{
+		Key:   "del_multi_json",
+		Path:  "$",
+		Value: `{"k":"v"}`,
+		NX:    false,
+		XX:    false,
+	})
 	_, _ = s.TSAdd("del_multi_ts", 1000, 2.0, TSAddOptions{})
 
 	// Del one at a time since Del() only takes a single key
@@ -1007,7 +1031,13 @@ func TestTypeAllTypes(t *testing.T) {
 	s.HSet("type_hash", "f", "v")
 	s.SAdd("type_set", "m")
 	mustZAdd(t, s, "type_zset", []ZSetMember{{Member: "m1", Score: 1.0}})
-	_, _, _ = s.JSONSet("type_json", "$", `{}`, false, false)
+	_, _, _ = s.JSONSet(JSONSetOptions{
+		Key:   "type_json",
+		Path:  "$",
+		Value: `{}`,
+		NX:    false,
+		XX:    false,
+	})
 
 	tests := []struct {
 		key    string

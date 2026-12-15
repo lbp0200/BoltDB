@@ -50,7 +50,7 @@ func setupClusterTestServer(t *testing.T) {
 	}
 
 	// 创建集群（使用实际的监听地址）
-	c, err := cluster.NewCluster(clusterDB, "", clusterListener.Addr().String(), t.Context())
+	c, err := cluster.NewCluster(t.Context(), clusterDB, "", clusterListener.Addr().String())
 	if err != nil {
 		clusterListener.Close()
 		clusterDB.Close()
@@ -646,7 +646,7 @@ func startClusterNode(t *testing.T) *clusterNode {
 	addr := tcpAddr.String()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	c, err := cluster.NewCluster(db, "", addr, ctx)
+	c, err := cluster.NewCluster(ctx, db, "", addr)
 	assert.NoError(t, err)
 
 	h := &server.Handler{

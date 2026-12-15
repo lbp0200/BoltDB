@@ -21,7 +21,7 @@ func FuzzExecuteReplicatedCommand(f *testing.F) {
 		}
 		defer testStore.Close()
 
-		_ = executeReplicatedCommand(testStore, [][]byte{[]byte(data)}, context.Background())
+		_ = executeReplicatedCommand(context.Background(), testStore, [][]byte{[]byte(data)})
 	})
 }
 

@@ -568,7 +568,13 @@ func (sr *SlaveReconnector) readCommandLoop(mc *MasterConnection) error {
 							Dur("apply_idle", applyIdle).
 							Bool("armed", armed).
 							Msg("复制流停滞：主节点水位高于已应用水位且数据流空闲/应用停滞，强制重连")
-						return fmt.Errorf("replication stalled: master at %d, slave at %d (master ts %d, slave ts %d)", masterOffset, slaveOffset, masterTS, slaveTS)
+						return fmt.Errorf(
+							"replication stalled: master at %d, slave at %d "+"(master ts %d, slave ts %d)",
+							masterOffset,
+							slaveOffset,
+							masterTS,
+							slaveTS,
+						)
 					}
 				}
 			}
@@ -612,7 +618,7 @@ func (sr *SlaveReconnector) readCommandLoop(mc *MasterConnection) error {
 				sr.lastApplyTime.Store(time.Now().UnixNano())
 				continue
 			}
-			if err := executeReplicatedCommand(sr.store, feedCmdBytes, replCtx); err != nil {
+			if err := executeReplicatedCommand(replCtx, sr.store, feedCmdBytes); err != nil {
 				currentOffset := sr.lastOffset.Load()
 				if isTransientReplicationError(err, feedCmd[0], currentOffset) {
 					sr.rm.applySkipCount.Add(1)
@@ -640,7 +646,7 @@ func (sr *SlaveReconnector) readCommandLoop(mc *MasterConnection) error {
 
 		cmdBytes := serializeCommand(req.Args)
 
-		if err := executeReplicatedCommand(sr.store, req.Args, replCtx); err != nil {
+		if err := executeReplicatedCommand(replCtx, sr.store, req.Args); err != nil {
 			currentOffset := sr.lastOffset.Load()
 			if isTransientReplicationError(err, cmd, currentOffset) {
 				// 命令字节已从主节点流中消费，必须推进 offset 与主节点保持锁步：

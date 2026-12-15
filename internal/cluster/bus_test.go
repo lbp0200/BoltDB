@@ -104,7 +104,7 @@ func TestNewClusterBus(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 	assert.NotNil(t, bus)
 	assert.NotNil(t, bus.ctx)
 	assert.NotNil(t, bus.peers)
@@ -115,7 +115,7 @@ func TestClusterBusSaveIfDirtyConcurrent(t *testing.T) {
 	t.Parallel()
 	cl, cleanup := setupTestCluster(t)
 	defer cleanup()
-	bus := NewClusterBus(cl, t.Context())
+	bus := NewClusterBus(t.Context(), cl)
 
 	var wg sync.WaitGroup
 	for range 32 {
@@ -133,7 +133,7 @@ func TestClusterBusStartStop(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	err := bus.Start("127.0.0.1", 0)
 	assert.NoError(t, err)
@@ -156,7 +156,7 @@ func TestClusterBusDoubleStop(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 	err := bus.Start("127.0.0.1", 0)
 	assert.NoError(t, err)
 
@@ -179,7 +179,7 @@ func TestBuildGossipPayload(t *testing.T) {
 	// Clear default all-slots and assign a specific range
 	cluster.Myself.Slots = []SlotRange{{Start: 0, End: 1000}}
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 	payload := bus.BuildGossipPayload()
 
 	assert.NotNil(t, payload)
@@ -210,7 +210,7 @@ func TestBuildGossipPayloadWithPFail(t *testing.T) {
 	peer.Epoch = 5
 	cluster.Nodes["peer1"] = peer
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 	payload := bus.BuildGossipPayload()
 
 	assert.NotNil(t, payload)
@@ -232,7 +232,7 @@ func TestApplyGossipPayloadSlotReconciliation(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	payload := &GossipPayload{
 		Epoch: 1,
@@ -263,7 +263,7 @@ func TestApplyGossipPayloadEpoch(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	payload := &GossipPayload{Epoch: 100}
 	dirty := bus.ApplyGossipPayloadFrom("peer1", payload)
@@ -281,7 +281,7 @@ func TestApplyGossipPayloadPfailPromotion(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	peer1 := NewNode("peer1", "127.0.0.1:6380")
 	peer2 := NewNode("peer2", "127.0.0.1:6381")
@@ -316,7 +316,7 @@ func TestHasPeer(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 	assert.False(t, bus.HasPeer("peer1"))
 
 	bus.registerPeer("peer1", &mockConn{}, nil)
@@ -338,7 +338,7 @@ func TestApplyGossipPayloadGossipSection(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	payload := &GossipPayload{
 		Nodes: []GossipNodeInfo{
@@ -378,7 +378,7 @@ func TestApplyGossipPayloadSlotsHigherEpoch(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	peer1 := NewNode("peer1", "127.0.0.1:6380")
 	cluster.Nodes["peer1"] = peer1
@@ -431,7 +431,7 @@ func TestBusPeerCount(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 	assert.Equal(t, 0, bus.PeerCount())
 
 	bus.registerPeer("peer1", &mockConn{}, nil)
@@ -488,7 +488,7 @@ func TestApplyGossipPayloadFailRecoveryDirect(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	peer1 := NewNode("peer1", "127.0.0.1:6380")
 	peer2 := NewNode("peer2", "127.0.0.1:6381")
@@ -548,7 +548,7 @@ func TestApplyGossipPayloadFailRecoveryViaGossip(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	peer1 := NewNode("peer1", "127.0.0.1:6380")
 	peer2 := NewNode("peer2", "127.0.0.1:6381")
@@ -593,7 +593,7 @@ func TestApplyGossipPayloadOwnSlotEntryArbitration(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	peer1 := NewNode("peer1", "127.0.0.1:6380")
 	cluster.Nodes["peer1"] = peer1
@@ -648,7 +648,7 @@ func TestApplyGossipPayloadStalePongNoRecovery(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	peer1 := NewNode("peer1", "127.0.0.1:6380")
 	peer2 := NewNode("peer2", "127.0.0.1:6381")
@@ -689,7 +689,7 @@ func TestApplyGossipPayloadPreservesMigrationOnUnownedClaim(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	bus := NewClusterBus(cluster, t.Context())
+	bus := NewClusterBus(t.Context(), cluster)
 
 	peer := NewNode("peer", "127.0.0.1:6380")
 	cluster.Nodes["peer"] = peer

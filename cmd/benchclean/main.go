@@ -15,22 +15,13 @@ func main() {
 		line := scanner.Text()
 		trimmed := strings.TrimSpace(line)
 
-		if strings.HasPrefix(trimmed, "badger") ||
-			strings.HasPrefix(trimmed, "Level") ||
-			strings.HasPrefix(trimmed, "Discard") ||
-			strings.HasPrefix(trimmed, "Set next") ||
-			strings.HasPrefix(trimmed, "Lifetime") ||
-			strings.HasPrefix(trimmed, "[ ]") ||
-			strings.HasPrefix(trimmed, "[B]") {
+		noisePrefixes := []string{"badger", "Level", "Discard", "Set next", "Lifetime", "[ ]", "[B]"}
+		if hasAnyPrefix(trimmed, noisePrefixes...) {
 			continue
 		}
 
-		if strings.HasPrefix(line, "goos:") ||
-			strings.HasPrefix(line, "goarch:") ||
-			strings.HasPrefix(line, "pkg:") ||
-			strings.HasPrefix(line, "cpu:") ||
-			strings.HasPrefix(line, "ok ") ||
-			strings.HasPrefix(line, "FAIL") {
+		headerPrefixes := []string{"goos:", "goarch:", "pkg:", "cpu:", "ok ", "FAIL"}
+		if hasAnyPrefix(line, headerPrefixes...) {
 			fmt.Println(line)
 			continue
 		}
@@ -44,7 +35,8 @@ func main() {
 			continue
 		}
 
-		if currentName != "" && len(trimmed) > 0 && trimmed[0] >= '0' && trimmed[0] <= '9' {
+		isDigitRow := len(trimmed) > 0 && trimmed[0] >= '0' && trimmed[0] <= '9'
+		if currentName != "" && isDigitRow {
 			fields := strings.Fields(trimmed)
 			if len(fields) >= 3 {
 				fmt.Printf("%s\t%s\t%s\t%s\t%s\n",
@@ -53,4 +45,13 @@ func main() {
 			}
 		}
 	}
+}
+
+func hasAnyPrefix(s string, prefixes ...string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(s, prefix) {
+			return true
+		}
+	}
+	return false
 }

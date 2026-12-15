@@ -67,10 +67,10 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 				}
 			case "BLOCKING":
 				h.connsMu.RLock()
-				var targets []struct {
+				targets := []struct {
 					state *connState
 					conn  net.Conn
-				}
+				}{}
 				for s, m := range h.conns {
 					if s.blocking.Load() {
 						targets = append(targets, struct {
@@ -94,10 +94,10 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 				killed = len(targets)
 			case "NORMAL":
 				h.connsMu.RLock()
-				var targets []struct {
+				targets := []struct {
 					state *connState
 					conn  net.Conn
-				}
+				}{}
 				for s, m := range h.conns {
 					targets = append(targets, struct {
 						state *connState
@@ -201,8 +201,24 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 			libName = ci.LibName
 			libVer = ci.LibVer
 		}
-		info := fmt.Sprintf("id=%d addr=%s fd=%d name=%s age=%s idle=%s flags=%s db=%s sub=%s psub=%s multi=%s cmd=client events=r oFlags= keys=%s lib-name=%s lib-ver=%s",
-			clientID, addr, fd, clientName, clientAge, idleTime, flags, db, sub, psub, multi, keys, libName, libVer)
+		info := fmt.Sprintf(
+			"id=%d addr=%s fd=%d name=%s age=%s idle=%s flags=%s db=%s sub=%s "+
+				"psub=%s multi=%s cmd=client events=r oFlags= keys=%s lib-name=%s lib-ver=%s",
+			clientID,
+			addr,
+			fd,
+			clientName,
+			clientAge,
+			idleTime,
+			flags,
+			db,
+			sub,
+			psub,
+			multi,
+			keys,
+			libName,
+			libVer,
+		)
 		return proto.NewBulkString([]byte(info))
 	case "NOEVICT":
 		if len(args) < 2 {

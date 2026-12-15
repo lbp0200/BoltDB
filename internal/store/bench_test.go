@@ -326,7 +326,17 @@ func BenchmarkGeoSearch_Sized(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				if _, err := store.GeoSearch("geo-bench", 116.4, 39.9, 10, "km", 10, false, false, false); err != nil {
+				if _, err := store.GeoSearch(GeoSearchOptions{
+					Key:       "geo-bench",
+					CenterLon: 116.4,
+					CenterLat: 39.9,
+					Radius:    10,
+					Unit:      "km",
+					Count:     10,
+					WithDist:  false,
+					WithHash:  false,
+					WithCoord: false,
+				}); err != nil {
 					b.Fatalf("GeoSearch: %v", err)
 				}
 			}

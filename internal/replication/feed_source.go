@@ -12,7 +12,7 @@ import (
 // 与 backlog 序列化（serializeCommand）互逆——命令事件 = backlog 全窗口字节的事件级
 // 切分（a4 §10 附7 feed 传输设计——协议相位值源 = backlog 影子事件对齐的全命令）。
 func parseCommandEvents(data []byte) [][]string {
-	var out [][]string
+	out := [][]string{}
 	i := 0
 	for i < len(data) {
 		if data[i] != '*' {
@@ -27,11 +27,17 @@ func parseCommandEvents(data []byte) [][]string {
 		for d := digits; d < i; d++ {
 			nArgs = nArgs*10 + int(data[d]-'0')
 		}
-		if i >= len(data) || data[i] != '\r' || i+1 >= len(data) || data[i+1] != '\n' {
+		if i >= len(data) {
+			break
+		}
+		if data[i] != '\r' {
+			break
+		}
+		if i+1 >= len(data) || data[i+1] != '\n' {
 			break
 		}
 		i += 2 // past count line '\r\n'
-		var args []string
+		args := []string{}
 		for a := 0; a < nArgs && i < len(data); a++ {
 			if data[i] != '$' {
 				break

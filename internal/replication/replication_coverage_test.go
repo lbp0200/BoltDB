@@ -63,7 +63,7 @@ func TestExecuteReplicatedCommand_SET(t *testing.T) {
 	defer testStore.Close()
 
 	// Test SET command
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("SET"), []byte("testkey"), []byte("testvalue")}, t.Context())
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("SET"), []byte("testkey"), []byte("testvalue")})
 
 	// Verify the value was set
 	val, err := testStore.Get("testkey")
@@ -82,7 +82,7 @@ func TestExecuteReplicatedCommand_DEL(t *testing.T) {
 	testStore.Set("key2", "value2")
 
 	// Test DEL command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("DEL"), []byte("key1")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("DEL"), []byte("key1")})
 
 	// Verify key1 is deleted
 	_, err := testStore.Get("key1")
@@ -96,7 +96,7 @@ func TestExecuteReplicatedCommand_INCR(t *testing.T) {
 	defer testStore.Close()
 
 	// Test INCR command on non-existent key (INCR creates the key)
-	executeReplicatedCommand(testStore, [][]byte{[]byte("INCR"), []byte("newcounter")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("INCR"), []byte("newcounter")})
 
 	// Verify value was incremented from 0 to 1
 	val, err := testStore.Get("newcounter")
@@ -111,7 +111,7 @@ func TestExecuteReplicatedCommand_INCRBY(t *testing.T) {
 	defer testStore.Close()
 
 	// Test INCRBY command on non-existent key
-	executeReplicatedCommand(testStore, [][]byte{[]byte("INCRBY"), []byte("counter"), []byte("5")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("INCRBY"), []byte("counter"), []byte("5")})
 
 	// Verify value was incremented from 0 to 5
 	val, err := testStore.Get("counter")
@@ -126,7 +126,7 @@ func TestExecuteReplicatedCommand_DECR(t *testing.T) {
 	defer testStore.Close()
 
 	// Test DECR command on non-existent key (creates key with -1)
-	executeReplicatedCommand(testStore, [][]byte{[]byte("DECR"), []byte("counter")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("DECR"), []byte("counter")})
 
 	// Verify value was decremented from 0 to -1
 	val, err := testStore.Get("counter")
@@ -141,7 +141,7 @@ func TestExecuteReplicatedCommand_DECRBY(t *testing.T) {
 	defer testStore.Close()
 
 	// Test DECRBY command on non-existent key
-	executeReplicatedCommand(testStore, [][]byte{[]byte("DECRBY"), []byte("counter"), []byte("3")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("DECRBY"), []byte("counter"), []byte("3")})
 
 	// Verify value was decremented from 0 to -3
 	val, err := testStore.Get("counter")
@@ -159,7 +159,7 @@ func TestExecuteReplicatedCommand_APPEND(t *testing.T) {
 	testStore.Set("key", "hello")
 
 	// Test APPEND command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("APPEND"), []byte("key"), []byte(" world")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("APPEND"), []byte("key"), []byte(" world")})
 
 	// Verify value was appended
 	val, err := testStore.Get("key")
@@ -174,7 +174,7 @@ func TestExecuteReplicatedCommand_HSET(t *testing.T) {
 	defer testStore.Close()
 
 	// Test HSET command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("HSET"), []byte("myhash"), []byte("field1"), []byte("value1")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("HSET"), []byte("myhash"), []byte("field1"), []byte("value1")})
 
 	// Verify value was set
 	val, err := testStore.HGet("myhash", "field1")
@@ -189,7 +189,7 @@ func TestExecuteReplicatedCommand_SADD(t *testing.T) {
 	defer testStore.Close()
 
 	// Test SADD command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("SADD"), []byte("myset"), []byte("member1"), []byte("member2")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("SADD"), []byte("myset"), []byte("member1"), []byte("member2")})
 
 	// Verify members were added
 	count, err := testStore.SCard("myset")
@@ -204,9 +204,13 @@ func TestExecuteReplicatedCommand_ZADD(t *testing.T) {
 	defer testStore.Close()
 
 	// Test ZADD command
-	executeReplicatedCommand(testStore, [][]byte{
-		[]byte("ZADD"), []byte("myzset"), []byte("1.0"), []byte("member1"), []byte("2.0"), []byte("member2"),
-	}, t.Context())
+	executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("ZADD"), []byte("myzset"), []byte("1.0"), []byte("member1"), []byte("2.0"), []byte("member2"),
+		},
+	)
 
 	// Verify members were added
 	count, err := testStore.ZCard("myzset")
@@ -221,7 +225,7 @@ func TestExecuteReplicatedCommand_RPUSH(t *testing.T) {
 	defer testStore.Close()
 
 	// Test RPUSH command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("RPUSH"), []byte("mylist"), []byte("value1"), []byte("value2")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("RPUSH"), []byte("mylist"), []byte("value1"), []byte("value2")})
 
 	// Verify values were pushed
 	len, err := testStore.LLen("mylist")
@@ -236,7 +240,7 @@ func TestExecuteReplicatedCommand_LPUSH(t *testing.T) {
 	defer testStore.Close()
 
 	// Test LPUSH command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("LPUSH"), []byte("mylist"), []byte("value1"), []byte("value2")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("LPUSH"), []byte("mylist"), []byte("value1"), []byte("value2")})
 
 	// Verify values were pushed
 	len, err := testStore.LLen("mylist")
@@ -251,10 +255,10 @@ func TestExecuteReplicatedCommand_EmptyArgs(t *testing.T) {
 	defer testStore.Close()
 
 	// Should not panic with empty args
-	executeReplicatedCommand(testStore, [][]byte{}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{})
 
 	// Should not panic with single arg
-	executeReplicatedCommand(testStore, [][]byte{[]byte("UNKNOWN")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("UNKNOWN")})
 }
 
 // TestExecuteReplicatedCommand_WithTTL tests SET with EX option
@@ -264,7 +268,7 @@ func TestExecuteReplicatedCommand_SetWithTTL(t *testing.T) {
 	defer testStore.Close()
 
 	// Test SET with EX
-	executeReplicatedCommand(testStore, [][]byte{[]byte("SET"), []byte("key"), []byte("value"), []byte("EX"), []byte("60")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("SET"), []byte("key"), []byte("value"), []byte("EX"), []byte("60")})
 
 	// Verify the value was set
 	val, err := testStore.Get("key")
@@ -279,7 +283,7 @@ func TestExecuteReplicatedCommand_SetWithPX(t *testing.T) {
 	defer testStore.Close()
 
 	// Test SET with PX (milliseconds)
-	executeReplicatedCommand(testStore, [][]byte{[]byte("SET"), []byte("key"), []byte("value"), []byte("PX"), []byte("60000")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("SET"), []byte("key"), []byte("value"), []byte("PX"), []byte("60000")})
 
 	// Verify the value was set
 	val, err := testStore.Get("key")
@@ -690,7 +694,7 @@ func TestExecuteReplicatedCommand_HINCRBY(t *testing.T) {
 	testStore.HSet("myhash", "field1", "10")
 
 	// Test HINCRBY command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("HINCRBY"), []byte("myhash"), []byte("field1"), []byte("5")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("HINCRBY"), []byte("myhash"), []byte("field1"), []byte("5")})
 
 	// Verify value was incremented
 	val, err := testStore.HGet("myhash", "field1")
@@ -709,7 +713,7 @@ func TestExecuteReplicatedCommand_HDEL(t *testing.T) {
 	testStore.HSet("myhash", "field2", "value2")
 
 	// Test HDEL command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("HDEL"), []byte("myhash"), []byte("field1")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("HDEL"), []byte("myhash"), []byte("field1")})
 
 	// Verify field was deleted
 	_, err := testStore.HGet("myhash", "field1")
@@ -734,7 +738,7 @@ func TestExecuteReplicatedCommand_ZREM(t *testing.T) {
 	})
 
 	// Test ZREM command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("ZREM"), []byte("myzset"), []byte("member1")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZREM"), []byte("myzset"), []byte("member1")})
 
 	// Verify member was removed
 	count, err := testStore.ZCard("myzset")
@@ -752,7 +756,7 @@ func TestExecuteReplicatedCommand_SREM(t *testing.T) {
 	testStore.SAdd("myset", "member1", "member2")
 
 	// Test SREM command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("SREM"), []byte("myset"), []byte("member1")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("SREM"), []byte("myset"), []byte("member1")})
 
 	// Verify member was removed
 	count, err := testStore.SCard("myset")
@@ -770,7 +774,7 @@ func TestExecuteReplicatedCommand_LSET(t *testing.T) {
 	testStore.RPush("mylist", "value1", "value2", "value3")
 
 	// Test LSET command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("LSET"), []byte("mylist"), []byte("1"), []byte("newvalue")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("LSET"), []byte("mylist"), []byte("1"), []byte("newvalue")})
 
 	// Verify value was set
 	val, err := testStore.LIndex("mylist", 1)
@@ -788,7 +792,7 @@ func TestExecuteReplicatedCommand_LREM(t *testing.T) {
 	testStore.RPush("mylist", "a", "b", "a", "c")
 
 	// Test LREM command (remove first 2 'a')
-	executeReplicatedCommand(testStore, [][]byte{[]byte("LREM"), []byte("mylist"), []byte("2"), []byte("a")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("LREM"), []byte("mylist"), []byte("2"), []byte("a")})
 
 	// Verify elements were removed
 	len, err := testStore.LLen("mylist")
@@ -806,7 +810,7 @@ func TestExecuteReplicatedCommand_LTRIM(t *testing.T) {
 	testStore.RPush("mylist", "a", "b", "c", "d", "e")
 
 	// Test LTRIM command (keep elements 0-2)
-	executeReplicatedCommand(testStore, [][]byte{[]byte("LTRIM"), []byte("mylist"), []byte("0"), []byte("2")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("LTRIM"), []byte("mylist"), []byte("0"), []byte("2")})
 
 	// Verify list was trimmed
 	len, err := testStore.LLen("mylist")
@@ -826,7 +830,7 @@ func TestExecuteReplicatedCommand_ZINCRBY(t *testing.T) {
 	})
 
 	// Test ZINCRBY command
-	executeReplicatedCommand(testStore, [][]byte{[]byte("ZINCRBY"), []byte("myzset"), []byte("2.5"), []byte("member1")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZINCRBY"), []byte("myzset"), []byte("2.5"), []byte("member1")})
 
 	// Verify score was incremented
 	members, err := testStore.ZRange("myzset", 0, -1)
@@ -843,7 +847,7 @@ func TestExecuteReplicatedCommand_SETBIT(t *testing.T) {
 
 	testStore.Set("bitkey", "\x00")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("SETBIT"), []byte("bitkey"), []byte("0"), []byte("1")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("SETBIT"), []byte("bitkey"), []byte("0"), []byte("1")})
 	assert.NoError(t, err)
 
 	bit, err := testStore.GetBit("bitkey", 0)
@@ -860,7 +864,7 @@ func TestExecuteReplicatedCommand_BITOP(t *testing.T) {
 	testStore.Set("key1", "\x0f")
 	testStore.Set("key2", "\xf0")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("BITOP"), []byte("OR"), []byte("dest"), []byte("key1"), []byte("key2")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BITOP"), []byte("OR"), []byte("dest"), []byte("key1"), []byte("key2")})
 	assert.NoError(t, err)
 
 	val, err := testStore.Get("dest")
@@ -874,7 +878,7 @@ func TestExecuteReplicatedCommand_BITFIELD(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("BITFIELD"), []byte("bfkey"), []byte("SET"), []byte("u8"), []byte("0"), []byte("42")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BITFIELD"), []byte("bfkey"), []byte("SET"), []byte("u8"), []byte("0"), []byte("42")})
 	assert.NoError(t, err)
 
 	val, err := testStore.Get("bfkey")
@@ -893,7 +897,7 @@ func TestExecuteReplicatedCommand_ZUNIONSTORE(t *testing.T) {
 	testStore.ZAdd("zset1", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}})
 	testStore.ZAdd("zset2", []store.ZSetMember{{Member: "b", Score: 3}, {Member: "c", Score: 4}})
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("ZUNIONSTORE"), []byte("dest"), []byte("2"), []byte("zset1"), []byte("zset2"), []byte("AGGREGATE"), []byte("SUM")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZUNIONSTORE"), []byte("dest"), []byte("2"), []byte("zset1"), []byte("zset2"), []byte("AGGREGATE"), []byte("SUM")})
 	assert.NoError(t, err)
 
 	count, err := testStore.ZCard("dest")
@@ -910,7 +914,7 @@ func TestExecuteReplicatedCommand_ZINTERSTORE(t *testing.T) {
 	testStore.ZAdd("zset1", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}})
 	testStore.ZAdd("zset2", []store.ZSetMember{{Member: "b", Score: 3}, {Member: "c", Score: 4}})
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("ZINTERSTORE"), []byte("dest"), []byte("2"), []byte("zset1"), []byte("zset2")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZINTERSTORE"), []byte("dest"), []byte("2"), []byte("zset1"), []byte("zset2")})
 	assert.NoError(t, err)
 
 	count, err := testStore.ZCard("dest")
@@ -932,7 +936,7 @@ func TestExecuteReplicatedCommand_ZDIFFSTORE(t *testing.T) {
 	testStore.ZAdd("zset1", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}})
 	testStore.ZAdd("zset2", []store.ZSetMember{{Member: "b", Score: 3}})
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("ZDIFFSTORE"), []byte("dest"), []byte("2"), []byte("zset1"), []byte("zset2")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZDIFFSTORE"), []byte("dest"), []byte("2"), []byte("zset1"), []byte("zset2")})
 	assert.NoError(t, err)
 
 	count, err := testStore.ZCard("dest")
@@ -952,10 +956,14 @@ func TestExecuteReplicatedCommand_ZRANGESTORE(t *testing.T) {
 		{Member: "c", Score: 3.0},
 	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("ZRANGESTORE"), []byte("dst"), []byte("src"),
-		[]byte("0"), []byte("1"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("ZRANGESTORE"), []byte("dst"), []byte("src"),
+			[]byte("0"), []byte("1"),
+		},
+	)
 	assert.NoError(t, err)
 
 	count, err := testStore.ZCard("dst")
@@ -975,10 +983,14 @@ func TestExecuteReplicatedCommand_ZRANGESTORE_BYSCORE(t *testing.T) {
 		{Member: "c", Score: 3.0},
 	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("ZRANGESTORE"), []byte("dst"), []byte("src"),
-		[]byte("1.5"), []byte("3.5"), []byte("BYSCORE"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("ZRANGESTORE"), []byte("dst"), []byte("src"),
+			[]byte("1.5"), []byte("3.5"), []byte("BYSCORE"),
+		},
+	)
 	assert.NoError(t, err)
 
 	count, err := testStore.ZCard("dst")
@@ -994,7 +1006,7 @@ func TestExecuteReplicatedCommand_COPY_String(t *testing.T) {
 
 	testStore.Set("src", "hello")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")})
 	assert.NoError(t, err)
 
 	val, err := testStore.Get("dst")
@@ -1010,7 +1022,7 @@ func TestExecuteReplicatedCommand_COPY_List(t *testing.T) {
 
 	testStore.RPush("src", "a", "b", "c")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")})
 	assert.NoError(t, err)
 
 	items, err := testStore.LRange("dst", 0, -1)
@@ -1029,7 +1041,7 @@ func TestExecuteReplicatedCommand_COPY_Hash(t *testing.T) {
 	testStore.HSet("src", "field1", "val1")
 	testStore.HSet("src", "field2", "val2")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")})
 	assert.NoError(t, err)
 
 	data, err := testStore.HGetAll("dst")
@@ -1047,7 +1059,7 @@ func TestExecuteReplicatedCommand_COPY_Set(t *testing.T) {
 
 	testStore.SAdd("src", "m1", "m2", "m3")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")})
 	assert.NoError(t, err)
 
 	count, err := testStore.SCard("dst")
@@ -1066,7 +1078,7 @@ func TestExecuteReplicatedCommand_COPY_ZSet(t *testing.T) {
 		{Member: "b", Score: 2.0},
 	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst")})
 	assert.NoError(t, err)
 
 	count, err := testStore.ZCard("dst")
@@ -1087,7 +1099,7 @@ func TestExecuteReplicatedCommand_COPY_Replace(t *testing.T) {
 	testStore.Set("src", "newvalue")
 	testStore.Set("dst", "oldvalue")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst"), []byte("REPLACE")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("COPY"), []byte("src"), []byte("dst"), []byte("REPLACE")})
 	assert.NoError(t, err)
 
 	val, err := testStore.Get("dst")
@@ -1106,11 +1118,15 @@ func TestExecuteReplicatedCommand_GEOSEARCHSTORE(t *testing.T) {
 		{Member: "Catania", Lon: 15.087269, Lat: 37.502669},
 	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("GEOSEARCHSTORE"), []byte("dst"), []byte("src"),
-		[]byte("FROMLONLAT"), []byte("15"), []byte("37"),
-		[]byte("BYRADIUS"), []byte("200"), []byte("km"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("GEOSEARCHSTORE"), []byte("dst"), []byte("src"),
+			[]byte("FROMLONLAT"), []byte("15"), []byte("37"),
+			[]byte("BYRADIUS"), []byte("200"), []byte("km"),
+		},
+	)
 	assert.NoError(t, err)
 
 	// Verify results were stored (at least one result)
@@ -1139,11 +1155,15 @@ func TestExecuteReplicatedCommand_GEOSEARCHSTORE_Bybox(t *testing.T) {
 		{Member: "FarNorth", Lon: 13.5, Lat: 47.0},
 	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("GEOSEARCHSTORE"), []byte("dst"), []byte("src"),
-		[]byte("FROMLONLAT"), []byte("13.5"), []byte("38"),
-		[]byte("BYBOX"), []byte("100"), []byte("5000"), []byte("km"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("GEOSEARCHSTORE"), []byte("dst"), []byte("src"),
+			[]byte("FROMLONLAT"), []byte("13.5"), []byte("38"),
+			[]byte("BYBOX"), []byte("100"), []byte("5000"), []byte("km"),
+		},
+	)
 	assert.NoError(t, err)
 
 	members, err := testStore.ZRange("dst", 0, -1)
@@ -1169,11 +1189,15 @@ func TestExecuteReplicatedCommand_GEOSEARCHSTORE_ByboxZeroWidth(t *testing.T) {
 		{Member: "Palermo", Lon: 13.361389, Lat: 38.115556},
 	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("GEOSEARCHSTORE"), []byte("dst"), []byte("src"),
-		[]byte("FROMLONLAT"), []byte("13.5"), []byte("38"),
-		[]byte("BYBOX"), []byte("0"), []byte("5000"), []byte("km"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("GEOSEARCHSTORE"), []byte("dst"), []byte("src"),
+			[]byte("FROMLONLAT"), []byte("13.5"), []byte("38"),
+			[]byte("BYBOX"), []byte("0"), []byte("5000"), []byte("km"),
+		},
+	)
 	assert.NoError(t, err)
 
 	count, err := testStore.ZCard("dst")
@@ -1193,9 +1217,13 @@ func TestExecuteReplicatedCommand_BLMPOP(t *testing.T) {
 	testStore.RPush("blm2", "x")
 
 	// LEFT COUNT 2 pops a,b from blm1
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("BLMPOP"), []byte("1"), []byte("2"), []byte("blm1"), []byte("blm2"), []byte("LEFT"), []byte("COUNT"), []byte("2"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("BLMPOP"), []byte("1"), []byte("2"), []byte("blm1"), []byte("blm2"), []byte("LEFT"), []byte("COUNT"), []byte("2"),
+		},
+	)
 	assert.NoError(t, err)
 	items, err := testStore.LRange("blm1", 0, -1)
 	assert.NoError(t, err)
@@ -1203,18 +1231,26 @@ func TestExecuteReplicatedCommand_BLMPOP(t *testing.T) {
 	assert.Equal(t, "c", items[0])
 
 	// RIGHT pops the tail
-	err = executeReplicatedCommand(testStore, [][]byte{
-		[]byte("BLMPOP"), []byte("1"), []byte("2"), []byte("blm1"), []byte("blm2"), []byte("RIGHT"),
-	}, t.Context())
+	err = executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("BLMPOP"), []byte("1"), []byte("2"), []byte("blm1"), []byte("blm2"), []byte("RIGHT"),
+		},
+	)
 	assert.NoError(t, err)
 	items, err = testStore.LRange("blm1", 0, -1)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(items))
 
 	// Second key used when the first is empty
-	err = executeReplicatedCommand(testStore, [][]byte{
-		[]byte("BLMPOP"), []byte("1"), []byte("2"), []byte("blm1"), []byte("blm2"), []byte("LEFT"),
-	}, t.Context())
+	err = executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("BLMPOP"), []byte("1"), []byte("2"), []byte("blm1"), []byte("blm2"), []byte("LEFT"),
+		},
+	)
 	assert.NoError(t, err)
 	items, err = testStore.LRange("blm2", 0, -1)
 	assert.NoError(t, err)
@@ -1234,18 +1270,26 @@ func TestExecuteReplicatedCommand_GEORADIUSStore(t *testing.T) {
 	})
 
 	// STORE: dst holds geohash scores
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("GEORADIUS"), []byte("grsrc"), []byte("15"), []byte("37"), []byte("200"), []byte("km"), []byte("STORE"), []byte("grdst"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("GEORADIUS"), []byte("grsrc"), []byte("15"), []byte("37"), []byte("200"), []byte("km"), []byte("STORE"), []byte("grdst"),
+		},
+	)
 	assert.NoError(t, err)
 	count, err := testStore.ZCard("grdst")
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), count)
 
 	// STOREDIST: dst2 holds km distances
-	err = executeReplicatedCommand(testStore, [][]byte{
-		[]byte("GEORADIUS"), []byte("grsrc"), []byte("15"), []byte("37"), []byte("200"), []byte("km"), []byte("COUNT"), []byte("1"), []byte("STOREDIST"), []byte("grdst2"),
-	}, t.Context())
+	err = executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("GEORADIUS"), []byte("grsrc"), []byte("15"), []byte("37"), []byte("200"), []byte("km"), []byte("COUNT"), []byte("1"), []byte("STOREDIST"), []byte("grdst2"),
+		},
+	)
 	assert.NoError(t, err)
 	count, err = testStore.ZCard("grdst2")
 	assert.NoError(t, err)
@@ -1256,10 +1300,10 @@ func TestExecuteReplicatedCommand_Unknown(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("UNKNOWNCMD")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("UNKNOWNCMD")})
 	assert.Error(t, err) // unknown commands now return error to trigger resync
 
-	err = executeReplicatedCommand(testStore, [][]byte{[]byte("COPY"), []byte("nonexistent"), []byte("dst")}, t.Context())
+	err = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("COPY"), []byte("nonexistent"), []byte("dst")})
 	assert.NoError(t, err)
 }
 
@@ -1269,7 +1313,7 @@ func TestExecuteReplicatedCommand_SETBIT_InvalidArgs(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("SETBIT"), []byte("key")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("SETBIT"), []byte("key")})
 	assert.NoError(t, err)
 }
 
@@ -1282,11 +1326,15 @@ func TestExecuteReplicatedCommand_ZUNIONSTORE_Weights(t *testing.T) {
 	testStore.ZAdd("z1", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}})
 	testStore.ZAdd("z2", []store.ZSetMember{{Member: "b", Score: 3}, {Member: "c", Score: 4}})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("ZUNIONSTORE"), []byte("dest"), []byte("2"), []byte("z1"), []byte("z2"),
-		[]byte("WEIGHTS"), []byte("2"), []byte("3"),
-		[]byte("AGGREGATE"), []byte("MAX"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("ZUNIONSTORE"), []byte("dest"), []byte("2"), []byte("z1"), []byte("z2"),
+			[]byte("WEIGHTS"), []byte("2"), []byte("3"),
+			[]byte("AGGREGATE"), []byte("MAX"),
+		},
+	)
 	assert.NoError(t, err)
 
 	count, err := testStore.ZCard("dest")
@@ -1300,7 +1348,7 @@ func TestExecuteReplicatedCommand_ZDIFFSTORE_Empty(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("ZDIFFSTORE"), []byte("dest"), []byte("0")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZDIFFSTORE"), []byte("dest"), []byte("0")})
 	assert.NoError(t, err)
 }
 
@@ -1310,10 +1358,14 @@ func TestExecuteReplicatedCommand_ZRANGESTORE_EmptyKey(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("ZRANGESTORE"), []byte("dst"), []byte("nonexistent"),
-		[]byte("0"), []byte("-1"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("ZRANGESTORE"), []byte("dst"), []byte("nonexistent"),
+			[]byte("0"), []byte("-1"),
+		},
+	)
 	assert.NoError(t, err)
 
 	count, err := testStore.ZCard("dst")
@@ -1327,7 +1379,7 @@ func TestExecuteReplicatedCommand_HSETNX(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("HSETNX"), []byte("hash"), []byte("field"), []byte("value")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("HSETNX"), []byte("hash"), []byte("field"), []byte("value")})
 	assert.NoError(t, err)
 
 	val, err := testStore.HGet("hash", "field")
@@ -1341,7 +1393,7 @@ func TestExecuteReplicatedCommand_PFADD(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("PFADD"), []byte("hll"), []byte("a"), []byte("b"), []byte("c")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("PFADD"), []byte("hll"), []byte("a"), []byte("b"), []byte("c")})
 	assert.NoError(t, err)
 }
 
@@ -1350,10 +1402,10 @@ func TestExecuteReplicatedCommand_PFMERGE(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	executeReplicatedCommand(testStore, [][]byte{[]byte("PFADD"), []byte("hll1"), []byte("a"), []byte("b")}, t.Context())
-	executeReplicatedCommand(testStore, [][]byte{[]byte("PFADD"), []byte("hll2"), []byte("c"), []byte("d")}, t.Context())
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("PFADD"), []byte("hll1"), []byte("a"), []byte("b")})
+	executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("PFADD"), []byte("hll2"), []byte("c"), []byte("d")})
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("PFMERGE"), []byte("dest"), []byte("hll1"), []byte("hll2")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("PFMERGE"), []byte("dest"), []byte("hll1"), []byte("hll2")})
 	assert.NoError(t, err)
 }
 
@@ -1363,9 +1415,13 @@ func TestExecuteReplicatedCommand_XADD(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("XADD"), []byte("xadd:repl:stream"), []byte("*"), []byte("field"), []byte("val"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("XADD"), []byte("xadd:repl:stream"), []byte("*"), []byte("field"), []byte("val"),
+		},
+	)
 	assert.NoError(t, err)
 
 	entryCount, err := testStore.XLen("xadd:repl:stream")
@@ -1380,7 +1436,7 @@ func TestExecuteReplicatedCommand_XACK(t *testing.T) {
 	defer testStore.Close()
 
 	// XACK on non-existent stream should not error
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("XACK"), []byte("stream"), []byte("group"), []byte("0-0")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("XACK"), []byte("stream"), []byte("group"), []byte("0-0")})
 	assert.NoError(t, err)
 }
 
@@ -1391,7 +1447,7 @@ func TestExecuteReplicatedCommand_XCLAIM(t *testing.T) {
 	defer testStore.Close()
 
 	// XCLAIM without group should return NOGROUP (c5f33b0: no longer silent empty)
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("XCLAIM"), []byte("stream"), []byte("group"), []byte("consumer"), []byte("1000"), []byte("0-0")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("XCLAIM"), []byte("stream"), []byte("group"), []byte("consumer"), []byte("1000"), []byte("0-0")})
 	assert.True(t, err != nil)
 	assert.True(t, strings.Contains(err.Error(), "NOGROUP"))
 }
@@ -1402,7 +1458,7 @@ func TestExecuteReplicatedCommand_XGROUP(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("XGROUP"), []byte("CREATE"), []byte("stream"), []byte("group"), []byte("0")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("XGROUP"), []byte("CREATE"), []byte("stream"), []byte("group"), []byte("0")})
 	assert.NoError(t, err)
 }
 
@@ -1414,7 +1470,7 @@ func TestExecuteReplicatedCommand_BLPOP(t *testing.T) {
 
 	testStore.RPush("list1", "a", "b")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("BLPOP"), []byte("list1"), []byte("list2"), []byte("1")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BLPOP"), []byte("list1"), []byte("list2"), []byte("1")})
 	assert.NoError(t, err)
 
 	items, err := testStore.LRange("list1", 0, -1)
@@ -1431,7 +1487,7 @@ func TestExecuteReplicatedCommand_BZPOPMAX(t *testing.T) {
 
 	testStore.ZAdd("zset1", []store.ZSetMember{{Score: 1, Member: "a"}, {Score: 2, Member: "b"}})
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("BZPOPMAX"), []byte("zset1"), []byte("zset2"), []byte("1")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BZPOPMAX"), []byte("zset1"), []byte("zset2"), []byte("1")})
 	assert.NoError(t, err)
 
 	// Verify element was popped
@@ -1448,7 +1504,7 @@ func TestExecuteReplicatedCommand_BZPOPMIN(t *testing.T) {
 
 	testStore.ZAdd("zset1", []store.ZSetMember{{Score: 1, Member: "a"}, {Score: 2, Member: "b"}})
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("BZPOPMIN"), []byte("zset1"), []byte("1")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BZPOPMIN"), []byte("zset1"), []byte("1")})
 	assert.NoError(t, err)
 
 	// Verify element was popped
@@ -1465,7 +1521,7 @@ func TestExecuteReplicatedCommand_BRPOP(t *testing.T) {
 
 	testStore.RPush("list1", "a", "b")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("BRPOP"), []byte("list1"), []byte("1")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BRPOP"), []byte("list1"), []byte("1")})
 	assert.NoError(t, err)
 
 	items, err := testStore.LRange("list1", 0, -1)
@@ -1482,7 +1538,7 @@ func TestExecuteReplicatedCommand_BLMOVE(t *testing.T) {
 
 	testStore.RPush("src", "a", "b")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("BLMOVE"), []byte("src"), []byte("dst"), []byte("RIGHT"), []byte("LEFT")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BLMOVE"), []byte("src"), []byte("dst"), []byte("RIGHT"), []byte("LEFT")})
 	assert.NoError(t, err)
 }
 
@@ -1494,7 +1550,7 @@ func TestExecuteReplicatedCommand_BRPOPLPUSH(t *testing.T) {
 
 	testStore.RPush("src", "a", "b")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("BRPOPLPUSH"), []byte("src"), []byte("dst")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BRPOPLPUSH"), []byte("src"), []byte("dst")})
 	assert.NoError(t, err)
 }
 
@@ -1505,23 +1561,23 @@ func TestExecuteReplicatedCommand_InvalidArgs(t *testing.T) {
 	defer testStore.Close()
 
 	// All invalid arg cases should not panic, just return nil or error
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("SETBIT"), []byte("k"), []byte("notanumber"), []byte("1")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("BITOP")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("BITFIELD")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("COPY")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("ZUNIONSTORE")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("ZUNIONSTORE"), []byte("d"), []byte("notanumber")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("ZINTERSTORE")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("ZDIFFSTORE")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("ZRANGESTORE")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("GEOSEARCHSTORE")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("ZUNIONSTORE"), []byte("d"), []byte("1"), []byte("k"), []byte("WEIGHTS")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("ZINTERSTORE"), []byte("d"), []byte("1"), []byte("k"), []byte("WEIGHTS")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("GEOSEARCHSTORE"), []byte("d"), []byte("s")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("GEOSEARCHSTORE"), []byte("d"), []byte("s"), []byte("FROMLONLAT")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("GEOSEARCHSTORE"), []byte("d"), []byte("s"), []byte("FROMLONLAT"), []byte("15"), []byte("37")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("ZRANGESTORE"), []byte("d"), []byte("s"), []byte("0"), []byte("-1"), []byte("LIMIT")}, t.Context())
-	_ = executeReplicatedCommand(testStore, [][]byte{[]byte("GEOSEARCHSTORE"), []byte("d"), []byte("s"), []byte("FROMMEMBER"), []byte("nonexistent"), []byte("BYRADIUS"), []byte("100"), []byte("km")}, t.Context())
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("SETBIT"), []byte("k"), []byte("notanumber"), []byte("1")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BITOP")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("BITFIELD")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("COPY")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZUNIONSTORE")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZUNIONSTORE"), []byte("d"), []byte("notanumber")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZINTERSTORE")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZDIFFSTORE")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZRANGESTORE")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GEOSEARCHSTORE")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZUNIONSTORE"), []byte("d"), []byte("1"), []byte("k"), []byte("WEIGHTS")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZINTERSTORE"), []byte("d"), []byte("1"), []byte("k"), []byte("WEIGHTS")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GEOSEARCHSTORE"), []byte("d"), []byte("s")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GEOSEARCHSTORE"), []byte("d"), []byte("s"), []byte("FROMLONLAT")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GEOSEARCHSTORE"), []byte("d"), []byte("s"), []byte("FROMLONLAT"), []byte("15"), []byte("37")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("ZRANGESTORE"), []byte("d"), []byte("s"), []byte("0"), []byte("-1"), []byte("LIMIT")})
+	_ = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GEOSEARCHSTORE"), []byte("d"), []byte("s"), []byte("FROMMEMBER"), []byte("nonexistent"), []byte("BYRADIUS"), []byte("100"), []byte("km")})
 }
 
 // TestExecuteReplicatedCommand_GETDEL tests executeReplicatedCommand for GETDEL
@@ -1532,7 +1588,7 @@ func TestExecuteReplicatedCommand_GETDEL(t *testing.T) {
 
 	testStore.Set("key", "value")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("GETDEL"), []byte("key")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GETDEL"), []byte("key")})
 	assert.NoError(t, err)
 
 	_, err = testStore.Get("key")
@@ -1545,7 +1601,7 @@ func TestExecuteReplicatedCommand_GETDEL_NonExistent(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("GETDEL"), []byte("nonexistent")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GETDEL"), []byte("nonexistent")})
 	assert.NoError(t, err)
 }
 
@@ -1557,7 +1613,7 @@ func TestExecuteReplicatedCommand_GETEX_EX(t *testing.T) {
 
 	testStore.Set("key", "value")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("GETEX"), []byte("key"), []byte("EX"), []byte("100")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GETEX"), []byte("key"), []byte("EX"), []byte("100")})
 	assert.NoError(t, err)
 
 	val, err := testStore.Get("key")
@@ -1573,7 +1629,7 @@ func TestExecuteReplicatedCommand_GETEX_PERSIST(t *testing.T) {
 
 	testStore.SetWithTTL("key", "value", 100*time.Second)
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("GETEX"), []byte("key"), []byte("PERSIST")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GETEX"), []byte("key"), []byte("PERSIST")})
 	assert.NoError(t, err)
 }
 
@@ -1585,7 +1641,7 @@ func TestExecuteReplicatedCommand_GETEX_NoOption(t *testing.T) {
 
 	testStore.Set("key", "value")
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("GETEX"), []byte("key")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GETEX"), []byte("key")})
 	assert.NoError(t, err)
 
 	val, err := testStore.Get("key")
@@ -1599,7 +1655,7 @@ func TestExecuteReplicatedCommand_GETEX_NonExistent(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("GETEX"), []byte("nonexistent")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("GETEX"), []byte("nonexistent")})
 	assert.NoError(t, err)
 }
 
@@ -1609,9 +1665,13 @@ func TestExecuteReplicatedCommand_JSON_SET(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("JSON.SET"), []byte("jsonkey"), []byte("$"), []byte(`{"name":"test"}`),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("JSON.SET"), []byte("jsonkey"), []byte("$"), []byte(`{"name":"test"}`),
+		},
+	)
 	assert.NoError(t, err)
 
 	result, err := testStore.JSONGet("jsonkey", "$")
@@ -1625,15 +1685,23 @@ func TestExecuteReplicatedCommand_JSON_SET_WithNX(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("JSON.SET"), []byte("jsonnx"), []byte("$"), []byte(`{"val":1}`), []byte("NX"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("JSON.SET"), []byte("jsonnx"), []byte("$"), []byte(`{"val":1}`), []byte("NX"),
+		},
+	)
 	assert.NoError(t, err)
 
 	// Second call with NX should not overwrite
-	err = executeReplicatedCommand(testStore, [][]byte{
-		[]byte("JSON.SET"), []byte("jsonnx"), []byte("$"), []byte(`{"val":2}`), []byte("NX"),
-	}, t.Context())
+	err = executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("JSON.SET"), []byte("jsonnx"), []byte("$"), []byte(`{"val":2}`), []byte("NX"),
+		},
+	)
 
 	result, err := testStore.JSONGet("jsonnx", "$")
 	assert.NoError(t, err)
@@ -1646,11 +1714,21 @@ func TestExecuteReplicatedCommand_JSON_DEL(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, _, _ = testStore.JSONSet("jsondel", "$", `{"a":1,"b":2}`, false, false)
+	_, _, _ = testStore.JSONSet(store.JSONSetOptions{
+		Key:   "jsondel",
+		Path:  "$",
+		Value: `{"a":1,"b":2}`,
+		NX:    false,
+		XX:    false,
+	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("JSON.DEL"), []byte("jsondel"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("JSON.DEL"), []byte("jsondel"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1660,11 +1738,21 @@ func TestExecuteReplicatedCommand_JSON_ARRAPPEND(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, _, _ = testStore.JSONSet("jsonarr", "$", `[1,2]`, false, false)
+	_, _, _ = testStore.JSONSet(store.JSONSetOptions{
+		Key:   "jsonarr",
+		Path:  "$",
+		Value: `[1,2]`,
+		NX:    false,
+		XX:    false,
+	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("JSON.ARRAPPEND"), []byte("jsonarr"), []byte("$"), []byte("3"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("JSON.ARRAPPEND"), []byte("jsonarr"), []byte("$"), []byte("3"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1674,11 +1762,21 @@ func TestExecuteReplicatedCommand_JSON_NUMINCRBY(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, _, _ = testStore.JSONSet("jsonnum", "$", `10`, false, false)
+	_, _, _ = testStore.JSONSet(store.JSONSetOptions{
+		Key:   "jsonnum",
+		Path:  "$",
+		Value: `10`,
+		NX:    false,
+		XX:    false,
+	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("JSON.NUMINCRBY"), []byte("jsonnum"), []byte("$"), []byte("5"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("JSON.NUMINCRBY"), []byte("jsonnum"), []byte("$"), []byte("5"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1688,11 +1786,21 @@ func TestExecuteReplicatedCommand_JSON_NUMMULTBY(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, _, _ = testStore.JSONSet("jsonmult", "$", `10`, false, false)
+	_, _, _ = testStore.JSONSet(store.JSONSetOptions{
+		Key:   "jsonmult",
+		Path:  "$",
+		Value: `10`,
+		NX:    false,
+		XX:    false,
+	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("JSON.NUMMULTBY"), []byte("jsonmult"), []byte("$"), []byte("2"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("JSON.NUMMULTBY"), []byte("jsonmult"), []byte("$"), []byte("2"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1702,11 +1810,21 @@ func TestExecuteReplicatedCommand_JSON_CLEAR(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, _, _ = testStore.JSONSet("jsonclear", "$", `{"a":1}`, false, false)
+	_, _, _ = testStore.JSONSet(store.JSONSetOptions{
+		Key:   "jsonclear",
+		Path:  "$",
+		Value: `{"a":1}`,
+		NX:    false,
+		XX:    false,
+	})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("JSON.CLEAR"), []byte("jsonclear"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("JSON.CLEAR"), []byte("jsonclear"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1716,9 +1834,13 @@ func TestExecuteReplicatedCommand_TS_CREATE(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("TS.CREATE"), []byte("tscreatekey"), []byte("RETENTION"), []byte("3600000"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("TS.CREATE"), []byte("tscreatekey"), []byte("RETENTION"), []byte("3600000"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1728,9 +1850,13 @@ func TestExecuteReplicatedCommand_TS_ADD(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("TS.ADD"), []byte("tsaddkey"), []byte("1000"), []byte("42.5"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("TS.ADD"), []byte("tsaddkey"), []byte("1000"), []byte("42.5"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1740,9 +1866,13 @@ func TestExecuteReplicatedCommand_TS_ADD_AutoTimestamp(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("TS.ADD"), []byte("tsaddauto"), []byte("*"), []byte("3.14"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("TS.ADD"), []byte("tsaddauto"), []byte("*"), []byte("3.14"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1756,9 +1886,13 @@ func TestExecuteReplicatedCommand_TS_DEL(t *testing.T) {
 	testStore.TSAdd("tsdelkey", 100, 1.0, store.TSAddOptions{})
 	testStore.TSAdd("tsdelkey", 200, 2.0, store.TSAddOptions{})
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("TS.DEL"), []byte("tsdelkey"), []byte("100"), []byte("150"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("TS.DEL"), []byte("tsdelkey"), []byte("100"), []byte("150"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1769,7 +1903,7 @@ func TestExecuteReplicatedCommand_JSON_InvalidArgs(t *testing.T) {
 	defer testStore.Close()
 
 	// JSON.SET with too few args should not panic
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("JSON.SET"), []byte("key")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("JSON.SET"), []byte("key")})
 	assert.NoError(t, err)
 }
 
@@ -1780,11 +1914,11 @@ func TestExecuteReplicatedCommand_TS_InvalidArgs(t *testing.T) {
 	defer testStore.Close()
 
 	// TS.ADD with too few args should not panic
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("TS.ADD"), []byte("key")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("TS.ADD"), []byte("key")})
 	assert.NoError(t, err)
 
 	// TS.DEL with too few args should not panic
-	err = executeReplicatedCommand(testStore, [][]byte{[]byte("TS.DEL"), []byte("key")}, t.Context())
+	err = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("TS.DEL"), []byte("key")})
 	assert.NoError(t, err)
 }
 
@@ -1800,7 +1934,7 @@ func TestExecuteReplicatedCommand_RESTORE(t *testing.T) {
 	assert.NoError(t, err)
 
 	// RESTORE to new key with REPLACE
-	err = executeReplicatedCommand(testStore, [][]byte{[]byte("RESTORE"), []byte("newkey"), []byte("0"), dumpData, []byte("REPLACE")}, t.Context())
+	err = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("RESTORE"), []byte("newkey"), []byte("0"), dumpData, []byte("REPLACE")})
 	assert.NoError(t, err)
 
 	// Verify restored value
@@ -1820,7 +1954,7 @@ func TestExecuteReplicatedCommand_RESTORE_WithTTL(t *testing.T) {
 	assert.NoError(t, err)
 
 	// RESTORE with 10s TTL
-	err = executeReplicatedCommand(testStore, [][]byte{[]byte("RESTORE"), []byte("newkey"), []byte("10000"), dumpData, []byte("REPLACE")}, t.Context())
+	err = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("RESTORE"), []byte("newkey"), []byte("10000"), dumpData, []byte("REPLACE")})
 	assert.NoError(t, err)
 
 	// Verify restored value
@@ -1839,7 +1973,7 @@ func TestExecuteReplicatedCommand_FLUSHDB(t *testing.T) {
 	testStore.Set("key2", "val2")
 
 	// FLUSHDB should clear all keys
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("FLUSHDB")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("FLUSHDB")})
 	assert.NoError(t, err)
 
 	_, err = testStore.Get("key1")
@@ -1857,7 +1991,7 @@ func TestExecuteReplicatedCommand_FLUSHALL(t *testing.T) {
 	testStore.Set("akey", "aval")
 
 	// FLUSHALL should clear all keys (same as FLUSHDB in BoltDB)
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("FLUSHALL")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("FLUSHALL")})
 	assert.NoError(t, err)
 
 	_, err = testStore.Get("akey")
@@ -1871,10 +2005,14 @@ func TestExecuteReplicatedCommand_XAUTOCLAIM(t *testing.T) {
 	defer testStore.Close()
 
 	// XAUTOCLAIM on non-existent stream should not error
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("XAUTOCLAIM"), []byte("stream"), []byte("group"),
-		[]byte("consumer"), []byte("1000"), []byte("0-0"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("XAUTOCLAIM"), []byte("stream"), []byte("group"),
+			[]byte("consumer"), []byte("1000"), []byte("0-0"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1885,11 +2023,15 @@ func TestExecuteReplicatedCommand_XAUTOCLAIM_WithOptions(t *testing.T) {
 	defer testStore.Close()
 
 	// Missing group → NOGROUP (c5f33b0), not silent success.
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("XAUTOCLAIM"), []byte("stream"), []byte("group"),
-		[]byte("consumer"), []byte("1000"), []byte("0-0"),
-		[]byte("COUNT"), []byte("10"), []byte("JUSTID"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("XAUTOCLAIM"), []byte("stream"), []byte("group"),
+			[]byte("consumer"), []byte("1000"), []byte("0-0"),
+			[]byte("COUNT"), []byte("10"), []byte("JUSTID"),
+		},
+	)
 	assert.True(t, err != nil)
 	assert.True(t, strings.Contains(err.Error(), "NOGROUP"))
 }
@@ -1904,9 +2046,13 @@ func TestExecuteReplicatedCommand_SORT_STORE_List(t *testing.T) {
 	testStore.RPush("mylist", "3", "1", "2")
 
 	// SORT mylist STORE sortedlist
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("SORT"), []byte("mylist"), []byte("STORE"), []byte("sortedlist"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("SORT"), []byte("mylist"), []byte("STORE"), []byte("sortedlist"),
+		},
+	)
 	assert.NoError(t, err)
 
 	// Verify stored result
@@ -1928,9 +2074,13 @@ func TestExecuteReplicatedCommand_SORT_STORE_Set(t *testing.T) {
 	testStore.SAdd("myset", "c", "a", "b")
 
 	// SORT myset ALPHA STORE sortedset
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("SORT"), []byte("myset"), []byte("ALPHA"), []byte("STORE"), []byte("sortedset"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("SORT"), []byte("myset"), []byte("ALPHA"), []byte("STORE"), []byte("sortedset"),
+		},
+	)
 	assert.NoError(t, err)
 
 	// Verify stored result
@@ -1950,9 +2100,13 @@ func TestExecuteReplicatedCommand_SORT_STORE_Desc(t *testing.T) {
 
 	testStore.RPush("mylist", "3", "1", "2")
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("SORT"), []byte("mylist"), []byte("DESC"), []byte("STORE"), []byte("sortedlist"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("SORT"), []byte("mylist"), []byte("DESC"), []byte("STORE"), []byte("sortedlist"),
+		},
+	)
 	assert.NoError(t, err)
 
 	vals, err := testStore.LRange("sortedlist", 0, -1)
@@ -1972,9 +2126,13 @@ func TestExecuteReplicatedCommand_SORT_NoStore(t *testing.T) {
 	testStore.RPush("mylist", "3", "1", "2")
 
 	// Read-only SORT without STORE should not error (no-op in replication)
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("SORT"), []byte("mylist"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("SORT"), []byte("mylist"),
+		},
+	)
 	assert.NoError(t, err)
 }
 
@@ -1985,10 +2143,10 @@ func TestExecuteReplicatedCommand_RESTORE_InvalidArgs(t *testing.T) {
 	defer testStore.Close()
 
 	// RESTORE with too few args should not panic
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("RESTORE")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("RESTORE")})
 	assert.NoError(t, err)
 
-	err = executeReplicatedCommand(testStore, [][]byte{[]byte("RESTORE"), []byte("key")}, t.Context())
+	err = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("RESTORE"), []byte("key")})
 	assert.NoError(t, err)
 }
 
@@ -2000,10 +2158,14 @@ func TestExecuteReplicatedCommand_SORT_STORE_Limit(t *testing.T) {
 
 	testStore.RPush("mylist", "5", "3", "1", "4", "2")
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("SORT"), []byte("mylist"), []byte("LIMIT"), []byte("1"), []byte("3"),
-		[]byte("STORE"), []byte("sortedlist"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("SORT"), []byte("mylist"), []byte("LIMIT"), []byte("1"), []byte("3"),
+			[]byte("STORE"), []byte("sortedlist"),
+		},
+	)
 	assert.NoError(t, err)
 
 	vals, err := testStore.LRange("sortedlist", 0, -1)
@@ -2021,9 +2183,9 @@ func TestExecuteReplicatedCommand_XAUTOCLAIM_InvalidArgs(t *testing.T) {
 	defer testStore.Close()
 
 	// XAUTOCLAIM with too few args should not panic
-	err := executeReplicatedCommand(testStore, [][]byte{[]byte("XAUTOCLAIM")}, t.Context())
+	err := executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("XAUTOCLAIM")})
 	assert.NoError(t, err)
-	err = executeReplicatedCommand(testStore, [][]byte{[]byte("XAUTOCLAIM"), []byte("key")}, t.Context())
+	err = executeReplicatedCommand(t.Context(), testStore, [][]byte{[]byte("XAUTOCLAIM"), []byte("key")})
 	assert.NoError(t, err)
 }
 
@@ -2035,9 +2197,13 @@ func TestExecuteReplicatedCommand_SORT_STORE_String(t *testing.T) {
 
 	testStore.Set("mystr", "42")
 
-	err := executeReplicatedCommand(testStore, [][]byte{
-		[]byte("SORT"), []byte("mystr"), []byte("STORE"), []byte("sortedlist"),
-	}, t.Context())
+	err := executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("SORT"), []byte("mystr"), []byte("STORE"), []byte("sortedlist"),
+		},
+	)
 	assert.NoError(t, err)
 
 	vals, err := testStore.LRange("sortedlist", 0, -1)
@@ -2057,9 +2223,13 @@ func TestExecuteReplicatedCommand_RESTORE_OldFormat(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Old format: RESTORE key serializedData REPLACE (no TTL)
-	err = executeReplicatedCommand(testStore, [][]byte{
-		[]byte("RESTORE"), []byte("newkey"), dumpData, []byte("REPLACE"),
-	}, t.Context())
+	err = executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("RESTORE"), []byte("newkey"), dumpData, []byte("REPLACE"),
+		},
+	)
 	assert.NoError(t, err)
 
 	val, err := testStore.Get("newkey")
@@ -2081,10 +2251,14 @@ func TestExecuteReplicatedCommand_RESTORE_ABSTTL(t *testing.T) {
 	futureTS := time.Now().UnixMilli() + 10000
 	ttlStr := strconv.FormatInt(futureTS, 10)
 
-	err = executeReplicatedCommand(testStore, [][]byte{
-		[]byte("RESTORE"), []byte("newkey"), []byte(ttlStr), dumpData,
-		[]byte("REPLACE"), []byte("ABSTTL"),
-	}, t.Context())
+	err = executeReplicatedCommand(
+		t.Context(),
+		testStore,
+		[][]byte{
+			[]byte("RESTORE"), []byte("newkey"), []byte(ttlStr), dumpData,
+			[]byte("REPLACE"), []byte("ABSTTL"),
+		},
+	)
 	assert.NoError(t, err)
 
 	val, err := testStore.Get("newkey")
@@ -2250,16 +2424,28 @@ func TestExecuteReplicatedCommand_XREADGROUP_UpdatesPEL(t *testing.T) {
 	s := setupTestStore(t)
 	defer s.Close()
 
-	assert.NoError(t, executeReplicatedCommand(s, [][]byte{
-		[]byte("XADD"), []byte("s1"), []byte("*"), []byte("f"), []byte("v"),
-	}, t.Context()))
-	assert.NoError(t, executeReplicatedCommand(s, [][]byte{
-		[]byte("XGROUP"), []byte("CREATE"), []byte("s1"), []byte("g"), []byte("0"),
-	}, t.Context()))
-	assert.NoError(t, executeReplicatedCommand(s, [][]byte{
-		[]byte("XREADGROUP"), []byte("GROUP"), []byte("g"), []byte("c-old"),
-		[]byte("COUNT"), []byte("10"), []byte("STREAMS"), []byte("s1"), []byte(">"),
-	}, t.Context()))
+	assert.NoError(t, executeReplicatedCommand(
+		t.Context(),
+		s,
+		[][]byte{
+			[]byte("XADD"), []byte("s1"), []byte("*"), []byte("f"), []byte("v"),
+		},
+	))
+	assert.NoError(t, executeReplicatedCommand(
+		t.Context(),
+		s,
+		[][]byte{
+			[]byte("XGROUP"), []byte("CREATE"), []byte("s1"), []byte("g"), []byte("0"),
+		},
+	))
+	assert.NoError(t, executeReplicatedCommand(
+		t.Context(),
+		s,
+		[][]byte{
+			[]byte("XREADGROUP"), []byte("GROUP"), []byte("g"), []byte("c-old"),
+			[]byte("COUNT"), []byte("10"), []byte("STREAMS"), []byte("s1"), []byte(">"),
+		},
+	))
 
 	pending, err := s.XPending("s1", "g")
 	assert.NoError(t, err)
@@ -2267,9 +2453,13 @@ func TestExecuteReplicatedCommand_XREADGROUP_UpdatesPEL(t *testing.T) {
 	assert.Equal(t, "c-old", pending[0].Consumer)
 
 	id := pending[0].ID
-	assert.NoError(t, executeReplicatedCommand(s, [][]byte{
-		[]byte("XCLAIM"), []byte("s1"), []byte("g"), []byte("c-new"), []byte("0"), []byte(id),
-	}, t.Context()))
+	assert.NoError(t, executeReplicatedCommand(
+		t.Context(),
+		s,
+		[][]byte{
+			[]byte("XCLAIM"), []byte("s1"), []byte("g"), []byte("c-new"), []byte("0"), []byte(id),
+		},
+	))
 	pending, err = s.XPending("s1", "g")
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(pending))
@@ -2283,25 +2473,41 @@ func TestExecuteReplicatedCommand_XAUTOCLAIM_TransfersPEL(t *testing.T) {
 	s := setupTestStore(t)
 	defer s.Close()
 
-	assert.NoError(t, executeReplicatedCommand(s, [][]byte{
-		[]byte("XADD"), []byte("s2"), []byte("1-0"), []byte("f"), []byte("v"),
-	}, t.Context()))
-	assert.NoError(t, executeReplicatedCommand(s, [][]byte{
-		[]byte("XGROUP"), []byte("CREATE"), []byte("s2"), []byte("g"), []byte("0"),
-	}, t.Context()))
-	assert.NoError(t, executeReplicatedCommand(s, [][]byte{
-		[]byte("XREADGROUP"), []byte("GROUP"), []byte("g"), []byte("c-old"),
-		[]byte("COUNT"), []byte("10"), []byte("STREAMS"), []byte("s2"), []byte(">"),
-	}, t.Context()))
+	assert.NoError(t, executeReplicatedCommand(
+		t.Context(),
+		s,
+		[][]byte{
+			[]byte("XADD"), []byte("s2"), []byte("1-0"), []byte("f"), []byte("v"),
+		},
+	))
+	assert.NoError(t, executeReplicatedCommand(
+		t.Context(),
+		s,
+		[][]byte{
+			[]byte("XGROUP"), []byte("CREATE"), []byte("s2"), []byte("g"), []byte("0"),
+		},
+	))
+	assert.NoError(t, executeReplicatedCommand(
+		t.Context(),
+		s,
+		[][]byte{
+			[]byte("XREADGROUP"), []byte("GROUP"), []byte("g"), []byte("c-old"),
+			[]byte("COUNT"), []byte("10"), []byte("STREAMS"), []byte("s2"), []byte(">"),
+		},
+	))
 	pending, err := s.XPending("s2", "g")
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(pending))
 	assert.Equal(t, "c-old", pending[0].Consumer)
 
-	assert.NoError(t, executeReplicatedCommand(s, [][]byte{
-		[]byte("XAUTOCLAIM"), []byte("s2"), []byte("g"), []byte("c-new"),
-		[]byte("0"), []byte("0-0"), []byte("COUNT"), []byte("10"),
-	}, t.Context()))
+	assert.NoError(t, executeReplicatedCommand(
+		t.Context(),
+		s,
+		[][]byte{
+			[]byte("XAUTOCLAIM"), []byte("s2"), []byte("g"), []byte("c-new"),
+			[]byte("0"), []byte("0-0"), []byte("COUNT"), []byte("10"),
+		},
+	))
 	pending, err = s.XPending("s2", "g")
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(pending))

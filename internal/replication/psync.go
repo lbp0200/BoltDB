@@ -142,10 +142,10 @@ func StopSlaveReplication(rm *ReplicationManager) {
 
 // executeReplicatedCommand 执行从节点收到的复制命令（薄包装，转发给 store.WriteCommand）。
 // WriteCommand 的完整 switch 见 internal/store/write_command.go。
-func executeReplicatedCommand(s *store.BotreonStore, args [][]byte, ctx context.Context) error {
+func executeReplicatedCommand(ctx context.Context, s *store.BotreonStore, args [][]byte) error {
 	if len(args) == 0 {
 		return nil
 	}
 	args[0] = []byte(strings.ToUpper(string(args[0])))
-	return store.WriteCommand(s, args, ctx)
+	return store.WriteCommand(ctx, s, args)
 }

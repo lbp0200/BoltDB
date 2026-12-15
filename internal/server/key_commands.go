@@ -829,7 +829,7 @@ func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string)
 
 	// Parse options
 	var offset, count int64 = 0, -1
-	var getPatterns []string
+	getPatterns := []string{}
 	var asc = true
 	var alpha bool
 	var destKey string
@@ -904,8 +904,8 @@ func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string)
 		return &proto.Array{Args: [][]byte{}}
 	}
 	h.recordKeyspaceHit()
-	var values []string
-	var scores []float64
+	values := []string{}
+	scores := []float64{}
 
 	switch keyType {
 	case "list":

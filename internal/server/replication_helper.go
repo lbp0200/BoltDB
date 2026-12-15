@@ -96,7 +96,7 @@ var allDispatchCommands = map[string]bool{
 // 如果 isWriteCommand 中的命令在 dispatch switch 中不存在，说明该命令永远不会被复制——panic。
 func ValidateWriteCommandConsistency() error {
 	writeCmds := getWriteCommandSet()
-	var missing []string
+	missing := []string{}
 	for cmd := range writeCmds {
 		if !allDispatchCommands[cmd] {
 			missing = append(missing, cmd)

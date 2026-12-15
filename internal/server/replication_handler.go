@@ -20,11 +20,24 @@ func (ReplicationTakeoverSignal) String() string { return "replication-takeover"
 func (ReplicationTakeoverSignal) Error() string  { return "replication takeover" }
 func (ReplicationTakeoverSignal) IsError() bool  { return false }
 
+// handlePSyncWithRDBOptions holds parameters for handlePSyncWithRDB.
+type handlePSyncWithRDBOptions struct {
+	Args       [][]byte
+	RemoteAddr string
+	Conn       net.Conn
+	Reader     *bufio.Reader
+	Writer     *bufio.Writer
+}
+
 // handlePSyncWithRDB 处理PSYNC命令并发送RDB数据（全量同步）
 // 这是executeCommand的特例，用于在全量同步时直接发送RDB数据
 // 返回 nil 表示正常处理
 // 返回 ReplicationTakeoverSignal{} 表示连接已由复制接管，需要关闭处理循环但不关闭连接
-func (h *Handler) handlePSyncWithRDB(args [][]byte, remoteAddr string, conn net.Conn, reader *bufio.Reader, writer *bufio.Writer) proto.RESP {
+func (h *Handler) handlePSyncWithRDB(opts handlePSyncWithRDBOptions) proto.RESP {
+	args := opts.Args
+	remoteAddr := opts.RemoteAddr
+	conn := opts.Conn
+	writer := opts.Writer
 	if len(args) < 2 {
 		return proto.NewError("ERR wrong number of arguments for 'PSYNC' command")
 	}
@@ -131,44 +144,43 @@ func (h *Handler) handlePSyncWithRDB(args [][]byte, remoteAddr string, conn net.
 
 		// 返回复制接管信号，主handler不会关闭连接
 		return ReplicationTakeoverSignal{}
-	} else {
-		// 发送CONTINUE响应
-		response := fmt.Sprintf("+CONTINUE %s\r\n", result.ReplId)
-		if _, err := writer.WriteString(response); err != nil {
-			logger.Logger.Error().Err(err).Msg("发送CONTINUE失败")
-			return proto.NewError("ERR failed to send CONTINUE")
-		}
-		if err := writer.Flush(); err != nil {
-			logger.Logger.Error().Err(err).Msg("刷新CONTINUE writer失败")
-			return proto.NewError("ERR failed to flush CONTINUE")
-		}
-
-		// 创建从节点连接（Ready=false 直到 catch-up 完成）
-		slaveConn := replication.NewSlaveConnection(conn)
-
-		// ts 域 catch-up（feed-only——S2 backlog 退役）：CatchUpAndEnableSlaveTS
-		// 从 result.TS+1 起经 FeedSlave 补发 REPLLOG gap（log 键值源零对齐），
-		// 同步完成后翻 Ready。
-		h.Replication.AddSlave(slaveConn)
-		if err := h.Replication.CatchUpAndEnableSlaveTS(slaveConn, result.TS); err != nil {
-			logger.Logger.Error().Err(err).
-				Uint64("resume_ts", result.TS).
-				Msg("CONTINUE ts 域 catch-up 失败")
-			h.Replication.RemoveSlave(slaveConn.ID)
-			return nil
-		}
-		logger.Logger.Info().
-			Str("slave_addr", remoteAddr).
-			Str("repl_id", result.ReplId).
-			Uint64("resume_ts", result.TS).
-			Msg("发送CONTINUE和ts域增量到从节点")
-
-		// 启动goroutine处理从节点的复制连接
-		h.wg.Go(func() { h.handleSlaveReplicationConnection(h.Ctx, slaveConn) })
-
-		// 返回复制接管信号
-		return ReplicationTakeoverSignal{}
 	}
+	// 发送CONTINUE响应
+	response := fmt.Sprintf("+CONTINUE %s\r\n", result.ReplId)
+	if _, err := writer.WriteString(response); err != nil {
+		logger.Logger.Error().Err(err).Msg("发送CONTINUE失败")
+		return proto.NewError("ERR failed to send CONTINUE")
+	}
+	if err := writer.Flush(); err != nil {
+		logger.Logger.Error().Err(err).Msg("刷新CONTINUE writer失败")
+		return proto.NewError("ERR failed to flush CONTINUE")
+	}
+
+	// 创建从节点连接（Ready=false 直到 catch-up 完成）
+	slaveConn := replication.NewSlaveConnection(conn)
+
+	// ts 域 catch-up（feed-only——S2 backlog 退役）：CatchUpAndEnableSlaveTS
+	// 从 result.TS+1 起经 FeedSlave 补发 REPLLOG gap（log 键值源零对齐），
+	// 同步完成后翻 Ready。
+	h.Replication.AddSlave(slaveConn)
+	if err := h.Replication.CatchUpAndEnableSlaveTS(slaveConn, result.TS); err != nil {
+		logger.Logger.Error().Err(err).
+			Uint64("resume_ts", result.TS).
+			Msg("CONTINUE ts 域 catch-up 失败")
+		h.Replication.RemoveSlave(slaveConn.ID)
+		return nil
+	}
+	logger.Logger.Info().
+		Str("slave_addr", remoteAddr).
+		Str("repl_id", result.ReplId).
+		Uint64("resume_ts", result.TS).
+		Msg("发送CONTINUE和ts域增量到从节点")
+
+	// 启动goroutine处理从节点的复制连接
+	h.wg.Go(func() { h.handleSlaveReplicationConnection(h.Ctx, slaveConn) })
+
+	// 返回复制接管信号
+	return ReplicationTakeoverSignal{}
 }
 
 // handleSlaveReplicationConnection 处理从节点的复制连接

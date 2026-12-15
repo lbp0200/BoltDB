@@ -132,7 +132,7 @@ func mergeSlotOwners(slots [SlotCount]*Node, state *persistedClusterState) {
 // LoadConfig restores cluster state from BadgerDB.
 // Returns true if config was found and loaded.
 func (c *Cluster) LoadConfig() (bool, error) {
-	var data []byte
+	data := []byte{}
 	err := c.Store.GetDB().View(func(txn *badger.Txn) error {
 		item, err := txn.Get([]byte(configKey))
 		if err != nil {

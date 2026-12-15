@@ -150,7 +150,17 @@ func TestGeoRadius(t *testing.T) {
 	})
 
 	// Search by radius
-	results, err := store.GeoRadius("mygeo", 2.3521, 48.8566, 500, "km", 10, false, false, false)
+	results, err := store.GeoRadius(GeoRadiusOptions{
+		Key:       "mygeo",
+		Lon:       2.3521,
+		Lat:       48.8566,
+		Radius:    500,
+		Unit:      "km",
+		Count:     10,
+		WithDist:  false,
+		WithHash:  false,
+		WithCoord: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results)) // Paris + London within 500km
 }
@@ -205,7 +215,16 @@ func TestGeoRadiusByMember(t *testing.T) {
 	})
 
 	// Search by member radius
-	results, err := store.GeoRadiusByMember("mygeo", "Paris", 500, "km", 10, false, false, false)
+	results, err := store.GeoRadiusByMember(GeoRadiusByMemberOptions{
+		Key:       "mygeo",
+		Member:    "Paris",
+		Radius:    500,
+		Unit:      "km",
+		Count:     10,
+		WithDist:  false,
+		WithHash:  false,
+		WithCoord: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results)) // Paris + London within 500km
 }
@@ -260,7 +279,18 @@ func TestGeoSearchBox_RectangleNotCircle(t *testing.T) {
 	s := setupTestStore(t)
 	addGeoSFSet(t, s, "box1")
 
-	results, err := s.GeoSearchBox("box1", -122.4194, 37.7749, 5000, 1000, "km", 0, false, false, false)
+	results, err := s.GeoSearchBox(GeoSearchBoxOptions{
+		Key:       "box1",
+		CenterLon: -122.4194,
+		CenterLat: 37.7749,
+		Width:     5000,
+		Height:    1000,
+		Unit:      "km",
+		Count:     0,
+		WithDist:  false,
+		WithHash:  false,
+		WithCoord: false,
+	})
 	assert.NoError(t, err)
 	names := geoMemberNames(results)
 	assert.True(t, names["SF"])   // center
@@ -283,7 +313,18 @@ func TestGeoSearchBox_TallRectangle(t *testing.T) {
 	s := setupTestStore(t)
 	addGeoSFSet(t, s, "box2")
 
-	results, err := s.GeoSearchBox("box2", -122.4194, 37.7749, 2000, 5000, "km", 0, false, false, false)
+	results, err := s.GeoSearchBox(GeoSearchBoxOptions{
+		Key:       "box2",
+		CenterLon: -122.4194,
+		CenterLat: 37.7749,
+		Width:     2000,
+		Height:    5000,
+		Unit:      "km",
+		Count:     0,
+		WithDist:  false,
+		WithHash:  false,
+		WithCoord: false,
+	})
 	assert.NoError(t, err)
 	names := geoMemberNames(results)
 	assert.True(t, names["SF"])
@@ -302,7 +343,18 @@ func TestGeoSearchBox_Options(t *testing.T) {
 	addGeoSFSet(t, s, "box3")
 
 	// WITHDIST + WITHHASH: every result carries distance and geohash.
-	results, err := s.GeoSearchBox("box3", -122.4194, 37.7749, 5000, 5000, "km", 0, true, true, false)
+	results, err := s.GeoSearchBox(GeoSearchBoxOptions{
+		Key:       "box3",
+		CenterLon: -122.4194,
+		CenterLat: 37.7749,
+		Width:     5000,
+		Height:    5000,
+		Unit:      "km",
+		Count:     0,
+		WithDist:  true,
+		WithHash:  true,
+		WithCoord: false,
+	})
 	assert.NoError(t, err)
 	// Inside the 5000x5000km box: SF, LA, North, NW, East.
 	assert.Equal(t, 5, len(results))
@@ -312,14 +364,36 @@ func TestGeoSearchBox_Options(t *testing.T) {
 	}
 
 	// COUNT limits the result set.
-	results, err = s.GeoSearchBox("box3", -122.4194, 37.7749, 5000, 5000, "km", 2, false, false, false)
+	results, err = s.GeoSearchBox(GeoSearchBoxOptions{
+		Key:       "box3",
+		CenterLon: -122.4194,
+		CenterLat: 37.7749,
+		Width:     5000,
+		Height:    5000,
+		Unit:      "km",
+		Count:     2,
+		WithDist:  false,
+		WithHash:  false,
+		WithCoord: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results))
 
 	// Wrong type must surface ErrWrongType.
 	err = s.Set("strkey", "value")
 	assert.NoError(t, err)
-	_, err = s.GeoSearchBox("strkey", 0, 0, 10, 10, "km", 0, false, false, false)
+	_, err = s.GeoSearchBox(GeoSearchBoxOptions{
+		Key:       "strkey",
+		CenterLon: 0,
+		CenterLat: 0,
+		Width:     10,
+		Height:    10,
+		Unit:      "km",
+		Count:     0,
+		WithDist:  false,
+		WithHash:  false,
+		WithCoord: false,
+	})
 	assert.Equal(t, ErrWrongType, err)
 }
 
@@ -332,7 +406,18 @@ func TestGeoSearchStore_Box(t *testing.T) {
 	s := setupTestStore(t)
 	addGeoSFSet(t, s, "boxsrc")
 
-	stored, err := s.GeoSearchStore("boxdst", "boxsrc", -122.4194, 37.7749, 1000, "km", 0, true, "BOX", 5000)
+	stored, err := s.GeoSearchStore(GeoSearchStoreOptions{
+		DstKey:    "boxdst",
+		SrcKey:    "boxsrc",
+		CenterLon: -122.4194,
+		CenterLat: 37.7749,
+		Radius:    1000,
+		Unit:      "km",
+		Count:     0,
+		StoreDist: true,
+		Shape:     "BOX",
+		BoxHeight: 5000,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, int64(4), stored) // SF, LA, North, NW
 
@@ -349,7 +434,18 @@ func TestGeoSearchStore_Box(t *testing.T) {
 	assert.True(t, names["LA"] > 400.0 && names["LA"] < 700.0)         // ≈ 556km
 
 	// Without STOREDIST the score is the member geohash (not a distance).
-	stored, err = s.GeoSearchStore("boxdst2", "boxsrc", -122.4194, 37.7749, 1000, "km", 0, false, "BOX", 5000)
+	stored, err = s.GeoSearchStore(GeoSearchStoreOptions{
+		DstKey:    "boxdst2",
+		SrcKey:    "boxsrc",
+		CenterLon: -122.4194,
+		CenterLat: 37.7749,
+		Radius:    1000,
+		Unit:      "km",
+		Count:     0,
+		StoreDist: false,
+		Shape:     "BOX",
+		BoxHeight: 5000,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, int64(4), stored)
 	members, err = s.ZRange("boxdst2", 0, -1)

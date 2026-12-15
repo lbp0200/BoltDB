@@ -21,28 +21,25 @@ var ErrMemberNotFound = errors.New("member not found")
 // encodeHashValue 将 Hash 字段值编码为存储字节（与 HSet/HSetNX/HMSet 的既有 switch
 // 同逻辑——D4 全重放日志值构造的共享编码——HMSET 扁平 pairs 站点的值编码）。
 func encodeHashValue(value any) ([]byte, error) {
-	var bValue []byte
 	switch v := value.(type) {
 	case string:
-		bValue = []byte(v)
+		return []byte(v), nil
 	case []byte:
-		bValue = v
+		return v, nil
 	case int, int8, int16, int32, int64:
-		bValue = []byte(fmt.Sprintf("%d", v))
+		return []byte(fmt.Sprintf("%d", v)), nil
 	case uint, uint8, uint16, uint32, uint64:
-		bValue = []byte(fmt.Sprintf("%d", v))
+		return []byte(fmt.Sprintf("%d", v)), nil
 	case float32, float64:
-		bValue = []byte(fmt.Sprintf("%g", v))
+		return []byte(fmt.Sprintf("%g", v)), nil
 	case bool:
 		if v {
-			bValue = []byte("1")
-		} else {
-			bValue = []byte("0")
+			return []byte("1"), nil
 		}
+		return []byte("0"), nil
 	default:
 		return helper.InterfaceToBytes(value)
 	}
-	return bValue, nil
 }
 
 func (s *BotreonStore) HSet(key, field string, value any) error {
@@ -53,31 +50,9 @@ func (s *BotreonStore) HSet(key, field string, value any) error {
 	defer s.keyLockMgr.Unlock(key)
 	logFuncTag := "BotreonStoreHSet"
 	// 将值转换为字符串（与Redis一致，Hash值都是字符串）
-	var bValue []byte
-	switch v := value.(type) {
-	case string:
-		bValue = []byte(v)
-	case []byte:
-		bValue = v
-	case int, int8, int16, int32, int64:
-		bValue = []byte(fmt.Sprintf("%d", v))
-	case uint, uint8, uint16, uint32, uint64:
-		bValue = []byte(fmt.Sprintf("%d", v))
-	case float32, float64:
-		bValue = []byte(fmt.Sprintf("%g", v))
-	case bool:
-		if v {
-			bValue = []byte("1")
-		} else {
-			bValue = []byte("0")
-		}
-	default:
-		// 对于其他类型，使用gob编码（向后兼容）
-		var err error
-		bValue, err = helper.InterfaceToBytes(value)
-		if err != nil {
-			return fmt.Errorf("%s,%v", logFuncTag, err)
-		}
+	bValue, err := encodeHashValue(value)
+	if err != nil {
+		return fmt.Errorf("%s,%v", logFuncTag, err)
 	}
 	hkey := s.hashKey(key, field)
 	typeKey := TypeOfKeyGet(key)
@@ -158,7 +133,7 @@ func (s *BotreonStore) HGet(key, field string) ([]byte, error) {
 	}
 
 	hkey := s.hashKey(key, field)
-	var val []byte
+	val := []byte{}
 	err = s.db.View(func(txn *badger.Txn) error {
 		item, err := txn.Get(hkey)
 		if err != nil {
@@ -167,7 +142,10 @@ func (s *BotreonStore) HGet(key, field string) ([]byte, error) {
 		val, err = s.getValueWithDecompression(item)
 		return err
 	})
-	return val, err
+	if err != nil {
+		return nil, err
+	}
+	return val, nil
 }
 
 func (s *BotreonStore) hashKey(key, field string) []byte {
@@ -322,7 +300,7 @@ func splitHashKey(key []byte) (string, string) {
 
 // getAllHashFields 获取哈希表中的所有字段
 func (s *BotreonStore) getAllHashFields(txn *badger.Txn, key string) ([]string, error) {
-	var fields []string
+	fields := []string{}
 	prefix := fmt.Sprintf("%s:%s:", KeyTypeHash, key)
 	prefixBytes := []byte(prefix)
 	iter := txn.NewIterator(badger.DefaultIteratorOptions)
@@ -365,7 +343,7 @@ func (s *BotreonStore) HExists(key, field string) (bool, error) {
 
 // HKeys 实现 Redis HKEYS 命令，获取所有字段名
 func (s *BotreonStore) HKeys(key string) ([]string, error) {
-	var fields []string
+	fields := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeHash); err != nil {
 			return err
@@ -379,7 +357,7 @@ func (s *BotreonStore) HKeys(key string) ([]string, error) {
 
 // HVals 实现 Redis HVALS 命令，获取所有字段值
 func (s *BotreonStore) HVals(key string) ([][]byte, error) {
-	var values [][]byte
+	values := [][]byte{}
 	prefix := fmt.Sprintf("%s:%s:", KeyTypeHash, key)
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeHash); err != nil {
@@ -434,31 +412,9 @@ func (s *BotreonStore) HMSet(key string, fieldValues map[string]any) error {
 		newFields := 0
 		for field, value := range fieldValues {
 			// 将值转换为字符串（与Redis一致）
-			var bValue []byte
-			switch v := value.(type) {
-			case string:
-				bValue = []byte(v)
-			case []byte:
-				bValue = v
-			case int, int8, int16, int32, int64:
-				bValue = []byte(fmt.Sprintf("%d", v))
-			case uint, uint8, uint16, uint32, uint64:
-				bValue = []byte(fmt.Sprintf("%d", v))
-			case float32, float64:
-				bValue = []byte(fmt.Sprintf("%g", v))
-			case bool:
-				if v {
-					bValue = []byte("1")
-				} else {
-					bValue = []byte("0")
-				}
-			default:
-				// 对于其他类型，使用gob编码（向后兼容）
-				var err error
-				bValue, err = helper.InterfaceToBytes(value)
-				if err != nil {
-					return fmt.Errorf("HMSet: failed to convert value for field %s: %v", field, err)
-				}
+			bValue, convErr := encodeHashValue(value)
+			if convErr != nil {
+				return fmt.Errorf("HMSet: failed to convert value for field %s: %v", field, convErr)
 			}
 			hkey := s.hashKey(key, field)
 
@@ -533,7 +489,7 @@ func (s *BotreonStore) HSetNX(key, field string, value any) (bool, error) {
 	success := false
 	typeKey := TypeOfKeyGet(key)
 	// 将值转换为字符串（与Redis一致）
-	var bValue []byte
+	bValue := []byte{}
 	switch v := value.(type) {
 	case string:
 		bValue = []byte(v)
@@ -639,11 +595,12 @@ func (s *BotreonStore) HIncrBy(key, field string, increment int64) (int64, error
 
 		// 获取当前值
 		item, err := txn.Get(hkey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
+		switch {
+		case errors.Is(err, badger.ErrKeyNotFound):
 			currentValue = 0
-		} else if err != nil {
+		case err != nil:
 			return err
-		} else {
+		default:
 			fieldExists = true
 			val, err := item.ValueCopy(nil)
 			if err != nil {
@@ -726,11 +683,12 @@ func (s *BotreonStore) HIncrByFloat(key, field string, increment float64) (float
 
 		// 获取当前值
 		item, err := txn.Get(hkey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
+		switch {
+		case errors.Is(err, badger.ErrKeyNotFound):
 			currentValue = 0
-		} else if err != nil {
+		case err != nil:
 			return err
-		} else {
+		default:
 			fieldExists = true
 			val, err := item.ValueCopy(nil)
 			if err != nil {
@@ -772,7 +730,12 @@ func (s *BotreonStore) HIncrByFloat(key, field string, increment float64) (float
 		}
 
 		return nil
-	}, 30, encodePropagateCommand([]byte("HINCRBYFLOAT"), []byte(key), []byte(field), []byte(strconv.FormatFloat(increment, 'f', -1, 64))))
+	}, 30, encodePropagateCommand(
+		[]byte("HINCRBYFLOAT"),
+		[]byte(key),
+		[]byte(field),
+		[]byte(strconv.FormatFloat(increment, 'f', -1, 64)),
+	))
 	return result, err
 }
 
@@ -806,13 +769,20 @@ func (s *BotreonStore) HStrLen(key, field string) (int, error) {
 // count: 要返回的字段数量，正数表示不重复，负数表示可以重复
 // withValues: 是否同时返回字段值
 func (s *BotreonStore) HRandField(key string, count int, withValues bool) ([]string, []string, error) {
-	var fields []string
-	var values []string
+	fields := []string{}
+	values := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if count >= 0 && count != 0 {
 			// Count > 0: distinct via reservoir sampling; count == 0: single random
 			// Use streaming iteration with reservoir sampling for count > 0
-			return s.hRandFieldReservoir(txn, key, count, withValues, &fields, &values)
+			return s.hRandFieldReservoir(hRandFieldReservoirOptions{
+				Txn:        txn,
+				Key:        key,
+				Count:      count,
+				WithValues: withValues,
+				Fields:     &fields,
+				Values:     &values,
+			})
 		}
 		if count < 0 {
 			// count < 0: allow repeats. Load only field names (not values) when !withValues.
@@ -846,8 +816,24 @@ func (s *BotreonStore) HRandField(key string, count int, withValues bool) ([]str
 	return fields, values, err
 }
 
+// hRandFieldReservoirOptions holds parameters for hRandFieldReservoir.
+type hRandFieldReservoirOptions struct {
+	Txn        *badger.Txn
+	Key        string
+	Count      int
+	WithValues bool
+	Fields     *[]string
+	Values     *[]string
+}
+
 // hRandFieldReservoir uses reservoir sampling to select random fields without loading all into memory.
-func (s *BotreonStore) hRandFieldReservoir(txn *badger.Txn, key string, count int, withValues bool, fields *[]string, values *[]string) error {
+func (s *BotreonStore) hRandFieldReservoir(options hRandFieldReservoirOptions) error {
+	txn := options.Txn
+	key := options.Key
+	count := options.Count
+	withValues := options.WithValues
+	fields := options.Fields
+	values := options.Values
 	prefix := s.hashKey(key, "")
 	opts := badger.DefaultIteratorOptions
 	opts.Prefix = prefix
@@ -859,7 +845,7 @@ func (s *BotreonStore) hRandFieldReservoir(txn *badger.Txn, key string, count in
 	if count == 0 {
 		// Single random field: reservoir of size 1
 		var foundField string
-		var foundValue []byte
+		foundValue := []byte{}
 		hasValue := false
 		i := 0
 		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
@@ -937,7 +923,7 @@ func (s *BotreonStore) parseHashIteratorKey(it *badger.Iterator, prefix []byte) 
 
 // hGetAllFields 获取哈希表中的所有字段（内部方法）
 func (s *BotreonStore) hGetAllFields(txn *badger.Txn, key string) ([]hashField, error) {
-	var fields []hashField
+	fields := []hashField{}
 	prefix := s.hashKey(key, "")
 	opts := badger.DefaultIteratorOptions
 	opts.Prefix = prefix
@@ -955,7 +941,7 @@ func (s *BotreonStore) hGetAllFields(txn *badger.Txn, key string) ([]hashField, 
 		if fieldName == "__count__" {
 			continue
 		}
-		var fieldValue []byte
+		fieldValue := []byte{}
 		err := item.Value(func(val []byte) error {
 			fieldValue = val
 			return nil
@@ -971,7 +957,7 @@ func (s *BotreonStore) hGetAllFields(txn *badger.Txn, key string) ([]hashField, 
 // hGetAllFieldNames 只加载 field 名（和可选的 value），不强制读全部 value。
 // 用于 HRANDFIELD count < 0 路径，避免 !withValues 时无意义地加载 value。
 func (s *BotreonStore) hGetAllFieldNames(txn *badger.Txn, key string, withValues bool) []hashField {
-	var fields []hashField
+	fields := []hashField{}
 	prefix := s.hashKey(key, "")
 	opts := badger.DefaultIteratorOptions
 	opts.Prefix = prefix
@@ -988,7 +974,7 @@ func (s *BotreonStore) hGetAllFieldNames(txn *badger.Txn, key string, withValues
 			continue
 		}
 		if withValues {
-			var fieldValue []byte
+			fieldValue := []byte{}
 			_ = item.Value(func(val []byte) error {
 				fieldValue = val
 				return nil
@@ -1058,7 +1044,7 @@ func (s *BotreonStore) HScan(key string, cursor uint64, pattern string, count in
 		}
 
 		collected := 0
-		var lastKey []byte
+		lastKey := []byte{}
 		for iter.ValidForPrefix(prefix) && collected < count {
 			item := iter.Item()
 			keyBytes := item.KeyCopy(nil)
@@ -1110,7 +1096,7 @@ type HRandMemberResult struct {
 // If count == 0: returns 1 random field-value pair.
 // 使用蓄水池采样（与 HRandField 同策略）避免全量加载到内存。
 func (s *BotreonStore) HRandMember(key string, count int) ([]HRandMemberResult, error) {
-	var result []HRandMemberResult
+	result := []HRandMemberResult{}
 	prefix := fmt.Sprintf("%s:%s:", KeyTypeHash, key)
 
 	// type check
@@ -1189,8 +1175,8 @@ func (s *BotreonStore) HRandMember(key string, count int) ([]HRandMemberResult, 
 	// count < 0: allow repeats. Load all field names (no value load) then pick.
 	err := s.db.View(func(txn *badger.Txn) error {
 		prefixBytes := []byte(prefix)
-		var allFields []string
-		var allValues [][]byte
+		allFields := []string{}
+		allValues := [][]byte{}
 
 		opts := badger.DefaultIteratorOptions
 		opts.Prefix = prefixBytes

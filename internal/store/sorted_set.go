@@ -77,8 +77,20 @@ func (s *BotreonStore) registerAndRecheckZMin(keys []string, ch chan string) (st
 	return "", nil, false
 }
 
+// BZMPopBlockingOptions holds parameters for BZMPopBlocking.
+type BZMPopBlockingOptions struct {
+	Keys      []string
+	Modifier  string
+	Count     int
+	TimeoutMs int64
+}
+
 // BZMPopBlocking 实现 Redis BZMPOP 命令，阻塞式从多个排序集合弹出成员
-func (s *BotreonStore) BZMPopBlocking(ctx context.Context, keys []string, modifier string, count int, timeoutMs int64) (string, []ZSetMember, error) {
+func (s *BotreonStore) BZMPopBlocking(ctx context.Context, opts BZMPopBlockingOptions) (string, []ZSetMember, error) {
+	keys := opts.Keys
+	modifier := opts.Modifier
+	count := opts.Count
+	timeoutMs := opts.TimeoutMs
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -148,7 +160,11 @@ func (s *BotreonStore) BZMPopBlocking(ctx context.Context, keys []string, modifi
 }
 
 // BZPopMaxBlocking 实现 Redis BZPOPMAX 命令，阻塞式弹出分数最高的成员
-func (s *BotreonStore) BZPopMaxBlocking(ctx context.Context, keys []string, timeoutMs int64) (string, *ZSetMember, error) {
+func (s *BotreonStore) BZPopMaxBlocking(
+	ctx context.Context,
+	keys []string,
+	timeoutMs int64,
+) (string, *ZSetMember, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -202,7 +218,11 @@ func (s *BotreonStore) BZPopMaxBlocking(ctx context.Context, keys []string, time
 }
 
 // BZPopMinBlocking 实现 Redis BZPOPMIN 命令，阻塞式弹出分数最低的成员
-func (s *BotreonStore) BZPopMinBlocking(ctx context.Context, keys []string, timeoutMs int64) (string, *ZSetMember, error) {
+func (s *BotreonStore) BZPopMinBlocking(
+	ctx context.Context,
+	keys []string,
+	timeoutMs int64,
+) (string, *ZSetMember, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}

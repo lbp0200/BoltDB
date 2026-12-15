@@ -21,8 +21,9 @@ const (
 func parseGeoCoord(lonArg, latArg string) (float64, float64, string) {
 	lon, err1 := strconv.ParseFloat(lonArg, 64)
 	lat, err2 := strconv.ParseFloat(latArg, 64)
-	if err1 != nil || err2 != nil || math.IsNaN(lon) || math.IsNaN(lat) ||
-		lon < -180 || lon > 180 || lat < geoLatMin || lat > geoLatMax {
+	validLon := err1 == nil && !math.IsNaN(lon) && lon >= -180 && lon <= 180
+	validLat := err2 == nil && !math.IsNaN(lat) && lat >= geoLatMin && lat <= geoLatMax
+	if !validLon || !validLat {
 		return 0, 0, fmt.Sprintf("ERR invalid longitude,latitude pair %s,%s", lonArg, latArg)
 	}
 	return lon, lat, ""
@@ -247,7 +248,15 @@ func (h *Handler) handleGEORADIUS(state *connState, args [][]byte, remoteAddr st
 	if !unitOK {
 		return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
 	}
-	return h.geoRadiusCommon(state, key, lon, lat, radius, unit, args[5:])
+	return h.geoRadiusCommon(geoRadiusCommonOptions{
+		State:  state,
+		Key:    key,
+		Lon:    lon,
+		Lat:    lat,
+		Radius: radius,
+		Unit:   unit,
+		Opts:   args[5:],
+	})
 }
 
 // handleGEORADIUSBYMEMBER 实现 GEORADIUSBYMEMBER 命令：以成员坐标为圆心搜索。
@@ -277,7 +286,15 @@ func (h *Handler) handleGEORADIUSBYMEMBER(state *connState, args [][]byte, remot
 	if !unitOK {
 		return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
 	}
-	return h.geoRadiusCommon(state, key, positions[0][1], positions[0][0], radius, unit, args[4:])
+	return h.geoRadiusCommon(geoRadiusCommonOptions{
+		State:  state,
+		Key:    key,
+		Lon:    positions[0][1],
+		Lat:    positions[0][0],
+		Radius: radius,
+		Unit:   unit,
+		Opts:   args[4:],
+	})
 }
 
 // hasGeoRadiusStoreOpt 报告选项里是否含 STORE/STOREDIST（_RO 变体禁止）。
@@ -307,9 +324,27 @@ func (h *Handler) handleGEORADIUSBYMEMBER_RO(state *connState, args [][]byte, re
 	return h.handleGEORADIUSBYMEMBER(state, args, remoteAddr)
 }
 
+// geoRadiusCommonOptions holds parameters for geoRadiusCommon.
+type geoRadiusCommonOptions struct {
+	State  *connState
+	Key    string
+	Lon    float64
+	Lat    float64
+	Radius float64
+	Unit   string
+	Opts   [][]byte
+}
+
 // geoRadiusCommon 执行 GEORADIUS 系列的公共逻辑（选项解析 + 搜索 + 响应组装）。
 // 支持 STORE key / STOREDIST key（Redis 语义：结果写入 zset，返回写入数量）。
-func (h *Handler) geoRadiusCommon(state *connState, key string, lon, lat, radius float64, unit string, opts [][]byte) proto.RESP {
+func (h *Handler) geoRadiusCommon(options geoRadiusCommonOptions) proto.RESP {
+	state := options.State
+	key := options.Key
+	lon := options.Lon
+	lat := options.Lat
+	radius := options.Radius
+	unit := options.Unit
+	opts := options.Opts
 	var count int
 	var countGiven bool
 	var withDist, withHash, withCoord bool
@@ -374,7 +409,18 @@ func (h *Handler) geoRadiusCommon(state *connState, key string, lon, lat, radius
 			return resp
 		}
 		h.markDirtyKeys(state, storeKey)
-		added, err := h.Db.GeoSearchStore(storeKey, key, lon, lat, radius, unit, count, storeDist, "RADIUS", 0)
+		added, err := h.Db.GeoSearchStore(store.GeoSearchStoreOptions{
+			DstKey:    storeKey,
+			SrcKey:    key,
+			CenterLon: lon,
+			CenterLat: lat,
+			Radius:    radius,
+			Unit:      unit,
+			Count:     count,
+			StoreDist: storeDist,
+			Shape:     "RADIUS",
+			BoxHeight: 0,
+		})
 		if err != nil {
 			if errors.Is(err, store.ErrWrongType) {
 				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -403,7 +449,17 @@ func (h *Handler) geoRadiusCommon(state *connState, key string, lon, lat, radius
 		return proto.NewInteger(added)
 	}
 
-	results, err := h.Db.GeoRadius(key, lon, lat, radius, unit, count, withDist, withHash, withCoord)
+	results, err := h.Db.GeoRadius(store.GeoRadiusOptions{
+		Key:       key,
+		Lon:       lon,
+		Lat:       lat,
+		Radius:    radius,
+		Unit:      unit,
+		Count:     count,
+		WithDist:  withDist,
+		WithHash:  withHash,
+		WithCoord: withCoord,
+	})
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -582,9 +638,30 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 	var results []store.GeoSearchResult
 	var err error
 	if searchByBox {
-		results, err = h.Db.GeoSearchBox(key, centerLon, centerLat, radius, boxHeight, unit, count, withDist, withHash, withCoord)
+		results, err = h.Db.GeoSearchBox(store.GeoSearchBoxOptions{
+			Key:       key,
+			CenterLon: centerLon,
+			CenterLat: centerLat,
+			Width:     radius,
+			Height:    boxHeight,
+			Unit:      unit,
+			Count:     count,
+			WithDist:  withDist,
+			WithHash:  withHash,
+			WithCoord: withCoord,
+		})
 	} else {
-		results, err = h.Db.GeoSearch(key, centerLon, centerLat, radius, unit, count, withDist, withHash, withCoord)
+		results, err = h.Db.GeoSearch(store.GeoSearchOptions{
+			Key:       key,
+			CenterLon: centerLon,
+			CenterLat: centerLat,
+			Radius:    radius,
+			Unit:      unit,
+			Count:     count,
+			WithDist:  withDist,
+			WithHash:  withHash,
+			WithCoord: withCoord,
+		})
 	}
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
@@ -760,7 +837,18 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 	if searchByBox {
 		shape = "BOX"
 	}
-	stored, err := h.Db.GeoSearchStore(dstKey, srcKey, centerLon, centerLat, radius, unit, count, storeDist, shape, boxHeight)
+	stored, err := h.Db.GeoSearchStore(store.GeoSearchStoreOptions{
+		DstKey:    dstKey,
+		SrcKey:    srcKey,
+		CenterLon: centerLon,
+		CenterLat: centerLat,
+		Radius:    radius,
+		Unit:      unit,
+		Count:     count,
+		StoreDist: storeDist,
+		Shape:     shape,
+		BoxHeight: boxHeight,
+	})
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")

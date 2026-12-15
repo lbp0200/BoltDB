@@ -191,13 +191,27 @@ func TestProcessRequest_WrongTypeDoesNotAdvanceOffset(t *testing.T) {
 
 	// Seed a hash so SADD hits WRONGTYPE
 	setReq := &proto.Array{Args: [][]byte{[]byte("HSET"), []byte("wt:k"), []byte("f"), []byte("v")}}
-	resp := handler.processRequest(setReq, nil, "127.0.0.1:1", nil, nil, state)
+	resp := handler.processRequest(processRequestOptions{
+		Req:        setReq,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:1",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	assert.False(t, isErrorResponse(resp))
 	before := handler.Replication.GetMasterReplOffset()
 	assert.True(t, before > 0)
 
 	wrong := &proto.Array{Args: [][]byte{[]byte("SADD"), []byte("wt:k"), []byte("member")}}
-	resp = handler.processRequest(wrong, nil, "127.0.0.1:1", nil, nil, state)
+	resp = handler.processRequest(processRequestOptions{
+		Req:        wrong,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:1",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	assert.True(t, isErrorResponse(resp))
 	afterWrong := handler.Replication.GetMasterReplOffset()
 	assert.Equal(t, before+1, afterWrong)
@@ -209,7 +223,14 @@ func TestProcessRequest_WrongTypeDoesNotAdvanceOffset(t *testing.T) {
 
 	// Successful write still advances offset
 	okReq := &proto.Array{Args: [][]byte{[]byte("SET"), []byte("wt:ok"), []byte("1")}}
-	resp = handler.processRequest(okReq, nil, "127.0.0.1:1", nil, nil, state)
+	resp = handler.processRequest(processRequestOptions{
+		Req:        okReq,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:1",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	assert.False(t, isErrorResponse(resp))
 	afterOK := handler.Replication.GetMasterReplOffset()
 	assert.True(t, afterOK > afterWrong)
@@ -230,7 +251,14 @@ func TestProcessRequest_WriteFenceBlocksFullresyncLock(t *testing.T) {
 	done := make(chan proto.RESP, 1)
 	go func() {
 		req := &proto.Array{Args: [][]byte{[]byte("SET"), []byte("fence:k"), []byte("v")}}
-		done <- handler.processRequest(req, nil, "127.0.0.1:1", nil, nil, state)
+		done <- handler.processRequest(processRequestOptions{
+			Req:        req,
+			Reader:     nil,
+			RemoteAddr: "127.0.0.1:1",
+			Writer:     nil,
+			Conn:       nil,
+			State:      state,
+		})
 	}()
 	select {
 	case resp := <-done:
@@ -253,15 +281,36 @@ func TestProcessRequest_EXECFenceBlocksFullresyncLock(t *testing.T) {
 	handler.Replication = replication.NewReplicationManager(handler.Db)
 	defer handler.Replication.Stop()
 
-	multi := handler.processRequest(&proto.Array{Args: [][]byte{[]byte("MULTI")}}, nil, "127.0.0.1:1", nil, nil, state)
+	multi := handler.processRequest(processRequestOptions{
+		Req:        &proto.Array{Args: [][]byte{[]byte("MULTI")}},
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:1",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	assert.False(t, isErrorResponse(multi))
-	queued := handler.processRequest(&proto.Array{Args: [][]byte{[]byte("SET"), []byte("exec:k"), []byte("v")}}, nil, "127.0.0.1:1", nil, nil, state)
+	queued := handler.processRequest(processRequestOptions{
+		Req:        &proto.Array{Args: [][]byte{[]byte("SET"), []byte("exec:k"), []byte("v")}},
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:1",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	assert.False(t, isErrorResponse(queued))
 
 	handler.Db.SnapshotMuLock()
 	done := make(chan proto.RESP, 1)
 	go func() {
-		done <- handler.processRequest(&proto.Array{Args: [][]byte{[]byte("EXEC")}}, nil, "127.0.0.1:1", nil, nil, state)
+		done <- handler.processRequest(processRequestOptions{
+			Req:        &proto.Array{Args: [][]byte{[]byte("EXEC")}},
+			Reader:     nil,
+			RemoteAddr: "127.0.0.1:1",
+			Writer:     nil,
+			Conn:       nil,
+			State:      state,
+		})
 	}()
 	select {
 	case resp := <-done:
@@ -282,14 +331,28 @@ func TestProcessRequest_ReadDoesNotTakeWriteFence(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	set := handler.processRequest(&proto.Array{Args: [][]byte{[]byte("SET"), []byte("ro:k"), []byte("v")}}, nil, "127.0.0.1:1", nil, nil, state)
+	set := handler.processRequest(processRequestOptions{
+		Req:        &proto.Array{Args: [][]byte{[]byte("SET"), []byte("ro:k"), []byte("v")}},
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:1",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	assert.False(t, isErrorResponse(set))
 
 	handler.Db.SnapshotMuLock()
 	defer handler.Db.SnapshotMuUnlock()
 	done := make(chan proto.RESP, 1)
 	go func() {
-		done <- handler.processRequest(&proto.Array{Args: [][]byte{[]byte("GET"), []byte("ro:k")}}, nil, "127.0.0.1:1", nil, nil, state)
+		done <- handler.processRequest(processRequestOptions{
+			Req:        &proto.Array{Args: [][]byte{[]byte("GET"), []byte("ro:k")}},
+			Reader:     nil,
+			RemoteAddr: "127.0.0.1:1",
+			Writer:     nil,
+			Conn:       nil,
+			State:      state,
+		})
 	}()
 	select {
 	case resp := <-done:

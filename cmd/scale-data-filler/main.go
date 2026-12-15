@@ -263,7 +263,8 @@ func fetchSlotOwners(ctx context.Context, addr string) ([]slotOwner, error) {
 		}
 	}
 
-	slots, err := client.ClusterSlots(ctx).Result() //nolint:staticcheck // fallback for BoltDB / pre-7 Redis; SHARDS preferred above
+	//nolint:staticcheck // fallback for BoltDB / pre-7 Redis; SHARDS preferred above
+	slots, err := client.ClusterSlots(ctx).Result()
 	if err != nil {
 		return nil, err
 	}

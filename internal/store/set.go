@@ -395,7 +395,7 @@ func (s *BotreonStore) SIsMember(key string, member string) (bool, error) {
 
 // getAllMembers 获取集合中的所有成员
 func (s *BotreonStore) getAllMembers(txn *badger.Txn, key string) ([]string, error) {
-	var members []string
+	members := []string{}
 	prefix := s.setKey(key, "member")
 	prefixBytes := []byte(prefix + ":")
 	iter := txn.NewIterator(badger.DefaultIteratorOptions)
@@ -416,7 +416,7 @@ func (s *BotreonStore) getAllMembers(txn *badger.Txn, key string) ([]string, err
 
 // SMembers 实现 Redis SMEMBERS 命令
 func (s *BotreonStore) SMembers(key string) ([]string, error) {
-	var members []string
+	members := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		// Check if key already exists with a different type
 		typeKey := TypeOfKeyGet(key)
@@ -548,7 +548,7 @@ func (s *BotreonStore) SPop(key string) (string, error) {
 func (s *BotreonStore) SPopN(key string, count int) ([]string, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
-	var members []string
+	members := []string{}
 	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
 		members = nil // reset each attempt; stale slice must not survive conflict retry
 		allMembers, err := s.getAllMembers(txn, key)
@@ -646,7 +646,7 @@ func (s *BotreonStore) SRandMember(key string) (string, error) {
 
 // SRandMemberN 实现 Redis SRANDMEMBER 命令（带count参数），随机获取多个成员（不删除）
 func (s *BotreonStore) SRandMemberN(key string, count int) ([]string, error) {
-	var members []string
+	members := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		// Original behavior: both positive and negative count allow duplicates
 		allMembers, err := s.getAllMembers(txn, key)
@@ -747,7 +747,7 @@ func (s *BotreonStore) SMove(source, destination, member string) (bool, error) {
 
 // SInter 实现 Redis SINTER 命令，计算多个集合的交集
 func (s *BotreonStore) SInter(keys ...string) ([]string, error) {
-	var result []string
+	result := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if len(keys) == 0 {
 			return nil
@@ -787,7 +787,7 @@ func (s *BotreonStore) SInter(keys ...string) ([]string, error) {
 
 // SUnion 实现 Redis SUNION 命令，计算多个集合的并集
 func (s *BotreonStore) SUnion(keys ...string) ([]string, error) {
-	var result []string
+	result := []string{}
 	seen := make(map[string]bool)
 	err := s.db.View(func(txn *badger.Txn) error {
 		for _, key := range keys {
@@ -809,7 +809,7 @@ func (s *BotreonStore) SUnion(keys ...string) ([]string, error) {
 
 // SDiff 实现 Redis SDIFF 命令，计算第一个集合与其他集合的差集
 func (s *BotreonStore) SDiff(keys ...string) ([]string, error) {
-	var result []string
+	result := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if len(keys) == 0 {
 			return nil
@@ -852,7 +852,7 @@ func (s *BotreonStore) SInterStore(destination string, keys ...string) (int, err
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		count = 0 // reset each attempt; stale value must not survive conflict retry
 		// 在事务中计算交集
-		var result []string
+		result := []string{}
 		if len(keys) > 0 {
 			// 获取第一个集合的所有成员
 			firstMembers, err := s.getAllMembers(txn, keys[0])
@@ -921,7 +921,7 @@ func (s *BotreonStore) SUnionStore(destination string, keys ...string) (int, err
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		count = 0 // reset each attempt; stale value must not survive conflict retry
 		// 在事务中计算并集
-		var result []string
+		result := []string{}
 		seen := make(map[string]bool)
 		for _, key := range keys {
 			members, err := s.getAllMembers(txn, key)
@@ -977,7 +977,7 @@ func (s *BotreonStore) SDiffStore(destination string, keys ...string) (int, erro
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		count = 0 // reset each attempt; stale value must not survive conflict retry
 		// 在事务中计算差集
-		var result []string
+		result := []string{}
 		if len(keys) > 0 {
 			// 获取第一个集合的所有成员
 			firstMembers, err := s.getAllMembers(txn, keys[0])
@@ -1045,11 +1045,12 @@ func (s *BotreonStore) SMIsMember(key string, members ...string) ([]int64, error
 		for i, member := range members {
 			memberKey := s.setKey(key, "member", member)
 			_, err := txn.Get([]byte(memberKey))
-			if errors.Is(err, badger.ErrKeyNotFound) {
+			switch {
+			case errors.Is(err, badger.ErrKeyNotFound):
 				results[i] = 0
-			} else if err != nil {
+			case err != nil:
 				return err
-			} else {
+			default:
 				results[i] = 1
 			}
 		}
@@ -1143,7 +1144,7 @@ func (s *BotreonStore) SScan(key string, cursor uint64, pattern string, count in
 		}
 
 		collected := 0
-		var lastKey []byte
+		lastKey := []byte{}
 		for iter.ValidForPrefix(prefix) && collected < count {
 			item := iter.Item()
 			keyBytes := item.KeyCopy(nil)

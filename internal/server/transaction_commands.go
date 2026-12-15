@@ -55,7 +55,7 @@ func queuedCommandKeys(cmd string, args [][]byte) []string {
 	if step <= 0 {
 		step = 1
 	}
-	var out []string
+	out := []string{}
 	for i := first; i <= last; i += step {
 		out = append(out, string(args[i]))
 	}
@@ -203,7 +203,13 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 		}
 		h.incrementCmdCounter(tc.Command)
 		if tc.Command != "SLOWLOG" {
-			h.maybeSlowlog(cmdStart, state, tc.Command, tc.Args, remoteAddr)
+			h.maybeSlowlog(maybeSlowlogOptions{
+				Start:      cmdStart,
+				State:      state,
+				Cmd:        tc.Command,
+				Args:       tc.Args,
+				RemoteAddr: remoteAddr,
+			})
 		}
 	}
 	_ = execStart

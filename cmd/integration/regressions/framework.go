@@ -174,7 +174,12 @@ func (s *RegressionServer) NewMonitor(interval time.Duration) *monitor.PressureM
 }
 
 // WaitForStableL0 等待 L0 score 降到阈值以下，最多等待 timeout
-func (s *RegressionServer) WaitForStableL0(ctx context.Context, pm *monitor.PressureMonitor, threshold float64, timeout time.Duration) bool {
+func (s *RegressionServer) WaitForStableL0(
+	ctx context.Context,
+	pm *monitor.PressureMonitor,
+	threshold float64,
+	timeout time.Duration,
+) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		select {
@@ -228,7 +233,11 @@ func (s *RegressionServer) StopSlave() {
 }
 
 // WaitForReplicaSync 等待 slave 的 offset 追上 master，最多等待 timeout
-func (s *RegressionServer) WaitForReplicaSync(ctx context.Context, master, slave *RegressionServer, timeout time.Duration) bool {
+func (s *RegressionServer) WaitForReplicaSync(
+	ctx context.Context,
+	master, slave *RegressionServer,
+	timeout time.Duration,
+) bool {
 	// ts 域同步判据（feed-only——S2 backlog 退役）：master 侧 GetMasterReplOffset
 	// 返回 ts 水位，从侧同域比较（GetSlaveLastAppliedTS——applied 语义）。
 	deadline := time.Now().Add(timeout)

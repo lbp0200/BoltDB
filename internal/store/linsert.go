@@ -97,7 +97,13 @@ func (s *BotreonStore) LInsert(key string, where string, pivot, value string) (i
 			if pivotNodeID == start {
 				newStart = newNodeID
 			}
-			if err := s.listUpdateMeta(txn, key, length+1, newStart, newEnd); err != nil {
+			if err := s.listUpdateMeta(listUpdateMetaOptions{
+				Txn:    txn,
+				Key:    key,
+				Length: length + 1,
+				Start:  newStart,
+				End:    newEnd,
+			}); err != nil {
 				return err
 			}
 		} else {
@@ -128,7 +134,13 @@ func (s *BotreonStore) LInsert(key string, where string, pivot, value string) (i
 			if pivotNodeID == end {
 				newEnd = newNodeID
 			}
-			if err := s.listUpdateMeta(txn, key, length+1, newStart, newEnd); err != nil {
+			if err := s.listUpdateMeta(listUpdateMetaOptions{
+				Txn:    txn,
+				Key:    key,
+				Length: length + 1,
+				Start:  newStart,
+				End:    newEnd,
+			}); err != nil {
 				return err
 			}
 		}
@@ -150,7 +162,7 @@ func (s *BotreonStore) LRem(key string, count int64, value string) (int, error) 
 			return nil
 		}
 
-		var nodesToRemove []string
+		nodesToRemove := []string{}
 		currentNodeID := start
 		visitedCount := 0
 		visitedNodes := make(map[string]bool)
@@ -292,7 +304,13 @@ func (s *BotreonStore) LRem(key string, count int64, value string) (int, error) 
 				currentStart = ""
 				currentEnd = ""
 			}
-			return s.listUpdateMeta(txn, key, newLength, currentStart, currentEnd)
+			return s.listUpdateMeta(listUpdateMetaOptions{
+				Txn:    txn,
+				Key:    key,
+				Length: newLength,
+				Start:  currentStart,
+				End:    currentEnd,
+			})
 		}
 		return nil
 	}, 30, encodePropagateCommand([]byte("LREM"), []byte(key), []byte(strconv.FormatInt(count, 10)), []byte(value)))

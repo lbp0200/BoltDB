@@ -18,7 +18,13 @@ import (
 func TestExpandBoundingBoxClampMinLat(t *testing.T) {
 	t.Parallel()
 	// Near south pole with large radius → minLat should clamp to -90
-	minLat, maxLat, minLon, maxLon := expandBoundingBox(-89, -89, 0, 0, 200000)
+	minLat, maxLat, minLon, maxLon := expandBoundingBox(expandBoundingBoxOptions{
+		MinLat:       -89,
+		MaxLat:       -89,
+		MinLon:       0,
+		MaxLon:       0,
+		RadiusMeters: 200000,
+	})
 	assert.Equal(t, float64(-90), minLat)
 	_ = maxLat
 	_ = minLon
@@ -27,26 +33,50 @@ func TestExpandBoundingBoxClampMinLat(t *testing.T) {
 
 func TestExpandBoundingBoxClampMaxLat(t *testing.T) {
 	t.Parallel()
-	minLat, maxLat, _, _ := expandBoundingBox(89, 89, 0, 0, 200000)
+	minLat, maxLat, _, _ := expandBoundingBox(expandBoundingBoxOptions{
+		MinLat:       89,
+		MaxLat:       89,
+		MinLon:       0,
+		MaxLon:       0,
+		RadiusMeters: 200000,
+	})
 	_ = minLat
 	assert.Equal(t, float64(90), maxLat)
 }
 
 func TestExpandBoundingBoxClampMinLon(t *testing.T) {
 	t.Parallel()
-	_, _, minLon, _ := expandBoundingBox(0, 0, -179, -179, 200000)
+	_, _, minLon, _ := expandBoundingBox(expandBoundingBoxOptions{
+		MinLat:       0,
+		MaxLat:       0,
+		MinLon:       -179,
+		MaxLon:       -179,
+		RadiusMeters: 200000,
+	})
 	assert.Equal(t, float64(-180), minLon)
 }
 
 func TestExpandBoundingBoxClampMaxLon(t *testing.T) {
 	t.Parallel()
-	_, _, _, maxLon := expandBoundingBox(0, 0, 179, 179, 200000)
+	_, _, _, maxLon := expandBoundingBox(expandBoundingBoxOptions{
+		MinLat:       0,
+		MaxLat:       0,
+		MinLon:       179,
+		MaxLon:       179,
+		RadiusMeters: 200000,
+	})
 	assert.Equal(t, float64(180), maxLon)
 }
 
 func TestExpandBoundingBoxNoClamp(t *testing.T) {
 	t.Parallel()
-	minLat, maxLat, minLon, maxLon := expandBoundingBox(0, 0, 0, 0, 1000)
+	minLat, maxLat, minLon, maxLon := expandBoundingBox(expandBoundingBoxOptions{
+		MinLat:       0,
+		MaxLat:       0,
+		MinLon:       0,
+		MaxLon:       0,
+		RadiusMeters: 1000,
+	})
 	assert.True(t, minLat < 0)
 	assert.True(t, maxLat > 0)
 	assert.True(t, minLon < 0)
@@ -522,7 +552,13 @@ func TestLPosWithRankAndCount(t *testing.T) {
 
 	s.LPush("lpos_rc", "a", "b", "a", "c", "a")
 	// rank=2 means find 2nd occurrence
-	positions, err := s.LPos("lpos_rc", "a", 2, 0, 0)
+	positions, err := s.LPos(LPosOptions{
+		Key:     "lpos_rc",
+		Element: "a",
+		Rank:    2,
+		Count:   0,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	if len(positions) > 0 {
 		assert.Equal(t, int64(2), positions[0])
@@ -534,7 +570,13 @@ func TestLPosNotFound(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.LPush("lpos_nx", "a", "b")
-	positions, err := s.LPos("lpos_nx", "z", 0, 0, 0)
+	positions, err := s.LPos(LPosOptions{
+		Key:     "lpos_nx",
+		Element: "z",
+		Rank:    0,
+		Count:   0,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(positions))
 }

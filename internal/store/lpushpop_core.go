@@ -77,7 +77,13 @@ func (s *BotreonStore) listPopInTxn(txn *badger.Txn, key string, fromLeft bool) 
 	if err := s.deleteNode(txn, key, nodeID); err != nil {
 		return "", err
 	}
-	if err := s.listUpdateMeta(txn, key, length-1, start, end); err != nil {
+	if err := s.listUpdateMeta(listUpdateMetaOptions{
+		Txn:    txn,
+		Key:    key,
+		Length: length - 1,
+		Start:  start,
+		End:    end,
+	}); err != nil {
 		return "", err
 	}
 	return value, nil
@@ -116,7 +122,13 @@ func (s *BotreonStore) listPushInTxn(txn *badger.Txn, key, value string, toLeft 
 		if err := s.linkNodes(txn, key, newNodeID, newNodeID); err != nil {
 			return err
 		}
-		return s.listUpdateMeta(txn, key, 1, newNodeID, newNodeID)
+		return s.listUpdateMeta(listUpdateMetaOptions{
+			Txn:    txn,
+			Key:    key,
+			Length: 1,
+			Start:  newNodeID,
+			End:    newNodeID,
+		})
 	}
 
 	if toLeft {
@@ -136,7 +148,13 @@ func (s *BotreonStore) listPushInTxn(txn *badger.Txn, key, value string, toLeft 
 		}
 		end = newNodeID
 	}
-	return s.listUpdateMeta(txn, key, length+1, start, end)
+	return s.listUpdateMeta(listUpdateMetaOptions{
+		Txn:    txn,
+		Key:    key,
+		Length: length + 1,
+		Start:  start,
+		End:    end,
+	})
 }
 
 // listPushXInTxn pushes values only when the key already exists as a list.
@@ -192,7 +210,13 @@ func (s *BotreonStore) listPushXInTxn(txn *badger.Txn, key string, values []stri
 		}
 		length++
 	}
-	if err := s.listUpdateMeta(txn, key, length, start, end); err != nil {
+	if err := s.listUpdateMeta(listUpdateMetaOptions{
+		Txn:    txn,
+		Key:    key,
+		Length: length,
+		Start:  start,
+		End:    end,
+	}); err != nil {
 		return 0, err
 	}
 	return length, nil

@@ -59,10 +59,29 @@ func (s Snapshot) String() string {
 	}
 	fmt.Fprintf(&b, "  Go:        goroutines=%d alloc=%s heap=%s stack=%s gc=%d\n",
 		s.Goroutines, bytesStr(s.AllocBytes), bytesStr(s.HeapInuse), bytesStr(s.StackInuse), s.NumGC)
-	fmt.Fprintf(&b, "  Repl:      role=%s master_offset=%d slave_offset=%d lag=%d reconnects=%d slaves=%d send_drop=%d apply_skip=%d\n",
-		s.Role, s.MasterReplOffset, s.SlaveReplOffset, s.ReplicationLag, s.ReconnectCount, s.SlaveCount, s.ReplSendDrop, s.ReplApplySkip)
-	fmt.Fprintf(&b, "  Clients:   active=%d blocked=%d monitor=%d pubsub=%d subs=%d output=%s\n",
-		s.ActiveClients, s.BlockedClients, s.MonitorClients, s.PubSubClients, s.PubSubSubs, bytesStr(uint64(s.TotalOutputBytes)))
+	fmt.Fprintf(
+		&b,
+		"  Repl:      role=%s master_offset=%d slave_offset=%d lag=%d "+
+			"reconnects=%d slaves=%d send_drop=%d apply_skip=%d\n",
+		s.Role,
+		s.MasterReplOffset,
+		s.SlaveReplOffset,
+		s.ReplicationLag,
+		s.ReconnectCount,
+		s.SlaveCount,
+		s.ReplSendDrop,
+		s.ReplApplySkip,
+	)
+	fmt.Fprintf(
+		&b,
+		"  Clients:   active=%d blocked=%d monitor=%d pubsub=%d subs=%d output=%s\n",
+		s.ActiveClients,
+		s.BlockedClients,
+		s.MonitorClients,
+		s.PubSubClients,
+		s.PubSubSubs,
+		bytesStr(uint64(s.TotalOutputBytes)),
+	)
 	return b.String()
 }
 

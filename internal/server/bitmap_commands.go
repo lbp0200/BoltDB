@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/store"
 )
 
 // handleSETBIT 实现 SETBIT 命令
@@ -131,7 +132,9 @@ func (h *Handler) handleBITOP(state *connState, args [][]byte, remoteAddr string
 		sourceKeys[i-2] = string(args[i])
 	}
 	// 验证操作类型
-	if operation != "AND" && operation != "OR" && operation != "XOR" && operation != "NOT" {
+	switch operation {
+	case "AND", "OR", "XOR", "NOT":
+	default:
 		return proto.NewError("ERR syntax error")
 	}
 	// NOT 只能有一个源键
@@ -306,7 +309,13 @@ func (h *Handler) handleBITPOS(state *connState, args [][]byte, remoteAddr strin
 		}
 		unit = u
 	}
-	pos, err := h.Db.BitPosWithUnit(key, bit, start, end, unit)
+	pos, err := h.Db.BitPosWithUnit(store.BitPosWithUnitOptions{
+		Key:   key,
+		Bit:   bit,
+		Start: start,
+		End:   end,
+		Unit:  unit,
+	})
 	if err != nil {
 		return wrapStoreError(err)
 	}

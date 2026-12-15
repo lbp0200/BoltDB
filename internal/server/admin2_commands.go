@@ -29,28 +29,27 @@ func (h *Handler) handleROLE(state *connState, args [][]byte, remoteAddr string)
 				[]byte(replication.RoleMaster),
 				[]byte(strconv.FormatInt(offset, 10)),
 			}}
-		} else {
-			// 从节点
-			masterAddr := h.Replication.GetMasterAddr()
-			masterHost := ""
-			masterPort := "6379"
-			if masterAddr != "" {
-				if host, port, err := net.SplitHostPort(masterAddr); err == nil {
-					masterHost = host
-					masterPort = port
-				} else {
-					masterHost = masterAddr
-				}
-			}
-			offset := h.Replication.GetMasterReplOffset()
-			return &proto.Array{Args: [][]byte{
-				[]byte(replication.RoleSlave),
-				[]byte(masterHost),
-				[]byte(masterPort),
-				[]byte("connected"),
-				[]byte(strconv.FormatInt(offset, 10)),
-			}}
 		}
+		// 从节点
+		masterAddr := h.Replication.GetMasterAddr()
+		masterHost := ""
+		masterPort := "6379"
+		if masterAddr != "" {
+			if host, port, err := net.SplitHostPort(masterAddr); err == nil {
+				masterHost = host
+				masterPort = port
+			} else {
+				masterHost = masterAddr
+			}
+		}
+		offset := h.Replication.GetMasterReplOffset()
+		return &proto.Array{Args: [][]byte{
+			[]byte(replication.RoleSlave),
+			[]byte(masterHost),
+			[]byte(masterPort),
+			[]byte("connected"),
+			[]byte(strconv.FormatInt(offset, 10)),
+		}}
 	}
 	// 默认主节点
 	return &proto.Array{Args: [][]byte{

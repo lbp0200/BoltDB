@@ -54,11 +54,25 @@ func (s *BotreonStore) jsonReadBytesInTxn(txn *badger.Txn, key string) ([]byte, 
 	return item.ValueCopy(nil)
 }
 
+// JSONSetOptions holds parameters for JSONSet.
+type JSONSetOptions struct {
+	Key   string
+	Path  string
+	Value string
+	NX    bool
+	XX    bool
+}
+
 // JSONSet implements JSON.SET command
 // JSON.SET key path value [NX | XX]
 // 返回 (OK, 是否实际写入, 错误)。NX/XX 条件不满足时返回 (OK, false, nil) ——
 // 上层借此决定是否污染 WATCH（空转不脏，见 812ab66）以及是否进入复制流。
-func (s *BotreonStore) JSONSet(key, path, value string, nx, xx bool) (string, bool, error) {
+func (s *BotreonStore) JSONSet(opts JSONSetOptions) (string, bool, error) {
+	key := opts.Key
+	path := opts.Path
+	value := opts.Value
+	nx := opts.NX
+	xx := opts.XX
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	// Only support root path for now
@@ -141,7 +155,7 @@ func (s *BotreonStore) JSONGet(key string, paths ...string) ([]string, error) {
 	}
 
 	jsonKey := s.jsonKey(key)
-	var jsonData []byte
+	jsonData := []byte{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeJSON); err != nil {
@@ -246,7 +260,7 @@ func (s *BotreonStore) JSONType(key string, path string) (string, error) {
 	path = cmp.Or(path, "$")
 
 	jsonKey := s.jsonKey(key)
-	var jsonData []byte
+	jsonData := []byte{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeJSON); err != nil {
@@ -373,7 +387,7 @@ func (s *BotreonStore) JSONArrLen(key, path string) (int64, error) {
 	path = cmp.Or(path, "$")
 
 	jsonKey := s.jsonKey(key)
-	var jsonData []byte
+	jsonData := []byte{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeJSON); err != nil {
@@ -426,7 +440,7 @@ func (s *BotreonStore) JSONObjKeys(key, path string) ([]string, error) {
 	path = cmp.Or(path, "$")
 
 	jsonKey := s.jsonKey(key)
-	var jsonData []byte
+	jsonData := []byte{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeJSON); err != nil {
@@ -538,7 +552,12 @@ func (s *BotreonStore) JSONNumIncrBy(key, path string, increment float64) (float
 		}
 		result = num
 		return txn.Set([]byte(s.jsonKey(key)), newData)
-	}, 30, encodePropagateCommand([]byte("JSON.NUMINCRBY"), []byte(key), []byte(path), []byte(strconv.FormatFloat(increment, 'f', -1, 64))))
+	}, 30, encodePropagateCommand(
+		[]byte("JSON.NUMINCRBY"),
+		[]byte(key),
+		[]byte(path),
+		[]byte(strconv.FormatFloat(increment, 'f', -1, 64)),
+	))
 	if err != nil {
 		if errors.Is(err, ErrKeyNotFound) {
 			return 0, ErrKeyNotFound
@@ -609,7 +628,12 @@ func (s *BotreonStore) JSONNumMultBy(key, path string, multiplier float64) (floa
 		}
 		result = num
 		return txn.Set([]byte(s.jsonKey(key)), newData)
-	}, 30, encodePropagateCommand([]byte("JSON.NUMMULTBY"), []byte(key), []byte(path), []byte(strconv.FormatFloat(multiplier, 'f', -1, 64))))
+	}, 30, encodePropagateCommand(
+		[]byte("JSON.NUMMULTBY"),
+		[]byte(key),
+		[]byte(path),
+		[]byte(strconv.FormatFloat(multiplier, 'f', -1, 64)),
+	))
 	if err != nil {
 		if errors.Is(err, ErrKeyNotFound) {
 			return 0, ErrKeyNotFound
@@ -671,7 +695,7 @@ func (s *BotreonStore) JSONClear(key, path string) (int64, error) {
 // JSON.DEBUG MEMORY key [path]
 func (s *BotreonStore) JSONDebugMemory(key, path string) (int64, error) {
 	jsonKey := s.jsonKey(key)
-	var jsonData []byte
+	jsonData := []byte{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeJSON); err != nil {

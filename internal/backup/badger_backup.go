@@ -299,7 +299,7 @@ func ListBackups(backupDir string) ([]string, error) {
 		return nil, fmt.Errorf("read backup directory failed: %w", err)
 	}
 
-	var backups []string
+	backups := []string{}
 	for _, file := range files {
 		if !file.IsDir() && (filepath.Ext(file.Name()) == "" || filepath.Ext(file.Name()) == ".bak") {
 			backups = append(backups, filepath.Join(backupDir, file.Name()))

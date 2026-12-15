@@ -8,8 +8,24 @@ import (
 	"github.com/lbp0200/BoltDB/internal/logger"
 )
 
+// zRangeMembersByScoreInTxnOptions holds parameters for zRangeMembersByScoreInTxn.
+type zRangeMembersByScoreInTxnOptions struct {
+	Txn          *badger.Txn
+	ZSetName     string
+	MinScore     float64
+	MaxScore     float64
+	MinExclusive bool
+	MaxExclusive bool
+}
+
 // zRangeMembersByScoreInTxn returns members with scores in the inclusive score range.
-func zRangeMembersByScoreInTxn(txn *badger.Txn, zSetName string, minScore, maxScore float64, minExclusive, maxExclusive bool) ([]ZSetMember, error) {
+func zRangeMembersByScoreInTxn(options zRangeMembersByScoreInTxnOptions) ([]ZSetMember, error) {
+	txn := options.Txn
+	zSetName := options.ZSetName
+	minScore := options.MinScore
+	maxScore := options.MaxScore
+	minExclusive := options.MinExclusive
+	maxExclusive := options.MaxExclusive
 	if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
 		return nil, err
 	}
@@ -22,7 +38,7 @@ func zRangeMembersByScoreInTxn(txn *badger.Txn, zSetName string, minScore, maxSc
 	defer it.Close()
 
 	startKey := zsetIndexSeekKey(prefix, minScore)
-	var results []ZSetMember
+	results := []ZSetMember{}
 	for it.Seek(startKey); it.ValidForPrefix(prefix); it.Next() {
 		score, member, _, ok := parseZSetIndexKey(it.Item().Key(), prefix)
 		if !ok {
@@ -55,11 +71,36 @@ func applyZSetScoreOffsetCount(members []ZSetMember, offset, count int) []ZSetMe
 	return members
 }
 
+// ZRangeByScoreOptions holds parameters for ZRangeByScore.
+type ZRangeByScoreOptions struct {
+	ZSetName     string
+	MinScore     float64
+	MaxScore     float64
+	Offset       int
+	Count        int
+	MinExclusive bool
+	MaxExclusive bool
+}
+
 // ZRangeByScore 获取分数范围内的成员
-func (s *BotreonStore) ZRangeByScore(zSetName string, minScore, maxScore float64, offset, count int, minExclusive, maxExclusive bool) ([]ZSetMember, error) {
-	var results []ZSetMember
+func (s *BotreonStore) ZRangeByScore(opts ZRangeByScoreOptions) ([]ZSetMember, error) {
+	zSetName := opts.ZSetName
+	minScore := opts.MinScore
+	maxScore := opts.MaxScore
+	offset := opts.Offset
+	count := opts.Count
+	minExclusive := opts.MinExclusive
+	maxExclusive := opts.MaxExclusive
+	results := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		members, err := zRangeMembersByScoreInTxn(txn, zSetName, minScore, maxScore, minExclusive, maxExclusive)
+		members, err := zRangeMembersByScoreInTxn(zRangeMembersByScoreInTxnOptions{
+			Txn:          txn,
+			ZSetName:     zSetName,
+			MinScore:     minScore,
+			MaxScore:     maxScore,
+			MinExclusive: minExclusive,
+			MaxExclusive: maxExclusive,
+		})
 		if err != nil {
 			return err
 		}
@@ -126,7 +167,7 @@ func zRangeMembersByRankInTxn(txn *badger.Txn, zSetName string, start, stop int6
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	var results []ZSetMember
+	results := []ZSetMember{}
 	currentIndex := int64(0)
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		if currentIndex < start {
@@ -186,7 +227,7 @@ func zRevRangeMembersByRankInTxn(txn *badger.Txn, zSetName string, revStart, rev
 
 // ZRange 获取指定排名范围的成员
 func (s *BotreonStore) ZRange(zSetName string, start, stop int64) ([]*ZSetMember, error) {
-	var members []ZSetMember
+	members := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
 			return err
@@ -212,7 +253,7 @@ func (s *BotreonStore) ZRange(zSetName string, start, stop int64) ([]*ZSetMember
 
 // ZRevRange 实现 Redis ZREVRANGE 命令
 func (s *BotreonStore) ZRevRange(zSetName string, start, stop int64) ([]*ZSetMember, error) {
-	var members []ZSetMember
+	members := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
 			return err
@@ -232,11 +273,36 @@ func (s *BotreonStore) ZRevRange(zSetName string, start, stop int64) ([]*ZSetMem
 	return results, nil
 }
 
+// ZRevRangeByScoreOptions holds parameters for ZRevRangeByScore.
+type ZRevRangeByScoreOptions struct {
+	ZSetName     string
+	MaxScore     float64
+	MinScore     float64
+	Offset       int
+	Count        int
+	MinExclusive bool
+	MaxExclusive bool
+}
+
 // ZRevRangeByScore 实现 Redis ZREVRANGEBYSCORE 命令
-func (s *BotreonStore) ZRevRangeByScore(zSetName string, maxScore, minScore float64, offset, count int, minExclusive, maxExclusive bool) ([]ZSetMember, error) {
-	var results []ZSetMember
+func (s *BotreonStore) ZRevRangeByScore(opts ZRevRangeByScoreOptions) ([]ZSetMember, error) {
+	zSetName := opts.ZSetName
+	maxScore := opts.MaxScore
+	minScore := opts.MinScore
+	offset := opts.Offset
+	count := opts.Count
+	minExclusive := opts.MinExclusive
+	maxExclusive := opts.MaxExclusive
+	results := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		members, err := zRangeMembersByScoreInTxn(txn, zSetName, minScore, maxScore, minExclusive, maxExclusive)
+		members, err := zRangeMembersByScoreInTxn(zRangeMembersByScoreInTxnOptions{
+			Txn:          txn,
+			ZSetName:     zSetName,
+			MinScore:     minScore,
+			MaxScore:     maxScore,
+			MinExclusive: minExclusive,
+			MaxExclusive: maxExclusive,
+		})
 		if err != nil {
 			return err
 		}

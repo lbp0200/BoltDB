@@ -188,7 +188,8 @@ func (s *BotreonStore) getOrCreateHLL(txn *badger.Txn, key string) (*HyperLogLog
 
 	var hll *HyperLogLog
 	item, err := txn.Get(hllKey)
-	if err == nil {
+	switch {
+	case err == nil:
 		// 存在，读取
 		val, err := item.ValueCopy(nil)
 		if err != nil {
@@ -198,11 +199,11 @@ func (s *BotreonStore) getOrCreateHLL(txn *badger.Txn, key string) (*HyperLogLog
 			encoding:  val[0],
 			registers: val[1:],
 		}
-	} else if !errors.Is(err, badger.ErrKeyNotFound) {
-		return nil, err
-	} else {
+	case errors.Is(err, badger.ErrKeyNotFound):
 		// 不存在，创建新的
 		hll = newHyperLogLog()
+	default:
+		return nil, err
 	}
 
 	return hll, nil

@@ -487,7 +487,13 @@ func TestHScanWithNonMatchingPattern(t *testing.T) {
 
 func TestExpandBoundingBoxNoClampP7(t *testing.T) {
 	t.Parallel()
-	minLat, maxLat, minLon, maxLon := expandBoundingBox(0, 0, 0, 0, 1000)
+	minLat, maxLat, minLon, maxLon := expandBoundingBox(expandBoundingBoxOptions{
+		MinLat:       0,
+		MaxLat:       0,
+		MinLon:       0,
+		MaxLon:       0,
+		RadiusMeters: 1000,
+	})
 	assert.True(t, minLat < 0)
 	assert.True(t, maxLat > 0)
 	assert.True(t, minLon < 0)

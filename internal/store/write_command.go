@@ -24,7 +24,7 @@ func isMissingKeyErr(err error) bool {
 // WriteCommand executes a write command directly against the store.
 // Used by replication (executeReplicatedCommand) and can be shared
 // with handler methods to eliminate command-switch duplication.
-func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
+func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 	if len(args) == 0 {
 		return nil
 	}
@@ -473,10 +473,12 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 		if len(args) >= 3 {
 			for i := 1; i < len(args)-1; i++ {
 				key := string(args[i])
-				if val, err := s.LPop(key); err == nil && val != "" {
-					return nil
-				} else if err != nil {
+				val, err := s.LPop(key)
+				if err != nil {
 					return fmt.Errorf("BLPOP %s: %w", key, err)
+				}
+				if val != "" {
+					return nil
 				}
 			}
 			return nil
@@ -486,10 +488,12 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 		if len(args) >= 3 {
 			for i := 1; i < len(args)-1; i++ {
 				key := string(args[i])
-				if val, err := s.RPop(key); err == nil && val != "" {
-					return nil
-				} else if err != nil {
+				val, err := s.RPop(key)
+				if err != nil {
 					return fmt.Errorf("BRPOP %s: %w", key, err)
+				}
+				if val != "" {
+					return nil
 				}
 			}
 			return nil
@@ -539,10 +543,12 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 		if len(args) >= 2 {
 			for i := 1; i < len(args)-1; i++ {
 				key := string(args[i])
-				if members, err := s.ZPopMax(key, 1); err == nil && len(members) > 0 {
-					return nil
-				} else if err != nil {
+				members, err := s.ZPopMax(key, 1)
+				if err != nil {
 					return fmt.Errorf("BZPOPMAX %s: %w", key, err)
+				}
+				if len(members) > 0 {
+					return nil
 				}
 			}
 			return nil
@@ -552,10 +558,12 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 		if len(args) >= 2 {
 			for i := 1; i < len(args)-1; i++ {
 				key := string(args[i])
-				if members, err := s.ZPopMin(key, 1); err == nil && len(members) > 0 {
-					return nil
-				} else if err != nil {
+				members, err := s.ZPopMin(key, 1)
+				if err != nil {
 					return fmt.Errorf("BZPOPMIN %s: %w", key, err)
+				}
+				if len(members) > 0 {
+					return nil
 				}
 			}
 			return nil
@@ -964,7 +972,13 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			key := string(args[1])
 			min, _ := strconv.ParseFloat(string(args[2]), 64)
 			max, _ := strconv.ParseFloat(string(args[3]), 64)
-			_, err := s.ZRemRangeByScore(key, min, max, false, false)
+			_, err := s.ZRemRangeByScore(ZRemRangeByScoreOptions{
+				ZSetName:     key,
+				MinScore:     min,
+				MaxScore:     max,
+				MinExclusive: false,
+				MaxExclusive: false,
+			})
 			return err
 		}
 
@@ -1389,7 +1403,13 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					keys[j] = string(args[i+j])
 				}
 				// IDs (including ">") are ignored for delivery cursor — store uses LastDeliveredID
-				results, err := s.XReadGroup(ctx, group, consumer, count, -1, keys...)
+				results, err := s.XReadGroup(ctx, XReadGroupOptions{
+					Group:    group,
+					Consumer: consumer,
+					Count:    count,
+					Block:    -1,
+					Keys:     keys,
+				})
 				if err != nil {
 					return err
 				}
@@ -1508,7 +1528,13 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			var members []ZSetMember
 			var zErr error
 			if byLex {
-				lexMembers, lErr := s.ZRangeByLex(srcKey, min, max, int(limitOffset), int(limitCount))
+				lexMembers, lErr := s.ZRangeByLex(ZRangeByLexOptions{
+					ZSetName: srcKey,
+					Min:      min,
+					Max:      max,
+					Offset:   int(limitOffset),
+					Count:    int(limitCount),
+				})
 				if lErr != nil {
 					return lErr
 				}
@@ -1519,7 +1545,15 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			} else if byScore {
 				minScore, _ := strconv.ParseFloat(min, 64)
 				maxScore, _ := strconv.ParseFloat(max, 64)
-				members, zErr = s.ZRangeByScore(srcKey, minScore, maxScore, int(limitOffset), int(limitCount), false, false)
+				members, zErr = s.ZRangeByScore(ZRangeByScoreOptions{
+					ZSetName:     srcKey,
+					MinScore:     minScore,
+					MaxScore:     maxScore,
+					Offset:       int(limitOffset),
+					Count:        int(limitCount),
+					MinExclusive: false,
+					MaxExclusive: false,
+				})
 				if zErr != nil {
 					return zErr
 				}
@@ -1674,7 +1708,13 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 				if _, dErr := s.Del(dstKey); dErr != nil {
 					logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear json destination")
 				}
-				_, _, setErr := s.JSONSet(dstKey, "$", vals[0], false, false)
+				_, _, setErr := s.JSONSet(JSONSetOptions{
+					Key:   dstKey,
+					Path:  "$",
+					Value: vals[0],
+					NX:    false,
+					XX:    false,
+				})
 				return setErr
 			case "stream":
 				entries, xErr := s.XRange(srcKey, "-", "+", 0)
@@ -1848,7 +1888,18 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			if searchByBox {
 				shape = "BOX"
 			}
-			_, gsErr := s.GeoSearchStore(dstKey, srcKey, centerLon, centerLat, radius, unit, count, storeDist, shape, boxHeight)
+			_, gsErr := s.GeoSearchStore(GeoSearchStoreOptions{
+				DstKey:    dstKey,
+				SrcKey:    srcKey,
+				CenterLon: centerLon,
+				CenterLat: centerLat,
+				Radius:    radius,
+				Unit:      unit,
+				Count:     count,
+				StoreDist: storeDist,
+				Shape:     shape,
+				BoxHeight: boxHeight,
+			})
 			return gsErr
 		}
 
@@ -1908,7 +1959,18 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			if dstKey == "" {
 				return nil // read-only GEORADIUS should not be replicated
 			}
-			_, gErr := s.GeoSearchStore(dstKey, key, lon, lat, radius, unit, count, storeDist, "RADIUS", 0)
+			_, gErr := s.GeoSearchStore(GeoSearchStoreOptions{
+				DstKey:    dstKey,
+				SrcKey:    key,
+				CenterLon: lon,
+				CenterLat: lat,
+				Radius:    radius,
+				Unit:      unit,
+				Count:     count,
+				StoreDist: storeDist,
+				Shape:     "RADIUS",
+				BoxHeight: 0,
+			})
 			return gErr
 		}
 
@@ -1928,7 +1990,13 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 					xx = true
 				}
 			}
-			_, _, jErr := s.JSONSet(key, path, value, nx, xx)
+			_, _, jErr := s.JSONSet(JSONSetOptions{
+				Key:   key,
+				Path:  path,
+				Value: value,
+				NX:    nx,
+				XX:    xx,
+			})
 			return jErr
 		}
 
@@ -2436,7 +2504,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 		var alpha bool
 		var destKey string
 		var byPattern string
-		var getPatterns []string
+		getPatterns := []string{}
 		i := 2
 		for i < len(args) {
 			opt := strings.ToUpper(string(args[i]))
@@ -2501,8 +2569,8 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 		if tErr != nil {
 			return fmt.Errorf("SORT: failed to get type for key %s: %w", key, tErr)
 		}
-		var values []string
-		var scores []float64
+		values := []string{}
+		scores := []float64{}
 
 		switch keyType {
 		case "list":

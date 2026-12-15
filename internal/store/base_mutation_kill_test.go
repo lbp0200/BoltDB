@@ -64,7 +64,13 @@ func TestDelStreamWithConsumerGroup(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Read from group
-	_, err = s.XReadGroup(t.Context(), "testgroup", "consumer1", 1, 0, "del_stream_cg")
+	_, err = s.XReadGroup(t.Context(), XReadGroupOptions{
+		Group:    "testgroup",
+		Consumer: "consumer1",
+		Count:    1,
+		Block:    0,
+		Keys:     []string{"del_stream_cg"},
+	})
 	assert.NoError(t, err)
 
 	// Delete stream with consumer group data
@@ -316,7 +322,13 @@ func TestDelStreamWithMultipleGroupsAndEntries(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Read some entries in grp1
-	_, err = s.XReadGroup(t.Context(), "grp1", "consumer1", 5, 0, "del_stream_multi")
+	_, err = s.XReadGroup(t.Context(), XReadGroupOptions{
+		Group:    "grp1",
+		Consumer: "consumer1",
+		Count:    5,
+		Block:    0,
+		Keys:     []string{"del_stream_multi"},
+	})
 	assert.NoError(t, err)
 
 	// Delete stream — should clean up all groups and entries

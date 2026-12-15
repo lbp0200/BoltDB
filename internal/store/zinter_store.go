@@ -9,10 +9,24 @@ import (
 	"github.com/dgraph-io/badger/v4"
 )
 
+// encodePropagateZSetStoreArgsOptions holds parameters for encodePropagateZSetStoreArgs.
+type encodePropagateZSetStoreArgsOptions struct {
+	Cmd         []byte
+	Destination string
+	Keys        []string
+	Weights     []float64
+	Aggregate   string
+}
+
 // encodePropagateZSetStoreArgs 构造 Z*STORE 族的 D4 全重放日志值（命令 + destination +
 // numkeys + keys... + [WEIGHTS ...] + [AGGREGATE ...]——ZUNIONSTORE/ZINTERSTORE/ZDIFFSTORE
 // 共享——从侧重放经 WriteCommand 的 Z*STORE 分发解析）。
-func encodePropagateZSetStoreArgs(cmd []byte, destination string, keys []string, weights []float64, aggregate string) []byte {
+func encodePropagateZSetStoreArgs(opts encodePropagateZSetStoreArgsOptions) []byte {
+	cmd := opts.Cmd
+	destination := opts.Destination
+	keys := opts.Keys
+	weights := opts.Weights
+	aggregate := opts.Aggregate
 	args := make([][]byte, 0, 3+len(keys)+2*len(weights)+2)
 	args = append(args, cmd, []byte(destination), []byte(strconv.Itoa(len(keys))))
 	for _, k := range keys {
@@ -31,7 +45,12 @@ func encodePropagateZSetStoreArgs(cmd []byte, destination string, keys []string,
 }
 
 // ZUnionStore 实现 Redis ZUNIONSTORE 命令
-func (s *BotreonStore) ZUnionStore(destination string, keys []string, weights []float64, aggregate string) (int64, error) {
+func (s *BotreonStore) ZUnionStore(
+	destination string,
+	keys []string,
+	weights []float64,
+	aggregate string,
+) (int64, error) {
 	unlock := s.keyLockMgr.LockMulti(append([]string{destination}, keys...))
 	defer unlock()
 	var count int64
@@ -49,7 +68,13 @@ func (s *BotreonStore) ZUnionStore(destination string, keys []string, weights []
 		count = int64(len(memberScores))
 		notify = count > 0
 		return nil
-	}, 20, encodePropagateZSetStoreArgs([]byte("ZUNIONSTORE"), destination, keys, weights, aggregate))
+	}, 20, encodePropagateZSetStoreArgs(encodePropagateZSetStoreArgsOptions{
+		Cmd:         []byte("ZUNIONSTORE"),
+		Destination: destination,
+		Keys:        keys,
+		Weights:     weights,
+		Aggregate:   aggregate,
+	}))
 	if err == nil && notify {
 		s.notifyBlockingZPop(destination)
 	}
@@ -58,7 +83,12 @@ func (s *BotreonStore) ZUnionStore(destination string, keys []string, weights []
 }
 
 // ZInterStore 实现 Redis ZINTERSTORE 命令
-func (s *BotreonStore) ZInterStore(destination string, keys []string, weights []float64, aggregate string) (int64, error) {
+func (s *BotreonStore) ZInterStore(
+	destination string,
+	keys []string,
+	weights []float64,
+	aggregate string,
+) (int64, error) {
 	unlock := s.keyLockMgr.LockMulti(append([]string{destination}, keys...))
 	defer unlock()
 	var count int64
@@ -79,7 +109,13 @@ func (s *BotreonStore) ZInterStore(destination string, keys []string, weights []
 		count = int64(len(memberScores))
 		notify = count > 0
 		return nil
-	}, 20, encodePropagateZSetStoreArgs([]byte("ZINTERSTORE"), destination, keys, weights, aggregate))
+	}, 20, encodePropagateZSetStoreArgs(encodePropagateZSetStoreArgsOptions{
+		Cmd:         []byte("ZINTERSTORE"),
+		Destination: destination,
+		Keys:        keys,
+		Weights:     weights,
+		Aggregate:   aggregate,
+	}))
 	if err == nil && notify {
 		s.notifyBlockingZPop(destination)
 	}
@@ -109,7 +145,13 @@ func (s *BotreonStore) ZDiffStore(destination string, keys []string) (int64, err
 		count = int64(len(members))
 		notify = count > 0
 		return nil
-	}, 20, encodePropagateZSetStoreArgs([]byte("ZDIFFSTORE"), destination, keys, nil, ""))
+	}, 20, encodePropagateZSetStoreArgs(encodePropagateZSetStoreArgsOptions{
+		Cmd:         []byte("ZDIFFSTORE"),
+		Destination: destination,
+		Keys:        keys,
+		Weights:     nil,
+		Aggregate:   "",
+	}))
 	if err == nil && notify {
 		s.notifyBlockingZPop(destination)
 	}
@@ -119,7 +161,7 @@ func (s *BotreonStore) ZDiffStore(destination string, keys []string) (int64, err
 
 // ZInter 实现 Redis ZINTER 命令（Redis 7.0+）
 func (s *BotreonStore) ZInter(keys []string, weights []float64, aggregate string) ([]ZSetMember, error) {
-	var result []ZSetMember
+	result := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		memberScores, err := zInterScoresInTxn(txn, keys, weights, aggregate)
 		if err != nil {
@@ -181,7 +223,7 @@ func (s *BotreonStore) ZInterCard(keys []string, limit int64) (int64, error) {
 
 // ZUnion 实现 Redis ZUNION 命令（Redis 7.0+）
 func (s *BotreonStore) ZUnion(keys []string, weights []float64, aggregate string) ([]ZSetMember, error) {
-	var result []ZSetMember
+	result := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		memberScores, err := zUnionScoresInTxn(txn, keys, weights, aggregate)
 		if err != nil {
@@ -210,7 +252,7 @@ func (s *BotreonStore) ZDiff(keys []string) ([]ZSetMember, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	var result []ZSetMember
+	result := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		var err error
 		result, err = zDiffMembersInTxn(txn, keys)

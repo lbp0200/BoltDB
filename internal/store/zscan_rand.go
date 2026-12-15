@@ -40,7 +40,7 @@ func (s *BotreonStore) ZScan(zSetName string, cursor uint64, pattern string, cou
 		}
 
 		collected := 0
-		var lastKey []byte
+		lastKey := []byte{}
 		for iter.ValidForPrefix(prefix) && collected < count {
 			score, member, _, ok := parseZSetIndexKey(iter.Item().Key(), prefix)
 			if ok {
@@ -70,7 +70,7 @@ func (s *BotreonStore) ZScan(zSetName string, cursor uint64, pattern string, cou
 // If count < 0: returns -count members, allowing repeats.
 // If count == 0: returns 1 random member.
 func (s *BotreonStore) ZRandMember(zSetName string, count int) ([]ZSetMember, error) {
-	var members []ZSetMember
+	members := []ZSetMember{}
 
 	typeKey := TypeOfKeyGet(zSetName)
 	if err := s.db.View(func(txn *badger.Txn) error {
@@ -125,7 +125,7 @@ func (s *BotreonStore) ZRandMember(zSetName string, count int) ([]ZSetMember, er
 				members = append(members, reservoir)
 			}
 		} else if count < 0 {
-			var allMembers []ZSetMember
+			allMembers := []ZSetMember{}
 			for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 				score, member, _, ok := parseZSetIndexKey(it.Item().Key(), prefix)
 				if ok {

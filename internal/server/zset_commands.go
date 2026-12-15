@@ -408,7 +408,13 @@ func (h *Handler) handleZREMRANGEBYSCORE(state *connState, args [][]byte, remote
 	if err != nil {
 		return proto.NewError("ERR value is not a valid float")
 	}
-	count, err := h.Db.ZRemRangeByScore(key, min, max, minExclusive, maxExclusive)
+	count, err := h.Db.ZRemRangeByScore(store.ZRemRangeByScoreOptions{
+		ZSetName:     key,
+		MinScore:     min,
+		MaxScore:     max,
+		MinExclusive: minExclusive,
+		MaxExclusive: maxExclusive,
+	})
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -679,7 +685,13 @@ func (h *Handler) handleZCOUNT(state *connState, args [][]byte, remoteAddr strin
 	if err != nil {
 		return proto.NewError("ERR value is not a valid float")
 	}
-	count, err := h.Db.ZCount(key, minScore, maxScore, minExclusive, maxExclusive)
+	count, err := h.Db.ZCount(store.ZCountOptions{
+		ZSetName:     key,
+		MinScore:     minScore,
+		MaxScore:     maxScore,
+		MinExclusive: minExclusive,
+		MaxExclusive: maxExclusive,
+	})
 	if err != nil {
 		if errors.Is(err, store.ErrKeyNotFound) {
 			h.recordKeyspaceMiss()
@@ -914,9 +926,21 @@ func (h *Handler) handleZRANGEByLex(state *connState, args [][]byte, rev bool, r
 	var err error
 	if rev {
 		// REV: args[1] 是 max、args[2] 是 min。
-		members, err = h.Db.ZRevRangeByLex(key, first, second, offset, count)
+		members, err = h.Db.ZRevRangeByLex(store.ZRevRangeByLexOptions{
+			ZSetName: key,
+			Max:      first,
+			Min:      second,
+			Offset:   offset,
+			Count:    count,
+		})
 	} else {
-		members, err = h.Db.ZRangeByLex(key, first, second, offset, count)
+		members, err = h.Db.ZRangeByLex(store.ZRangeByLexOptions{
+			ZSetName: key,
+			Min:      first,
+			Max:      second,
+			Offset:   offset,
+			Count:    count,
+		})
 	}
 	if err != nil {
 		return wrapStoreError(err)
@@ -1035,7 +1059,15 @@ func (h *Handler) handleZRANGEBYSCORE(state *connState, args [][]byte, remoteAdd
 		}
 	}
 	h.recordKeyspaceLookup(zsetName)
-	members, err := h.Db.ZRangeByScore(zsetName, minScore, maxScore, offset, count, minExclusive, maxExclusive)
+	members, err := h.Db.ZRangeByScore(store.ZRangeByScoreOptions{
+		ZSetName:     zsetName,
+		MinScore:     minScore,
+		MaxScore:     maxScore,
+		Offset:       offset,
+		Count:        count,
+		MinExclusive: minExclusive,
+		MaxExclusive: maxExclusive,
+	})
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -1094,7 +1126,15 @@ func (h *Handler) handleZREVRANGEBYSCORE(state *connState, args [][]byte, remote
 		}
 	}
 	h.recordKeyspaceLookup(zsetName)
-	members, err := h.Db.ZRevRangeByScore(zsetName, maxScore, minScore, offset, count, minExclusive, maxExclusive)
+	members, err := h.Db.ZRevRangeByScore(store.ZRevRangeByScoreOptions{
+		ZSetName:     zsetName,
+		MaxScore:     maxScore,
+		MinScore:     minScore,
+		Offset:       offset,
+		Count:        count,
+		MinExclusive: minExclusive,
+		MaxExclusive: maxExclusive,
+	})
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -1314,7 +1354,12 @@ func (h *Handler) handleBZMPOP(state *connState, args [][]byte, remoteAddr strin
 		count = c
 	}
 	state.blocking.Store(true)
-	key, members, err := h.Db.BZMPopBlocking(state.blockCtx(), keys, modifier, count, timeoutMs)
+	key, members, err := h.Db.BZMPopBlocking(state.blockCtx(), store.BZMPopBlockingOptions{
+		Keys:      keys,
+		Modifier:  modifier,
+		Count:     count,
+		TimeoutMs: timeoutMs,
+	})
 	state.blocking.Store(false)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
@@ -1590,7 +1635,13 @@ func (h *Handler) handleZRANGEBYLEX(state *connState, args [][]byte, remoteAddr 
 		}
 	}
 	h.recordKeyspaceLookup(zSetName)
-	members, err := h.Db.ZRangeByLex(zSetName, min, max, offset, count)
+	members, err := h.Db.ZRangeByLex(store.ZRangeByLexOptions{
+		ZSetName: zSetName,
+		Min:      min,
+		Max:      max,
+		Offset:   offset,
+		Count:    count,
+	})
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -1636,7 +1687,13 @@ func (h *Handler) handleZREVRANGEBYLEX(state *connState, args [][]byte, remoteAd
 		}
 	}
 	h.recordKeyspaceLookup(zSetName)
-	members, err := h.Db.ZRevRangeByLex(zSetName, max, min, offset, count)
+	members, err := h.Db.ZRevRangeByLex(store.ZRevRangeByLexOptions{
+		ZSetName: zSetName,
+		Max:      max,
+		Min:      min,
+		Offset:   offset,
+		Count:    count,
+	})
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -1816,9 +1873,21 @@ func (h *Handler) handleZRANGESTORE(state *connState, args [][]byte, remoteAddr 
 		var lexErr error
 		if rev {
 			// With REV the caller passes max/min.
-			lexMembers, lexErr = h.Db.ZRevRangeByLex(srcKey, min, max, int(limitOffset), int(limitCount))
+			lexMembers, lexErr = h.Db.ZRevRangeByLex(store.ZRevRangeByLexOptions{
+				ZSetName: srcKey,
+				Max:      min,
+				Min:      max,
+				Offset:   int(limitOffset),
+				Count:    int(limitCount),
+			})
 		} else {
-			lexMembers, lexErr = h.Db.ZRangeByLex(srcKey, min, max, int(limitOffset), int(limitCount))
+			lexMembers, lexErr = h.Db.ZRangeByLex(store.ZRangeByLexOptions{
+				ZSetName: srcKey,
+				Min:      min,
+				Max:      max,
+				Offset:   int(limitOffset),
+				Count:    int(limitCount),
+			})
 		}
 		if lexErr != nil {
 			return wrapStoreError(lexErr)
@@ -1830,9 +1899,25 @@ func (h *Handler) handleZRANGESTORE(state *connState, args [][]byte, remoteAddr 
 		}
 	} else if byScore {
 		if rev {
-			members, err = h.Db.ZRevRangeByScore(srcKey, maxScore, minScore, int(limitOffset), int(limitCount), minExclusive, maxExclusive)
+			members, err = h.Db.ZRevRangeByScore(store.ZRevRangeByScoreOptions{
+				ZSetName:     srcKey,
+				MaxScore:     maxScore,
+				MinScore:     minScore,
+				Offset:       int(limitOffset),
+				Count:        int(limitCount),
+				MinExclusive: minExclusive,
+				MaxExclusive: maxExclusive,
+			})
 		} else {
-			members, err = h.Db.ZRangeByScore(srcKey, minScore, maxScore, int(limitOffset), int(limitCount), minExclusive, maxExclusive)
+			members, err = h.Db.ZRangeByScore(store.ZRangeByScoreOptions{
+				ZSetName:     srcKey,
+				MinScore:     minScore,
+				MaxScore:     maxScore,
+				Offset:       int(limitOffset),
+				Count:        int(limitCount),
+				MinExclusive: minExclusive,
+				MaxExclusive: maxExclusive,
+			})
 		}
 		if err != nil {
 			return wrapStoreError(err)

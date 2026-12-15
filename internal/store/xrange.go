@@ -10,7 +10,7 @@ import (
 
 // XRange returns entries in a range
 func (s *BotreonStore) XRange(key, start, stop string, count int64) ([]StreamEntry, error) {
-	var entries []StreamEntry
+	entries := []StreamEntry{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeStream); err != nil {
@@ -44,7 +44,7 @@ func (s *BotreonStore) XRange(key, start, stop string, count int64) ([]StreamEnt
 				break
 			}
 
-			var fields map[string]string
+			fields := map[string]string{}
 			if err := item.Value(func(val []byte) error {
 				return json.Unmarshal(val, &fields)
 			}); err != nil {

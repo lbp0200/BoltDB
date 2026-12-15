@@ -102,7 +102,7 @@ func setupClusterSoak(t *testing.T, nodeCount int) *clusterSoakEnv {
 
 		tcpAddr := ln.Addr().(*net.TCPAddr)
 
-		cl, err := cluster.NewCluster(db, "", tcpAddr.String(), t.Context())
+		cl, err := cluster.NewCluster(t.Context(), db, "", tcpAddr.String())
 		assert.NoError(t, err)
 
 		h := &server.Handler{

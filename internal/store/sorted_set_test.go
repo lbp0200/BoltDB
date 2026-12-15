@@ -212,7 +212,13 @@ func TestZCount(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			count, err := store.ZCount("myset", tt.min, tt.max, tt.minExclusive, tt.maxExclusive)
+			count, err := store.ZCount(ZCountOptions{
+				ZSetName:     "myset",
+				MinScore:     tt.min,
+				MaxScore:     tt.max,
+				MinExclusive: tt.minExclusive,
+				MaxExclusive: tt.maxExclusive,
+			})
 			assert.NoError(t, err)
 			assert.Equal(t, tt.expected, count)
 		})
@@ -420,7 +426,15 @@ func TestZRangeByScore(t *testing.T) {
 	})
 
 	// 获取分数范围内的成员
-	members, err := store.ZRangeByScore(zSetName, 1.0, 3.0, 0, 0, false, false)
+	members, err := store.ZRangeByScore(ZRangeByScoreOptions{
+		ZSetName:     zSetName,
+		MinScore:     1.0,
+		MaxScore:     3.0,
+		Offset:       0,
+		Count:        0,
+		MinExclusive: false,
+		MaxExclusive: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
 	assert.Equal(t, "member1", members[0].Member)
@@ -428,7 +442,15 @@ func TestZRangeByScore(t *testing.T) {
 	assert.Equal(t, "member3", members[2].Member)
 
 	// 带offset和count
-	members, err = store.ZRangeByScore(zSetName, 1.0, 4.0, 1, 2, false, false)
+	members, err = store.ZRangeByScore(ZRangeByScoreOptions{
+		ZSetName:     zSetName,
+		MinScore:     1.0,
+		MaxScore:     4.0,
+		Offset:       1,
+		Count:        2,
+		MinExclusive: false,
+		MaxExclusive: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(members))
 }
@@ -447,7 +469,15 @@ func TestZRevRangeByScore(t *testing.T) {
 	})
 
 	// 获取分数范围内的成员（反向）
-	members, err := store.ZRevRangeByScore(zSetName, 3.0, 1.0, 0, 0, false, false)
+	members, err := store.ZRevRangeByScore(ZRevRangeByScoreOptions{
+		ZSetName:     zSetName,
+		MaxScore:     3.0,
+		MinScore:     1.0,
+		Offset:       0,
+		Count:        0,
+		MinExclusive: false,
+		MaxExclusive: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
 	assert.Equal(t, "member3", members[0].Member) // 最高分数
@@ -528,7 +558,13 @@ func TestZRemRangeByScore(t *testing.T) {
 	})
 
 	// 删除分数范围内的成员
-	removed, err := store.ZRemRangeByScore(zSetName, 2.0, 3.0, false, false)
+	removed, err := store.ZRemRangeByScore(ZRemRangeByScoreOptions{
+		ZSetName:     zSetName,
+		MinScore:     2.0,
+		MaxScore:     3.0,
+		MinExclusive: false,
+		MaxExclusive: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), removed)
 
@@ -709,7 +745,15 @@ func TestSortedSetOperations(t *testing.T) {
 	assert.Equal(t, "member3", members[2].Member) // score 3.0
 
 	// 分数范围查询：[1.0, 3.0] 应包含所有三个成员（member1 从 1.0 升到 2.5）
-	scoreMembers, _ := store.ZRangeByScore(zSetName, 1.0, 3.0, 0, 0, false, false)
+	scoreMembers, _ := store.ZRangeByScore(ZRangeByScoreOptions{
+		ZSetName:     zSetName,
+		MinScore:     1.0,
+		MaxScore:     3.0,
+		Offset:       0,
+		Count:        0,
+		MinExclusive: false,
+		MaxExclusive: false,
+	})
 	assert.Equal(t, 3, len(scoreMembers))
 	assert.Equal(t, "member2", scoreMembers[0].Member)
 	assert.Equal(t, "member1", scoreMembers[1].Member)
@@ -860,7 +904,13 @@ func TestZRangeByLex(t *testing.T) {
 	})
 
 	// 测试范围查询
-	members, err := store.ZRangeByLex("zset", "[a", "[c", 0, 0)
+	members, err := store.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zset",
+		Min:      "[a",
+		Max:      "[c",
+		Offset:   0,
+		Count:    0,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
 	assert.Equal(t, "a", members[0])
@@ -868,7 +918,13 @@ func TestZRangeByLex(t *testing.T) {
 	assert.Equal(t, "c", members[2])
 
 	// 测试offset和count
-	members, err = store.ZRangeByLex("zset", "[a", "[d", 1, 2)
+	members, err = store.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zset",
+		Min:      "[a",
+		Max:      "[d",
+		Offset:   1,
+		Count:    2,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(members))
 	assert.Equal(t, "b", members[0])
@@ -887,7 +943,13 @@ func TestZRevRangeByLex(t *testing.T) {
 	})
 
 	// 测试反向范围查询
-	members, err := store.ZRevRangeByLex("zset", "[c", "[a", 0, 0)
+	members, err := store.ZRevRangeByLex(ZRevRangeByLexOptions{
+		ZSetName: "zset",
+		Max:      "[c",
+		Min:      "[a",
+		Offset:   0,
+		Count:    0,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
 	assert.Equal(t, "c", members[0])
@@ -1146,7 +1208,12 @@ func TestBZMPOPBlocking_TimeoutZero(t *testing.T) {
 
 	// 测试 1: timeout=0 且数据已存在 → 立即返回（不阻塞）
 	ctx := t.Context()
-	key, members, err := store.BZMPopBlocking(ctx, []string{"bzmpop_block_zero"}, "MIN", 1, 0)
+	key, members, err := store.BZMPopBlocking(ctx, BZMPopBlockingOptions{
+		Keys:      []string{"bzmpop_block_zero"},
+		Modifier:  "MIN",
+		Count:     1,
+		TimeoutMs: 0,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, "bzmpop_block_zero", key)
 	assert.Equal(t, 1, len(members))
@@ -1161,7 +1228,12 @@ func TestBZMPOPBlocking_TimeoutZero(t *testing.T) {
 	var blockingMembers []ZSetMember
 	go func() {
 		defer close(done)
-		k, m, err := store.BZMPopBlocking(ctx2, []string{"bzmpop_block_new"}, "MAX", 1, 0)
+		k, m, err := store.BZMPopBlocking(ctx2, BZMPopBlockingOptions{
+			Keys:      []string{"bzmpop_block_new"},
+			Modifier:  "MAX",
+			Count:     1,
+			TimeoutMs: 0,
+		})
 		if err != nil {
 			errCh <- err
 			return

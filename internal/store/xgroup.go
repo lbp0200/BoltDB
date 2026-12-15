@@ -96,7 +96,13 @@ func (s *BotreonStore) XGroupCreateConsumer(key, group, consumer string) (int64,
 			return err
 		}
 		return txn.Set(groupKey, data)
-	}, 30, encodePropagateCommand([]byte("XGROUP"), []byte("CREATECONSUMER"), []byte(key), []byte(group), []byte(consumer)))
+	}, 30, encodePropagateCommand(
+		[]byte("XGROUP"),
+		[]byte("CREATECONSUMER"),
+		[]byte(key),
+		[]byte(group),
+		[]byte(consumer),
+	))
 	return created, err
 }
 

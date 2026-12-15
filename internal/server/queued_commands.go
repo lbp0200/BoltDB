@@ -28,7 +28,8 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 		}
 		var oldVal string
 		exists := false
-		if nx || xx || get || keepTTL {
+		hasModifier := nx || xx || get || keepTTL
+		if hasModifier {
 			if v, err := h.Db.Get(key); err == nil {
 				exists = true
 				oldVal = v
@@ -509,7 +510,13 @@ func (h *Handler) copyJSON(srcKey, dstKey string) bool {
 		return false
 	}
 	raw := vals[0]
-	if _, _, err := h.Db.JSONSet(dstKey, "$", raw, false, false); err != nil {
+	if _, _, err := h.Db.JSONSet(store.JSONSetOptions{
+		Key:   dstKey,
+		Path:  "$",
+		Value: raw,
+		NX:    false,
+		XX:    false,
+	}); err != nil {
 		return false
 	}
 	return true
@@ -683,8 +690,28 @@ func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL boo
 	return
 }
 
+// setKeyWithOptsOptions holds parameters for setKeyWithOpts.
+type setKeyWithOptsOptions struct {
+	State   *connState
+	Key     string
+	Value   string
+	TTL     time.Duration
+	NX      bool
+	XX      bool
+	Get     bool
+	KeepTTL bool
+}
+
 // setKeyWithOpts 执行 SET 命令的键值写入，处理所有可选修饰符。
-func (h *Handler) setKeyWithOpts(state *connState, key, value string, ttl time.Duration, nx, xx, get, keepTTL bool) proto.RESP {
+func (h *Handler) setKeyWithOpts(opts setKeyWithOptsOptions) proto.RESP {
+	state := opts.State
+	key := opts.Key
+	value := opts.Value
+	ttl := opts.TTL
+	nx := opts.NX
+	xx := opts.XX
+	get := opts.Get
+	keepTTL := opts.KeepTTL
 	var oldVal string
 	exists := false
 	oldVal, err := h.Db.Get(key)

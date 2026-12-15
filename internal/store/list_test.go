@@ -524,24 +524,48 @@ func TestLPos(t *testing.T) {
 	store.RPush("mylist", "a", "b", "c", "b", "a")
 
 	// Test basic LPOS
-	positions, err := store.LPos("mylist", "b", 0, 0, 0)
+	positions, err := store.LPos(LPosOptions{
+		Key:     "mylist",
+		Element: "b",
+		Rank:    0,
+		Count:   0,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	assert.True(t, len(positions) > 0)
 	assert.Equal(t, int64(1), positions[0])
 
 	// Test LPOS with RANK
-	positions, err = store.LPos("mylist", "b", 2, 1, 0)
+	positions, err = store.LPos(LPosOptions{
+		Key:     "mylist",
+		Element: "b",
+		Rank:    2,
+		Count:   1,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	assert.True(t, len(positions) > 0)
 	assert.Equal(t, int64(3), positions[0])
 
 	// Test LPOS for non-existent element - returns empty positions, not error
-	positions, err = store.LPos("mylist", "nonexistent", 0, 0, 0)
+	positions, err = store.LPos(LPosOptions{
+		Key:     "mylist",
+		Element: "nonexistent",
+		Rank:    0,
+		Count:   0,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(positions))
 
 	// Test LPOS for non-existent key - returns empty positions, not error
-	positions, err = store.LPos("nonexistent", "value", 0, 0, 0)
+	positions, err = store.LPos(LPosOptions{
+		Key:     "nonexistent",
+		Element: "value",
+		Rank:    0,
+		Count:   0,
+		Maxlen:  0,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(positions))
 }
@@ -581,7 +605,13 @@ func TestBLMove(t *testing.T) {
 
 	// Test BLMOVE with existing element
 	store.RPush("source", "value1")
-	value, err := store.BLMove("source", "dest", "LEFT", "RIGHT", 1)
+	value, err := store.BLMove(BLMoveOptions{
+		Source:               "source",
+		Destination:          "dest",
+		SourceDirection:      "LEFT",
+		DestinationDirection: "RIGHT",
+		Timeout:              1,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, "value1", value)
 
@@ -937,7 +967,13 @@ func TestBLMoveBlocking_WithData(t *testing.T) {
 	store := setupTestStore(t)
 
 	store.RPush("src", "value1")
-	value, err := store.BLMoveBlocking(t.Context(), "src", "dst", "LEFT", "RIGHT", 0)
+	value, err := store.BLMoveBlocking(t.Context(), BLMoveBlockingOptions{
+		Source:               "src",
+		Destination:          "dst",
+		SourceDirection:      "LEFT",
+		DestinationDirection: "RIGHT",
+		TimeoutMs:            0,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, "value1", value)
 
@@ -952,7 +988,13 @@ func TestBLMoveBlocking_EmptyList(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	value, err := store.BLMoveBlocking(ctx, "empty_src", "dst", "LEFT", "RIGHT", 0)
+	value, err := store.BLMoveBlocking(ctx, BLMoveBlockingOptions{
+		Source:               "empty_src",
+		Destination:          "dst",
+		SourceDirection:      "LEFT",
+		DestinationDirection: "RIGHT",
+		TimeoutMs:            0,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, "", value)
 }
@@ -963,7 +1005,13 @@ func TestBLMoveBlocking_ConcurrentPush(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		value, err := store.BLMoveBlocking(t.Context(), "push_src", "push_dst", "RIGHT", "LEFT", 3000)
+		value, err := store.BLMoveBlocking(t.Context(), BLMoveBlockingOptions{
+			Source:               "push_src",
+			Destination:          "push_dst",
+			SourceDirection:      "RIGHT",
+			DestinationDirection: "LEFT",
+			TimeoutMs:            3000,
+		})
 		assert.NoError(t, err)
 		assert.Equal(t, "new_value", value)
 		close(done)
@@ -987,7 +1035,13 @@ func TestBLMoveBlocking_ContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	value, err := store.BLMoveBlocking(ctx, "cancel_src", "cancel_dst", "LEFT", "RIGHT", 10)
+	value, err := store.BLMoveBlocking(ctx, BLMoveBlockingOptions{
+		Source:               "cancel_src",
+		Destination:          "cancel_dst",
+		SourceDirection:      "LEFT",
+		DestinationDirection: "RIGHT",
+		TimeoutMs:            10,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, "", value)
 }

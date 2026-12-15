@@ -280,7 +280,7 @@ func detectTransitions(samples []PressureSample) []BasinTransition {
 		return nil
 	}
 
-	var transitions []BasinTransition
+	transitions := []BasinTransition{}
 	prev := classifyBasin(samples[0])
 
 	for i := 1; i < len(samples); i++ {
@@ -455,7 +455,11 @@ func detectLimitCycle(samples []PressureSample, l0Vel float64) (bool, time.Durat
 }
 
 // predictConvergence predicts where the system is heading.
-func predictConvergence(samples []PressureSample, current BasinType, l0Vel float64) (bool, BasinType, float64, time.Duration) {
+func predictConvergence(
+	samples []PressureSample,
+	current BasinType,
+	l0Vel float64,
+) (bool, BasinType, float64, time.Duration) {
 	if len(samples) < 3 {
 		return false, BasinUnknown, 0, 0
 	}
@@ -625,8 +629,8 @@ func detectHysteresis(transitions []BasinTransition) (bool, float64) {
 		return false, 0
 	}
 
-	var enterDegraded []float64
-	var exitDegraded []float64
+	enterDegraded := []float64{}
+	exitDegraded := []float64{}
 
 	for _, t := range transitions {
 		if t.From != BasinDegraded && t.To == BasinDegraded {
@@ -678,9 +682,22 @@ func computeDegradationDuration(samples []PressureSample) time.Duration {
 	return samples[len(samples)-1].Timestamp.Sub(samples[firstDegraded].Timestamp)
 }
 
+// classifyTrajectoryPhaseOptions holds parameters for classifyTrajectoryPhase.
+type classifyTrajectoryPhaseOptions struct {
+	Current    BasinType
+	L0Vel      float64
+	L0Acc      float64
+	LimitCycle bool
+	Escapable  bool
+	Degraded   bool
+}
+
 // classifyTrajectoryPhase determines the high-level dynamical phase description.
-func classifyTrajectoryPhase(current BasinType, l0Vel, l0Acc float64,
-	limitCycle bool, escapable bool, degraded bool) string {
+func classifyTrajectoryPhase(opts classifyTrajectoryPhaseOptions) string {
+	current := opts.Current
+	l0Vel := opts.L0Vel
+	limitCycle := opts.LimitCycle
+	escapable := opts.Escapable
 
 	if limitCycle {
 		return PhaseLimitCycle
@@ -752,8 +769,14 @@ func AnalyzeBasin(samples []PressureSample) BasinAttractorInfo {
 	inDegradation := currentBasin == BasinDegraded || currentBasin == BasinCollapsed
 	escapable, escScore := computeEscapability(samples, currentBasin)
 	hystDetected, hystWidth := detectHysteresis(transitions)
-	trajPhase := classifyTrajectoryPhase(currentBasin, l0Vel, l0Acc,
-		limitCycle, escapable, inDegradation)
+	trajPhase := classifyTrajectoryPhase(classifyTrajectoryPhaseOptions{
+		Current:    currentBasin,
+		L0Vel:      l0Vel,
+		L0Acc:      l0Acc,
+		LimitCycle: limitCycle,
+		Escapable:  escapable,
+		Degraded:   inDegradation,
+	})
 
 	return BasinAttractorInfo{
 		CurrentBasin:        currentBasin,

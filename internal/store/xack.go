@@ -60,7 +60,7 @@ func (s *BotreonStore) XAckDelRemoveRefs(key, id string) error {
 		it := txn.NewIterator(opts)
 		defer it.Close()
 
-		var groupKeys [][]byte
+		groupKeys := [][]byte{}
 		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 			item := it.Item()
 			keyCopy := make([]byte, len(item.Key()))
@@ -184,7 +184,7 @@ func (s *BotreonStore) XNack(key, group, consumer string, ids ...string) (int64,
 
 // XPending returns pending information for a group
 func (s *BotreonStore) XPending(key, group string) ([]StreamPendingEntry, error) {
-	var pending []StreamPendingEntry
+	pending := []StreamPendingEntry{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeStream); err != nil {
@@ -232,10 +232,11 @@ type XClaimOptions struct {
 }
 
 // XClaim claims pending messages.
+// 参数超过 4 个但可选参数已归入 XClaimOptions，ids 为可变参数。
 func (s *BotreonStore) XClaim(key, group, consumer string, opts XClaimOptions, ids ...string) ([]string, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
-	var claimed []string
+	claimed := []string{}
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		groupKey := streamGroupDataKey(key, group)

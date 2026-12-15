@@ -45,11 +45,27 @@ type SoakRunSummary struct {
 	OscillationDetected    bool    `json:"oscillation_detected,omitempty"`
 }
 
+// saveSoakReportOptions holds parameters for saveSoakReport.
+type saveSoakReportOptions struct { //nolint:unused
+	Dir      string
+	Name     string
+	Pm       *PressureMonitor
+	Baseline int
+	Duration time.Duration
+	DegLevel DegradationLevel
+}
+
 // saveSoakReport writes a Markdown report + JSON summary to the specified directory.
 // Called at the end of soak tests when CI_NIGHTLY_SOAK is set.
 //
 //nolint:unused,errcheck
-func saveSoakReport(dir, name string, pm *PressureMonitor, baseline int, duration time.Duration, degLevel DegradationLevel) {
+func saveSoakReport(opts saveSoakReportOptions) {
+	dir := opts.Dir
+	name := opts.Name
+	pm := opts.Pm
+	baseline := opts.Baseline
+	duration := opts.Duration
+	degLevel := opts.DegLevel
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return
 	}
@@ -110,7 +126,7 @@ func saveSoakReport(dir, name string, pm *PressureMonitor, baseline int, duratio
 	}
 
 	// JSON summary
-	var summaryJSON []byte
+	summaryJSON := []byte{}
 	jpath := filepath.Join(dir, name+"-summary.json")
 	jf, err := os.Create(jpath)
 	if err == nil {

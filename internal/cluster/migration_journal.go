@@ -59,7 +59,7 @@ func (c *Cluster) saveJournal(j *migrationJournal) error {
 // loadJournal 从 BadgerDB 读取迁移日志。
 // 返回 nil, nil 表示不存在日志（首次启动或已清理）。
 func (c *Cluster) loadJournal(slot uint32) (*migrationJournal, error) {
-	var data []byte
+	var data []byte // nil 表示日志不存在（见函数注释）
 	err := c.Store.GetDB().View(func(txn *badger.Txn) error {
 		item, err := txn.Get(journalKey(slot))
 		if errors.Is(err, badger.ErrKeyNotFound) {
@@ -268,7 +268,7 @@ func (mc *migrateConn) close() {
 
 // collectSlotKeys 收集指定 slot 的所有 key。
 func (c *Cluster) collectSlotKeys(slot uint32) ([]string, error) {
-	var keys []string
+	keys := []string{}
 	err := c.Store.IterateRawKeys(func(rawKey string) bool {
 		if Slot(rawKey) == slot {
 			keys = append(keys, rawKey)
@@ -390,7 +390,10 @@ func (c *Cluster) MigrateSlotCrashSafe(slot uint32, targetNodeID string, copyKey
 
 	// Ensure target marks slot IMPORTING so ASKING + write fence apply.
 	if err := mc.sendSetSlotImporting(slot, c.Myself.ID); err != nil {
-		logger.Logger.Warn().Err(err).Uint32("slot", slot).Msg("MigrateSlotCrashSafe: SETSLOT IMPORTING on target failed (continuing)")
+		logger.Logger.Warn().
+			Err(err).
+			Uint32("slot", slot).
+			Msg("MigrateSlotCrashSafe: SETSLOT IMPORTING on target failed (continuing)")
 	}
 
 	// 逐 key DUMP → RESTORE（不持久化逐 key 状态；若 crash，recovery 对 Phase 1 做回滚而非恢复）
@@ -499,7 +502,7 @@ func (c *Cluster) MigrateSlotCrashSafe(slot uint32, targetNodeID string, copyKey
 func (c *Cluster) RecoverSlotMigrations() error {
 	// 扫描所有迁移日志 key
 	prefix := []byte(journalKeyPrefix)
-	var slots []uint32
+	slots := []uint32{}
 
 	err := c.Store.GetDB().View(func(txn *badger.Txn) error {
 		opts := badger.DefaultIteratorOptions

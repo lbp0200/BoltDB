@@ -393,7 +393,7 @@ func TestBuildInfoResponse_ClusterEnabled(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
+	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
 	assert.NoError(t, err)
 
 	handler := &Handler{
@@ -491,7 +491,7 @@ func TestCheckAndHandleRedirect_NoRedirect(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
+	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
 	assert.NoError(t, err)
 
 	handler := &Handler{
@@ -516,7 +516,7 @@ func TestCheckAndHandleRedirect_ImportingWriteFence(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
+	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
 	assert.NoError(t, err)
 	source := cluster.NewNode("source-node", "127.0.0.1:6338")
 	c.AddNode(source)
@@ -578,7 +578,7 @@ func TestCheckAndHandleRedirect_MigratingWriteFence(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
+	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
 	assert.NoError(t, err)
 	target := cluster.NewNode("target-node", "127.0.0.1:6338")
 	c.AddNode(target)
@@ -639,7 +639,7 @@ func TestCheckAndHandleMultiKeyRedirect_NoRedirect(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
+	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
 	assert.NoError(t, err)
 
 	handler := &Handler{
@@ -706,7 +706,14 @@ func TestProcessRequest_EmptyCommand(t *testing.T) {
 	defer handler.Db.Close()
 
 	req := &proto.Array{Args: [][]byte{}}
-	resp := handler.processRequest(req, nil, "127.0.0.1:12345", nil, nil, state)
+	resp := handler.processRequest(processRequestOptions{
+		Req:        req,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:12345",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR no command"))
@@ -721,7 +728,14 @@ func TestProcessRequest_CommandCaseInsensitive(t *testing.T) {
 
 	// "ping" should work the same as "PING"
 	req := &proto.Array{Args: [][]byte{[]byte("ping")}}
-	resp := handler.processRequest(req, nil, "127.0.0.1:12345", nil, nil, state)
+	resp := handler.processRequest(processRequestOptions{
+		Req:        req,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:12345",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "PONG", string(*ss))

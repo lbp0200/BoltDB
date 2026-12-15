@@ -94,7 +94,7 @@ func (bm *BackupManager) BackupRDB() (string, error) {
 
 // BackupBoth 同时执行两种格式的备份
 func (bm *BackupManager) BackupBoth() ([]string, error) {
-	var files []string
+	files := []string{}
 
 	// BadgerDB备份
 	badgerFile, err := bm.badgerMgr.Backup(bm.backupDir)

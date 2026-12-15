@@ -690,7 +690,14 @@ func TestBLMPOP_PropagatesToBacklog(t *testing.T) {
 
 	before := replLogCount(handler.Db)
 	req := &proto.Array{Args: [][]byte{[]byte("BLMPOP"), []byte("1"), []byte("1"), []byte("bprop"), []byte("LEFT"), []byte("COUNT"), []byte("2")}}
-	resp := handler.processRequest(req, nil, "127.0.0.1:12345", nil, nil, state)
+	resp := handler.processRequest(processRequestOptions{
+		Req:        req,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:12345",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(na.Elems))
@@ -720,7 +727,14 @@ func TestSORT_Store_PropagatesToBacklog(t *testing.T) {
 
 	before := replLogCount(handler.Db)
 	req := &proto.Array{Args: [][]byte{[]byte("SORT"), []byte("sortsrc"), []byte("STORE"), []byte("sortdst")}}
-	resp := handler.processRequest(req, nil, "127.0.0.1:12345", nil, nil, state)
+	resp := handler.processRequest(processRequestOptions{
+		Req:        req,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:12345",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	_, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 
@@ -735,7 +749,14 @@ func TestSORT_Store_PropagatesToBacklog(t *testing.T) {
 	// Read-only SORT must NOT be propagated (R7)
 	before = replLogCount(handler.Db)
 	req2 := &proto.Array{Args: [][]byte{[]byte("SORT"), []byte("sortsrc")}}
-	handler.processRequest(req2, nil, "127.0.0.1:12345", nil, nil, state)
+	handler.processRequest(processRequestOptions{
+		Req:        req2,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:12345",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	after := replLogCount(handler.Db)
 	assert.Equal(t, before, after)
 }
@@ -757,7 +778,14 @@ func TestEXPIRE_PropagatesAsPEXPIREAT(t *testing.T) {
 	// EXPIRE → store.Expire 写 repl log 键（logValue = EXPIRE key seconds）
 	before := replLogCount(handler.Db)
 	req := &proto.Array{Args: [][]byte{[]byte("EXPIRE"), []byte("expkey"), []byte("100")}}
-	resp := handler.processRequest(req, nil, "127.0.0.1:12345", nil, nil, state)
+	resp := handler.processRequest(processRequestOptions{
+		Req:        req,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:12345",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	_, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	entries, _ := handler.Db.ReplLogEntries()
@@ -770,7 +798,14 @@ func TestEXPIRE_PropagatesAsPEXPIREAT(t *testing.T) {
 	// PEXPIRE → store 写 PEXPIRE key ms 形式
 	before = replLogCount(handler.Db)
 	req2 := &proto.Array{Args: [][]byte{[]byte("PEXPIRE"), []byte("pexpkey"), []byte("100000")}}
-	handler.processRequest(req2, nil, "127.0.0.1:12345", nil, nil, state)
+	handler.processRequest(processRequestOptions{
+		Req:        req2,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:12345",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	entries2, _ := handler.Db.ReplLogEntries()
 	assert.Equal(t, before+1, len(entries2))
 	prop2 := string(entries2[len(entries2)-1].Value)

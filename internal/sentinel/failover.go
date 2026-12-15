@@ -88,7 +88,7 @@ func (fm *FailoverManager) selectNewMaster(oldMaster *MasterInstance) *SlaveInst
 		slave *SlaveInstance
 		score int64
 	}
-	var candidates []candidate
+	candidates := []candidate{}
 	for _, slave := range slaves {
 		if slave.GetState() != "online" {
 			continue

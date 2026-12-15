@@ -18,7 +18,17 @@ func TestGeoSearch_Coverage(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	results, err := s.GeoSearch("geo1", 116.4, 39.9, 1000, "km", 10, false, false, false)
+	results, err := s.GeoSearch(GeoSearchOptions{
+		Key:       "geo1",
+		CenterLon: 116.4,
+		CenterLat: 39.9,
+		Radius:    1000,
+		Unit:      "km",
+		Count:     10,
+		WithDist:  false,
+		WithHash:  false,
+		WithCoord: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(results)) // only p1 within 1000km (p2 ~1071km away)
 }
@@ -31,7 +41,17 @@ func TestGeoSearch_WithDistHashCoord_Coverage(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	results, err := s.GeoSearch("geo2", 116.4, 39.9, 100, "km", 10, true, true, true)
+	results, err := s.GeoSearch(GeoSearchOptions{
+		Key:       "geo2",
+		CenterLon: 116.4,
+		CenterLat: 39.9,
+		Radius:    100,
+		Unit:      "km",
+		Count:     10,
+		WithDist:  true,
+		WithHash:  true,
+		WithCoord: true,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(results))
 }
@@ -44,7 +64,18 @@ func TestGeoSearchStore_Coverage(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	n, err := s.GeoSearchStore("gsdst", "gssrc", 116.4, 39.9, 500, "km", 10, false, "RADIUS", 0)
+	n, err := s.GeoSearchStore(GeoSearchStoreOptions{
+		DstKey:    "gsdst",
+		SrcKey:    "gssrc",
+		CenterLon: 116.4,
+		CenterLat: 39.9,
+		Radius:    500,
+		Unit:      "km",
+		Count:     10,
+		StoreDist: false,
+		Shape:     "RADIUS",
+		BoxHeight: 0,
+	})
 	assert.NoError(t, err)
 	assert.True(t, n > 0)
 	// GEOSEARCHSTORE dest is a zset (Redis semantics), not a geo key
@@ -389,7 +420,13 @@ func TestDumpRestoreFullTypes_Coverage(t *testing.T) {
 	// GEO
 	_, _ = s.GeoAdd("dump_geo", []GeoMember{{Member: "Palermo", Lat: 38.115556, Lon: 13.361389}})
 	// JSON
-	_, _, _ = s.JSONSet("dump_json", "$", `{"a":1}`, false, false)
+	_, _, _ = s.JSONSet(JSONSetOptions{
+		Key:   "dump_json",
+		Path:  "$",
+		Value: `{"a":1}`,
+		NX:    false,
+		XX:    false,
+	})
 	// HLL
 	_, _ = s.PFAdd("dump_hll", "x", "y")
 	// STREAM

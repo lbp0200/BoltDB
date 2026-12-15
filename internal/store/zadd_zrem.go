@@ -110,7 +110,12 @@ func (s *BotreonStore) ZAddWithOptions(zSetName string, opts ZAddOptions, member
 
 // zAddMembersInTxnOpts adds/updates members with NX/XX/GT/LT/CH/INCR handling
 // inside an open update transaction.
-func zAddMembersInTxnOpts(txn *badger.Txn, zSetName string, opts ZAddOptions, members []ZSetMember) (int64, bool, error) {
+func zAddMembersInTxnOpts(
+	txn *badger.Txn,
+	zSetName string,
+	opts ZAddOptions,
+	members []ZSetMember,
+) (int64, bool, error) {
 	if len(members) == 0 {
 		return 0, false, nil
 	}
@@ -174,7 +179,7 @@ func zAddMembersInTxnOpts(txn *badger.Txn, zSetName string, opts ZAddOptions, me
 		exists := false
 		item, err = txn.Get(dataKey)
 		if err == nil {
-			var oldDataVal []byte
+			oldDataVal := []byte{}
 			err = item.Value(func(val []byte) error {
 				oldDataVal = val
 				return nil
@@ -326,7 +331,7 @@ func zAddMembersInTxn(txn *badger.Txn, zSetName string, members []ZSetMember) (b
 		var oldVersion uint32
 		item, err = txn.Get(dataKey)
 		if err == nil {
-			var oldDataVal []byte
+			oldDataVal := []byte{}
 			err = item.Value(func(val []byte) error {
 				oldDataVal = val
 				return nil
@@ -474,7 +479,7 @@ func zRemMemberInTxn(txn *badger.Txn, zSetName, member string) (int64, error) {
 		return 0, err
 	}
 
-	var dataVal []byte
+	dataVal := []byte{}
 	err = item.Value(func(val []byte) error {
 		dataVal = val
 		return nil
@@ -551,19 +556,45 @@ func (s *BotreonStore) ZRemRangeByRank(zSetName string, start, stop int64) (int6
 			removed += n
 		}
 		return nil
-	}, 20, encodePropagateCommand([]byte("ZREMRANGEBYRANK"), []byte(zSetName), []byte(strconv.FormatInt(start, 10)), []byte(strconv.FormatInt(stop, 10))))
+	}, 20, encodePropagateCommand(
+		[]byte("ZREMRANGEBYRANK"),
+		[]byte(zSetName),
+		[]byte(strconv.FormatInt(start, 10)),
+		[]byte(strconv.FormatInt(stop, 10)),
+	))
 	s.markZSetDirty(zSetName)
 	return removed, err
 }
 
+// ZRemRangeByScoreOptions holds parameters for ZRemRangeByScore.
+type ZRemRangeByScoreOptions struct {
+	ZSetName     string
+	MinScore     float64
+	MaxScore     float64
+	MinExclusive bool
+	MaxExclusive bool
+}
+
 // ZRemRangeByScore 实现 Redis ZREMRANGEBYSCORE 命令
-func (s *BotreonStore) ZRemRangeByScore(zSetName string, minScore, maxScore float64, minExclusive, maxExclusive bool) (int64, error) {
+func (s *BotreonStore) ZRemRangeByScore(opts ZRemRangeByScoreOptions) (int64, error) {
+	zSetName := opts.ZSetName
+	minScore := opts.MinScore
+	maxScore := opts.MaxScore
+	minExclusive := opts.MinExclusive
+	maxExclusive := opts.MaxExclusive
 	s.keyLockMgr.Lock(zSetName)
 	defer s.keyLockMgr.Unlock(zSetName)
 	var removed int64
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		removed = 0
-		members, err := zRangeByScoreInTxn(txn, zSetName, minScore, maxScore, minExclusive, maxExclusive)
+		members, err := zRangeByScoreInTxn(zRangeByScoreInTxnOptions{
+			Txn:          txn,
+			ZSetName:     zSetName,
+			MinScore:     minScore,
+			MaxScore:     maxScore,
+			MinExclusive: minExclusive,
+			MaxExclusive: maxExclusive,
+		})
 		if err != nil {
 			return err
 		}
@@ -601,7 +632,7 @@ func zRangeAllMembersInTxn(txn *badger.Txn, zSetName string) ([]ZSetMember, erro
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	var results []ZSetMember
+	results := []ZSetMember{}
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		score, member, _, ok := parseZSetIndexKey(it.Item().Key(), prefix)
 		if !ok {
@@ -625,8 +656,24 @@ func zRangeByRankInTxn(txn *badger.Txn, zSetName string, start, stop int64) ([]s
 	return names, nil
 }
 
+// zRangeByScoreInTxnOptions holds parameters for zRangeByScoreInTxn.
+type zRangeByScoreInTxnOptions struct {
+	Txn          *badger.Txn
+	ZSetName     string
+	MinScore     float64
+	MaxScore     float64
+	MinExclusive bool
+	MaxExclusive bool
+}
+
 // zRangeByScoreInTxn returns member names in the score range inside an update txn.
-func zRangeByScoreInTxn(txn *badger.Txn, zSetName string, minScore, maxScore float64, minExclusive, maxExclusive bool) ([]string, error) {
+func zRangeByScoreInTxn(options zRangeByScoreInTxnOptions) ([]string, error) {
+	txn := options.Txn
+	zSetName := options.ZSetName
+	minScore := options.MinScore
+	maxScore := options.MaxScore
+	minExclusive := options.MinExclusive
+	maxExclusive := options.MaxExclusive
 	if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
 		return nil, err
 	}
@@ -639,7 +686,7 @@ func zRangeByScoreInTxn(txn *badger.Txn, zSetName string, minScore, maxScore flo
 	defer it.Close()
 
 	startKey := zsetIndexSeekKey(prefix, minScore)
-	var results []string
+	results := []string{}
 	for it.Seek(startKey); it.ValidForPrefix(prefix); it.Next() {
 		score, member, _, memberOK := parseZSetIndexKey(it.Item().Key(), prefix)
 		if !memberOK {
@@ -723,7 +770,12 @@ func applyAggregateScore(existing float64, exists bool, score float64, aggregate
 }
 
 // zUnionScoresInTxn computes union of scores from multiple zsets.
-func zUnionScoresInTxn(txn *badger.Txn, keys []string, weights []float64, aggregate string) (map[string]float64, error) {
+func zUnionScoresInTxn(
+	txn *badger.Txn,
+	keys []string,
+	weights []float64,
+	aggregate string,
+) (map[string]float64, error) {
 	if slices.ContainsFunc(weights, math.IsNaN) {
 		return nil, ErrNaNWeight
 	}
@@ -749,7 +801,12 @@ func zUnionScoresInTxn(txn *badger.Txn, keys []string, weights []float64, aggreg
 // zInterScoresInTxn computes intersection of scores from multiple zsets.
 // Only the first set is fully read; subsequent sets use txn.Get (O(log n))
 // for member existence checks instead of full index scans.
-func zInterScoresInTxn(txn *badger.Txn, keys []string, weights []float64, aggregate string) (map[string]float64, error) {
+func zInterScoresInTxn(
+	txn *badger.Txn,
+	keys []string,
+	weights []float64,
+	aggregate string,
+) (map[string]float64, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -833,7 +890,7 @@ func zDiffMembersInTxn(txn *badger.Txn, keys []string) ([]ZSetMember, error) {
 		}
 	}
 
-	var result []ZSetMember
+	result := []ZSetMember{}
 	for _, m := range firstMembers {
 		if _, excluded := excludeSet[m.Member]; !excluded {
 			result = append(result, m)

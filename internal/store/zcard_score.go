@@ -81,9 +81,23 @@ func (s *BotreonStore) ZCard(zSetName string) (int64, error) {
 	return card, err
 }
 
+// ZCountOptions holds parameters for ZCount.
+type ZCountOptions struct {
+	ZSetName     string
+	MinScore     float64
+	MaxScore     float64
+	MinExclusive bool
+	MaxExclusive bool
+}
+
 // ZCount 实现 Redis ZCOUNT 命令
 // minExclusive/maxExclusive 对应 Redis 的 "(value" 开区间语法。
-func (s *BotreonStore) ZCount(zSetName string, minScore, maxScore float64, minExclusive, maxExclusive bool) (int64, error) {
+func (s *BotreonStore) ZCount(options ZCountOptions) (int64, error) {
+	zSetName := options.ZSetName
+	minScore := options.MinScore
+	maxScore := options.MaxScore
+	minExclusive := options.MinExclusive
+	maxExclusive := options.MaxExclusive
 	var count int64
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
@@ -199,18 +213,14 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 			return err
 		}
 
-		var oldIndexKey []byte
-		if memberExists {
-			oldIndexKey = sortedSetKeyIndex(zSetName, currentScore, member, dataVersion)
-		} else {
-			meta.Card++
-		}
 		meta.Version++
-
-		if oldIndexKey != nil {
+		if memberExists {
+			oldIndexKey := sortedSetKeyIndex(zSetName, currentScore, member, dataVersion)
 			if err := txn.Delete(oldIndexKey); err != nil {
 				return err
 			}
+		} else {
+			meta.Card++
 		}
 
 		if err := txn.Set(dataKey, encodeDataValue(newScore, meta.Version)); err != nil {
@@ -222,7 +232,12 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 		}
 
 		return txn.Set(metaKey, encodeMeta(meta))
-	}, 20, encodePropagateCommand([]byte("ZINCRBY"), []byte(zSetName), []byte(strconv.FormatFloat(increment, 'f', -1, 64)), []byte(member)))
+	}, 20, encodePropagateCommand(
+		[]byte("ZINCRBY"),
+		[]byte(zSetName),
+		[]byte(strconv.FormatFloat(increment, 'f', -1, 64)),
+		[]byte(member),
+	))
 	s.markZSetDirty(zSetName)
 	return newScore, err
 }

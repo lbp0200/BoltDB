@@ -66,7 +66,13 @@ func TestRunPubSubLoop_NilSubscriber_Coverage(t *testing.T) {
 	state.subscriber = nil
 	done := make(chan struct{})
 	go func() {
-		handler.runPubSubLoop(nil, nil, nil, nil, state, "127.0.0.1:12345")
+		handler.runPubSubLoop(nil, runPubSubLoopOptions{
+			Conn:       nil,
+			Reader:     nil,
+			Writer:     nil,
+			State:      state,
+			RemoteAddr: "127.0.0.1:12345",
+		})
 		close(done)
 	}()
 
@@ -399,7 +405,14 @@ func TestProcessRequest_MONITOR_Command_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	req := &proto.Array{Args: [][]byte{[]byte("MONITOR")}}
-	resp := handler.processRequest(req, nil, "127.0.0.1:12345", nil, nil, state)
+	resp := handler.processRequest(processRequestOptions{
+		Req:        req,
+		Reader:     nil,
+		RemoteAddr: "127.0.0.1:12345",
+		Writer:     nil,
+		Conn:       nil,
+		State:      state,
+	})
 	_, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 }
@@ -410,10 +423,13 @@ func TestHandlePSyncWithRDB_WrongArgs(t *testing.T) {
 	handler, _ := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.handlePSyncWithRDB(
-		[][]byte{[]byte("only-replid")},
-		"127.0.0.1:6379", nil, nil, nil,
-	)
+	resp := handler.handlePSyncWithRDB(handlePSyncWithRDBOptions{
+		Args:       [][]byte{[]byte("only-replid")},
+		RemoteAddr: "127.0.0.1:6379",
+		Conn:       nil,
+		Reader:     nil,
+		Writer:     nil,
+	})
 	_, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 }
@@ -424,10 +440,13 @@ func TestHandlePSyncWithRDB_InvalidOffset(t *testing.T) {
 	handler, _ := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.handlePSyncWithRDB(
-		[][]byte{[]byte("replid"), []byte("not-a-number")},
-		"127.0.0.1:6379", nil, nil, nil,
-	)
+	resp := handler.handlePSyncWithRDB(handlePSyncWithRDBOptions{
+		Args:       [][]byte{[]byte("replid"), []byte("not-a-number")},
+		RemoteAddr: "127.0.0.1:6379",
+		Conn:       nil,
+		Reader:     nil,
+		Writer:     nil,
+	})
 	_, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 }

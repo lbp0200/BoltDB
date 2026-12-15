@@ -87,7 +87,8 @@ func parseStreamID(id string) (int64, int64, error) {
 			return 0, 0, fmt.Errorf("invalid stream ID: %s", id)
 		}
 		return ts, 0, nil
-	} else if len(parts) == 2 {
+	}
+	if len(parts) == 2 {
 		ts, err := strconv.ParseInt(parts[0], 10, 64)
 		if err != nil {
 			return 0, 0, fmt.Errorf("invalid stream ID timestamp: %s", id)

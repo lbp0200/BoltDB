@@ -222,7 +222,14 @@ func TestSoak(t *testing.T) {
 
 	// 保存结构化报告
 	if rdir := os.Getenv("SOAK_REPORT_DIR"); rdir != "" {
-		saveSoakReport(rdir, "standalone", pm, baseline, duration, level)
+		saveSoakReport(saveSoakReportOptions{
+			Dir:      rdir,
+			Name:     "standalone",
+			Pm:       pm,
+			Baseline: baseline,
+			Duration: duration,
+			DegLevel: level,
+		})
 		t.Logf("soak: report saved to %s", rdir)
 		saveEvolutionReport(rdir, "standalone")
 		t.Logf("soak: evolution report saved to %s", rdir)

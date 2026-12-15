@@ -228,7 +228,13 @@ func TestExpandBoundingBox(t *testing.T) {
 		minLon, maxLon := -1.0, 1.0
 		radius := 100000.0 // 100km
 
-		newMinLat, newMaxLat, newMinLon, newMaxLon := expandBoundingBox(minLat, maxLat, minLon, maxLon, radius)
+		newMinLat, newMaxLat, newMinLon, newMaxLon := expandBoundingBox(expandBoundingBoxOptions{
+			MinLat:       minLat,
+			MaxLat:       maxLat,
+			MinLon:       minLon,
+			MaxLon:       maxLon,
+			RadiusMeters: radius,
+		})
 
 		// Should expand in all directions
 		if newMinLat >= minLat {
@@ -250,7 +256,13 @@ func TestExpandBoundingBox(t *testing.T) {
 		minLon, maxLon := -1.0, 1.0
 		radius := 1000000.0 // Large radius
 
-		newMinLat, newMaxLat, _, _ := expandBoundingBox(minLat, maxLat, minLon, maxLon, radius)
+		newMinLat, newMaxLat, _, _ := expandBoundingBox(expandBoundingBoxOptions{
+			MinLat:       minLat,
+			MaxLat:       maxLat,
+			MinLon:       minLon,
+			MaxLon:       maxLon,
+			RadiusMeters: radius,
+		})
 
 		// Should clamp to -90, 90
 		if newMinLat < -90 {
@@ -266,7 +278,13 @@ func TestExpandBoundingBox(t *testing.T) {
 		minLon, maxLon := 179.0, 180.0
 		radius := 1000000.0 // Large radius
 
-		_, _, newMinLon, newMaxLon := expandBoundingBox(minLat, maxLat, minLon, maxLon, radius)
+		_, _, newMinLon, newMaxLon := expandBoundingBox(expandBoundingBoxOptions{
+			MinLat:       minLat,
+			MaxLat:       maxLat,
+			MinLon:       minLon,
+			MaxLon:       maxLon,
+			RadiusMeters: radius,
+		})
 
 		// Should clamp to -180, 180
 		if newMinLon < -180 {

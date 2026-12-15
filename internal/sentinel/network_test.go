@@ -63,7 +63,7 @@ func TestSentinelConnection_SendCommand(t *testing.T) {
 	accepted := make(chan acceptResult, 1)
 	go func() {
 		c, e := listener.Accept()
-		accepted <- acceptResult{c, e}
+		accepted <- acceptResult{conn: c, err: e}
 	}()
 
 	conn, err := net.Dial("tcp", listener.Addr().String())
@@ -97,7 +97,7 @@ func TestSentinelConnection_ReadResponse(t *testing.T) {
 	accepted := make(chan acceptResult, 1)
 	go func() {
 		c, e := listener.Accept()
-		accepted <- acceptResult{c, e}
+		accepted <- acceptResult{conn: c, err: e}
 	}()
 
 	conn, err := net.Dial("tcp", listener.Addr().String())

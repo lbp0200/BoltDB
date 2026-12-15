@@ -279,7 +279,7 @@ func (s *BotreonStore) TSAdd(key string, timestamp int64, value float64, opts TS
 			it := txn.NewIterator(badger.DefaultIteratorOptions)
 			defer it.Close()
 
-			var toDelete [][]byte
+			toDelete := [][]byte{}
 			for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 				keyBytes := it.Item().KeyCopy(nil)
 				tsStr := string(keyBytes[len(prefix):])
@@ -360,7 +360,7 @@ func (s *BotreonStore) TSGet(key string) (*TimeSeriesDataPoint, error) {
 			return err
 		}
 
-		var dataBytes []byte
+		dataBytes := []byte{}
 		if err := dataItem.Value(func(val []byte) error {
 			dataBytes = make([]byte, len(val))
 			copy(dataBytes, val)
@@ -384,7 +384,7 @@ func (s *BotreonStore) TSGet(key string) (*TimeSeriesDataPoint, error) {
 
 // TSRange implements TS.RANGE command - get data points in a range
 func (s *BotreonStore) TSRange(key string, start, stop string, count int64) ([]TimeSeriesDataPoint, error) {
-	var result []TimeSeriesDataPoint
+	result := []TimeSeriesDataPoint{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeTimeSeries); err != nil {
@@ -423,7 +423,7 @@ func (s *BotreonStore) TSRange(key string, start, stop string, count int64) ([]T
 				break
 			}
 
-			var dataBytes []byte
+			dataBytes := []byte{}
 			if err := item.Value(func(val []byte) error {
 				dataBytes = make([]byte, len(val))
 				copy(dataBytes, val)
@@ -492,7 +492,7 @@ func (s *BotreonStore) TSDel(key string, start, stop string) (int64, error) {
 		it := txn.NewIterator(badger.DefaultIteratorOptions)
 		defer it.Close()
 
-		var toDelete [][]byte
+		toDelete := [][]byte{}
 
 		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 			item := it.Item()
@@ -651,7 +651,7 @@ func (s *BotreonStore) TimeSeriesType(key string) (bool, error) {
 
 // TSRevRange implements reverse range query for a single time series key
 func (s *BotreonStore) TSRevRange(key string, start, stop string, count int64) ([]TimeSeriesDataPoint, error) {
-	var result []TimeSeriesDataPoint
+	result := []TimeSeriesDataPoint{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		if err := checkKeyType(txn, key, KeyTypeTimeSeries); err != nil {
@@ -694,7 +694,7 @@ func (s *BotreonStore) TSRevRange(key string, start, stop string, count int64) (
 				break
 			}
 
-			var dataBytes []byte
+			dataBytes := []byte{}
 			if err := item.Value(func(val []byte) error {
 				dataBytes = make([]byte, len(val))
 				copy(dataBytes, val)
@@ -719,9 +719,22 @@ func (s *BotreonStore) TSRevRange(key string, start, stop string, count int64) (
 	return result, err
 }
 
+// TSMRangeOptions holds parameters for TSMRange.
+type TSMRangeOptions struct {
+	Filter string
+	Keys   []string
+	Start  string
+	Stop   string
+	Count  int64
+}
+
 // TSMRange implements multi-key range query across multiple time series
-func (s *BotreonStore) TSMRange(filter string, keys []string, start, stop string, count int64) ([][]any, error) {
-	var results [][]any
+func (s *BotreonStore) TSMRange(opts TSMRangeOptions) ([][]any, error) {
+	keys := opts.Keys
+	start := opts.Start
+	stop := opts.Stop
+	count := opts.Count
+	results := [][]any{}
 
 	for _, key := range keys {
 		dps, err := s.TSRange(key, start, stop, count)
@@ -742,7 +755,7 @@ func (s *BotreonStore) TSMRange(filter string, keys []string, start, stop string
 // TSQueryIndex returns all time series keys matching a filter expression
 // Simple filter: key=value (matches labels stored in meta)
 func (s *BotreonStore) TSQueryIndex(filters []string) ([]string, error) {
-	var keys []string
+	keys := []string{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		opts := badger.DefaultIteratorOptions
@@ -876,9 +889,11 @@ func (s *BotreonStore) TSAddRule(sourceKey, destKey, aggregator string, bucketDu
 
 	key := tsRuleKey(sourceKey, destKey)
 	return s.retryUpdate(func(txn *badger.Txn) error {
-		if _, err := txn.Get(key); err == nil {
+		_, err := txn.Get(key)
+		if err == nil {
 			return fmt.Errorf("ERR rule already exists on destination key '%s'", destKey)
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		}
+		if !errors.Is(err, badger.ErrKeyNotFound) {
 			return err
 		}
 		val := fmt.Sprintf("%s|%d", agg, bucketDuration)
@@ -895,9 +910,11 @@ func (s *BotreonStore) TSDelRule(sourceKey, destKey, aggregator string, bucketDu
 	return s.retryUpdate(func(txn *badger.Txn) error {
 		// Delete only if the rule actually exists; deleting a non-existent
 		// rule is a silent no-op (Redis returns OK either way).
-		if _, err := txn.Get(key); errors.Is(err, badger.ErrKeyNotFound) {
+		_, err := txn.Get(key)
+		if errors.Is(err, badger.ErrKeyNotFound) {
 			return nil
-		} else if err != nil {
+		}
+		if err != nil {
 			return err
 		}
 		return txn.Delete(key)

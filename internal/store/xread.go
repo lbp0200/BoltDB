@@ -11,7 +11,12 @@ import (
 )
 
 // XRead reads entries from one or more streams
-func (s *BotreonStore) XRead(ctx context.Context, count int64, block int64, args ...string) ([]map[string][]StreamEntry, error) {
+func (s *BotreonStore) XRead(
+	ctx context.Context,
+	count int64,
+	block int64,
+	args ...string,
+) ([]map[string][]StreamEntry, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -68,7 +73,7 @@ func (s *BotreonStore) XRead(ctx context.Context, count int64, block int64, args
 					continue
 				}
 
-				var fields map[string]string
+				fields := map[string]string{}
 				if err := item.Value(func(val []byte) error {
 					return json.Unmarshal(val, &fields)
 				}); err != nil {
@@ -101,7 +106,12 @@ func (s *BotreonStore) XRead(ctx context.Context, count int64, block int64, args
 }
 
 // xReadBlocking implements blocking XREAD
-func (s *BotreonStore) xReadBlocking(ctx context.Context, count int64, block int64, args []string) ([]map[string][]StreamEntry, error) {
+func (s *BotreonStore) xReadBlocking(
+	ctx context.Context,
+	count int64,
+	block int64,
+	args []string,
+) ([]map[string][]StreamEntry, error) {
 	resultCh := make(chan StreamReadResult, 1)
 	keys := streamKeys(args)
 
@@ -226,7 +236,7 @@ func (s *BotreonStore) xReadImmediate(count int64, args ...string) ([]map[string
 					continue
 				}
 
-				var fields map[string]string
+				fields := map[string]string{}
 				if err := item.Value(func(val []byte) error {
 					return json.Unmarshal(val, &fields)
 				}); err != nil {

@@ -119,7 +119,7 @@ func (cc *ClusterCommands) handleShards(args []string) (any, error) {
 		}
 	}
 
-	var shards [][]any
+	shards := [][]any{}
 	for nodeID, slotList := range nodeSlots {
 		node := cc.cluster.Nodes[nodeID]
 		if node == nil {
@@ -236,7 +236,7 @@ func (cc *ClusterCommands) handleGetKeysInSlot(args []string) ([]string, error) 
 		return nil, errors.New("ERR slot out of range")
 	}
 
-	var keys []string
+	keys := []string{}
 	err = cc.cluster.Store.IterateRawKeys(func(rawKey string) bool {
 		if Slot(rawKey) == uint32(slot) {
 			keys = append(keys, rawKey)
@@ -379,7 +379,11 @@ func (cc *ClusterCommands) handleMeet(args []string) (string, error) {
 		if cc.cluster.Bus != nil {
 			busAddr := busAddrForPeer(addr)
 			if err := cc.cluster.Bus.Connect(busAddr, peerNodeID); err != nil {
-				logger.Logger.Warn().Err(err).Str("peer", peerNodeID).Str("bus", busAddr).Msg("cluster MEET: reverse bus connect failed")
+				logger.Logger.Warn().
+					Err(err).
+					Str("peer", peerNodeID).
+					Str("bus", busAddr).
+					Msg("cluster MEET: reverse bus connect failed")
 			}
 		}
 
@@ -686,7 +690,7 @@ func (cc *ClusterCommands) handleSlaves(args []string) ([]string, error) {
 		return nil, fmt.Errorf("ERR No such node %s", nodeID)
 	}
 
-	var slaves []string
+	slaves := []string{}
 	for _, node := range cc.cluster.Nodes {
 		if node.GetMasterID() == nodeID {
 			slaves = append(slaves, cc.cluster.formatNodeLine(node))
@@ -728,7 +732,7 @@ func (cc *ClusterCommands) handleReset(args []string) (string, error) {
 			}
 		}
 		// 重新计算自己的槽位范围
-		var mySlots []uint32
+		mySlots := []uint32{}
 		for i := range uint32(SlotCount) {
 			if cc.cluster.Slots[i] == cc.cluster.Myself {
 				mySlots = append(mySlots, i)

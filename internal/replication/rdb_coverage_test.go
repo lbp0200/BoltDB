@@ -559,7 +559,13 @@ func TestLoadRDB_WithJSONData(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, _, err := testStore.JSONSet("myjson", "$", `{"name":"test","value":42}`, false, false)
+	_, _, err := testStore.JSONSet(store.JSONSetOptions{
+		Key:   "myjson",
+		Path:  "$",
+		Value: `{"name":"test","value":42}`,
+		NX:    false,
+		XX:    false,
+	})
 	assert.NoError(t, err)
 
 	rdbData, err := GenerateRDB(testStore)
@@ -639,7 +645,13 @@ func TestLoadRDB_StreamWithConsumerGroups(t *testing.T) {
 	assert.NoError(t, testStore.XGroupCreate("sgstream", "g1", "0"))
 
 	// Deliver to create PEL (stream key only; ">" is RESP-level stream ID, not a store key)
-	_, err = testStore.XReadGroup(nil, "g1", "c1", 10, 0, "sgstream")
+	_, err = testStore.XReadGroup(nil, store.XReadGroupOptions{
+		Group:    "g1",
+		Consumer: "c1",
+		Count:    10,
+		Block:    0,
+		Keys:     []string{"sgstream"},
+	})
 	assert.NoError(t, err)
 
 	groups, err := testStore.XInfoGroups("sgstream")

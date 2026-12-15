@@ -542,7 +542,15 @@ func TestZRangeByScoreExclusive(t *testing.T) {
 	})
 
 	// Exclusive bounds: (1, 4) excludes endpoints
-	results, err := s.ZRangeByScore("zrbs_ex", 1.0, 4.0, 0, -1, true, true)
+	results, err := s.ZRangeByScore(ZRangeByScoreOptions{
+		ZSetName:     "zrbs_ex",
+		MinScore:     1.0,
+		MaxScore:     4.0,
+		Offset:       0,
+		Count:        -1,
+		MinExclusive: true,
+		MaxExclusive: true,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results)) // b, c only
 }
@@ -557,7 +565,15 @@ func TestZRangeByScoreInclusiveBounds(t *testing.T) {
 		{Member: "c", Score: 3.0},
 	})
 
-	results, err := s.ZRangeByScore("zrbs_inc", 1.0, 3.0, 0, -1, false, false)
+	results, err := s.ZRangeByScore(ZRangeByScoreOptions{
+		ZSetName:     "zrbs_inc",
+		MinScore:     1.0,
+		MaxScore:     3.0,
+		Offset:       0,
+		Count:        -1,
+		MinExclusive: false,
+		MaxExclusive: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(results))
 }
@@ -574,7 +590,15 @@ func TestZRangeByScoreWithLimit(t *testing.T) {
 		{Member: "e", Score: 5.0},
 	})
 
-	results, err := s.ZRangeByScore("zrbs_lim", 1.0, 5.0, 1, 2, false, false)
+	results, err := s.ZRangeByScore(ZRangeByScoreOptions{
+		ZSetName:     "zrbs_lim",
+		MinScore:     1.0,
+		MaxScore:     5.0,
+		Offset:       1,
+		Count:        2,
+		MinExclusive: false,
+		MaxExclusive: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results))
 }
@@ -590,7 +614,15 @@ func TestZRevRangeByScoreExclusive(t *testing.T) {
 		{Member: "d", Score: 4.0},
 	})
 
-	results, err := s.ZRevRangeByScore("zrrbs_ex", 4.0, 1.0, 0, -1, true, true)
+	results, err := s.ZRevRangeByScore(ZRevRangeByScoreOptions{
+		ZSetName:     "zrrbs_ex",
+		MaxScore:     4.0,
+		MinScore:     1.0,
+		Offset:       0,
+		Count:        -1,
+		MinExclusive: true,
+		MaxExclusive: true,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results)) // c, b only
 }
@@ -606,7 +638,13 @@ func TestZRemRangeByScoreExclusiveP6(t *testing.T) {
 		{Member: "d", Score: 4.0},
 	})
 
-	removed, err := s.ZRemRangeByScore("zrrbs_del", 2.0, 4.0, true, true)
+	removed, err := s.ZRemRangeByScore(ZRemRangeByScoreOptions{
+		ZSetName:     "zrrbs_del",
+		MinScore:     2.0,
+		MaxScore:     4.0,
+		MinExclusive: true,
+		MaxExclusive: true,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), removed) // only c (score 3.0) — exclusive bounds exclude 2.0 and 4.0
 
@@ -625,7 +663,13 @@ func TestZCountExclusive(t *testing.T) {
 		{Member: "d", Score: 4.0},
 	})
 
-	count, err := s.ZCount("zc_ex", 1.0, 4.0, false, false)
+	count, err := s.ZCount(ZCountOptions{
+		ZSetName:     "zc_ex",
+		MinScore:     1.0,
+		MaxScore:     4.0,
+		MinExclusive: false,
+		MaxExclusive: false,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, int64(4), count) // inclusive bounds
 }
@@ -698,7 +742,13 @@ func TestZRangeByLexExclusiveBounds(t *testing.T) {
 		{Member: "d", Score: 0},
 	})
 
-	results, err := s.ZRangeByLex("zrbl_ex", "(a", "(d", 0, -1)
+	results, err := s.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zrbl_ex",
+		Min:      "(a",
+		Max:      "(d",
+		Offset:   0,
+		Count:    -1,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results)) // b, c only
 }
@@ -714,7 +764,13 @@ func TestZRevRangeByLexExclusiveBounds(t *testing.T) {
 		{Member: "d", Score: 0},
 	})
 
-	results, err := s.ZRevRangeByLex("zrrbl_ex", "(d", "(a", 0, -1)
+	results, err := s.ZRevRangeByLex(ZRevRangeByLexOptions{
+		ZSetName: "zrrbl_ex",
+		Max:      "(d",
+		Min:      "(a",
+		Offset:   0,
+		Count:    -1,
+	})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results)) // c, b only
 }

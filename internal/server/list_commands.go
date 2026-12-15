@@ -330,7 +330,13 @@ func (h *Handler) handleLPOS(state *connState, args [][]byte, remoteAddr string)
 	}
 
 	h.recordKeyspaceLookup(key)
-	positions, err := h.Db.LPos(key, element, rank, count, maxlen)
+	positions, err := h.Db.LPos(store.LPosOptions{
+		Key:     key,
+		Element: element,
+		Rank:    rank,
+		Count:   count,
+		Maxlen:  maxlen,
+	})
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -450,7 +456,13 @@ func (h *Handler) handleBLMOVE(state *connState, args [][]byte, remoteAddr strin
 		return errResp
 	}
 	state.blocking.Store(true)
-	value, err := h.Db.BLMoveBlocking(state.blockCtx(), source, destination, sourceDirection, destinationDirection, timeoutMs)
+	value, err := h.Db.BLMoveBlocking(state.blockCtx(), store.BLMoveBlockingOptions{
+		Source:               source,
+		Destination:          destination,
+		SourceDirection:      sourceDirection,
+		DestinationDirection: destinationDirection,
+		TimeoutMs:            timeoutMs,
+	})
 	state.blocking.Store(false)
 	if err != nil {
 		return wrapStoreError(err)
@@ -616,7 +628,12 @@ func (h *Handler) handleBLMPOP(state *connState, args [][]byte, remoteAddr strin
 		}
 	}
 	state.blocking.Store(true)
-	key, values, err := h.Db.BLMPopBlocking(state.blockCtx(), keys, direction == "LEFT", count, timeoutMs)
+	key, values, err := h.Db.BLMPopBlocking(state.blockCtx(), store.BLMPopBlockingOptions{
+		Keys:      keys,
+		FromLeft:  direction == "LEFT",
+		Count:     count,
+		TimeoutMs: timeoutMs,
+	})
 	state.blocking.Store(false)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {

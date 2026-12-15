@@ -255,7 +255,7 @@ func detectHealthDecline(runs []EvolutionRun) []Anomaly {
 	vals := extractFloat(runs[len(runs)-3:], func(v EvolutionRun) float64 { return v.HealthOverall })
 	slope := linearSlope(vals)
 
-	var anomalies []Anomaly
+	anomalies := []Anomaly{}
 	if slope < -0.01 {
 		severity := "medium"
 		threshold := 0.01
@@ -291,7 +291,7 @@ func detectConvergenceDegradation(runs []EvolutionRun) []Anomaly {
 	if len(runs) < 3 {
 		return nil
 	}
-	var anomalies []Anomaly
+	anomalies := []Anomaly{}
 
 	last := runs[len(runs)-1]
 	prev := runs[len(runs)-2]
@@ -516,7 +516,7 @@ func getCommitsInWindow(repoDir string, since, until time.Time) []CommitInfo {
 		return nil
 	}
 
-	var commits []CommitInfo
+	commits := []CommitInfo{}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {

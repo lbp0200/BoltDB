@@ -254,8 +254,24 @@ func (n *Node) LoadFromPersisted(flags []string, masterID string, epoch int64) {
 	n.Epoch = epoch
 }
 
+// NewNodeFromGossipOptions holds parameters for NewNodeFromGossip.
+type NewNodeFromGossipOptions struct {
+	ID       string
+	Addr     string
+	Flags    []string
+	Epoch    int64
+	PingSent int64
+	PongRecv int64
+}
+
 // NewNodeFromGossip builds a node from a gossip section entry.
-func NewNodeFromGossip(id, addr string, flags []string, epoch, pingSent, pongRecv int64) *Node {
+func NewNodeFromGossip(opts NewNodeFromGossipOptions) *Node {
+	id := opts.ID
+	addr := opts.Addr
+	flags := opts.Flags
+	epoch := opts.Epoch
+	pingSent := opts.PingSent
+	pongRecv := opts.PongRecv
 	node := NewNode(id, addr)
 	node.mu.Lock()
 	node.Flags = copyFlags(flags)

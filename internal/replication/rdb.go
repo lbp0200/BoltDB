@@ -247,7 +247,11 @@ func (enc *RDBEncoder) WriteTimeSeriesKeyValue(key string, points []store.TimeSe
 }
 
 // WriteTimeSeriesKeyValueWithTTL 写入 time series 键值对（附带 TTL）
-func (enc *RDBEncoder) WriteTimeSeriesKeyValueWithTTL(key string, points []store.TimeSeriesDataPoint, expireTimeUnix int64) error {
+func (enc *RDBEncoder) WriteTimeSeriesKeyValueWithTTL(
+	key string,
+	points []store.TimeSeriesDataPoint,
+	expireTimeUnix int64,
+) error {
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115
@@ -307,7 +311,12 @@ func (enc *RDBEncoder) WriteStreamKeyValue(key string, entries []store.StreamEnt
 }
 
 // WriteStreamKeyValueWithTTL 写入 stream 键值对（附带 TTL）
-func (enc *RDBEncoder) WriteStreamKeyValueWithTTL(key string, entries []store.StreamEntry, groups []store.StreamGroup, expireTimeUnix int64) error {
+func (enc *RDBEncoder) WriteStreamKeyValueWithTTL(
+	key string,
+	entries []store.StreamEntry,
+	groups []store.StreamGroup,
+	expireTimeUnix int64,
+) error {
 	if expireTimeUnix > 0 {
 		enc.buf.WriteByte(0xFD)
 		// #nosec G115
@@ -344,7 +353,7 @@ func (enc *RDBEncoder) WriteStreamKeyValueWithTTL(key string, entries []store.St
 		enc.writeString(g.Name)
 		enc.writeString(g.LastDeliveredID)
 		// consumers
-		var consumers []*store.StreamConsumer
+		consumers := []*store.StreamConsumer{}
 		for _, c := range g.Consumers {
 			if c != nil {
 				consumers = append(consumers, c)
@@ -356,7 +365,7 @@ func (enc *RDBEncoder) WriteStreamKeyValueWithTTL(key string, entries []store.St
 			enc.writeInt64(c.LastSeen)
 		}
 		// pending
-		var pending []*store.StreamPendingEntry
+		pending := []*store.StreamPendingEntry{}
 		for _, p := range g.Pending {
 			if p != nil {
 				pending = append(pending, p)
@@ -629,7 +638,7 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 // readTTLFromValueTxn 从事务中读取值键的绝对过期时间（Unix 秒时间戳）。
 // 返回 0 表示无过期或已过期。返回正值 = 应写入 RDB 的过期时间戳。
 func readTTLFromValueTxn(txn *badger.Txn, key, keyType string) int64 {
-	var valueKey []byte
+	var valueKey []byte // nil 表示未知 keyType
 	switch keyType {
 	case store.KeyTypeString:
 		valueKey = []byte("STRING:" + key)
@@ -795,7 +804,7 @@ func readSetInTxn(txn *badger.Txn, key string) ([]string, error) {
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	var result []string
+	result := []string{}
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		member := string(it.Item().Key()[len(prefix):])
 		result = append(result, member)
@@ -812,7 +821,7 @@ func readZSetInTxn(txn *badger.Txn, key string) ([]store.ZSetMember, error) {
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	var result []store.ZSetMember
+	result := []store.ZSetMember{}
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		item := it.Item()
 		member := string(item.Key()[len(prefix):])
@@ -852,7 +861,7 @@ func readTimeSeriesInTxn(txn *badger.Txn, key string) ([]store.TimeSeriesDataPoi
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	var result []store.TimeSeriesDataPoint
+	result := []store.TimeSeriesDataPoint{}
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		item := it.Item()
 		raw, err := item.ValueCopy(nil)
@@ -888,7 +897,7 @@ func readGeoInTxn(txn *badger.Txn, key string) ([]store.GeoMember, error) {
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	var result []store.GeoMember
+	result := []store.GeoMember{}
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		item := it.Item()
 		member := string(item.Key()[len(prefix):])
@@ -912,7 +921,7 @@ func readStreamInTxn(txn *badger.Txn, key string) ([]store.StreamEntry, error) {
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	var entries []store.StreamEntry
+	entries := []store.StreamEntry{}
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		item := it.Item()
 		id := string(bytes.TrimPrefix(item.Key(), prefix))
@@ -921,7 +930,7 @@ func readStreamInTxn(txn *badger.Txn, key string) ([]store.StreamEntry, error) {
 			return nil, err
 		}
 
-		var fields map[string]string
+		fields := map[string]string{}
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			logger.Logger.Warn().Str("key", key).Str("id", id).Err(err).Msg("解码stream条目失败，跳过")
 			continue
@@ -943,7 +952,7 @@ func readStreamGroupsInTxn(txn *badger.Txn, key string) ([]store.StreamGroup, er
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	var groups []store.StreamGroup
+	groups := []store.StreamGroup{}
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		item := it.Item()
 		raw, err := item.ValueCopy(nil)

@@ -318,7 +318,7 @@ func (rm *ReplicationManager) CatchUpAndEnableSlaveTS(slave *SlaveConnection, re
 
 // serializeCommand 序列化命令为RESP格式
 func serializeCommand(cmd [][]byte) []byte {
-	var buf []byte
+	buf := []byte{}
 	buf = append(buf, []byte(fmt.Sprintf("*%d\r\n", len(cmd)))...)
 	for _, arg := range cmd {
 		buf = append(buf, []byte(fmt.Sprintf("$%d\r\n", len(arg)))...)

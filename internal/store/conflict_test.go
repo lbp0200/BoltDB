@@ -856,7 +856,13 @@ func TestDeterministicConflict_ZRemRangeByScoreConcurrent(t *testing.T) {
 	for i := range goroutines {
 		wg.Go(func() {
 			idx := i
-			n, err := s.ZRemRangeByScore(zSetName, 2.0, 3.0, false, false)
+			n, err := s.ZRemRangeByScore(ZRemRangeByScoreOptions{
+				ZSetName:     zSetName,
+				MinScore:     2.0,
+				MaxScore:     3.0,
+				MinExclusive: false,
+				MaxExclusive: false,
+			})
 			removed[idx] = n
 			errs[idx] = err
 		})
@@ -1453,7 +1459,18 @@ func TestDeterministicConflict_GeoSearchStoreWithSourceConflict(t *testing.T) {
 	var storeErr error
 
 	wg.Go(func() {
-		_, storeErr = s.GeoSearchStore("gss:dest", "gss:src", 116.4, 39.9, 500, "km", 10, false, "RADIUS", 0)
+		_, storeErr = s.GeoSearchStore(GeoSearchStoreOptions{
+			DstKey:    "gss:dest",
+			SrcKey:    "gss:src",
+			CenterLon: 116.4,
+			CenterLat: 39.9,
+			Radius:    500,
+			Unit:      "km",
+			Count:     10,
+			StoreDist: false,
+			Shape:     "RADIUS",
+			BoxHeight: 0,
+		})
 	})
 
 	for i := range writers {
@@ -1652,7 +1669,13 @@ func TestDeterministicConflict_JSONArrAppendConcurrent(t *testing.T) {
 	key := "json:arrappend:conflict"
 	const goroutines = 20
 
-	if _, _, err := s.JSONSet(key, "$", `[]`, false, false); err != nil {
+	if _, _, err := s.JSONSet(JSONSetOptions{
+		Key:   key,
+		Path:  "$",
+		Value: `[]`,
+		NX:    false,
+		XX:    false,
+	}); err != nil {
 		t.Fatalf("JSONSet: %v", err)
 	}
 

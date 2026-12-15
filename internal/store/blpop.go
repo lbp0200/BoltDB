@@ -35,10 +35,22 @@ func (s *BotreonStore) BRPOPLPUSH(source, destination string, timeout int) (stri
 	return s.RPopLPush(source, destination)
 }
 
+// BLMPopBlockingOptions holds parameters for BLMPopBlocking.
+type BLMPopBlockingOptions struct {
+	Keys      []string
+	FromLeft  bool
+	Count     int
+	TimeoutMs int64
+}
+
 // BLMPopBlocking 实现 Redis BLMPOP 命令：阻塞式从多个 list 按序弹出元素。
 // 阻塞等待被唤醒时只弹出 1 个元素（Redis 语义：阻塞时 COUNT 被忽略）。
 // timeoutMs 为毫秒；0 表示永久阻塞（Redis 语义），负值非法由 handler 校验。
-func (s *BotreonStore) BLMPopBlocking(ctx context.Context, keys []string, fromLeft bool, count int, timeoutMs int64) (string, []string, error) {
+func (s *BotreonStore) BLMPopBlocking(ctx context.Context, opts BLMPopBlockingOptions) (string, []string, error) {
+	keys := opts.Keys
+	fromLeft := opts.FromLeft
+	count := opts.Count
+	timeoutMs := opts.TimeoutMs
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -140,15 +152,34 @@ func (s *BotreonStore) LMove(source, destination, sourceDirection, destinationDi
 		}
 		value = popped
 		return s.listPushInTxn(txn, destination, value, toLeft)
-	}, 30, encodePropagateCommand([]byte("LMOVE"), []byte(source), []byte(destination), []byte(sourceDirection), []byte(destinationDirection)))
+	}, 30, encodePropagateCommand(
+		[]byte("LMOVE"),
+		[]byte(source),
+		[]byte(destination),
+		[]byte(sourceDirection),
+		[]byte(destinationDirection),
+	))
 	if err == nil && value != "" {
 		s.notifyBlockingPop(destination, value)
 	}
 	return value, err
 }
 
+// BLMoveOptions holds parameters for BLMove.
+type BLMoveOptions struct {
+	Source               string
+	Destination          string
+	SourceDirection      string
+	DestinationDirection string
+	Timeout              float64
+}
+
 // BLMove 实现 Redis BLMOVE 命令
-func (s *BotreonStore) BLMove(source, destination, sourceDirection, destinationDirection string, timeout float64) (string, error) {
+func (s *BotreonStore) BLMove(opts BLMoveOptions) (string, error) {
+	source := opts.Source
+	destination := opts.Destination
+	sourceDirection := opts.SourceDirection
+	destinationDirection := opts.DestinationDirection
 	return s.LMove(source, destination, sourceDirection, destinationDirection)
 }
 
@@ -197,7 +228,11 @@ func (s *BotreonStore) unregisterBlockingPop(ch chan BlockingResult, keys []stri
 }
 
 // registerAndRecheck registers a channel for keys and re-checks for data after registration.
-func (s *BotreonStore) registerAndRecheck(keys []string, ch chan BlockingResult, popFn func(string) (string, error)) (string, string, bool) {
+func (s *BotreonStore) registerAndRecheck(
+	keys []string,
+	ch chan BlockingResult,
+	popFn func(string) (string, error),
+) (string, string, bool) {
 	s.blockingMu.Lock()
 	for _, key := range keys {
 		s.blockingPopChans[key] = append(s.blockingPopChans[key], ch)
@@ -311,7 +346,11 @@ func (s *BotreonStore) BRPOPBlocking(ctx context.Context, keys []string, timeout
 
 // BRPOPLPUSHBlocking implements blocking rpoplpush with timeout in
 // milliseconds (0 = block forever, matching redis).
-func (s *BotreonStore) BRPOPLPUSHBlocking(ctx context.Context, source, destination string, timeoutMs int64) (string, error) {
+func (s *BotreonStore) BRPOPLPUSHBlocking(
+	ctx context.Context,
+	source, destination string,
+	timeoutMs int64,
+) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -369,9 +408,23 @@ func (s *BotreonStore) BRPOPLPUSHBlocking(ctx context.Context, source, destinati
 	}
 }
 
+// BLMoveBlockingOptions holds parameters for BLMoveBlocking.
+type BLMoveBlockingOptions struct {
+	Source               string
+	Destination          string
+	SourceDirection      string
+	DestinationDirection string
+	TimeoutMs            int64
+}
+
 // BLMoveBlocking implements blocking lmove with timeout in milliseconds
 // (0 = block forever, matching redis).
-func (s *BotreonStore) BLMoveBlocking(ctx context.Context, source, destination, sourceDirection, destinationDirection string, timeoutMs int64) (string, error) {
+func (s *BotreonStore) BLMoveBlocking(ctx context.Context, opts BLMoveBlockingOptions) (string, error) {
+	source := opts.Source
+	destination := opts.Destination
+	sourceDirection := opts.SourceDirection
+	destinationDirection := opts.DestinationDirection
+	timeoutMs := opts.TimeoutMs
 	if ctx == nil {
 		ctx = context.Background()
 	}
