@@ -9,7 +9,7 @@
 > 结果摘要收进下方「已收口」索引（权威记录：CHANGELOG.md v8.60.0 + 对应 commit）。
 > **发版门禁（2026-12-14 变更，v8.61.0 起生效）**：GitHub Actions 只保留 `lint`（push/PR）和
 > `release`（tag），**不再跑测试**（GHA 2C7G runner 跑全量测试经常超时/假阳性）。发版前在能连
-> 内网的机器上跑 `bash scripts/release-check.sh`（= `golangci-lint` + `bash scripts/remote-test.sh --full`，
+> 内网的机器上跑 `bash scripts/release-check.sh`（= `golangci-lint` + `go tool govulncheck ./...` + `bash scripts/remote-test.sh --full`，
 > `-race`、无 `-short`、`-timeout 3600s`，覆盖 `./internal/...` + `./cmd/integration/...`，恢复全部
 > 58 个原跳过测试；主机按 `HOST_CONFIGS` 自动选 10.1.2.16 → 192.168.1.251 → 10.1.15.22）。
 > Nightly Soak 的 GHA cron 也已移除，改为内网手动执行 `bash scripts/remote-nightly-soak.sh`
@@ -20,85 +20,24 @@
 
 ## 待办
 
-> **待办现状（2026-12-15，v8.61.0 之后）**：§2 + §3 + §8 + §9 均已收口/通过（收口结果见下方「已收口」索引），
+> **待办现状（2026-12-15，v8.61.0 之后；HEAD `477a423`）**：§2 + §3 + §8 + §9 均已收口/通过（收口结果见下方「已收口」索引），
 > §6 lost=1 已从跟踪列表移除（19 次串行零复现、无定向手段，守卫 `concurrent_feed_slave_test.go` 保留）。
 >
 > **当前未完成项**：
 >
-> - ~~部署 v8.61.0 到 118 与 2.16~~ ✅ **2026-12-15 已完成**：Go 1.27.5 交叉编译
->   （commit `4f84e6f`，含 otel 漏洞修复）；118 `/usr/local/bin/bolt`、2.16 `/usr/local/bin/boltDB`
->   均 `boltdb-8.61.0 / 4f84e6f / go1.27.5`，`PING`/`SET`/`GET`/`DEL` 正常，DBSIZE 57 / 680；
->   `.prev` 保留为回滚点。
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
 >
-> **轻量待观察（非阻塞）**：
+> **已知观察项（非阻塞，不属发版门禁）**：
 >
-> - **golang-code-style 全库审计与修复（2026-12-15 第 2 轮，cc-skills-golang skill）**：
->   - **遗留项收口（2026-12-15 第 3 轮）**：37 个非测试长函数全部拆分（WriteCommand/executeCommand 等）；
->     非测试 4+ 实参调用全部一参一行；测试文件 860 处长行清零、4941 处多参调用全量重排
->     （测试长函数仅测试文件内，不属非测试门禁）；2 处索引循环改切片消费式解析；`fixTrendDirection`
->     改为返回值；补 `ctx.Context` 首参（`startReadLoopHelpers`）。
->   - 控制流：`else`-after-jump 13 处改早返回 / 6 处改 tagless `switch`；复杂条件 14 处提取命名布尔或
->     辅助方法（`exceedsOutputBufferLimit`、`isUUIDFormat` switch、`hasAnyPrefix` 等）；测试 3 处无字段名
->     literal 改 keyed。
->   - 函数设计：`context.Context` 移到首参（`NewClusterBus` / `NewCluster` /
->     `executeReplicatedCommand` / `WriteCommand`，同步 271 处调用点）；44 个 >4 参数函数改 options
->     struct（geospatial/zset/stream/server 等，剩 `XClaim`/`XAutoClaim` 已有 Options，加注释例外）。
->   - 变量声明：非测试 203 个 `var x []T` / `map[K]V` 改显式初始化（`:= []T{}` / `map{}`）；保留 10 处
->     刻意 `var`（nil 哨兵契约：`migrationJournal` / `readTTLFromValueTxn` / `LPos`；分支赋值避免
->     ineffassign：`GeoSearch` / `ZRANGESTORE` / `ZPOP` 等，均加注释）。
->   - 行宽：非测试 117 → **0**（长 flag 描述、logger 链、`fmt.Fprintf` 参数、`encodePropagateCommand`、
->     长函数签名、composite literal 逐项换行）；测试文件 860 处长行与 4941 处 4+ 实参调用**刻意保留**
->     （`golangci-lint tests:false`，避免与 modernize 的 98 个测试文件 diff 叠加，后续可单独批次治理）。
->   - 测试暴露的语义回归（nil→empty 哨兵）已修：`ZIncrBy` 用 `memberExists` 替代 `oldIndexKey != nil`、
->     `Dump` / `HGet` 出错返回 nil、`LPos` 无匹配返回 nil；`HSet`/`HMGet` 复用 `encodeHashValue` 去重。
->   - 验证：gofmt / go vet / golangci-lint 0 issues / go fix -diff 空 / `go tool govulncheck` 无漏洞 /
->     远程 `-race -short` 全 ok / `--full` 全绿（2.16）。
-> - **golang-modernize 全量扫描（2026-12-15 第 2 轮，cc-skills-golang skill）**：
->   - 代码：`math/rand` → `math/rand/v2`（19 文件）、测试 `context.Background/TODO` → `t.Context()`
->     （84 文件 870 处；fuzz target 保留 Background，因 vet 禁止 *F 方法）、测试 `wg.Add(1)+go func`
->     → `wg.Go`（86 处）、`sort.Strings` → `slices.Sort`（20 处）、`maxLevel/max64` → 内建 `max`、
->     `strings.SplitN(…,2)` → `strings.Cut`（3 处）、`cmp.Or`（4 处）、`strings.Index` → `strings.Cut`、
->     `bytes.LastIndexByte` → `bytes.CutLast`、`net.JoinHostPort`/`SplitHostPort`（6 处）、
->     `err == redis.Nil`/`Err*` → `errors.Is`（25 处）、简单 3 段循环 → `range N`（约 18 处）、
->     去冗余 loopvar 复制（4 处）。
->   - 工具链：go.mod `go 1.27.3 → 1.27.5`；`tool golang.org/x/vuln/cmd/govulncheck`（CI 与
->     release-check 改用 `go tool govulncheck`）；CI lint 增加 `go fix -diff ./...` 门禁；
->     Dockerfile 去 `-a -installsuffix cgo` 改 `-trimpath -ldflags "-s -w"`，alpine:3.19 → 3.25。
->   - 暂缓（记 `.modernize`）：json/v2（严格性兼容评审）、slog（保持 zerolog）、Pyroscope（不引入）、
->     elliptic.P256（官方豁免）、os.Root（管理路径不适用）、**PGO**（需生产代表性 profile + 基准对比，
->     待单独评估）、**Dependabot**（内网代理手工升级流程，暂不引入）。
->   - 其余项由 `go fix -diff` / modernize linter 确认无残留：reflect/atomic 旧 API、OnceValue 候选、
->     sort.Slice、url.Values/big.Int、x/crypto、uuid 依赖等。
-> - **安全扫描（2026-12-15）**：`govulncheck` 首扫命中 6 个可达漏洞 → 已修复：
->   Go 工具链 1.27.3 → **1.27.5**（net/http ×2、mime/multipart、encoding/json 等 5 项）、
->   `otel/trace v1.41.0 → v1.48.0`（GO-2026-6974）；`govulncheck ./...` 现为
->   **No vulnerabilities found**。CI lint job 已接入 `go tool govulncheck`（tool 指令钉
->   `golang.org/x/vuln v1.11.0`；GHA/Docker 钉 1.27.5）；go.mod 的 `go` 指令已升至 1.27.5
->   （2.16 实测 `GOTOOLCHAIN=auto` 经 goproxy.cn 自动下载 1.27.5）。
-> - 剩余 profile 分配主要在 Badger 内部（`Txn.Get` / `newTransaction` / `skl.newArena`），
->   属引擎固有开销；`FULLRESYNC` 写锁窗口已收窄到快照生成段（`69d16b2`）。
-> - **性能审计（2026-12-15，基于 cc-skills-golang 5 篇参考）**：
->   - 已完成：每命令全局锁消除（`opsBucket` 原子 / `cmdCountersMu` 读锁 / `maybeSlowlog` 预判 /
->     MONITOR 无客户端快路径）、store 键构造去 `fmt.Sprintf`、zset Seek 键单次分配、
->     `readLine` 改 `ReadSlice` 零分配、zrank 缓存有界化（128 + 写即移除）、RDB buffer 预分配、
->     `wg.Go` 迁移、benchmark `ReportAllocs` + geo/stream 尺寸子基准。
->   - mutex/block profile 基线：唯一显著争用是 Badger ZSTD 压缩锁（`table.Builder.compressData`
->     → `y.ZSTDCompress`），BoltDB 层无显著锁阻塞。
->   - Badger 参数扫描（1.251，4 组变体）：差异都在噪声内 → 保持默认值（见 `docs/benchmarks/README.md`）。
->   - `saveConfigLocked()`（JSON+DB 写）在 `c.mu` 内调用，但仅 `CLUSTER SETSLOT*` 等管理路径（非热路径），
->     锁内 I/O 重构风险 > 收益，暂不做。
->   - **sentinel split-brain 家族 flake（2026-12-15 已修复）**：与 perf 改动无关（perf-audit 前
->     commit `46fdafa` 隔离 `-count=4` 也 2/4 FAIL）。失败形态：3 sentinel 仅 2 个执行 failover
->     （`Failovers: 2`），第 3 个留在旧主 `state=sdown` → 轨迹 3/3→2/3 被判 oscillation。
->     修复：① 测试 `partitionProxy.Isolate()` 不再关闭 listener（仅拒新连接/断已连），`Heal()`
->     可恢复；② gossip 新增 `CONFIG` 消息（base64 JSON `{epoch, masters:[{name,addr}]}`，HELLO 后随发），
->     接收方仅接受更高 configEpoch 并更新 MasterInstance.Addr/清 sdown 状态；③ failover 更新配置时
->     同时清空 sdownReporters / 刷新 lastPongTime。
->   - **TestClusterFailover 竞态修复**：测试直接读 `node.Flags` 与 gossip 写 `ClearFailFlag` 竞争
->     → 新增 `Node.GetFlags()`（RLock + 拷贝），`cluster_test.go` 两处读取改用之。
-
+> - **`TestClusterFailover` 在 `-count=10` 连续压测下的 mesh flake**：单次运行与 `--full` 均通过
+>   （`-race` 无竞态）；仅在同一进程快速重跑 10 次时约 3/10 次在 15s 等待内未形成 3 节点 mesh
+>   （上轮节点 bus 端口复用导致一次性 `CLUSTER MEET` 连接失败后不重试）。如需彻底消除，可让
+>   `ClusterBus.Connect` 连接失败重试，或 mesh 等待时补发一次 `CLUSTER MEET`。
+> - **PGO**：需生产代表性 profile + 基准对比，暂缓（记在 `.modernize`）。
+> - **测试行长/多参调用的视觉列宽**：`cmd/scale-data-filler/main.go:95`、`internal/store/set.go:259,320`
+>   按 CJK 宽度 2 折算 124–127 列（字符/字节数 ≤120），可选再断行。
+>
 ## 方法论（守卫写作——lost 调查产出——保留）
 
 **通用判据教训**：凡"零丢失/零多余/全绿"的守卫，先问一句——**它的判据维度覆不覆盖目标缺陷
@@ -150,3 +89,4 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | **§8 EXPIRE/PEXPIRE 相对 TTL 规范化** | 2026-09-11 | `CHANGELOG.md` v8.60.0 + df7d5d6——`Expire`/`PExpire` 改 `retryUpdateLazy` 记绝对 `PEXPIREAT` 帧（未命中记 NOOP 占 ts）；守卫 `TestRegressionCanonicalExpireAbsolutePoint` |
 | **§9 并发 drain 扫描瞬时空洞（done-前缀读）** | 2026-09-11 | `CHANGELOG.md` v8.60.0 + f9c8834——`FeedEntriesFrom` 先读 `tsSource.done` 连续完成水位再扫 `[since, done]`；守卫 `TestDrainDoneBoundedNoGap` 10/10 绿 |
 | **v8.61.0 发版（迁移写围栏 gossip 修复 + zset/geo 兼容 + 错误前缀/重连退避 + 热路径优化 + CI 收敛）** | 2026-12-15 | `CHANGELOG.md` v8.61.0——`481fbec`（bus.go gossip 清迁移状态前校验 epoch 仲裁后 owner；`TestClusterMigrateSlotUnderLoad` 回归）+ `dff4def`（cluster 测试节点 stop 停 Gossip/Bus 防串扰）+ `93de08e` tag v8.61.0——1.251 全量 `-race -timeout 3600s` 34:47 全绿（internal 全包 + cmd/integration 2012s + regressions 1241s）+ lint 0 issues——GHA CI/CD + Docker 绿，release 资产 7 个 |
+| **v8.61.0 部署 118/2.16 + code style 第 2+3 轮 + modernize 第 2 轮 + govulncheck 安全修复** | 2026-12-15 | `4f84e6f`（Go 1.27.5、otel 1.48.0、无可达漏洞）部署 118/2.16；`ce540f3` + `5929fd0` + `477a423`（style 收口：非测试长函数 0、longline 0/0、4+ 实参单行、测试重排）；`02f4519`（modernize：Go 1.27.5、测试现代化、CI `go fix -diff` 门禁）——远程 `--full` 全绿 + CI/CD success |
