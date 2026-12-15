@@ -32,6 +32,11 @@
 >
 > **轻量待观察（非阻塞）**：
 >
+> - **安全扫描（2026-12-15）**：`govulncheck` 首扫命中 6 个可达漏洞 → 已修复：
+>   Go 工具链 1.27.3 → **1.27.5**（net/http ×2、mime/multipart、encoding/json 等 5 项）、
+>   `otel/trace v1.41.0 → v1.48.0`（GO-2026-6974）；`govulncheck ./...` 现为
+>   **No vulnerabilities found**。CI lint job 已接入 `govulncheck v1.11.0`（GHA/Docker 钉
+>   1.27.5）；go.mod 的 `go` 指令保持 1.27.3（远端 1.251 工具链为 1.27.3，不改以免触发下载）。
 > - 剩余 profile 分配主要在 Badger 内部（`Txn.Get` / `newTransaction` / `skl.newArena`），
 >   属引擎固有开销；`FULLRESYNC` 写锁窗口已收窄到快照生成段（`69d16b2`）。
 > - **性能审计（2026-12-15，基于 cc-skills-golang 5 篇参考）**：
