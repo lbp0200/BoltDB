@@ -47,3 +47,6 @@ debug
 # Agent/tool caches
 .pi/
 .qwen/
+
+# Go build artifacts from package-dir builds
+/scale-data-filler
