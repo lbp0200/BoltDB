@@ -25,8 +25,10 @@
 >
 > **当前未完成项**：
 >
-> - **部署 v8.61.0 到 118（10.1.4.118）与 2.16（10.1.2.16）**：v8.61.0 已发版（GHA `lint`+`release`
->   与 Docker Build 均绿，release 资产 7 个），但两台 SSH 目前不通（VPN 偶发全断），待网络恢复后部署。
+> - ~~部署 v8.61.0 到 118 与 2.16~~ ✅ **2026-12-15 已完成**：Go 1.27.5 交叉编译
+>   （commit `4f84e6f`，含 otel 漏洞修复）；118 `/usr/local/bin/bolt`、2.16 `/usr/local/bin/boltDB`
+>   均 `boltdb-8.61.0 / 4f84e6f / go1.27.5`，`PING`/`SET`/`GET`/`DEL` 正常，DBSIZE 57 / 680；
+>   `.prev` 保留为回滚点。
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
 >
