@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
 usage() {
     echo "Usage: $0 [--full] [test-args]"
     echo "Sync code to remote Linux machine and run tests there."
@@ -55,6 +57,15 @@ fi
 
 echo "=== Remote host: $REMOTE_HOST ($REMOTE_USER)"
 
+# 残留清理（固化）：开始前清上一轮残留（被 kill / 超时留下的测试进程、
+# /tmp/go-build*），EXIT 时再清一次（含被 Ctrl-C/中断的情形）。
+# trap 不改写脚本原退出码。
+cleanup_residuals() {
+    bash "$REPO_ROOT/scripts/remote-cleanup.sh" || true
+}
+trap cleanup_residuals EXIT
+cleanup_residuals
+
 ARGS=("$@")
 FULL_MODE=0
 # Extract --full flag (full suite, no -short)
@@ -103,7 +114,7 @@ rsync -az --delete \
     --exclude '.mutation-test.pid' \
     --exclude '.gremlins-report-*.json' \
     -e "ssh $SSH_OPTS -i \"$REMOTE_KEY\" -l $REMOTE_USER" \
-    /Users/lbp/Projects/BoltDB/ \
+    "$REPO_ROOT/" \
     "$REMOTE_HOST:$REMOTE_DIR/"
 
 # Build a safely-quoted argument string for the remote shell

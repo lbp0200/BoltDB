@@ -20,6 +20,10 @@
 #   ~/soak/report/                     # summary / report / evolution
 #   ~/soak/jsonl/                      # 时间线 JSONL
 #   ~/soak/data/                       # soak 数据目录
+#
+# 清理产物/残留：
+#   bash scripts/remote-cleanup.sh          # 清残留测试进程 + /tmp/go-build*
+#   bash scripts/remote-cleanup.sh --soak   # 同时删远端 ~/soak 产物
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
