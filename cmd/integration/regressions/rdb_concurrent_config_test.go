@@ -25,7 +25,7 @@ func TestRegressionRdbConcurrentConfigChange(t *testing.T) {
 	srv := StartRegression(t)
 	defer srv.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
 	pm := srv.NewMonitor(3 * time.Second)

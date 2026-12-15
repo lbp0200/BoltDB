@@ -350,7 +350,7 @@ func parseInlineArgs(s string) []string {
 	var current strings.Builder
 	inQuote := false
 
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		ch := s[i]
 		switch {
 		case ch == '"':

@@ -78,7 +78,6 @@ func BenchmarkCompressionRatio(b *testing.B) {
 		}
 
 		for _, tc := range testCases {
-			size := size
 			b.Run(fmt.Sprintf("%s-%dB", tc.name, size), func(b *testing.B) {
 				for b.Loop() {
 					compressed, err := compressData(data, tc.algo)

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"testing"
@@ -120,7 +119,7 @@ func TestStreamXRead(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Read from stream
-	result, err := store.XRead(context.Background(), 10, 0, "mystream", "0")
+	result, err := store.XRead(t.Context(), 10, 0, "mystream", "0")
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(result))
 	assert.Equal(t, 1, len(result[0]["mystream"]))
@@ -135,7 +134,7 @@ func TestStreamXReadBlocking(t *testing.T) {
 	done := make(chan []map[string][]StreamEntry, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		result, err := store.XRead(context.Background(), 10, 1000, "mystream", "$")
+		result, err := store.XRead(t.Context(), 10, 1000, "mystream", "$")
 		if err != nil {
 			errCh <- err
 			return
@@ -168,7 +167,7 @@ func TestStreamXReadBlockingAlreadyHasData(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Blocking read should return immediately via xReadImmediate
-	result, err := store.XRead(context.Background(), 10, 1000, "mystream", "0")
+	result, err := store.XRead(t.Context(), 10, 1000, "mystream", "0")
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(result))
 	assert.Equal(t, id, result[0]["mystream"][0].ID)
@@ -179,7 +178,7 @@ func TestStreamXReadBlockingTimeout(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Block on non-existent stream with short timeout
-	result, err := store.XRead(context.Background(), 10, 100, "ghoststream", "$")
+	result, err := store.XRead(t.Context(), 10, 100, "ghoststream", "$")
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result))
 
@@ -200,7 +199,7 @@ func TestStreamXReadBlockingConcurrent(t *testing.T) {
 	for i := range numReaders {
 		go func(id int) {
 			key := fmt.Sprintf("stream_%d", id)
-			result, err := store.XRead(context.Background(), 10, 2000, key, "$")
+			result, err := store.XRead(t.Context(), 10, 2000, key, "$")
 			if err == nil && len(result) > 0 {
 				done <- id
 			}
@@ -269,7 +268,7 @@ func TestStreamXReadGroupBlocking(t *testing.T) {
 	done := make(chan []map[string][]StreamEntry, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		result, err := store.XReadGroup(context.Background(), "mygroup", "consumer1", 10, 1000, "mystream")
+		result, err := store.XReadGroup(t.Context(), "mygroup", "consumer1", 10, 1000, "mystream")
 		if err != nil {
 			errCh <- err
 			return
@@ -305,7 +304,7 @@ func TestStreamXReadGroupBlockingTimeout(t *testing.T) {
 	err := store.XGroupCreate("mystream", "mygroup", "0")
 	assert.NoError(t, err)
 
-	result, err := store.XReadGroup(context.Background(), "mygroup", "consumer1", 10, 100, "mystream")
+	result, err := store.XReadGroup(t.Context(), "mygroup", "consumer1", 10, 100, "mystream")
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result))
 }
@@ -632,7 +631,7 @@ func TestWriteCommandXGroupCreateConsumer(t *testing.T) {
 	// Replay XGROUP CREATECONSUMER mystream mygroup consumer1
 	err = WriteCommand(store, [][]byte{
 		[]byte("XGROUP"), []byte("CREATECONSUMER"), []byte("mystream"), []byte("mygroup"), []byte("consumer1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Consumer must exist in the group
@@ -666,7 +665,7 @@ func TestWriteCommandXAutoClaimOptions(t *testing.T) {
 		[]byte("XAUTOCLAIM"), []byte("mystream"), []byte("mygroup"), []byte("c1"),
 		[]byte("0"), []byte("0-0"), []byte("FORCE"), []byte("RETRYCOUNT"), []byte("5"),
 		[]byte("IDLE"), []byte("60000"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	pending, err := store.XPending("mystream", "mygroup")
@@ -700,7 +699,7 @@ func TestWriteCommandXReadGroupNoAck(t *testing.T) {
 	err = WriteCommand(store, [][]byte{
 		[]byte("XREADGROUP"), []byte("GROUP"), []byte("mygroup"), []byte("c1"),
 		[]byte("NOACK"), []byte("STREAMS"), []byte("mystream"), []byte(">"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// PEL must be empty after NOACK replay (entry was acked)
@@ -720,7 +719,7 @@ func TestWriteCommandXAddMaxLen(t *testing.T) {
 	for range 3 {
 		err := WriteCommand(store, [][]byte{
 			[]byte("XADD"), []byte("mystream"), []byte("MAXLEN"), []byte("2"), []byte("*"), []byte("f"), []byte("v"),
-		}, context.Background())
+		}, t.Context())
 		assert.NoError(t, err)
 	}
 
@@ -1028,7 +1027,7 @@ func TestWriteCommandGetExExat(t *testing.T) {
 	future := time.Now().Unix() + 3600
 	err = WriteCommand(store, [][]byte{
 		[]byte("GETEX"), []byte("k"), []byte("EXAT"), []byte(strconv.FormatInt(future, 10)),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Key must have a TTL ~3600s
@@ -1042,7 +1041,7 @@ func TestWriteCommandGetExExat(t *testing.T) {
 	futureMs := time.Now().UnixMilli() + 7200000
 	err = WriteCommand(store, [][]byte{
 		[]byte("GETEX"), []byte("k"), []byte("PXAT"), []byte(strconv.FormatInt(futureMs, 10)),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	ttl, err = store.TTL("k")
@@ -1070,7 +1069,7 @@ func TestWriteCommandSortGet(t *testing.T) {
 	// Replay: SORT mylist GET score:* STORE out
 	err = WriteCommand(store, [][]byte{
 		[]byte("SORT"), []byte("mylist"), []byte("GET"), []byte("score:*"), []byte("STORE"), []byte("out"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Destination must contain the GET-resolved values (order: a then b)
@@ -1091,7 +1090,7 @@ func TestWriteCommandSetOptions(t *testing.T) {
 	// SET k v1 NX → key does not exist, so it sets
 	err := WriteCommand(store, [][]byte{
 		[]byte("SET"), []byte("k"), []byte("v1"), []byte("NX"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	val, err := store.Get("k")
 	assert.NoError(t, err)
@@ -1100,7 +1099,7 @@ func TestWriteCommandSetOptions(t *testing.T) {
 	// SET k v2 NX → key exists, must NOT overwrite
 	err = WriteCommand(store, [][]byte{
 		[]byte("SET"), []byte("k"), []byte("v2"), []byte("NX"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	val, err = store.Get("k")
 	assert.NoError(t, err)
@@ -1109,7 +1108,7 @@ func TestWriteCommandSetOptions(t *testing.T) {
 	// SET k v3 XX → key exists, overwrites
 	err = WriteCommand(store, [][]byte{
 		[]byte("SET"), []byte("k"), []byte("v3"), []byte("XX"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	val, err = store.Get("k")
 	assert.NoError(t, err)
@@ -1118,7 +1117,7 @@ func TestWriteCommandSetOptions(t *testing.T) {
 	// SET nxkey v XX → key does not exist, must NOT set
 	err = WriteCommand(store, [][]byte{
 		[]byte("SET"), []byte("nxkey"), []byte("v"), []byte("XX"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	exists, err := store.Exists("nxkey")
 	assert.NoError(t, err)
@@ -1128,7 +1127,7 @@ func TestWriteCommandSetOptions(t *testing.T) {
 	future := time.Now().Unix() + 3600
 	err = WriteCommand(store, [][]byte{
 		[]byte("SET"), []byte("k"), []byte("v4"), []byte("EXAT"), []byte(strconv.FormatInt(future, 10)),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	ttl, err := store.TTL("k")
 	assert.NoError(t, err)
@@ -1139,7 +1138,7 @@ func TestWriteCommandSetOptions(t *testing.T) {
 	// SET k v5 KEEPTTL → preserves the existing TTL
 	err = WriteCommand(store, [][]byte{
 		[]byte("SET"), []byte("k"), []byte("v5"), []byte("KEEPTTL"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	val, err = store.Get("k")
 	assert.NoError(t, err)
@@ -1161,7 +1160,7 @@ func TestWriteCommandSetExatPast(t *testing.T) {
 	pastSec := time.Now().Unix() - 3600
 	err := WriteCommand(store, [][]byte{
 		[]byte("SET"), []byte("k1"), []byte("val1"), []byte("EXAT"), []byte(strconv.FormatInt(pastSec, 10)),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// key should not be found — it expired immediately
@@ -1173,7 +1172,7 @@ func TestWriteCommandSetExatPast(t *testing.T) {
 	pastMs := time.Now().UnixMilli() - 3600000
 	err = WriteCommand(store, [][]byte{
 		[]byte("SET"), []byte("k2"), []byte("val2"), []byte("PXAT"), []byte(strconv.FormatInt(pastMs, 10)),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err = store.Get("k2")
@@ -1215,7 +1214,7 @@ func TestWriteCommandLMPop(t *testing.T) {
 	// Replay: LMPOP 1 l1 LEFT COUNT 2
 	err = WriteCommand(store, [][]byte{
 		[]byte("LMPOP"), []byte("1"), []byte("l1"), []byte("LEFT"), []byte("COUNT"), []byte("2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Two elements popped from the left
@@ -1237,7 +1236,7 @@ func TestWriteCommandZMPop(t *testing.T) {
 	// Replay: ZMPOP 1 z1 MIN COUNT 2
 	err = WriteCommand(store, [][]byte{
 		[]byte("ZMPOP"), []byte("1"), []byte("z1"), []byte("MIN"), []byte("COUNT"), []byte("2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Two lowest-score members popped
@@ -1259,7 +1258,7 @@ func TestWriteCommandBZMPop(t *testing.T) {
 	// Replay: BZMPOP 0 1 z1 MIN COUNT 1 (non-blocking on replica)
 	err = WriteCommand(store, [][]byte{
 		[]byte("BZMPOP"), []byte("0"), []byte("1"), []byte("z1"), []byte("MIN"), []byte("COUNT"), []byte("1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// One lowest-score member popped
@@ -1281,7 +1280,7 @@ func TestWriteCommandGetDel(t *testing.T) {
 	// Replay: GETDEL k
 	err = WriteCommand(store, [][]byte{
 		[]byte("GETDEL"), []byte("k"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Key must be deleted
@@ -1299,7 +1298,7 @@ func TestWriteCommandSetNx(t *testing.T) {
 	// Replay: SETNX k v → key missing, sets
 	err := WriteCommand(store, [][]byte{
 		[]byte("SETNX"), []byte("k"), []byte("v"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	val, err := store.Get("k")
 	assert.NoError(t, err)
@@ -1308,7 +1307,7 @@ func TestWriteCommandSetNx(t *testing.T) {
 	// Replay: SETNX k v2 → key exists, must NOT overwrite
 	err = WriteCommand(store, [][]byte{
 		[]byte("SETNX"), []byte("k"), []byte("v2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	val, err = store.Get("k")
 	assert.NoError(t, err)
@@ -1327,7 +1326,7 @@ func TestWriteCommandBZPopMax(t *testing.T) {
 	// Replay: BZPOPMAX z1 0 (non-blocking on replica)
 	err = WriteCommand(store, [][]byte{
 		[]byte("BZPOPMAX"), []byte("z1"), []byte("0"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Highest-score member popped
@@ -1349,7 +1348,7 @@ func TestWriteCommandBLPop(t *testing.T) {
 	// Replay: BLPOP l1 0 (non-blocking on replica)
 	err = WriteCommand(store, [][]byte{
 		[]byte("BLPOP"), []byte("l1"), []byte("0"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Leftmost element popped
@@ -1371,7 +1370,7 @@ func TestWriteCommandBRPop(t *testing.T) {
 	// Replay: BRPOP l1 0 (non-blocking on replica)
 	err = WriteCommand(store, [][]byte{
 		[]byte("BRPOP"), []byte("l1"), []byte("0"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Rightmost element popped
@@ -1393,7 +1392,7 @@ func TestWriteCommandBLMove(t *testing.T) {
 	// Replay: BLMOVE src dst LEFT RIGHT 0 (non-blocking on replica)
 	err = WriteCommand(store, [][]byte{
 		[]byte("BLMOVE"), []byte("src"), []byte("dst"), []byte("LEFT"), []byte("RIGHT"), []byte("0"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Leftmost of src moved to right of dst
@@ -1420,7 +1419,7 @@ func TestWriteCommandBRPopLPush(t *testing.T) {
 	// Replay: BRPOPLPUSH src dst 0 (non-blocking on replica)
 	err = WriteCommand(store, [][]byte{
 		[]byte("BRPOPLPUSH"), []byte("src"), []byte("dst"), []byte("0"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Rightmost of src moved to left of dst
@@ -1447,7 +1446,7 @@ func TestWriteCommandRenameNx(t *testing.T) {
 	// Replay: RENAMENX k1 k2 → k2 absent, renames
 	err = WriteCommand(store, [][]byte{
 		[]byte("RENAMENX"), []byte("k1"), []byte("k2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("k2")
@@ -1459,7 +1458,7 @@ func TestWriteCommandRenameNx(t *testing.T) {
 	assert.NoError(t, err)
 	err = WriteCommand(store, [][]byte{
 		[]byte("RENAMENX"), []byte("k2"), []byte("k3"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	val, err = store.Get("k2")
 	assert.NoError(t, err)
@@ -1481,7 +1480,7 @@ func TestWriteCommandSMove(t *testing.T) {
 	// Replay: SMOVE set1 set2 a
 	err = WriteCommand(store, [][]byte{
 		[]byte("SMOVE"), []byte("set1"), []byte("set2"), []byte("a"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// "a" moved to set2, "b" remains in set1
@@ -1510,7 +1509,7 @@ func TestWriteCommandZUnionStore(t *testing.T) {
 	// Replay: ZUNIONSTORE dst 2 z1 z2
 	err = WriteCommand(store, [][]byte{
 		[]byte("ZUNIONSTORE"), []byte("dst"), []byte("2"), []byte("z1"), []byte("z2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// m1 = 1 (only in z1), m2 = 2+3 = 5
@@ -1539,7 +1538,7 @@ func TestWriteCommandZRemRangeByLex(t *testing.T) {
 	// Replay: ZREMRANGEBYLEX z1 [b + (remove b..)
 	err = WriteCommand(store, [][]byte{
 		[]byte("ZREMRANGEBYLEX"), []byte("z1"), []byte("[b"), []byte("+"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Only "a" remains
@@ -1563,7 +1562,7 @@ func TestWriteCommandZRemRangeByRank(t *testing.T) {
 	// Replay: ZREMRANGEBYRANK z1 0 0 (remove lowest rank)
 	err = WriteCommand(store, [][]byte{
 		[]byte("ZREMRANGEBYRANK"), []byte("z1"), []byte("0"), []byte("0"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	left, err := store.ZRange("z1", 0, -1)
@@ -1586,7 +1585,7 @@ func TestWriteCommandZRemRangeByScore(t *testing.T) {
 	// Replay: ZREMRANGEBYSCORE z1 2 3 (remove score >= 2)
 	err = WriteCommand(store, [][]byte{
 		[]byte("ZREMRANGEBYSCORE"), []byte("z1"), []byte("2"), []byte("3"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	left, err := store.ZRange("z1", 0, -1)
@@ -1607,7 +1606,7 @@ func TestWriteCommandZPopMax(t *testing.T) {
 	// Replay: ZPOPMAX z1
 	err = WriteCommand(store, [][]byte{
 		[]byte("ZPOPMAX"), []byte("z1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Highest-score member popped
@@ -1629,7 +1628,7 @@ func TestWriteCommandZPopMin(t *testing.T) {
 	// Replay: ZPOPMIN z1
 	err = WriteCommand(store, [][]byte{
 		[]byte("ZPOPMIN"), []byte("z1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Lowest-score member popped
@@ -1651,7 +1650,7 @@ func TestWriteCommandZIncrBy(t *testing.T) {
 	// Replay: ZINCRBY z1 5 m1
 	err = WriteCommand(store, [][]byte{
 		[]byte("ZINCRBY"), []byte("z1"), []byte("5"), []byte("m1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Score incremented by 5 → 6
@@ -1669,7 +1668,7 @@ func TestWriteCommandSAdd(t *testing.T) {
 	// Replay: SADD set1 a b
 	err := WriteCommand(store, [][]byte{
 		[]byte("SADD"), []byte("set1"), []byte("a"), []byte("b"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	members, err := store.SMembers("set1")
@@ -1689,7 +1688,7 @@ func TestWriteCommandSRem(t *testing.T) {
 	// Replay: SREM set1 a
 	err = WriteCommand(store, [][]byte{
 		[]byte("SREM"), []byte("set1"), []byte("a"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	members, err := store.SMembers("set1")
@@ -1710,7 +1709,7 @@ func TestWriteCommandSPop(t *testing.T) {
 	// Replay: SPOP set1 (pops one random member)
 	err = WriteCommand(store, [][]byte{
 		[]byte("SPOP"), []byte("set1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	members, err := store.SMembers("set1")
@@ -1732,7 +1731,7 @@ func TestWriteCommandSInterStore(t *testing.T) {
 	// Replay: SINTERSTORE dst set1 set2
 	err = WriteCommand(store, [][]byte{
 		[]byte("SINTERSTORE"), []byte("dst"), []byte("set1"), []byte("set2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Intersection = {b, c}
@@ -1755,7 +1754,7 @@ func TestWriteCommandSUnionStore(t *testing.T) {
 	// Replay: SUNIONSTORE dst set1 set2
 	err = WriteCommand(store, [][]byte{
 		[]byte("SUNIONSTORE"), []byte("dst"), []byte("set1"), []byte("set2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Union = {a, b, c}
@@ -1778,7 +1777,7 @@ func TestWriteCommandSDiffStore(t *testing.T) {
 	// Replay: SDIFFSTORE dst set1 set2
 	err = WriteCommand(store, [][]byte{
 		[]byte("SDIFFSTORE"), []byte("dst"), []byte("set1"), []byte("set2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Difference = {a, c}
@@ -1801,7 +1800,7 @@ func TestWriteCommandZInterStore(t *testing.T) {
 	// Replay: ZINTERSTORE dst 2 z1 z2
 	err = WriteCommand(store, [][]byte{
 		[]byte("ZINTERSTORE"), []byte("dst"), []byte("2"), []byte("z1"), []byte("z2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Intersection = {m2} with sum score 2+3=5
@@ -1824,7 +1823,7 @@ func TestWriteCommandLPop(t *testing.T) {
 	// Replay: LPOP l1
 	err = WriteCommand(store, [][]byte{
 		[]byte("LPOP"), []byte("l1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	vals, err := store.LRange("l1", 0, -1)
@@ -1845,7 +1844,7 @@ func TestWriteCommandRPop(t *testing.T) {
 	// Replay: RPOP l1
 	err = WriteCommand(store, [][]byte{
 		[]byte("RPOP"), []byte("l1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	vals, err := store.LRange("l1", 0, -1)
@@ -1866,7 +1865,7 @@ func TestWriteCommandLRem(t *testing.T) {
 	// Replay: LREM l1 2 a (remove 2 occurrences from head)
 	err = WriteCommand(store, [][]byte{
 		[]byte("LREM"), []byte("l1"), []byte("2"), []byte("a"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	vals, err := store.LRange("l1", 0, -1)
@@ -1888,7 +1887,7 @@ func TestWriteCommandLTrim(t *testing.T) {
 	// Replay: LTRIM l1 1 2 (keep indexes 1..2)
 	err = WriteCommand(store, [][]byte{
 		[]byte("LTRIM"), []byte("l1"), []byte("1"), []byte("2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	vals, err := store.LRange("l1", 0, -1)
@@ -1910,7 +1909,7 @@ func TestWriteCommandLInsert(t *testing.T) {
 	// Replay: LINSERT l1 BEFORE c b (insert "b" before pivot "c")
 	err = WriteCommand(store, [][]byte{
 		[]byte("LINSERT"), []byte("l1"), []byte("BEFORE"), []byte("c"), []byte("b"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	vals, err := store.LRange("l1", 0, -1)
@@ -1933,7 +1932,7 @@ func TestWriteCommandLSet(t *testing.T) {
 	// Replay: LSET l1 0 x (set index 0 to "x")
 	err = WriteCommand(store, [][]byte{
 		[]byte("LSET"), []byte("l1"), []byte("0"), []byte("x"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	vals, err := store.LRange("l1", 0, -1)
@@ -1954,7 +1953,7 @@ func TestWriteCommandAppend(t *testing.T) {
 	// Replay: APPEND k bar
 	err = WriteCommand(store, [][]byte{
 		[]byte("APPEND"), []byte("k"), []byte("bar"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("k")
@@ -1974,7 +1973,7 @@ func TestWriteCommandGetSet(t *testing.T) {
 	// Replay: GETSET k new
 	err = WriteCommand(store, [][]byte{
 		[]byte("GETSET"), []byte("k"), []byte("new"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Value must be updated (return value not needed on replay)
@@ -1995,7 +1994,7 @@ func TestWriteCommandSetRange(t *testing.T) {
 	// Replay: SETRANGE k 6 Redis (overwrite at offset 6)
 	err = WriteCommand(store, [][]byte{
 		[]byte("SETRANGE"), []byte("k"), []byte("6"), []byte("Redis"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("k")
@@ -2015,7 +2014,7 @@ func TestWriteCommandIncrByFloat(t *testing.T) {
 	// Replay: INCRBYFLOAT k 0.5
 	err = WriteCommand(store, [][]byte{
 		[]byte("INCRBYFLOAT"), []byte("k"), []byte("0.5"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("k")
@@ -2032,7 +2031,7 @@ func TestWriteCommandMSet(t *testing.T) {
 	// Replay: MSET k1 v1 k2 v2
 	err := WriteCommand(store, [][]byte{
 		[]byte("MSET"), []byte("k1"), []byte("v1"), []byte("k2"), []byte("v2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	v1, err := store.Get("k1")
@@ -2052,7 +2051,7 @@ func TestWriteCommandPFAdd(t *testing.T) {
 	// Replay: PFADD hll a b c
 	err := WriteCommand(store, [][]byte{
 		[]byte("PFADD"), []byte("hll"), []byte("a"), []byte("b"), []byte("c"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	count, err := store.PFCount("hll")
@@ -2069,7 +2068,7 @@ func TestWriteCommandGeoAdd(t *testing.T) {
 	// Replay: GEOADD geo 13.361389 38.115556 Palermo
 	err := WriteCommand(store, [][]byte{
 		[]byte("GEOADD"), []byte("geo"), []byte("13.361389"), []byte("38.115556"), []byte("Palermo"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Member must exist and resolve to a position
@@ -2090,7 +2089,7 @@ func TestWriteCommandHSet(t *testing.T) {
 	// Replay: HSET h f1 v1 f2 v2
 	err := WriteCommand(store, [][]byte{
 		[]byte("HSET"), []byte("h"), []byte("f1"), []byte("v1"), []byte("f2"), []byte("v2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	v1, err := store.HGet("h", "f1")
@@ -2115,7 +2114,7 @@ func TestWriteCommandHDel(t *testing.T) {
 	// Replay: HDEL h f1
 	err = WriteCommand(store, [][]byte{
 		[]byte("HDEL"), []byte("h"), []byte("f1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// f1 deleted, f2 remains
@@ -2135,7 +2134,7 @@ func TestWriteCommandHSetNx(t *testing.T) {
 	// Replay: HSETNX h f1 v1 (field absent → sets)
 	err := WriteCommand(store, [][]byte{
 		[]byte("HSETNX"), []byte("h"), []byte("f1"), []byte("v1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	v, err := store.HGet("h", "f1")
 	assert.NoError(t, err)
@@ -2144,7 +2143,7 @@ func TestWriteCommandHSetNx(t *testing.T) {
 	// Replay: HSETNX h f1 v2 (field exists → must NOT overwrite)
 	err = WriteCommand(store, [][]byte{
 		[]byte("HSETNX"), []byte("h"), []byte("f1"), []byte("v2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	v, err = store.HGet("h", "f1")
 	assert.NoError(t, err)
@@ -2163,7 +2162,7 @@ func TestWriteCommandHIncrBy(t *testing.T) {
 	// Replay: HINCRBY h count 5
 	err = WriteCommand(store, [][]byte{
 		[]byte("HINCRBY"), []byte("h"), []byte("count"), []byte("5"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	v, err := store.HGet("h", "count")
@@ -2180,7 +2179,7 @@ func TestWriteCommandHMSet(t *testing.T) {
 	// Replay: HMSET h f1 v1 f2 v2
 	err := WriteCommand(store, [][]byte{
 		[]byte("HMSET"), []byte("h"), []byte("f1"), []byte("v1"), []byte("f2"), []byte("v2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	v1, err := store.HGet("h", "f1")
@@ -2203,7 +2202,7 @@ func TestWriteCommandHIncrByFloat(t *testing.T) {
 	// Replay: HINCRBYFLOAT h score 0.25
 	err = WriteCommand(store, [][]byte{
 		[]byte("HINCRBYFLOAT"), []byte("h"), []byte("score"), []byte("0.25"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	v, err := store.HGet("h", "score")
@@ -2220,7 +2219,7 @@ func TestWriteCommandSetEx(t *testing.T) {
 	// Replay: SETEX k 100 v (set value + TTL 100s)
 	err := WriteCommand(store, [][]byte{
 		[]byte("SETEX"), []byte("k"), []byte("100"), []byte("v"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("k")
@@ -2244,7 +2243,7 @@ func TestWriteCommandPSetEx(t *testing.T) {
 	// Replay: PSETEX k 100000 v (set value + TTL 100s in ms)
 	err := WriteCommand(store, [][]byte{
 		[]byte("PSETEX"), []byte("k"), []byte("100000"), []byte("v"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("k")
@@ -2271,7 +2270,7 @@ func TestWriteCommandRename(t *testing.T) {
 	// Replay: RENAME k1 k2
 	err = WriteCommand(store, [][]byte{
 		[]byte("RENAME"), []byte("k1"), []byte("k2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// k1 gone, k2 has value
@@ -2297,7 +2296,7 @@ func TestWriteCommandDel(t *testing.T) {
 	// Replay: DEL k1 k2
 	err = WriteCommand(store, [][]byte{
 		[]byte("DEL"), []byte("k1"), []byte("k2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	exists1, err := store.Exists("k1")
@@ -2320,7 +2319,7 @@ func TestWriteCommandSetBit(t *testing.T) {
 	// Replay: SETBIT bk 0 1 (set bit 0 → 0x80 = 128)
 	err = WriteCommand(store, [][]byte{
 		[]byte("SETBIT"), []byte("bk"), []byte("0"), []byte("1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("bk")
@@ -2340,7 +2339,7 @@ func TestWriteCommandExpire(t *testing.T) {
 	// Replay: EXPIRE k 100
 	err = WriteCommand(store, [][]byte{
 		[]byte("EXPIRE"), []byte("k"), []byte("100"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// TTL must be set (~100s)
@@ -2368,7 +2367,7 @@ func TestWriteCommandPersist(t *testing.T) {
 	// Replay: PERSIST k
 	err = WriteCommand(store, [][]byte{
 		[]byte("PERSIST"), []byte("k"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// TTL must be removed
@@ -2389,7 +2388,7 @@ func TestWriteCommandRPopLPush(t *testing.T) {
 	// Replay: RPOPLPUSH src dst
 	err = WriteCommand(store, [][]byte{
 		[]byte("RPOPLPUSH"), []byte("src"), []byte("dst"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Rightmost of src moved to left of dst
@@ -2416,7 +2415,7 @@ func TestWriteCommandLMove(t *testing.T) {
 	// Replay: LMOVE src dst LEFT RIGHT
 	err = WriteCommand(store, [][]byte{
 		[]byte("LMOVE"), []byte("src"), []byte("dst"), []byte("LEFT"), []byte("RIGHT"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Leftmost of src moved to right of dst
@@ -2445,7 +2444,7 @@ func TestWriteCommandXDel(t *testing.T) {
 	// Replay: XDEL s 1-1
 	err = WriteCommand(store, [][]byte{
 		[]byte("XDEL"), []byte("s"), []byte(id1),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Only entry 2-1 remains
@@ -2475,7 +2474,7 @@ func TestWriteCommandXAck(t *testing.T) {
 	// Replay: XACK s g 1-1
 	err = WriteCommand(store, [][]byte{
 		[]byte("XACK"), []byte("s"), []byte("g"), []byte(id),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// PEL must be empty after ack
@@ -2496,7 +2495,7 @@ func TestWriteCommandXSetID(t *testing.T) {
 	// Replay: XSETID s 5-5 (advance last id)
 	err = WriteCommand(store, [][]byte{
 		[]byte("XSETID"), []byte("s"), []byte("5-5"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Last id must be updated to 5-5
@@ -2519,7 +2518,7 @@ func TestWriteCommandPFMerge(t *testing.T) {
 	// Replay: PFMERGE dest h1 h2
 	err = WriteCommand(store, [][]byte{
 		[]byte("PFMERGE"), []byte("dest"), []byte("h1"), []byte("h2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Merged HLL must count all 4 unique elements
@@ -2542,7 +2541,7 @@ func TestWriteCommandBitOp(t *testing.T) {
 	// Replay: BITOP OR dest k1 k2 → 0x61|0x62 = 0x63 "c"
 	err = WriteCommand(store, [][]byte{
 		[]byte("BITOP"), []byte("OR"), []byte("dest"), []byte("k1"), []byte("k2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("dest")
@@ -2562,7 +2561,7 @@ func TestWriteCommandBitField(t *testing.T) {
 	// Replay: BITFIELD bk SET u8 0 255 (set byte 0 to 255)
 	err = WriteCommand(store, [][]byte{
 		[]byte("BITFIELD"), []byte("bk"), []byte("SET"), []byte("u8"), []byte("0"), []byte("255"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("bk")
@@ -2582,7 +2581,7 @@ func TestWriteCommandIncrBy(t *testing.T) {
 	// Replay: INCRBY k 5
 	err = WriteCommand(store, [][]byte{
 		[]byte("INCRBY"), []byte("k"), []byte("5"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("k")
@@ -2602,7 +2601,7 @@ func TestWriteCommandDecrBy(t *testing.T) {
 	// Replay: DECRBY k 3
 	err = WriteCommand(store, [][]byte{
 		[]byte("DECRBY"), []byte("k"), []byte("3"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	val, err := store.Get("k")
@@ -2619,7 +2618,7 @@ func TestWriteCommandTSAdd(t *testing.T) {
 	// Replay: TS.ADD ts 1000 42.5
 	err := WriteCommand(store, [][]byte{
 		[]byte("TS.ADD"), []byte("ts"), []byte("1000"), []byte("42.5"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Value must be retrievable
@@ -2644,7 +2643,7 @@ func TestWriteCommandTSIncrBy(t *testing.T) {
 	// Replay: TS.INCRBY ts 5.5
 	err = WriteCommand(store, [][]byte{
 		[]byte("TS.INCRBY"), []byte("ts"), []byte("5.5"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Last value must be 10.0 + 5.5 = 15.5
@@ -2670,7 +2669,7 @@ func TestWriteCommandTSCreateRule(t *testing.T) {
 	// Replay: TS.CREATERULE src dst AGGREGATION sum 1000
 	err = WriteCommand(store, [][]byte{
 		[]byte("TS.CREATERULE"), []byte("src"), []byte("dst"), []byte("AGGREGATION"), []byte("sum"), []byte("1000"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Rule must be registered (queryable via TSQueryIndex)
@@ -2693,7 +2692,7 @@ func TestWriteCommandTSDeleteRule(t *testing.T) {
 	// Replay: TS.DELETERULE src dst AGGREGATION sum 1000
 	err = WriteCommand(store, [][]byte{
 		[]byte("TS.DELETERULE"), []byte("src"), []byte("dst"), []byte("AGGREGATION"), []byte("sum"), []byte("1000"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// The rule must be gone: re-adding the same rule must succeed
@@ -2717,7 +2716,7 @@ func TestWriteCommandTSDel(t *testing.T) {
 	// Replay: TS.DEL ts 1500 2500 (delete the middle sample)
 	err = WriteCommand(store, [][]byte{
 		[]byte("TS.DEL"), []byte("ts"), []byte("1500"), []byte("2500"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Only 1000 and 3000 remain
@@ -2735,7 +2734,7 @@ func TestWriteCommandTSMAdd(t *testing.T) {
 	// Replay: TS.MADD ts1 1000 1.0 ts2 2000 2.0
 	err := WriteCommand(store, [][]byte{
 		[]byte("TS.MADD"), []byte("ts1"), []byte("1000"), []byte("1.0"), []byte("ts2"), []byte("2000"), []byte("2.0"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	pt1, err := store.TSGet("ts1")
@@ -2761,7 +2760,7 @@ func TestWriteCommandTSCreate(t *testing.T) {
 	// Replay: TS.CREATE ts RETENTION 3600000
 	err := WriteCommand(store, [][]byte{
 		[]byte("TS.CREATE"), []byte("ts"), []byte("RETENTION"), []byte("3600000"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	info, err := store.TSInfo("ts")
@@ -2786,7 +2785,7 @@ func TestWriteCommandXGroupDestroy(t *testing.T) {
 	// Replay: XGROUP DESTROY s g
 	err = WriteCommand(store, [][]byte{
 		[]byte("XGROUP"), []byte("DESTROY"), []byte("s"), []byte("g"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Group must be gone
@@ -2811,7 +2810,7 @@ func TestWriteCommandXGroupDelConsumer(t *testing.T) {
 	// Replay: XGROUP DELCONSUMER s g c1
 	err = WriteCommand(store, [][]byte{
 		[]byte("XGROUP"), []byte("DELCONSUMER"), []byte("s"), []byte("g"), []byte("c1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Consumer must be gone from the group
@@ -2840,7 +2839,7 @@ func TestWriteCommandXGroupSetID(t *testing.T) {
 	// Replay: XGROUP SETID s g 1-1 (advance group last-delivered-id)
 	err = WriteCommand(store, [][]byte{
 		[]byte("XGROUP"), []byte("SETID"), []byte("s"), []byte("g"), []byte("1-1"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Group's last delivered id must be 1-1 (no pending messages on new read)
@@ -2865,7 +2864,7 @@ func TestWriteCommandXTrim(t *testing.T) {
 	// Replay: XTRIM s 2 (keep newest 2 entries)
 	err = WriteCommand(store, [][]byte{
 		[]byte("XTRIM"), []byte("s"), []byte("2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	entries, err := store.XRange("s", "-", "+", -1)
@@ -2890,7 +2889,7 @@ func TestWriteCommandXClaim(t *testing.T) {
 	// Replay: XCLAIM s g c2 0 1-1 (claim pending message to c2)
 	err = WriteCommand(store, [][]byte{
 		[]byte("XCLAIM"), []byte("s"), []byte("g"), []byte("c2"), []byte("0"), []byte(id),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Pending message must now belong to c2
@@ -2916,7 +2915,7 @@ func TestWriteCommandXReadGroup(t *testing.T) {
 	// Replay: XREADGROUP GROUP g c1 STREAMS s >
 	err = WriteCommand(store, [][]byte{
 		[]byte("XREADGROUP"), []byte("GROUP"), []byte("g"), []byte("c1"), []byte("STREAMS"), []byte("s"), []byte(">"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Message must be in the PEL (not auto-acked)
@@ -2940,7 +2939,7 @@ func TestWriteCommandGetExEx(t *testing.T) {
 	// Replay: GETEX k EX 100
 	err = WriteCommand(store, [][]byte{
 		[]byte("GETEX"), []byte("k"), []byte("EX"), []byte("100"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Value preserved, TTL ~100s
@@ -2966,7 +2965,7 @@ func TestWriteCommandGetExPx(t *testing.T) {
 	// Replay: GETEX k PX 100000 (100s in ms)
 	err = WriteCommand(store, [][]byte{
 		[]byte("GETEX"), []byte("k"), []byte("PX"), []byte("100000"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Value preserved, TTL ~100s
@@ -2992,7 +2991,7 @@ func TestWriteCommandSortStore(t *testing.T) {
 	// Replay: SORT mylist STORE out (numeric ascending)
 	err = WriteCommand(store, [][]byte{
 		[]byte("SORT"), []byte("mylist"), []byte("STORE"), []byte("out"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 
 	// Destination must contain sorted values: 1, 2, 3
@@ -3013,7 +3012,7 @@ func TestWriteCommandMSetNx(t *testing.T) {
 	// Replay: MSETNX k1 v1 k2 v2 → both absent, sets
 	err := WriteCommand(store, [][]byte{
 		[]byte("MSETNX"), []byte("k1"), []byte("v1"), []byte("k2"), []byte("v2"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	v1, err := store.Get("k1")
 	assert.NoError(t, err)
@@ -3022,7 +3021,7 @@ func TestWriteCommandMSetNx(t *testing.T) {
 	// Replay: MSETNX k2 v2b k3 v3 → k2 exists, must NOT set any
 	err = WriteCommand(store, [][]byte{
 		[]byte("MSETNX"), []byte("k2"), []byte("v2b"), []byte("k3"), []byte("v3"),
-	}, context.Background())
+	}, t.Context())
 	assert.NoError(t, err)
 	v2, err := store.Get("k2")
 	assert.NoError(t, err)

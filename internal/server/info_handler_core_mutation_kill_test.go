@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -394,7 +393,7 @@ func TestBuildInfoResponse_ClusterEnabled(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", context.Background())
+	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
 	assert.NoError(t, err)
 
 	handler := &Handler{
@@ -492,7 +491,7 @@ func TestCheckAndHandleRedirect_NoRedirect(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", context.Background())
+	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
 	assert.NoError(t, err)
 
 	handler := &Handler{
@@ -517,7 +516,7 @@ func TestCheckAndHandleRedirect_ImportingWriteFence(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", context.Background())
+	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
 	assert.NoError(t, err)
 	source := cluster.NewNode("source-node", "127.0.0.1:6338")
 	c.AddNode(source)
@@ -579,7 +578,7 @@ func TestCheckAndHandleRedirect_MigratingWriteFence(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", context.Background())
+	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
 	assert.NoError(t, err)
 	target := cluster.NewNode("target-node", "127.0.0.1:6338")
 	c.AddNode(target)
@@ -640,7 +639,7 @@ func TestCheckAndHandleMultiKeyRedirect_NoRedirect(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", context.Background())
+	c, err := cluster.NewCluster(db, "", "127.0.0.1:6337", t.Context())
 	assert.NoError(t, err)
 
 	handler := &Handler{

@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"testing"
 )
 
@@ -9,7 +8,7 @@ import (
 // Used as a post-disruption health check in interrupt/concurrent tests.
 func verifyServerLiveness(t *testing.T, srv *IsolatedServer) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	key := "liveness:" + t.Name()
 	if err := srv.Client.Set(ctx, key, "ok", 0).Err(); err != nil {
 		t.Fatalf("liveness SET failed: %v", err)

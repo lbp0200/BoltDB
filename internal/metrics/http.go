@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/pprof"
@@ -105,7 +106,7 @@ func ServeMetrics(ctx context.Context, addr string, c *Collector, pprofCfg Pprof
 	}()
 
 	logger.Logger.Info().Str("addr", addr).Msg("metrics HTTP server starting")
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("metrics HTTP server error: %w", err)
 	}
 	return nil

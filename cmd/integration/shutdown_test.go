@@ -31,7 +31,7 @@ func TestGracefulShutdown(t *testing.T) {
 	pubsubMgr := store.NewPubSubManager()
 	replMgr := replication.NewReplicationManager(db)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	handler := &server.Handler{
 		Db:          db,
 		PubSub:      pubsubMgr,
@@ -58,7 +58,7 @@ func TestGracefulShutdown(t *testing.T) {
 		wg.Go(func() {
 			client := redis.NewClient(&redis.Options{Addr: addr})
 			defer client.Close()
-			ctx := context.Background()
+			ctx := t.Context()
 			for range 20 {
 				client.Set(ctx, "shutdown:write", "v", 0)
 				client.Incr(ctx, "shutdown:counter")
@@ -134,7 +134,7 @@ func TestShutdownWithReplication(t *testing.T) {
 	pubsubMgr := store.NewPubSubManager()
 	replMgr := replication.NewReplicationManager(db)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	handler := &server.Handler{
 		Db:          db,
 		PubSub:      pubsubMgr,
@@ -156,7 +156,7 @@ func TestShutdownWithReplication(t *testing.T) {
 	client := redis.NewClient(&redis.Options{Addr: addr})
 	defer client.Close()
 
-	ctxBg := context.Background()
+	ctxBg := t.Context()
 	for range 100 {
 		client.Set(ctxBg, "shutdown:repl", "v", 0)
 	}

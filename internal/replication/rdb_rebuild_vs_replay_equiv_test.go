@@ -1,9 +1,8 @@
 package replication
 
 import (
-	"context"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,7 +30,7 @@ import (
 // 确定性：静默状态下构造历史，无并发、无竞态窗口；耗时 <0.1s，故**不做 -short 门控**
 // ——它是唯一能在 CI 里常驻覆盖「两态等价」这一维的守卫。
 func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	src := setupTestStore(t)
 	defer src.Close()
 
@@ -88,7 +87,7 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 	if err := src.XGroupCreate("eq:xg", "g1", "0"); err != nil {
 		t.Fatalf("XGroupCreate: %v", err)
 	}
-	if _, err := src.XReadGroup(context.Background(), "g1", "c1", 10, 0, "eq:xg"); err != nil {
+	if _, err := src.XReadGroup(t.Context(), "g1", "c1", 10, 0, "eq:xg"); err != nil {
 		t.Fatalf("XReadGroup: %v", err)
 	}
 	if _, err := src.XNack("eq:xg", "g1", "c1", id1); err != nil {
@@ -201,14 +200,14 @@ func stateDigest(t *testing.T, s *store.BotreonStore) map[string]string {
 	for f, v := range h {
 		hk = append(hk, f+"="+string(v))
 	}
-	sort.Strings(hk)
+	slices.Sort(hk)
 	d["eq:hash"] = strings.Join(hk, "|")
 
 	sm, err := s.SMembers("eq:set")
 	if err != nil {
 		sm = nil
 	}
-	sort.Strings(sm)
+	slices.Sort(sm)
 	d["eq:set"] = strings.Join(sm, "|")
 
 	zm, err := s.ZRange("eq:zset", 0, -1)
@@ -219,7 +218,7 @@ func stateDigest(t *testing.T, s *store.BotreonStore) map[string]string {
 	for _, m := range zm {
 		zk = append(zk, fmt.Sprintf("%s:%g", m.Member, m.Score))
 	}
-	sort.Strings(zk)
+	slices.Sort(zk)
 	d["eq:zset"] = strings.Join(zk, "|")
 
 	// TTL 只比"有无过期"。余量秒数不可比：主侧与重放侧的读时差本身就有秒级漂移，
@@ -265,7 +264,7 @@ func setMembers(s *store.BotreonStore, key string) string {
 	if err != nil {
 		return "<missing>"
 	}
-	sort.Strings(m)
+	slices.Sort(m)
 	return strings.Join(m, ",")
 }
 
@@ -276,7 +275,7 @@ func diffDigest(who string, want, got map[string]string) []string {
 	for k := range want {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	for _, k := range keys {
 		if want[k] != got[k] {
 			out = append(out, fmt.Sprintf("[%s] %s: 期望 %q 实得 %q", who, k, want[k], got[k]))
@@ -417,7 +416,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			for k, v := range h {
 				f = append(f, k+"="+string(v))
 			}
-			sort.Strings(f)
+			slices.Sort(f)
 			return strings.Join(f, ",")
 		}},
 
@@ -434,7 +433,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			for k, v := range h {
 				f = append(f, k+"="+string(v))
 			}
-			sort.Strings(f)
+			slices.Sort(f)
 			return strings.Join(f, ",")
 		}},
 
@@ -454,8 +453,8 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}, func(s *store.BotreonStore) string {
 			a, _ := s.SMembers("sw:set")
 			b, _ := s.SMembers("sw:set2")
-			sort.Strings(a)
-			sort.Strings(b)
+			slices.Sort(a)
+			slices.Sort(b)
 			return strings.Join(a, ",") + "|" + strings.Join(b, ",")
 		}},
 
@@ -501,7 +500,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			for _, m := range zi {
 				o = append(o, "zi:"+m.Member+":"+fmt.Sprintf("%g", m.Score))
 			}
-			sort.Strings(o)
+			slices.Sort(o)
 			return strings.Join(o, ",")
 		}},
 
@@ -521,7 +520,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			for _, r := range res {
 				o = append(o, r.Member)
 			}
-			sort.Strings(o)
+			slices.Sort(o)
 			return strings.Join(o, ",")
 		}},
 
@@ -675,7 +674,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			for _, m := range z {
 				o = append(o, m.Member)
 			}
-			sort.Strings(o)
+			slices.Sort(o)
 			return strings.Join(o, ",")
 		}},
 
@@ -701,7 +700,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			for _, g := range groups {
 				names = append(names, g.Name)
 			}
-			sort.Strings(names)
+			slices.Sort(names)
 			n, _ := s.XLen("sw:xg")
 			return fmt.Sprintf("%d/%s", n, strings.Join(names, ","))
 		}},
@@ -717,7 +716,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if err := s.XGroupCreate("sw:xn", "g1", "0"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XReadGroup(context.Background(), "g1", "c1", 10, 0, "sw:xn"); err != nil {
+			if _, err := s.XReadGroup(t.Context(), "g1", "c1", 10, 0, "sw:xn"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.XNack("sw:xn", "g1", "c1", id1); err != nil {
@@ -740,7 +739,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if err := s.XGroupCreate("sw:xc", "g1", "0"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XReadGroup(context.Background(), "g1", "c1", 10, 0, "sw:xc"); err != nil {
+			if _, err := s.XReadGroup(t.Context(), "g1", "c1", 10, 0, "sw:xc"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.XClaim("sw:xc", "g1", "c2", store.XClaimOptions{}, id1); err != nil {
@@ -754,7 +753,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 					o = append(o, cname)
 				}
 			}
-			sort.Strings(o)
+			slices.Sort(o)
 			return strings.Join(o, ",")
 		}},
 
@@ -923,7 +922,7 @@ func replayFrames(t *testing.T, src, dst *store.BotreonStore, until uint64) int 
 	if err != nil {
 		t.Fatalf("ReplLogEntries: %v", err)
 	}
-	ctx := context.Background()
+	ctx := t.Context()
 	n := 0
 	for _, e := range entries {
 		if e.TS > until {

@@ -512,7 +512,7 @@ func WriteCommand(s *BotreonStore, args [][]byte, ctx context.Context) error {
 			for i := 3; i < 3+numKeys; i++ {
 				key := string(args[i])
 				popped := 0
-				for j := 0; j < count; j++ {
+				for range count {
 					var val string
 					var popErr error
 					if fromLeft {

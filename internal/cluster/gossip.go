@@ -2,7 +2,7 @@ package cluster
 
 import (
 	"context"
-	"math/rand"
+	"math/rand/v2"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -132,7 +132,7 @@ func (g *Gossiper) pingRandomPeers() {
 		if i < n {
 			selected = append(selected, node)
 		} else {
-			j := rand.Intn(i + 1)
+			j := rand.IntN(i + 1)
 			if j < n {
 				selected[j] = node
 			}

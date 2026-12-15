@@ -2,7 +2,7 @@ package integration
 
 import (
 	"bufio"
-	"context"
+	"errors"
 	"net"
 	"strings"
 	"sync"
@@ -111,7 +111,7 @@ func TestCompatTxBasicMULTIEXEC(t *testing.T) {
 		t.Fatal("EXEC returned empty array")
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 	val, err := sharedClient.Get(ctx, "tx:string").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "v1", val)
@@ -141,7 +141,7 @@ func TestCompatTxDISCARD(t *testing.T) {
 	rawCmd(t, conn, "DISCARD")
 	rawOK(t, conn)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := sharedClient.Get(ctx, "tx:discard").Result()
 	assert.Error(t, err)
 	assert.Equal(t, redis.Nil, err)
@@ -189,7 +189,7 @@ func TestCompatTxWATCHOptimisticLocking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	sharedClient.Set(ctx, "watch:key", "original", 0)
 
 	var execResult error
@@ -207,7 +207,7 @@ func TestCompatTxWATCHOptimisticLocking(t *testing.T) {
 	if err == nil {
 		t.Error("WATCH conflict should cause EXEC to fail")
 	}
-	if err != redis.TxFailedErr {
+	if !errors.Is(err, redis.TxFailedErr) {
 		t.Logf("WATCH conflict error: %v (expected redis.TxFailedErr)", err)
 	}
 
@@ -221,7 +221,7 @@ func TestCompatTxWATCHNoConflict(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	sharedClient.Set(ctx, "w:noconflict", "original", 0)
 
 	conn := dialConn(t)
@@ -250,7 +250,7 @@ func TestCompatTxUNWATCH(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	sharedClient.Set(ctx, "unwatch:key", "val", 0)
 
 	conn := dialConn(t)
@@ -283,7 +283,7 @@ func TestCompatPubSubMessageDeliveryOrder(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	subConn, subReader := dialPubSub(t)
 	defer subConn.Close()
@@ -317,7 +317,7 @@ func TestCompatPubSubPatternMultiChannel(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	subConn, subReader := dialPubSub(t)
 	defer subConn.Close()
@@ -405,7 +405,7 @@ func TestCompatTTLBasic(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "ttl:key", "value", 0)
 
@@ -427,7 +427,7 @@ func TestCompatTTLNonExistentKey(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	d, err := sharedClient.TTL(ctx, "ttl:nonexistent").Result()
 	assert.NoError(t, err)
@@ -438,7 +438,7 @@ func TestCompatExpireNonExistentKey(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	result, err := sharedClient.Expire(ctx, "ttl:noexist", 10*time.Second).Result()
 	assert.NoError(t, err)
@@ -449,7 +449,7 @@ func TestCompatExpireAt(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "ttl:expireat", "val", 0)
 
@@ -463,7 +463,7 @@ func TestCompatPExpire(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "ttl:pexpire", "val", 0)
 
@@ -482,7 +482,7 @@ func TestCompatPersist(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "ttl:persist", "val", 0)
 	sharedClient.Expire(ctx, "ttl:persist", 10*time.Second)
@@ -500,10 +500,10 @@ func TestCompatBLPOPTimeoutReturnsNil(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, err := sharedClient.BLPop(ctx, 1*time.Second, "bl:empty").Result()
-	if err != redis.Nil {
+	if !errors.Is(err, redis.Nil) {
 		t.Errorf("BLPop timeout should return redis.Nil, got: %v", err)
 	}
 }
@@ -512,10 +512,10 @@ func TestCompatBZPOPMAXTimeoutReturnsNil(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, err := sharedClient.BZPopMax(ctx, 1*time.Second, "bz:empty").Result()
-	if err != redis.Nil {
+	if !errors.Is(err, redis.Nil) {
 		t.Errorf("BZPopMax timeout should return redis.Nil, got: %v", err)
 	}
 }
@@ -524,10 +524,10 @@ func TestCompatBZPOPMINTimeoutReturnsNil(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, err := sharedClient.BZPopMin(ctx, 1*time.Second, "bz:empty2").Result()
-	if err != redis.Nil {
+	if !errors.Is(err, redis.Nil) {
 		t.Errorf("BZPopMin timeout should return redis.Nil, got: %v", err)
 	}
 }
@@ -564,7 +564,7 @@ func TestCompatKeyEvictionAfterEXPIRE(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "ttl:evict", "will_disappear", 0)
 	sharedClient.Expire(ctx, "ttl:evict", 10*time.Second)
@@ -590,7 +590,7 @@ func TestCompatPipelineBasic(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pipe := sharedClient.Pipeline()
 
@@ -617,7 +617,7 @@ func TestCompatPipelineMixedTypes(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pipe := sharedClient.Pipeline()
 
@@ -650,7 +650,7 @@ func TestCompatPipelineOrdering(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pipe := sharedClient.Pipeline()
 
@@ -674,7 +674,7 @@ func TestCompatPipelineErrorHandling(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pipe := sharedClient.Pipeline()
 
@@ -701,7 +701,7 @@ func TestCompatWrongTypeStringOpOnHash(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.HSet(ctx, "wt:hash", "field", "value")
 
@@ -715,7 +715,7 @@ func TestCompatWrongTypeStringOpOnList(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.LPush(ctx, "wt:list", "a")
 
@@ -729,7 +729,7 @@ func TestCompatWrongTypeHashOpOnString(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "wt:str", "val", 0)
 
@@ -746,7 +746,7 @@ func TestCompatWrongTypeSetOpOnString(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "wt:str2", "val", 0)
 
@@ -763,7 +763,7 @@ func TestCompatWrongTypeZSetOpOnString(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "wt:str3", "val", 0)
 
@@ -780,7 +780,7 @@ func TestCompatWrongTypeZSetOpOnHash(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.HSet(ctx, "wt:hash3", "f", "v")
 
@@ -797,7 +797,7 @@ func TestCompatWrongTypeStringOpOnZSet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.ZAdd(ctx, "wt:zset", redis.Z{Score: 1, Member: "a"})
 
@@ -811,7 +811,7 @@ func TestCompatWrongTypeListOpOnString(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "wt:string", "value", 0)
 
@@ -827,7 +827,7 @@ func TestCompatWrongTypeHashOpOnList(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.LPush(ctx, "wt:list2", "a")
 
@@ -841,7 +841,7 @@ func TestCompatWrongTypeStreamOpOnString(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "wt:stream", "value", 0)
 
@@ -861,7 +861,7 @@ func TestCompatWrongTypeGeoOpOnString(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "wt:geo", "value", 0)
 
@@ -885,7 +885,7 @@ func TestCompatNilGET(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	val, err := sharedClient.Get(ctx, "nil:nonexistent").Result()
 	assert.Error(t, err)
@@ -897,7 +897,7 @@ func TestCompatNilLPOP(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	val, err := sharedClient.LPop(ctx, "nil:emptylist").Result()
 	assert.Error(t, err)
@@ -909,7 +909,7 @@ func TestCompatNilHGET(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.HSet(ctx, "nil:hash", "f", "v")
 
@@ -923,7 +923,7 @@ func TestCompatNilZSCORE(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.ZAdd(ctx, "nil:zset", redis.Z{Score: 1, Member: "a"})
 
@@ -937,7 +937,7 @@ func TestCompatNilLINDEX(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.LPush(ctx, "nil:list", "a")
 
@@ -951,7 +951,7 @@ func TestCompatNilMGET(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "nil:mget_exist", "present", 0)
 
@@ -968,7 +968,7 @@ func TestCompatNilHMGET(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.HSet(ctx, "nil:hmhash", "exist_field", "val")
 
@@ -985,10 +985,10 @@ func TestCompatNilRANDOMKEYonEmpty(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, err := sharedClient.RandomKey(ctx).Result()
-	if err != redis.Nil {
+	if !errors.Is(err, redis.Nil) {
 		t.Errorf("RANDOMKEY on empty DB should return redis.Nil, got: %v", err)
 	}
 }
@@ -997,7 +997,7 @@ func TestCompatNilTYPEonNonExistent(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	val, err := sharedClient.Type(ctx, "nil:nokey").Result()
 	assert.NoError(t, err)
@@ -1012,7 +1012,7 @@ func TestCompatDisconnectSubscriberCleanup(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	subConn, subReader := dialPubSub(t)
 
@@ -1034,7 +1034,7 @@ func TestCompatDisconnectWatchCleanup(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	conn := dialConn(t)
 
@@ -1070,7 +1070,7 @@ func TestCompatDisconnectStateCleanup(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	conn := dialConn(t)
 
@@ -1097,7 +1097,7 @@ func TestCompatConcurrentWATCH(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	sharedClient.Set(ctx, "cc:watched", "init", 0)
 
 	var wg sync.WaitGroup
@@ -1105,9 +1105,8 @@ func TestCompatConcurrentWATCH(t *testing.T) {
 	var mu sync.Mutex
 
 	for i := range 10 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			client := redis.NewClient(&redis.Options{
 				Addr: sharedListener.Addr().String(),
 				DB:   0,
@@ -1127,7 +1126,7 @@ func TestCompatConcurrentWATCH(t *testing.T) {
 				successCount++
 			}
 			mu.Unlock()
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1143,7 +1142,7 @@ func TestCompatConcurrentPubSub(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	numSubs := 5
 	numMsgs := 10

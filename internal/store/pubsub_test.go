@@ -284,11 +284,10 @@ func TestConcurrentSubscribe(t *testing.T) {
 
 	// Concurrent subscriptions
 	for i := range 10 {
-		wg.Add(1)
-		go func(ch string) {
-			defer wg.Done()
+		wg.Go(func() {
+			ch := "channel" + string(rune('a'+i))
 			psm.Subscribe(sub, ch)
-		}("channel" + string(rune('a'+i)))
+		})
 	}
 	wg.Wait()
 
@@ -310,15 +309,13 @@ func TestConcurrentPublish(t *testing.T) {
 	published := 0
 
 	// Concurrent publishes
-	for i := range 10 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+	for range 10 {
+		wg.Go(func() {
 			count := psm.Publish("channel", []byte("msg"))
 			mu.Lock()
 			published += count
 			mu.Unlock()
-		}(i)
+		})
 	}
 	wg.Wait()
 

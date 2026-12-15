@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"testing"
 
 	"github.com/zeebo/assert"
@@ -12,7 +11,7 @@ func TestGeoAdd(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// GEOADD - 添加地理位置
 	// 北京: 116.40, 39.90
@@ -33,7 +32,7 @@ func TestGeoPos(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	_, err := sharedClient.Do(ctx, "GEOADD", "mygeopos", "116.40", "39.90", "beijing", "121.47", "31.23", "shanghai").Result()
@@ -74,7 +73,7 @@ func TestGeoHash(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	assert.NoError(t, sharedClient.Do(ctx, "GEOADD", "mygeohash", "116.40", "39.90", "beijing").Err())
@@ -98,7 +97,7 @@ func TestGeoDist(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	_, err := sharedClient.Do(ctx, "GEOADD", "mydist", "116.40", "39.90", "beijing", "121.47", "31.23", "shanghai").Result()
@@ -117,7 +116,7 @@ func TestGeoSearch(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	_, err := sharedClient.Do(ctx, "GEOADD", "mysearch", "116.40", "39.90", "beijing").Result()
@@ -136,7 +135,7 @@ func TestGeoSearchWithModifiers(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	_, err := sharedClient.Do(ctx, "GEOADD", "searchmod", "116.40", "39.90", "beijing").Result()
@@ -194,7 +193,7 @@ func TestGeoSearchStore(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	_, err := sharedClient.Do(ctx, "GEOADD", "searchstore", "116.40", "39.90", "beijing").Result()

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net"
 	"os"
 	"runtime"
 	"strconv"
@@ -77,9 +78,13 @@ func (h *Handler) buildInfoResponse(section string) string {
 			case replication.RoleSlave:
 				masterAddr := h.Replication.GetMasterAddr()
 				if masterAddr != "" {
-					builder.WriteString("master_host:" + strings.Split(masterAddr, ":")[0] + "\n")
-					if parts := strings.Split(masterAddr, ":"); len(parts) > 1 {
-						builder.WriteString("master_port:" + parts[1] + "\n")
+					host, port, err := net.SplitHostPort(masterAddr)
+					if err != nil {
+						host = masterAddr
+					}
+					builder.WriteString("master_host:" + host + "\n")
+					if err == nil {
+						builder.WriteString("master_port:" + port + "\n")
 					}
 				}
 				builder.WriteString("master_link_status:up\n")

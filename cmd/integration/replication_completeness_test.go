@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"net"
 	"strconv"
 	"strings"
@@ -256,12 +255,12 @@ func waitForReplication(t *testing.T, masterClient, slaveClient *redis.Client, t
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		mInfo, err := masterClient.Info(context.Background(), "replication").Result()
+		mInfo, err := masterClient.Info(t.Context(), "replication").Result()
 		if err != nil {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		sInfo, err := slaveClient.Info(context.Background(), "replication").Result()
+		sInfo, err := slaveClient.Info(t.Context(), "replication").Result()
 		if err != nil {
 			time.Sleep(100 * time.Millisecond)
 			continue
@@ -324,7 +323,7 @@ func setupReplicationTest(t *testing.T) (masterClient, slaveClient *redis.Client
 func replicationWriteAndVerify(t *testing.T, masterClient, slaveClient *redis.Client, masterAddr string,
 	writeArgs []any, verifyKey string, expectType string, expectVal any) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Write on master
 	masterClient.Do(ctx, writeArgs...)
@@ -384,7 +383,7 @@ func TestReplicationCompleteness_String(t *testing.T) {
 	masterClient, slaveClient, masterAddr, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:string:"
 
 	// SET
@@ -490,7 +489,7 @@ func TestReplicationCompleteness_Key(t *testing.T) {
 	masterClient, slaveClient, _, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:key:"
 
 	// RENAME
@@ -576,7 +575,7 @@ func TestReplicationCompleteness_List(t *testing.T) {
 	masterClient, slaveClient, _, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:list:"
 
 	// LPUSH + RPUSH
@@ -634,7 +633,7 @@ func TestReplicationCompleteness_Hash(t *testing.T) {
 	masterClient, slaveClient, _, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:hash:"
 
 	// HSET
@@ -690,7 +689,7 @@ func TestReplicationCompleteness_Set(t *testing.T) {
 	masterClient, slaveClient, _, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:set:"
 
 	// SADD
@@ -749,7 +748,7 @@ func TestReplicationCompleteness_SortedSet(t *testing.T) {
 	masterClient, slaveClient, _, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:zset:"
 
 	// ZADD
@@ -793,7 +792,7 @@ func TestReplicationCompleteness_Stream(t *testing.T) {
 	masterClient, slaveClient, masterAddr, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:stream:"
 
 	// XADD
@@ -855,7 +854,7 @@ func TestReplicationCompleteness_JSON(t *testing.T) {
 	masterClient, slaveClient, _, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:json:"
 
 	// JSON.SET
@@ -891,7 +890,7 @@ func TestReplicationCompleteness_HLL(t *testing.T) {
 	masterClient, slaveClient, _, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:hll:"
 
 	// PFADD
@@ -921,7 +920,7 @@ func TestReplicationCompleteness_Geo(t *testing.T) {
 	masterClient, slaveClient, _, cleanup := setupReplicationTest(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	p := "replcomp:geo:"
 
 	// GEOADD

@@ -18,7 +18,7 @@ func TestStringConcurrent_ReadWriteConflict(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
@@ -27,13 +27,12 @@ func TestStringConcurrent_ReadWriteConflict(t *testing.T) {
 
 	// Writer goroutines
 	for i := range goroutines / 2 {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for j := range opsPerGoroutine {
 				sharedClient.Set(ctx, "concurrent_key", idx*1000+j, 0)
 			}
-		}(i)
+		})
 	}
 
 	// Reader goroutines
@@ -60,7 +59,7 @@ func TestStringConcurrent_ConcurrentIncrement(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const incrsPerGoroutine = 100
 
@@ -90,7 +89,7 @@ func TestStringConcurrent_AppendRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 5
 	const appendsPerGoroutine = 20
 
@@ -98,13 +97,12 @@ func TestStringConcurrent_AppendRace(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for range appendsPerGoroutine {
 				sharedClient.Append(ctx, "append_race_key", string(rune('A'+idx)))
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -120,7 +118,7 @@ func TestStringConcurrent_DecrRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const decrsPerGoroutine = 100
 
@@ -150,19 +148,18 @@ func TestStringConcurrent_SetexRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 5
 	const opsPerGoroutine = 20
 
 	var wg sync.WaitGroup
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for j := range opsPerGoroutine {
 				sharedClient.SetEx(ctx, "setex_concurrent_key", fmt.Sprintf("value%d_%d", idx, j), 10*time.Second)
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -178,7 +175,7 @@ func TestStringConcurrent_GetrangeSetrangeRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 5
 	const opsPerGoroutine = 50
 
@@ -189,14 +186,13 @@ func TestStringConcurrent_GetrangeSetrangeRace(t *testing.T) {
 
 	// SETRANGE goroutines
 	for i := range goroutines / 2 {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for j := range opsPerGoroutine {
 				offset := int64(j % 10)
 				sharedClient.SetRange(ctx, "range_race_key", offset, strconv.Itoa(idx))
 			}
-		}(i)
+		})
 	}
 
 	// GETRANGE goroutines
@@ -221,7 +217,7 @@ func TestListConcurrent_PushPopRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
@@ -229,9 +225,8 @@ func TestListConcurrent_PushPopRace(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for j := range opsPerGoroutine {
 				if j%2 == 0 {
 					sharedClient.LPush(ctx, "race_list", idx*1000+j)
@@ -239,7 +234,7 @@ func TestListConcurrent_PushPopRace(t *testing.T) {
 					sharedClient.RPush(ctx, "race_list", idx*1000+j)
 				}
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -255,7 +250,7 @@ func TestListConcurrent_MultipleBlockingPops(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	sharedClient.Del(ctx, "blocking_list")
 
 	// Pre-populate the list
@@ -280,7 +275,7 @@ func TestHashConcurrent_HgetHsetRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
@@ -288,9 +283,8 @@ func TestHashConcurrent_HgetHsetRace(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for j := range opsPerGoroutine {
 				field := fmt.Sprintf("field%d", j%10) // Use only 10 fields
 				if j%2 == 0 {
@@ -299,7 +293,7 @@ func TestHashConcurrent_HgetHsetRace(t *testing.T) {
 					sharedClient.HGet(ctx, "race_hash", field)
 				}
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -315,7 +309,7 @@ func TestStringError_TypeMismatchIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create a hash key
 	sharedClient.HSet(ctx, "myhash", "field", "value")
@@ -346,7 +340,7 @@ func TestStringError_DecrbyOnFloat(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sharedClient.Set(ctx, "float_key", "1.5", 0)
 	err := sharedClient.DecrBy(ctx, "float_key", 1).Err()
@@ -359,7 +353,7 @@ func TestListConcurrent_LpushxRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 5
 	const opsPerGoroutine = 50
 
@@ -368,13 +362,12 @@ func TestListConcurrent_LpushxRace(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for j := range opsPerGoroutine {
 				sharedClient.LPushX(ctx, "lpushx_race_key", fmt.Sprintf("val%d_%d", idx, j))
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -390,7 +383,7 @@ func TestListConcurrent_LmoveRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 5
 	const opsPerGoroutine = 20
 
@@ -421,7 +414,7 @@ func TestListError_WrongTypeIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create a string key
 	sharedClient.Set(ctx, "string_key", "value", 0)
@@ -447,7 +440,7 @@ func TestHashConcurrent_HincrbyRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const incrsPerGoroutine = 100
 	expectedTotal := goroutines * incrsPerGoroutine
@@ -477,17 +470,15 @@ func TestSetConcurrent_SaddSremRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
 	sharedClient.Del(ctx, "race_set")
 
 	var wg sync.WaitGroup
-	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+	for range goroutines {
+		wg.Go(func() {
 			for j := range opsPerGoroutine {
 				member := fmt.Sprintf("member%d", j%20)
 				if j%2 == 0 {
@@ -496,7 +487,7 @@ func TestSetConcurrent_SaddSremRace(t *testing.T) {
 					sharedClient.SRem(ctx, "race_set", member)
 				}
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -512,7 +503,7 @@ func TestSetConcurrent_SismemberRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
@@ -540,7 +531,7 @@ func TestSetError_WrongTypeIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create a string key
 	sharedClient.Set(ctx, "string_key", "value", 0)
@@ -576,17 +567,15 @@ func TestSortedSetConcurrent_ZaddZremRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
 	sharedClient.Del(ctx, "race_zset")
 
 	var wg sync.WaitGroup
-	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+	for range goroutines {
+		wg.Go(func() {
 			for j := range opsPerGoroutine {
 				member := fmt.Sprintf("member%d", j%20)
 				score := float64(j%100) + 0.5
@@ -596,7 +585,7 @@ func TestSortedSetConcurrent_ZaddZremRace(t *testing.T) {
 					sharedClient.ZRem(ctx, "race_zset", member)
 				}
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -612,7 +601,7 @@ func TestSortedSetConcurrent_ZscoreRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
@@ -641,7 +630,7 @@ func TestSortedSetError_WrongTypeIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create a string key
 	sharedClient.Set(ctx, "string_key", "value", 0)
@@ -685,7 +674,7 @@ func assertWrongType(t *testing.T, name string, err error) {
 
 func setStringKey(t *testing.T) context.Context {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	sharedClient.Set(ctx, "wrongtype_key", "value", 0)
 	return ctx
 }
@@ -877,7 +866,7 @@ func TestClusterConcurrent_ClusterCallsRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
@@ -900,7 +889,7 @@ func TestClusterError_ClusterDisabledIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER INFO should return error when cluster is disabled
 	_, err := sharedClient.Do(ctx, "CLUSTER", "INFO").Result()
@@ -918,7 +907,7 @@ func TestReplicationConcurrent_RoleRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
@@ -940,7 +929,7 @@ func TestReplicationConcurrent_ReplconfRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
@@ -962,7 +951,7 @@ func TestReplicationError_InvalidSubcommandIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, err := sharedClient.Do(ctx, "REPLCONF", "INVALID_SUBCOMMAND").Result()
 	assert.Error(t, err)
@@ -974,7 +963,7 @@ func TestReplicationError_AckWithoutOffset(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, err := sharedClient.Do(ctx, "REPLCONF", "ACK").Result()
 	assert.Error(t, err)
@@ -986,7 +975,7 @@ func TestSentinelConcurrent_InfoReplicationRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 10
 	const opsPerGoroutine = 100
 
@@ -1008,7 +997,7 @@ func TestSentinelError_InfoInvalidSection(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO with invalid section should return empty or valid response (not crash)
 	result, err := sharedClient.Do(ctx, "INFO", "invalid_section").Result()
@@ -1024,7 +1013,7 @@ func TestSentinelError_ReplconfUnknownSubcommandIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// REPLCONF with unknown subcommand should return error
 	_, err := sharedClient.Do(ctx, "REPLCONF", "UNKNOWN_SUBCOMMAND").Result()
@@ -1039,7 +1028,7 @@ func TestClusterError_InvalidSubcommandIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER with invalid subcommand should return error
 	_, err := sharedClient.Do(ctx, "CLUSTER", "INVALID_SUBCOMMAND").Result()
@@ -1056,7 +1045,7 @@ func TestStringConcurrent_HighScaleIncrement(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 100
 	const incrsPerGoroutine = 50
 
@@ -1083,15 +1072,14 @@ func TestStringConcurrent_HighScaleReadWrite(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 100
 	const opsPerGoroutine = 50
 
 	var wg sync.WaitGroup
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for j := range opsPerGoroutine {
 				key := fmt.Sprintf("hsc:k%d", j%50)
 				if j%3 == 0 {
@@ -1100,7 +1088,7 @@ func TestStringConcurrent_HighScaleReadWrite(t *testing.T) {
 					sharedClient.Get(ctx, key)
 				}
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1119,7 +1107,7 @@ func TestListConcurrent_HighScalePushPop(t *testing.T) {
 		t.Skip("skipping high-scale list test in short mode")
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 100
 	const opsPerGoroutine = 30
 
@@ -1127,9 +1115,8 @@ func TestListConcurrent_HighScalePushPop(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for j := range opsPerGoroutine {
 				if j%2 == 0 {
 					sharedClient.LPush(ctx, "hsc_list", idx*1000+j)
@@ -1137,7 +1124,7 @@ func TestListConcurrent_HighScalePushPop(t *testing.T) {
 					sharedClient.RPush(ctx, "hsc_list", idx*1000+j)
 				}
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1152,7 +1139,7 @@ func TestHashConcurrent_HighScaleHset(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 100
 	const opsPerGoroutine = 30
 
@@ -1160,14 +1147,13 @@ func TestHashConcurrent_HighScaleHset(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			for j := range opsPerGoroutine {
 				field := fmt.Sprintf("f%d", j%20)
 				sharedClient.HSet(ctx, "hsc_hash", field, idx*1000+j)
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1182,17 +1168,15 @@ func TestSetConcurrent_HighScaleSadd(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	const goroutines = 100
 	const opsPerGoroutine = 30
 
 	sharedClient.Del(ctx, "hsc_set")
 
 	var wg sync.WaitGroup
-	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+	for range goroutines {
+		wg.Go(func() {
 			for j := range opsPerGoroutine {
 				member := fmt.Sprintf("m%d", j%30)
 				if j%2 == 0 {
@@ -1201,7 +1185,7 @@ func TestSetConcurrent_HighScaleSadd(t *testing.T) {
 					sharedClient.SRem(ctx, "hsc_set", member)
 				}
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 

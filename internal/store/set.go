@@ -660,7 +660,7 @@ func (s *BotreonStore) SRandMemberN(key string, count int) ([]string, error) {
 		if n < 0 {
 			n = -n
 		}
-		for i := 0; i < n; i++ {
+		for range n {
 			index := randomIntn(len(allMembers))
 			members = append(members, allMembers[index])
 		}

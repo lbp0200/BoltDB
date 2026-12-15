@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -56,7 +55,7 @@ func setupTestServer(t *testing.T) {
 	})
 
 	// 测试连接
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err = testClient.Ping(ctx).Result()
 	assert.NoError(t, err)
 }
@@ -85,7 +84,7 @@ func TestStringCommands(t *testing.T) {
 	setupTestServer(t)
 	defer teardownTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SET/GET
 	err := testClient.Set(ctx, "key1", "value1", 0).Err()
@@ -186,7 +185,7 @@ func TestHashCommands(t *testing.T) {
 	setupTestServer(t)
 	defer teardownTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// HSET
 	count, err := testClient.HSet(ctx, "user:1", "name", "Alice", "age", "30").Result()
@@ -277,7 +276,7 @@ func TestListCommands(t *testing.T) {
 	setupTestServer(t)
 	defer teardownTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// LPUSH
 	length, err := testClient.LPush(ctx, "mylist", "world", "hello").Result()
@@ -338,7 +337,7 @@ func TestSetCommands(t *testing.T) {
 	setupTestServer(t)
 	defer teardownTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SADD
 	added, err := testClient.SAdd(ctx, "myset", "apple", "banana", "cherry").Result()
@@ -392,7 +391,7 @@ func TestSortedSetCommands(t *testing.T) {
 	setupTestServer(t)
 	defer teardownTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// ZADD
 	added, err := testClient.ZAdd(ctx, "zset", redis.Z{
@@ -474,7 +473,7 @@ func TestGeneralCommands(t *testing.T) {
 	setupTestServer(t)
 	defer teardownTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// PING
 	pong, err := testClient.Ping(ctx).Result()
@@ -533,7 +532,7 @@ func TestGeneralCommands(t *testing.T) {
 
 // TestDataPersistence 测试数据持久化
 func TestDataPersistence(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 第一次写入数据
 	setupTestServer(t)
@@ -553,7 +552,7 @@ func TestConcurrentOperations(t *testing.T) {
 	setupTestServer(t)
 	defer teardownTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 并发写入
 	const numGoroutines = 10
@@ -587,7 +586,7 @@ func TestErrorHandling(t *testing.T) {
 	setupTestServer(t)
 	defer teardownTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试不存在的键
 	_, err := testClient.Get(ctx, "nonexistent").Result()

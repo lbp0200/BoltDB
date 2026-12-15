@@ -2,7 +2,6 @@ package integration
 
 import (
 	"bufio"
-	"context"
 	"math"
 	"net"
 	"runtime"
@@ -115,7 +114,7 @@ func TestGoroutineLeak_PubSubWithPublish(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	baseline := baselineGoroutines(t)
 
 	for range 5 {
@@ -142,7 +141,7 @@ func TestGoroutineLeak_BlockingPopTimeout(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	for range 5 {
-		ctx := context.Background()
+		ctx := t.Context()
 		_, err := sharedClient.BLPop(ctx, 1*time.Second, "leak:empty").Result()
 		assert.Equal(t, redis.Nil, err)
 	}
@@ -166,7 +165,7 @@ func TestGoroutineLeak_BlockingPopWithPush(t *testing.T) {
 		})
 
 		time.Sleep(100 * time.Millisecond)
-		sharedClient.LPush(context.Background(), "leak:push", "val")
+		sharedClient.LPush(t.Context(), "leak:push", "val")
 
 		reader := bufio.NewReader(conn)
 		_, err = proto.ReadRESP(reader)
@@ -277,7 +276,7 @@ func TestGoroutineLeak_ClientKill(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	baseline := baselineGoroutines(t)
 
 	for range 5 {
@@ -324,7 +323,7 @@ func TestGoroutineLeak_MixedPubSubBlockingTx(t *testing.T) {
 	defer teardownTest(t)
 
 	baseline := baselineGoroutines(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	var wg sync.WaitGroup
 	for range 5 {
@@ -375,7 +374,7 @@ func TestGoroutineLeak_BRPopLPUSHBlocking(t *testing.T) {
 	baseline := baselineGoroutines(t)
 
 	for range 5 {
-		ctx := context.Background()
+		ctx := t.Context()
 		sharedClient.RPush(ctx, "leak:brsrc", "val")
 		_, err := sharedClient.BRPopLPush(ctx, "leak:brsrc", "leak:brdst", 0).Result()
 		assert.NoError(t, err)
@@ -390,7 +389,7 @@ func TestGoroutineLeak_BlockingWithClientKill(t *testing.T) {
 	defer teardownTest(t)
 
 	baseline := baselineGoroutines(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for range 5 {
 		conn, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -415,7 +414,7 @@ func TestGoroutineLeak_ReplconfRace(t *testing.T) {
 	defer teardownTest(t)
 
 	baseline := baselineGoroutines(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for range 10 {
 		sharedClient.Do(ctx, "REPLCONF", "LISTENING-PORT", "6379")
@@ -433,7 +432,7 @@ func TestGoroutineLeak_ServerGoroutineStability(t *testing.T) {
 
 	measurements := make([]int, 5)
 	for i := range 5 {
-		ctx := context.Background()
+		ctx := t.Context()
 		sharedClient.Ping(ctx)
 		time.Sleep(200 * time.Millisecond)
 		measurements[i] = runtime.NumGoroutine()
@@ -453,7 +452,7 @@ func TestGoroutineLeak_RepeatSubscribeUnsubscribePattern(t *testing.T) {
 	defer teardownTest(t)
 
 	baseline := baselineGoroutines(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for range 10 {
 		sub := sharedClient.Subscribe(ctx, "leak:repeat")
@@ -470,7 +469,7 @@ func TestGoroutineLeak_PubSubGoRedisClient(t *testing.T) {
 	defer teardownTest(t)
 
 	baseline := baselineGoroutines(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for range 5 {
 		pubSub := sharedClient.Subscribe(ctx, "leak:goredis")
@@ -587,7 +586,7 @@ func TestGoroutineLeak_ConcurrentPublishSubscribe(t *testing.T) {
 	defer teardownTest(t)
 
 	baseline := baselineGoroutines(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	var wg sync.WaitGroup
 	for range 5 {

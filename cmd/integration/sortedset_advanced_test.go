@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
@@ -13,7 +12,7 @@ func TestZRangeByScore(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zrangescore", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
@@ -48,7 +47,7 @@ func TestZRevRangeByScore(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zrevscore", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
@@ -77,7 +76,7 @@ func TestZRemRangeByRank(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zremrank", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
@@ -97,7 +96,7 @@ func TestZRemRangeByScore(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zremscore", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
@@ -123,7 +122,7 @@ func TestZPopMaxMin(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zpopmaxmin", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
@@ -152,7 +151,7 @@ func TestBZPopMaxMin(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "bzpop", redis.Z{Score: 10, Member: "a"}).Err())
@@ -178,7 +177,7 @@ func TestZLex(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据 (相同分数，按字典序排序)
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zlex", redis.Z{Score: 0, Member: "a"}, redis.Z{Score: 0, Member: "b"}, redis.Z{Score: 0, Member: "c"}, redis.Z{Score: 0, Member: "d"}).Err())
@@ -219,7 +218,7 @@ func TestZRevRangeByLex(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据 (相同分数)
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zrevlex", redis.Z{Score: 0, Member: "a"}, redis.Z{Score: 0, Member: "b"}, redis.Z{Score: 0, Member: "c"}, redis.Z{Score: 0, Member: "d"}).Err())
@@ -245,7 +244,7 @@ func TestZRemRangeByLex(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zremlex", redis.Z{Score: 0, Member: "a"}, redis.Z{Score: 0, Member: "b"}, redis.Z{Score: 0, Member: "c"}, redis.Z{Score: 0, Member: "d"}).Err())
@@ -265,7 +264,7 @@ func TestZScan(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zscan", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
@@ -302,7 +301,7 @@ func TestZRangeWithScores(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zrangews", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
@@ -327,7 +326,7 @@ func TestZRangeByRankWithScores(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zrankws", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"os"
 	"runtime"
 	"slices"
@@ -52,7 +52,7 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
 	// Phase 1: pre-seed initial data (no writes in flight during sync)
@@ -396,14 +396,14 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 
 func dwWriteIncr(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error, id int) {
 	defer wg.Done()
-	rng := rand.New(rand.NewSource(int64(100 + id)))
+	rng := rand.New(rand.NewPCG(uint64(int64(100+id)), 0x9e3779b97f4a7c15))
 	for {
 		select {
 		case <-stop:
 			return
 		default:
 		}
-		key := fmt.Sprintf("dw:incr:%d", rng.Intn(5))
+		key := fmt.Sprintf("dw:incr:%d", rng.IntN(5))
 		if err := c.Incr(ctx, key).Err(); err != nil {
 			select {
 			case errCh <- fmt.Errorf("dw-incr %s: %w", key, err):
@@ -412,7 +412,7 @@ func dwWriteIncr(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 			return
 		}
 		select {
-		case <-time.After(time.Duration(rng.Intn(2)) * time.Millisecond):
+		case <-time.After(time.Duration(rng.IntN(2)) * time.Millisecond):
 		case <-stop:
 			return
 		}
@@ -421,7 +421,7 @@ func dwWriteIncr(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 
 func dwWriteList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error, id int) {
 	defer wg.Done()
-	rng := rand.New(rand.NewSource(int64(200 + id)))
+	rng := rand.New(rand.NewPCG(uint64(int64(200+id)), 0x9e3779b97f4a7c15))
 	seq := 0
 	for {
 		select {
@@ -429,7 +429,7 @@ func dwWriteList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 			return
 		default:
 		}
-		key := fmt.Sprintf("dw:list:%d", rng.Intn(5))
+		key := fmt.Sprintf("dw:list:%d", rng.IntN(5))
 		// Unique per push: makes any slave-side repeat a double-apply rather
 		// than a birthday collision from a bounded value space.
 		val := fmt.Sprintf("lv:%d:%d", id, seq)
@@ -442,7 +442,7 @@ func dwWriteList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 			return
 		}
 		select {
-		case <-time.After(time.Duration(rng.Intn(3)) * time.Millisecond):
+		case <-time.After(time.Duration(rng.IntN(3)) * time.Millisecond):
 		case <-stop:
 			return
 		}
@@ -451,16 +451,16 @@ func dwWriteList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 
 func dwWriteHSET(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error) {
 	defer wg.Done()
-	rng := rand.New(rand.NewSource(300))
+	rng := rand.New(rand.NewPCG(uint64(300), 0x9e3779b97f4a7c15))
 	for {
 		select {
 		case <-stop:
 			return
 		default:
 		}
-		key := fmt.Sprintf("dw:hset:%d", rng.Intn(3))
-		field := fmt.Sprintf("f:%d", rng.Intn(100))
-		val := fmt.Sprintf("v:%d", rng.Intn(10000))
+		key := fmt.Sprintf("dw:hset:%d", rng.IntN(3))
+		field := fmt.Sprintf("f:%d", rng.IntN(100))
+		val := fmt.Sprintf("v:%d", rng.IntN(10000))
 		if err := c.HSet(ctx, key, field, val).Err(); err != nil {
 			select {
 			case errCh <- fmt.Errorf("dw-hset %s: %w", key, err):
@@ -469,7 +469,7 @@ func dwWriteHSET(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 			return
 		}
 		select {
-		case <-time.After(time.Duration(rng.Intn(2)) * time.Millisecond):
+		case <-time.After(time.Duration(rng.IntN(2)) * time.Millisecond):
 		case <-stop:
 			return
 		}
@@ -478,15 +478,15 @@ func dwWriteHSET(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 
 func dwWriteZADD(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error) {
 	defer wg.Done()
-	rng := rand.New(rand.NewSource(400))
+	rng := rand.New(rand.NewPCG(uint64(400), 0x9e3779b97f4a7c15))
 	for {
 		select {
 		case <-stop:
 			return
 		default:
 		}
-		key := fmt.Sprintf("dw:zadd:%d", rng.Intn(3))
-		member := fmt.Sprintf("m:%d", rng.Intn(50000))
+		key := fmt.Sprintf("dw:zadd:%d", rng.IntN(3))
+		member := fmt.Sprintf("m:%d", rng.IntN(50000))
 		score := math.Floor(rng.Float64() * 1000)
 		if err := c.ZAdd(ctx, key, redis.Z{Score: score, Member: member}).Err(); err != nil {
 			select {
@@ -496,7 +496,7 @@ func dwWriteZADD(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 			return
 		}
 		select {
-		case <-time.After(time.Duration(rng.Intn(3)) * time.Millisecond):
+		case <-time.After(time.Duration(rng.IntN(3)) * time.Millisecond):
 		case <-stop:
 			return
 		}
@@ -520,7 +520,7 @@ func dwReadProbeEnabled() bool {
 // 受影响）。读失败容忍（探针是测量注入——不因连接瞬断失败测试）。
 func dwReadProbe(ctx context.Context, t *testing.T, wg *sync.WaitGroup, stop <-chan struct{}, sc *redis.Client) {
 	defer wg.Done()
-	rng := rand.New(rand.NewSource(9000))
+	rng := rand.New(rand.NewPCG(uint64(9000), 0x9e3779b97f4a7c15))
 	reads := 0
 	fails := 0
 	for {
@@ -530,7 +530,7 @@ func dwReadProbe(ctx context.Context, t *testing.T, wg *sync.WaitGroup, stop <-c
 			return
 		default:
 		}
-		key := fmt.Sprintf("dw:list:%d", rng.Intn(5))
+		key := fmt.Sprintf("dw:list:%d", rng.IntN(5))
 		if _, err := sc.LLen(ctx, key).Result(); err != nil {
 			fails++
 		} else {

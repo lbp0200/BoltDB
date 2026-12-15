@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
@@ -26,7 +25,7 @@ func TestReplicationMaster(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO replication - 主节点信息
 	result, err := sharedClient.Do(ctx, "INFO", "replication").Result()
@@ -46,7 +45,7 @@ func TestReplicationCommandProp(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加一些数据
 	for i := range 10 {
@@ -70,7 +69,7 @@ func TestReplicationBacklog(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO replication - 检查积压缓冲区信息
 	result, err := sharedClient.Do(ctx, "INFO", "replication").Result()
@@ -88,7 +87,7 @@ func TestReplicationMultipleSlaves(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 主节点上添加数据
 	err := sharedClient.Set(ctx, "multi_slave_test", "value", 0).Err()
@@ -110,7 +109,7 @@ func TestMasterLinkStatus(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO replication - 检查主从链接状态
 	result, err := sharedClient.Do(ctx, "INFO", "replication").Result()
@@ -128,7 +127,7 @@ func TestSlaveReadOnly(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO replication - 检查从节点只读设置
 	result, err := sharedClient.Do(ctx, "INFO", "replication").Result()
@@ -144,7 +143,7 @@ func TestReplicationStress(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 快速添加大量数据
 	for i := range 100 {
@@ -167,7 +166,7 @@ func TestReplicationWithDifferentTypes(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// String
 	err := sharedClient.Set(ctx, "type_string", "value", 0).Err()
@@ -203,7 +202,7 @@ func TestReplicaOfCommand(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试 REPLICAOF NO ONE (停止复制，提升为主节点)
 	result, err := sharedClient.Do(ctx, "REPLICAOF", "NO", "ONE").Result()
@@ -221,7 +220,7 @@ func TestReplicaOfCommandErrors(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试参数不足的错误
 	result, err := sharedClient.Do(ctx, "REPLICAOF").Result()

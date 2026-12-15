@@ -3,7 +3,7 @@ package regressions
 import (
 	"context"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"runtime"
 	"sync"
 	"testing"
@@ -31,7 +31,7 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Second)
 	defer cancel()
 
 	baseline := runtime.NumGoroutine()
@@ -87,20 +87,19 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 	errCh := make(chan error, 200)
 	var loadWg sync.WaitGroup
 
-	for w := range 4 {
-		writerID := w
+	for writerID := range 4 {
 		loadWg.Go(func() {
-			rng := rand.New(rand.NewSource(int64(writerID)))
+			rng := rand.New(rand.NewPCG(uint64(int64(writerID)), 0x9e3779b97f4a7c15))
 			for loadCtx.Err() == nil {
-				key := fmt.Sprintf("storm:s:%06d", rng.Intn(50000))
-				if err := master.Client.Set(loadCtx, key, fmt.Sprintf("v:%d", rng.Intn(100000)), 0).Err(); err != nil {
+				key := fmt.Sprintf("storm:s:%06d", rng.IntN(50000))
+				if err := master.Client.Set(loadCtx, key, fmt.Sprintf("v:%d", rng.IntN(100000)), 0).Err(); err != nil {
 					select {
 					case errCh <- fmt.Errorf("writer %d: %w", writerID, err):
 					default:
 					}
 					return
 				}
-				time.Sleep(time.Duration(rng.Intn(1000)) * time.Microsecond)
+				time.Sleep(time.Duration(rng.IntN(1000)) * time.Microsecond)
 			}
 		})
 	}

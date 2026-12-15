@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -59,7 +60,7 @@ func TestCumulativeLimitReader_ExceedsLimit(t *testing.T) {
 
 	// Second read: should fail with ErrInputLimitExceeded
 	n, err = r.Read(buf)
-	if err != ErrInputLimitExceeded {
+	if !errors.Is(err, ErrInputLimitExceeded) {
 		t.Fatalf("expected ErrInputLimitExceeded, got %v (n=%d)", err, n)
 	}
 	if r.Total() != 10 {
@@ -79,7 +80,7 @@ func TestCumulativeLimitReader_ExactLimit(t *testing.T) {
 	if string(data) != "1234567890" {
 		t.Fatalf("expected %q, got %q", "1234567890", string(data))
 	}
-	if err != ErrInputLimitExceeded {
+	if !errors.Is(err, ErrInputLimitExceeded) {
 		t.Fatalf("expected ErrInputLimitExceeded, got %v", err)
 	}
 	if r.Total() != 10 {
@@ -136,7 +137,7 @@ func TestCumulativeLimitReader_MultipleSmallReads(t *testing.T) {
 	}
 	// Fourth read: should hit limit
 	_, err = r.Read(buf)
-	if err != ErrInputLimitExceeded {
+	if !errors.Is(err, ErrInputLimitExceeded) {
 		t.Fatalf("expected ErrInputLimitExceeded, got %v", err)
 	}
 }

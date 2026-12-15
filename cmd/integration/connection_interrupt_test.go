@@ -2,8 +2,7 @@ package integration
 
 import (
 	"bufio"
-	"context"
-	"math/rand"
+	"math/rand/v2"
 	"net"
 	"runtime"
 	"strings"
@@ -104,7 +103,7 @@ func TestConnectionInterrupt_DuringCommand(t *testing.T) {
 // sending a large response (1000-element LRANGE), testing write-side resilience.
 func TestConnectionInterrupt_DuringBigResponse(t *testing.T) {
 	srv := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Populate a large list
 	pipe := srv.Client.Pipeline()
@@ -163,7 +162,7 @@ func TestConnectionInterrupt_GarbageData(t *testing.T) {
 		// Send random garbage
 		garbage := make([]byte, 64)
 		for j := range garbage {
-			garbage[j] = byte(rand.Intn(256))
+			garbage[j] = byte(rand.IntN(256))
 		}
 		conn.Write(garbage)
 		conn.Close()
@@ -270,7 +269,7 @@ func TestConnectionInterrupt_RapidConnectDisconnect(t *testing.T) {
 // many interrupted connections, the server still correctly serves new requests.
 func TestConnectionInterrupt_ServerSurvivesAndServesNewClients(t *testing.T) {
 	srv := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Phase 1: interrupt many connections
 	for range 30 {
@@ -297,7 +296,7 @@ func TestConnectionInterrupt_ServerSurvivesAndServesNewClients(t *testing.T) {
 // combines garbage data, partial RESP, and premature disconnects.
 func TestConnectionInterrupt_ServerSurvivesAfterGarbageAndInterruption(t *testing.T) {
 	srv := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Garbage data
 	for range 10 {
@@ -430,7 +429,7 @@ func TestConnectionInterrupt_BlankLineThenClose(t *testing.T) {
 // (SET + GET + DEL), reads only the first response, then closes.
 func TestConnectionInterrupt_MultipleCmdThenClose(t *testing.T) {
 	srv := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	baseline := baselineGoroutines(t)
 
 	const iterations = 20
@@ -465,7 +464,7 @@ func TestConnectionInterrupt_MultipleCmdThenClose(t *testing.T) {
 // a large response, starts reading slowly (byte-by-byte), then gives up.
 func TestConnectionInterrupt_SlowReadDuringResponse(t *testing.T) {
 	srv := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Populate a list
 	pipe := srv.Client.Pipeline()
@@ -517,7 +516,7 @@ func TestConnectionInterrupt_SlowReadDuringResponse(t *testing.T) {
 // doing connect → SET → close in parallel to stress the server.
 func TestConnectionInterrupt_MassiveConcurrentStress(t *testing.T) {
 	srv := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	baseline := baselineGoroutines(t)
 
 	const goroutines = 100
@@ -535,7 +534,7 @@ func TestConnectionInterrupt_MassiveConcurrentStress(t *testing.T) {
 				[]byte("val"),
 			}})
 			// Random small delay before close
-			time.Sleep(time.Duration(rand.Intn(10)) * time.Millisecond)
+			time.Sleep(time.Duration(rand.IntN(10)) * time.Millisecond)
 			conn.Close()
 		}(i)
 	}

@@ -92,10 +92,8 @@ func TestRDBSnapshot_RoundTripFidelity(t *testing.T) {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	var writes atomic.Uint64
-	for w := range 4 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+	for range 4 {
+		wg.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -109,7 +107,7 @@ func TestRDBSnapshot_RoundTripFidelity(t *testing.T) {
 				_ = s.HSet("rt:hash", fmt.Sprintf("g%d", n%64), strconv.FormatUint(n, 10))
 				s.SnapshotMuRUnlock()
 			}
-		}(w)
+		})
 	}
 	// 让并发写累积一段时间（时间驱动——空转轮询攒不出负载），再静默——
 	// 静默后的状态是确定的，可比对。

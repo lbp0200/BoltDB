@@ -15,10 +15,10 @@ RUN go mod download
 COPY . .
 
 # Build BoltDB
-RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o boltDB ./cmd/boltDB
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o boltDB ./cmd/boltDB
 
 # Final Stage
-FROM alpine:3.19
+FROM alpine:3.25
 
 # Install ca-certificates and redis-cli (for testing)
 RUN apk add --no-cache ca-certificates redis

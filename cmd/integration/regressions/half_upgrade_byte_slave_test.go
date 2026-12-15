@@ -37,7 +37,7 @@ func TestRegressionHalfUpgradeByteSlave(t *testing.T) {
 	defer slave.Close()
 	// slave 保持字节模式（不 EnableFeedLoop——旧从侧——ts=0 请求）
 
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
 	// seed 全部写入（MakeSlave 之前——FULLRESYNC 快照包含全部）

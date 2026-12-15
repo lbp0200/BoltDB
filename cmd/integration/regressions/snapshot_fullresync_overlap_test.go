@@ -3,7 +3,7 @@ package regressions
 import (
 	"context"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"runtime"
 	"sync"
 	"testing"
@@ -47,7 +47,7 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 
 	pm := master.NewMonitor(3 * time.Second)
@@ -237,14 +237,14 @@ func seedKeys(ctx context.Context, t *testing.T, c *redis.Client) {
 
 func writeIncr(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error) {
 	defer wg.Done()
-	rng := rand.New(rand.NewSource(100))
+	rng := rand.New(rand.NewPCG(uint64(100), 0x9e3779b97f4a7c15))
 	for {
 		select {
 		case <-stop:
 			return
 		default:
 		}
-		key := fmt.Sprintf("t:incr:%d", rng.Intn(5))
+		key := fmt.Sprintf("t:incr:%d", rng.IntN(5))
 		if err := c.Incr(ctx, key).Err(); err != nil {
 			select {
 			case errCh <- err:
@@ -253,7 +253,7 @@ func writeIncr(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 			return
 		}
 		select {
-		case <-time.After(time.Duration(rng.Intn(2)) * time.Millisecond):
+		case <-time.After(time.Duration(rng.IntN(2)) * time.Millisecond):
 		case <-stop:
 			return
 		}
@@ -266,7 +266,7 @@ func writeIncr(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 // sequence, which makes the master itself contain duplicates.
 func writeList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error, id int) {
 	defer wg.Done()
-	rng := rand.New(rand.NewSource(int64(200 + id)))
+	rng := rand.New(rand.NewPCG(uint64(int64(200+id)), 0x9e3779b97f4a7c15))
 	seq := 0
 	for {
 		select {
@@ -274,7 +274,7 @@ func writeList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 			return
 		default:
 		}
-		key := fmt.Sprintf("t:list:%d", rng.Intn(5))
+		key := fmt.Sprintf("t:list:%d", rng.IntN(5))
 		val := fmt.Sprintf("v:%d:%d", id, seq)
 		seq++
 		if err := c.LPush(ctx, key, val).Err(); err != nil {
@@ -285,7 +285,7 @@ func writeList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 			return
 		}
 		select {
-		case <-time.After(time.Duration(rng.Intn(3)) * time.Millisecond):
+		case <-time.After(time.Duration(rng.IntN(3)) * time.Millisecond):
 		case <-stop:
 			return
 		}
@@ -294,16 +294,16 @@ func writeList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 
 func writeZSet(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error) {
 	defer wg.Done()
-	rng := rand.New(rand.NewSource(300))
+	rng := rand.New(rand.NewPCG(uint64(300), 0x9e3779b97f4a7c15))
 	for {
 		select {
 		case <-stop:
 			return
 		default:
 		}
-		key := fmt.Sprintf("t:zset:%d", rng.Intn(3))
-		member := fmt.Sprintf("m:%d", rng.Intn(50000))
-		if err := c.ZAdd(ctx, key, redis.Z{Score: float64(rng.Intn(1000)), Member: member}).Err(); err != nil {
+		key := fmt.Sprintf("t:zset:%d", rng.IntN(3))
+		member := fmt.Sprintf("m:%d", rng.IntN(50000))
+		if err := c.ZAdd(ctx, key, redis.Z{Score: float64(rng.IntN(1000)), Member: member}).Err(); err != nil {
 			select {
 			case errCh <- err:
 			default:
@@ -311,7 +311,7 @@ func writeZSet(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 			return
 		}
 		select {
-		case <-time.After(time.Duration(rng.Intn(3)) * time.Millisecond):
+		case <-time.After(time.Duration(rng.IntN(3)) * time.Millisecond):
 		case <-stop:
 			return
 		}
@@ -320,16 +320,16 @@ func writeZSet(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 
 func writeHash(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error) {
 	defer wg.Done()
-	rng := rand.New(rand.NewSource(400))
+	rng := rand.New(rand.NewPCG(uint64(400), 0x9e3779b97f4a7c15))
 	for {
 		select {
 		case <-stop:
 			return
 		default:
 		}
-		key := fmt.Sprintf("t:hash:%d", rng.Intn(3))
-		field := fmt.Sprintf("f:%d", rng.Intn(100))
-		if err := c.HSet(ctx, key, field, fmt.Sprintf("v:%d", rng.Intn(10000))).Err(); err != nil {
+		key := fmt.Sprintf("t:hash:%d", rng.IntN(3))
+		field := fmt.Sprintf("f:%d", rng.IntN(100))
+		if err := c.HSet(ctx, key, field, fmt.Sprintf("v:%d", rng.IntN(10000))).Err(); err != nil {
 			select {
 			case errCh <- err:
 			default:
@@ -337,7 +337,7 @@ func writeHash(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 			return
 		}
 		select {
-		case <-time.After(time.Duration(rng.Intn(2)) * time.Millisecond):
+		case <-time.After(time.Duration(rng.IntN(2)) * time.Millisecond):
 		case <-stop:
 			return
 		}

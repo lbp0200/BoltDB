@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
@@ -111,7 +111,7 @@ func setupSoakReplication(t *testing.T) *soakReplEnv {
 	masterClient := redis.NewClient(&redis.Options{
 		Addr: masterListener.Addr().String(),
 	})
-	ctx := context.Background()
+	ctx := t.Context()
 	if _, err := masterClient.Ping(ctx).Result(); err != nil {
 		masterListener.Close()
 		masterDB.Close()
@@ -209,7 +209,7 @@ func TestSoakReplication(t *testing.T) {
 
 	master := env.masterClient
 	slave := env.slaveClient
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// verify initial replication
 	time.Sleep(200 * time.Millisecond)
@@ -243,30 +243,27 @@ func TestSoakReplication(t *testing.T) {
 
 	// writer goroutines
 	for i := range writers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			defer func() {
 				if r := recover(); r != nil {
 					errCh <- fmt.Errorf("writer %d panicked: %v", id, r)
 				}
 			}()
 			runSoakReplWriter(soakCtx, master, id, errCh)
-		}(i)
+		})
 	}
 
 	// lifecycle chaos goroutine: periodically disconnect/reconnect slave
 	// Set SOAK_REPL_LIFECYCLE=0 to disable (isolate protocol correctness baseline)
 	if os.Getenv("SOAK_REPL_LIFECYCLE") != "0" {
-		wg.Add(1)
 		lifecycleGrace := 5 * time.Minute
 		if duration < lifecycleGrace {
 			lifecycleGrace = duration / 2
 		}
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			runSoakReplLifecycle(soakCtx, t, master, slave, errCh, lifecycleGrace)
-		}()
+		})
 	} else {
 		t.Log("soak-repl: lifecycle chaos disabled (SOAK_REPL_LIFECYCLE=0)")
 	}
@@ -369,7 +366,7 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 
 	master := env.masterClient
 	slave := env.slaveClient
-	ctx := context.Background()
+	ctx := t.Context()
 
 	time.Sleep(200 * time.Millisecond)
 	err := master.Set(ctx, "soak:init", "ok", 0).Err()
@@ -400,28 +397,25 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for i := range writers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			defer func() {
 				if r := recover(); r != nil {
 					errCh <- fmt.Errorf("writer %d panicked: %v", id, r)
 				}
 			}()
 			runSoakReplWriter(soakCtx, master, id, errCh)
-		}(i)
+		})
 	}
 
 	if os.Getenv("SOAK_REPL_LIFECYCLE") != "0" {
-		wg.Add(1)
 		lifecycleGrace := 5 * time.Minute
 		if duration < lifecycleGrace {
 			lifecycleGrace = duration / 2
 		}
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			runSoakReplLifecycle(soakCtx, t, master, slave, errCh, lifecycleGrace)
-		}()
+		})
 	}
 
 	var errs []error
@@ -544,10 +538,10 @@ func soakShutdownClientErr(err error) bool {
 }
 
 func runSoakReplWriter(ctx context.Context, master *redis.Client, id int, errCh chan<- error) {
-	rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(id)))
+	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()+int64(id)), 0x9e3779b97f4a7c15))
 
 	for ctx.Err() == nil {
-		roll := rng.Intn(100)
+		roll := rng.IntN(100)
 
 		switch {
 		case roll < 30:
@@ -571,16 +565,16 @@ func runSoakReplWriter(ctx context.Context, master *redis.Client, id int, errCh 
 		}
 
 		// small pause between ops to avoid overwhelming
-		time.Sleep(time.Duration(rng.Intn(10)) * time.Millisecond)
+		time.Sleep(time.Duration(rng.IntN(10)) * time.Millisecond)
 	}
 }
 
 func replSoakSetGet(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
-	key := fmt.Sprintf("soak:str:%d", rng.Intn(200))
-	val := fmt.Sprintf("v:%d", rng.Intn(10000))
-	if rng.Intn(4) == 0 {
+	key := fmt.Sprintf("soak:str:%d", rng.IntN(200))
+	val := fmt.Sprintf("v:%d", rng.IntN(10000))
+	if rng.IntN(4) == 0 {
 		// SET with EX
-		ttl := rng.Intn(300) + 10
+		ttl := rng.IntN(300) + 10
 		if err := master.SetEx(ctx, key, val, time.Duration(ttl)*time.Second).Err(); err != nil {
 			errCh <- fmt.Errorf("SETEX %s: %w", key, err)
 		}
@@ -589,12 +583,12 @@ func replSoakSetGet(ctx context.Context, master *redis.Client, rng *rand.Rand, e
 			errCh <- fmt.Errorf("SET %s: %w", key, err)
 		}
 	}
-	if rng.Intn(3) == 0 {
-		if _, err := master.Get(ctx, key).Result(); err != nil && err != redis.Nil {
+	if rng.IntN(3) == 0 {
+		if _, err := master.Get(ctx, key).Result(); err != nil && !errors.Is(err, redis.Nil) {
 			errCh <- fmt.Errorf("GET %s: %w", key, err)
 		}
 	}
-	if rng.Intn(10) == 0 {
+	if rng.IntN(10) == 0 {
 		if _, err := master.Append(ctx, key, "x").Result(); err != nil {
 			errCh <- fmt.Errorf("APPEND %s: %w", key, err)
 		}
@@ -602,34 +596,34 @@ func replSoakSetGet(ctx context.Context, master *redis.Client, rng *rand.Rand, e
 }
 
 func replSoakList(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
-	key := fmt.Sprintf("soak:list:%d", rng.Intn(50))
-	switch rng.Intn(6) {
+	key := fmt.Sprintf("soak:list:%d", rng.IntN(50))
+	switch rng.IntN(6) {
 	case 0, 1:
-		val := fmt.Sprintf("lv%d", rng.Intn(1000))
+		val := fmt.Sprintf("lv%d", rng.IntN(1000))
 		if _, err := master.LPush(ctx, key, val).Result(); err != nil {
 			errCh <- fmt.Errorf("LPUSH %s: %w", key, err)
 		}
 	case 2, 3:
-		val := fmt.Sprintf("rv%d", rng.Intn(1000))
+		val := fmt.Sprintf("rv%d", rng.IntN(1000))
 		if _, err := master.RPush(ctx, key, val).Result(); err != nil {
 			errCh <- fmt.Errorf("RPUSH %s: %w", key, err)
 		}
 	case 4:
-		if _, err := master.LPop(ctx, key).Result(); err != nil && err != redis.Nil {
+		if _, err := master.LPop(ctx, key).Result(); err != nil && !errors.Is(err, redis.Nil) {
 			errCh <- fmt.Errorf("LPOP %s: %w", key, err)
 		}
 	case 5:
-		if _, err := master.RPop(ctx, key).Result(); err != nil && err != redis.Nil {
+		if _, err := master.RPop(ctx, key).Result(); err != nil && !errors.Is(err, redis.Nil) {
 			errCh <- fmt.Errorf("RPOP %s: %w", key, err)
 		}
 	}
 }
 
 func replSoakHash(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
-	key := fmt.Sprintf("soak:hash:%d", rng.Intn(50))
-	field := fmt.Sprintf("f%d", rng.Intn(20))
-	val := fmt.Sprintf("hv%d", rng.Intn(1000))
-	if rng.Intn(4) == 0 {
+	key := fmt.Sprintf("soak:hash:%d", rng.IntN(50))
+	field := fmt.Sprintf("f%d", rng.IntN(20))
+	val := fmt.Sprintf("hv%d", rng.IntN(1000))
+	if rng.IntN(4) == 0 {
 		if _, err := master.HDel(ctx, key, field).Result(); err != nil {
 			errCh <- fmt.Errorf("HDEL %s: %w", key, err)
 		}
@@ -641,9 +635,9 @@ func replSoakHash(ctx context.Context, master *redis.Client, rng *rand.Rand, err
 }
 
 func replSoakSet(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
-	key := fmt.Sprintf("soak:set:%d", rng.Intn(30))
-	member := fmt.Sprintf("m%d", rng.Intn(50))
-	if rng.Intn(3) == 0 {
+	key := fmt.Sprintf("soak:set:%d", rng.IntN(30))
+	member := fmt.Sprintf("m%d", rng.IntN(50))
+	if rng.IntN(3) == 0 {
 		if _, err := master.SRem(ctx, key, member).Result(); err != nil {
 			errCh <- fmt.Errorf("SREM %s: %w", key, err)
 		}
@@ -652,18 +646,18 @@ func replSoakSet(ctx context.Context, master *redis.Client, rng *rand.Rand, errC
 			errCh <- fmt.Errorf("SADD %s: %w", key, err)
 		}
 	}
-	if rng.Intn(5) == 0 {
-		if _, err := master.SPop(ctx, key).Result(); err != nil && err != redis.Nil {
+	if rng.IntN(5) == 0 {
+		if _, err := master.SPop(ctx, key).Result(); err != nil && !errors.Is(err, redis.Nil) {
 			errCh <- fmt.Errorf("SPOP %s: %w", key, err)
 		}
 	}
 }
 
 func replSoakZSet(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
-	key := fmt.Sprintf("soak:zset:%d", rng.Intn(30))
-	member := fmt.Sprintf("zm%d", rng.Intn(50))
+	key := fmt.Sprintf("soak:zset:%d", rng.IntN(30))
+	member := fmt.Sprintf("zm%d", rng.IntN(50))
 	score := rng.Float64() * 1000
-	if rng.Intn(3) == 0 {
+	if rng.IntN(3) == 0 {
 		if _, err := master.ZRem(ctx, key, member).Result(); err != nil {
 			errCh <- fmt.Errorf("ZREM %s: %w", key, err)
 		}
@@ -675,14 +669,14 @@ func replSoakZSet(ctx context.Context, master *redis.Client, rng *rand.Rand, err
 }
 
 func replSoakCounter(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
-	key := fmt.Sprintf("soak:cnt:%d", rng.Intn(30))
-	switch rng.Intn(4) {
+	key := fmt.Sprintf("soak:cnt:%d", rng.IntN(30))
+	switch rng.IntN(4) {
 	case 0:
 		if _, err := master.Incr(ctx, key).Result(); err != nil {
 			errCh <- fmt.Errorf("INCR %s: %w", key, err)
 		}
 	case 1:
-		delta := rng.Int63n(100) + 1
+		delta := rng.Int64N(100) + 1
 		if _, err := master.IncrBy(ctx, key, delta).Result(); err != nil {
 			errCh <- fmt.Errorf("INCRBY %s: %w", key, err)
 		}
@@ -691,7 +685,7 @@ func replSoakCounter(ctx context.Context, master *redis.Client, rng *rand.Rand, 
 			errCh <- fmt.Errorf("DECR %s: %w", key, err)
 		}
 	case 3:
-		delta := rng.Int63n(100) + 1
+		delta := rng.Int64N(100) + 1
 		if _, err := master.DecrBy(ctx, key, delta).Result(); err != nil {
 			errCh <- fmt.Errorf("DECRBY %s: %w", key, err)
 		}
@@ -700,10 +694,10 @@ func replSoakCounter(ctx context.Context, master *redis.Client, rng *rand.Rand, 
 
 func replSoakTransaction(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
 	pipe := master.TxPipeline()
-	n := rng.Intn(5) + 1
+	n := rng.IntN(5) + 1
 	for i := range n {
-		key := fmt.Sprintf("soak:txn:%d:%d", rng.Intn(10), i)
-		val := fmt.Sprintf("txv%d", rng.Intn(1000))
+		key := fmt.Sprintf("soak:txn:%d:%d", rng.IntN(10), i)
+		val := fmt.Sprintf("txv%d", rng.IntN(1000))
 		pipe.Set(ctx, key, val, 0)
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
@@ -712,27 +706,27 @@ func replSoakTransaction(ctx context.Context, master *redis.Client, rng *rand.Ra
 }
 
 func replSoakDelete(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
-	key := fmt.Sprintf("soak:%s:%d", randType(rng), rng.Intn(30))
+	key := fmt.Sprintf("soak:%s:%d", randType(rng), rng.IntN(30))
 	if _, err := master.Del(ctx, key).Result(); err != nil {
 		errCh <- fmt.Errorf("DEL %s: %w", key, err)
 	}
 }
 
 func replSoakTTL(ctx context.Context, master *redis.Client, rng *rand.Rand, errCh chan<- error) {
-	key := fmt.Sprintf("soak:ttl:%d", rng.Intn(30))
-	switch rng.Intn(3) {
+	key := fmt.Sprintf("soak:ttl:%d", rng.IntN(30))
+	switch rng.IntN(3) {
 	case 0:
-		_, err := master.Expire(ctx, key, time.Duration(rng.Intn(3600)+1)*time.Second).Result()
-		if err != nil && err != redis.Nil {
+		_, err := master.Expire(ctx, key, time.Duration(rng.IntN(3600)+1)*time.Second).Result()
+		if err != nil && !errors.Is(err, redis.Nil) {
 			errCh <- fmt.Errorf("EXPIRE %s: %w", key, err)
 		}
 	case 1:
-		if _, err := master.Persist(ctx, key).Result(); err != nil && err != redis.Nil {
+		if _, err := master.Persist(ctx, key).Result(); err != nil && !errors.Is(err, redis.Nil) {
 			errCh <- fmt.Errorf("PERSIST %s: %w", key, err)
 		}
 	case 2:
 		_, err := master.TTL(ctx, key).Result()
-		if err != nil && err != redis.Nil {
+		if err != nil && !errors.Is(err, redis.Nil) {
 			errCh <- fmt.Errorf("TTL %s: %w", key, err)
 		}
 	}
@@ -740,13 +734,13 @@ func replSoakTTL(ctx context.Context, master *redis.Client, rng *rand.Rand, errC
 
 func randType(rng *rand.Rand) string {
 	types := []string{"str", "list", "hash", "set", "zset", "cnt"}
-	return types[rng.Intn(len(types))]
+	return types[rng.IntN(len(types))]
 }
 
 // runSoakReplLifecycle periodically disconnects and reconnects the slave
 // to simulate network partitions during the soak test.
 func runSoakReplLifecycle(ctx context.Context, t *testing.T, master, slaveClient *redis.Client, errCh chan<- error, gracePeriod time.Duration) {
-	rng := rand.New(rand.NewSource(time.Now().UnixNano() + 9999))
+	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()+9999), 0x9e3779b97f4a7c15))
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 
@@ -766,7 +760,7 @@ func runSoakReplLifecycle(ctx context.Context, t *testing.T, master, slaveClient
 		}
 
 		// 30% chance of a lifecycle event each tick
-		if rng.Intn(100) >= 30 {
+		if rng.IntN(100) >= 30 {
 			continue
 		}
 
@@ -776,13 +770,13 @@ func runSoakReplLifecycle(ctx context.Context, t *testing.T, master, slaveClient
 		_ = master.Do(ctx, "CLIENT", "KILL", "TYPE", "slave")
 
 		// Random brief partition
-		if rng.Intn(2) == 0 {
-			sleepDur := time.Duration(rng.Intn(500)+100) * time.Millisecond
+		if rng.IntN(2) == 0 {
+			sleepDur := time.Duration(rng.IntN(500)+100) * time.Millisecond
 			time.Sleep(sleepDur)
 		}
 
 		// Verify the slave reconnected and data is still flowing
-		checkKey := fmt.Sprintf("soak:lifecycle:%d", rng.Intn(100))
+		checkKey := fmt.Sprintf("soak:lifecycle:%d", rng.IntN(100))
 		checkVal := fmt.Sprintf("check:%d", time.Now().UnixNano())
 		if err := master.Set(ctx, checkKey, checkVal, 0).Err(); err != nil {
 			errCh <- fmt.Errorf("lifecycle check SET: %w", err)
@@ -959,7 +953,7 @@ func parseSlaveReplOffset(info string) int64 {
 // When strict is false (default), divergence is logged as informational
 // (allows for FULLRESYNC's known microsecond duplicate window).
 func compareDatasets(t *testing.T, master, slave *redis.Client, strict bool) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	masterKeys, err := scanKeysWithRetry(master, "master")
 	if err != nil {

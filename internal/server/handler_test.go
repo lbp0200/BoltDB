@@ -3,7 +3,6 @@ package server
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -867,7 +866,7 @@ func TestMaxInputBytesCutsConnection(t *testing.T) {
 
 	handler := &Handler{
 		Db:            db,
-		Ctx:           context.Background(),
+		Ctx:           t.Context(),
 		MaxInputBytes: 100, // very low limit — 100 bytes total
 	}
 

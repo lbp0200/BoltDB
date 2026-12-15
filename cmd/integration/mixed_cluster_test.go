@@ -1,7 +1,7 @@
 package integration
 
 import (
-	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -30,7 +30,7 @@ func TestMixedClusterBoltDBAndRedis(t *testing.T) {
 		t.Skip("redis-server not installed, skipping mixed cluster test")
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Find available ports
 	redisPort := findAvailablePort()
@@ -82,7 +82,7 @@ dir %s
 	}
 	defer boltDB.Close()
 
-	c, err := cluster.NewCluster(boltDB, "", "", context.Background())
+	c, err := cluster.NewCluster(boltDB, "", "", t.Context())
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -155,7 +155,7 @@ func TestMixedClusterReplication(t *testing.T) {
 		t.Skip("redis-server not installed, skipping replication test")
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Find available ports
 	redisPort := findAvailablePort()
@@ -201,7 +201,7 @@ func TestMixedClusterReplication(t *testing.T) {
 	// Create replication manager
 	rm := replication.NewReplicationManager(boltDB)
 
-	c, err := cluster.NewCluster(boltDB, "", "", context.Background())
+	c, err := cluster.NewCluster(boltDB, "", "", t.Context())
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -300,7 +300,7 @@ func TestMixedClusterRoleSwitch(t *testing.T) {
 		t.Skip("redis-server not installed, skipping role switch test")
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Find available ports
 	redisPort := findAvailablePort()
@@ -337,7 +337,7 @@ func TestMixedClusterRoleSwitch(t *testing.T) {
 
 	rm := replication.NewReplicationManager(boltDB)
 
-	c, err := cluster.NewCluster(boltDB, "", "", context.Background())
+	c, err := cluster.NewCluster(boltDB, "", "", t.Context())
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestMixedClusterDataIsolation(t *testing.T) {
 		t.Skip("redis-server not installed, skipping data isolation test")
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Find available ports
 	redisPort := findAvailablePort()
@@ -437,7 +437,7 @@ func TestMixedClusterDataIsolation(t *testing.T) {
 	}
 	defer boltDB.Close()
 
-	c, err := cluster.NewCluster(boltDB, "", "", context.Background())
+	c, err := cluster.NewCluster(boltDB, "", "", t.Context())
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -475,11 +475,11 @@ func TestMixedClusterDataIsolation(t *testing.T) {
 
 		// Verify Redis doesn't have BoltDB's data
 		_, err = redisClient.Get(ctx, "bolt_only").Result()
-		assert.True(t, err == redis.Nil)
+		assert.True(t, errors.Is(err, redis.Nil))
 
 		// Verify BoltDB doesn't have Redis's data
 		_, err = boltClient.Get(ctx, "redis_only").Result()
-		assert.True(t, err == redis.Nil)
+		assert.True(t, errors.Is(err, redis.Nil))
 
 		// Each has their own data
 		redisVal, _ := redisClient.Get(ctx, "redis_only").Result()

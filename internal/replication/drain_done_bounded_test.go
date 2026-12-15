@@ -42,16 +42,14 @@ func TestDrainDoneBoundedNoGap(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for w := range writers {
-		wg.Add(1)
-		go func(w int) {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range perWriter {
 				if err := s.Set(fmt.Sprintf("live:%d-%d", w, i), "1"); err != nil {
 					t.Error(err)
 					return
 				}
 			}
-		}(w)
+		})
 	}
 
 	since := resumeTS + 1

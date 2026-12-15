@@ -21,7 +21,7 @@ func TestRegressionL0Collapse(t *testing.T) {
 	srv := StartRegression(t)
 	defer srv.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 
 	pm := srv.NewMonitor(5 * time.Second)

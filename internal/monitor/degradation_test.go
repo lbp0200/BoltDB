@@ -155,11 +155,11 @@ func TestCheckMonotonicGrowth_MildRise(t *testing.T) {
 
 func TestMaxLevel(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, LevelFail, maxLevel(LevelOK, LevelFail))
-	assert.Equal(t, LevelFail, maxLevel(LevelFail, LevelOK))
-	assert.Equal(t, LevelWarn, maxLevel(LevelOK, LevelWarn))
-	assert.Equal(t, LevelOK, maxLevel(LevelOK, LevelOK))
-	assert.Equal(t, LevelDegraded, maxLevel(LevelDegraded, LevelWarn))
+	assert.Equal(t, LevelFail, max(LevelOK, LevelFail))
+	assert.Equal(t, LevelFail, max(LevelFail, LevelOK))
+	assert.Equal(t, LevelWarn, max(LevelOK, LevelWarn))
+	assert.Equal(t, LevelOK, max(LevelOK, LevelOK))
+	assert.Equal(t, LevelDegraded, max(LevelDegraded, LevelWarn))
 }
 
 type mockTestingT struct {

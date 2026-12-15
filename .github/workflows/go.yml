@@ -220,7 +220,8 @@ jobs:
             exit 1
           fi
 
+      - name: go fix check
+        run: go fix -diff ./...
+
       - name: govulncheck
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
+        run: go tool govulncheck ./...

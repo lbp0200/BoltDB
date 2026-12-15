@@ -3,7 +3,7 @@ package integration
 import (
 	"context"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"net"
 	"os"
 	"runtime"
@@ -102,7 +102,7 @@ func setupClusterSoak(t *testing.T, nodeCount int) *clusterSoakEnv {
 
 		tcpAddr := ln.Addr().(*net.TCPAddr)
 
-		cl, err := cluster.NewCluster(db, "", tcpAddr.String(), context.Background())
+		cl, err := cluster.NewCluster(db, "", tcpAddr.String(), t.Context())
 		assert.NoError(t, err)
 
 		h := &server.Handler{
@@ -115,19 +115,19 @@ func setupClusterSoak(t *testing.T, nodeCount int) *clusterSoakEnv {
 		err = cl.Bus.Start("127.0.0.1", tcpAddr.Port)
 		assert.NoError(t, err)
 
-		gossipCtx := context.Background()
+		gossipCtx := t.Context()
 		cl.Gossip = cluster.NewGossiper(gossipCtx, cl)
 		cl.Gossip.Start()
 
 		cli := redis.NewClient(&redis.Options{Addr: tcpAddr.String()})
 		time.Sleep(100 * time.Millisecond)
 
-		pingCtx, pingCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		pingCtx, pingCancel := context.WithTimeout(t.Context(), 5*time.Second)
 		_, err = cli.Ping(pingCtx).Result()
 		pingCancel()
 		assert.NoError(t, err)
 
-		nodeID, err := cli.Do(context.Background(), "CLUSTER", "MYID").Result()
+		nodeID, err := cli.Do(t.Context(), "CLUSTER", "MYID").Result()
 		assert.NoError(t, err)
 
 		nodes[i] = &clusterSoakNode{
@@ -138,7 +138,7 @@ func setupClusterSoak(t *testing.T, nodeCount int) *clusterSoakEnv {
 
 	// MEET: node0 connects to all others
 	for i := 1; i < nodeCount; i++ {
-		_, err := nodes[0].client.Do(context.Background(),
+		_, err := nodes[0].client.Do(t.Context(),
 			"CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(nodes[i].port)).Result()
 		assert.NoError(t, err)
 	}
@@ -149,7 +149,7 @@ func setupClusterSoak(t *testing.T, nodeCount int) *clusterSoakEnv {
 	// Assign slots to each node in round-robin ranges
 	for i, n := range nodes {
 		// Clear default all-slots assignment
-		_ = n.client.Do(context.Background(), "CLUSTER", "FLUSHSLOTS")
+		_ = n.client.Do(t.Context(), "CLUSTER", "FLUSHSLOTS")
 
 		start := uint32(cluster.SlotCount / nodeCount * i)
 		end := uint32(cluster.SlotCount / nodeCount * (i + 1))
@@ -190,7 +190,7 @@ func batchAssignSlots(t *testing.T, cli *redis.Client, start, end int) {
 		for slot := s; slot < e; slot++ {
 			args = append(args, strconv.Itoa(slot))
 		}
-		_, err := cli.Do(context.Background(), args...).Result()
+		_, err := cli.Do(t.Context(), args...).Result()
 		if err != nil && !strings.Contains(err.Error(), "already") {
 			t.Logf("ADDSLOTS %d-%d: %v", s, e-1, err)
 		}
@@ -201,7 +201,7 @@ func verifyClusterConvergence(t *testing.T, nodes []*clusterSoakNode, expected i
 	t.Helper()
 	time.Sleep(2 * time.Second)
 	for _, n := range nodes {
-		info, err := n.client.Do(context.Background(), "CLUSTER", "INFO").Result()
+		info, err := n.client.Do(t.Context(), "CLUSTER", "INFO").Result()
 		if err != nil {
 			continue
 		}
@@ -250,7 +250,7 @@ func TestClusterSoak(t *testing.T) {
 		jpath := jdir + fmt.Sprintf("/soak-cluster-%s.jsonl", time.Now().Format("20060102-150405"))
 		_ = pm.SetJSONLPath(jpath)
 	}
-	soakCtx, soakCancel := context.WithTimeout(context.Background(), duration)
+	soakCtx, soakCancel := context.WithTimeout(t.Context(), duration)
 	defer soakCancel()
 	pm.Start(soakCtx, 30*time.Second)
 
@@ -259,16 +259,15 @@ func TestClusterSoak(t *testing.T) {
 
 	// Writer goroutines: each uses a regular client to write to all nodes
 	for i := range writers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			defer func() {
 				if r := recover(); r != nil {
 					errCh <- fmt.Errorf("writer %d panicked: %v", id, r)
 				}
 			}()
 			runClusterSoakWriter(soakCtx, env, id, errCh)
-		}(i)
+		})
 	}
 
 	// Slot chaos goroutine: periodically reassign slot ranges between nodes
@@ -336,15 +335,15 @@ func TestClusterSoak(t *testing.T) {
 }
 
 func runClusterSoakWriter(ctx context.Context, env *clusterSoakEnv, id int, errCh chan<- error) {
-	rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(id)))
+	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()+int64(id)), 0x9e3779b97f4a7c15))
 
 	// Build initial slot→node mapping via CLUSTER SLOTS
 	slotMap := refreshSlotMap(ctx, env)
 
 	for ctx.Err() == nil {
-		slot := uint32(rng.Intn(cluster.SlotCount))
-		key := fmt.Sprintf("{%d}:soak:%d:%d", slot, id, rng.Int63())
-		value := fmt.Sprintf("val-%d-%d", id, rng.Int63())
+		slot := uint32(rng.IntN(cluster.SlotCount))
+		key := fmt.Sprintf("{%d}:soak:%d:%d", slot, id, rng.Int64())
+		value := fmt.Sprintf("val-%d-%d", id, rng.Int64())
 
 		// Find the node that currently owns this slot
 		nodeIdx := slotMap[slot]
@@ -381,12 +380,12 @@ func runClusterSoakWriter(ctx context.Context, env *clusterSoakEnv, id int, errC
 		}
 
 		// Periodically refresh slot map
-		if rng.Intn(100) < 5 {
+		if rng.IntN(100) < 5 {
 			slotMap = refreshSlotMap(ctx, env)
 		}
 
-		if rng.Intn(10) < 3 {
-			time.Sleep(time.Duration(rng.Intn(20)) * time.Millisecond)
+		if rng.IntN(10) < 3 {
+			time.Sleep(time.Duration(rng.IntN(20)) * time.Millisecond)
 		}
 	}
 }
@@ -448,7 +447,7 @@ func refreshSlotMap(ctx context.Context, env *clusterSoakEnv) []int {
 }
 
 func runClusterSlotChaos(ctx context.Context, t *testing.T, env *clusterSoakEnv, interval time.Duration, errCh chan<- error) {
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15))
 	nodeCount := len(env.nodes)
 
 	for ctx.Err() == nil {
@@ -459,15 +458,15 @@ func runClusterSlotChaos(ctx context.Context, t *testing.T, env *clusterSoakEnv,
 		}
 
 		// Pick a random slot range to move between nodes
-		slotStart := rng.Intn(cluster.SlotCount - 100)
-		slotEnd := slotStart + rng.Intn(50) + 10
+		slotStart := rng.IntN(cluster.SlotCount - 100)
+		slotEnd := slotStart + rng.IntN(50) + 10
 		if slotEnd >= cluster.SlotCount {
 			slotEnd = cluster.SlotCount - 1
 		}
 
 		// Source node (current owner) and target node
 		srcIdx := nodeForSlot(uint32(slotStart), nodeCount)
-		dstIdx := (srcIdx + 1 + rng.Intn(nodeCount-1)) % nodeCount
+		dstIdx := (srcIdx + 1 + rng.IntN(nodeCount-1)) % nodeCount
 
 		srcNode := env.nodes[srcIdx]
 		dstNode := env.nodes[dstIdx]
@@ -492,8 +491,8 @@ func runClusterSlotChaos(ctx context.Context, t *testing.T, env *clusterSoakEnv,
 
 		// Write some keys to the moved slots to verify redirects work
 		for slot := slotStart; slot <= slotEnd && slot < slotStart+5 && ctx.Err() == nil; slot++ {
-			key := fmt.Sprintf("{%d}:chaos:%d", slot, rng.Int63())
-			val := fmt.Sprintf("chaos-%d", rng.Int63())
+			key := fmt.Sprintf("{%d}:chaos:%d", slot, rng.Int64())
+			val := fmt.Sprintf("chaos-%d", rng.Int64())
 
 			// Write to source (should get MOVED)
 			_, err := srcNode.client.Set(ctx, key, val, 0).Result()

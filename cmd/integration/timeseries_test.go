@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"strconv"
 	"testing"
 	"time"
@@ -13,7 +12,7 @@ func TestTimeSeries(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Test TS.CREATE
 	err := sharedClient.Do(ctx, "TS.CREATE", "temperature").Err()
@@ -156,7 +155,7 @@ func TestTimeSeriesWithAutoTimestamp(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Test TS.ADD with auto timestamp (*)
 	result, err := sharedClient.Do(ctx, "TS.ADD", "metric", "*", 100.0).Result()
@@ -173,7 +172,7 @@ func TestTimeSeriesDuplicatePolicy(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	timestamp := time.Now().UnixNano() / int64(time.Millisecond)
 

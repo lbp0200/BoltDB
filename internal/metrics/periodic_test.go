@@ -20,7 +20,7 @@ func TestWriteGoroutineStack(t *testing.T) {
 
 func TestStartPeriodicSnapshot_CancelledContext(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	var wg sync.WaitGroup
@@ -32,7 +32,7 @@ func TestStartPeriodicSnapshot_CancelledContext(t *testing.T) {
 
 func TestStartPeriodicSnapshot_NormalOperation(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 
 	var wg sync.WaitGroup
 	c := NewCollector()
@@ -50,7 +50,7 @@ func TestStartPeriodicSnapshot_NormalOperation(t *testing.T) {
 
 func TestStartPeriodicSnapshot_MultipleTicks(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 
 	var wg sync.WaitGroup
 	c := NewCollector()

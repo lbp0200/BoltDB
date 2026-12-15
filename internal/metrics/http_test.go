@@ -99,7 +99,7 @@ func TestServeMetrics_Shutdown(t *testing.T) {
 	t.Parallel()
 	c := NewCollector()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -192,7 +192,7 @@ func TestAttachHTTP_DebugVars_AllFields(t *testing.T) {
 func TestServeMetrics_AddrInError(t *testing.T) {
 	t.Parallel()
 	c := NewCollector()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	err := ServeMetrics(ctx, "127.0.0.1:-1", c, PprofConfig{})
 

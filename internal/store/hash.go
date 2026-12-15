@@ -912,7 +912,7 @@ func (s *BotreonStore) hRandFieldReservoir(txn *badger.Txn, key string, count in
 	if len(reservoir) < count {
 		count = len(reservoir)
 	}
-	for j := 0; j < count; j++ {
+	for j := range count {
 		*fields = append(*fields, reservoir[j].Field)
 		if withValues {
 			*values = append(*values, string(reservoir[j].Value))

@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
@@ -13,7 +12,7 @@ func TestXLen(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -48,7 +47,7 @@ func TestXDel(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	id1, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -82,7 +81,7 @@ func TestXAck(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	id1, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -115,7 +114,7 @@ func TestXGroupCreate(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -144,7 +143,7 @@ func TestXGroupDestroy(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流并创建消费组
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -172,7 +171,7 @@ func TestXGroupSetId(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -196,7 +195,7 @@ func TestXGroupDelConsumer(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流并创建消费组
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -219,7 +218,7 @@ func TestXReadGroup(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -250,7 +249,7 @@ func TestXClaim(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	id1, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -299,7 +298,7 @@ func TestXPending(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -342,7 +341,7 @@ func TestXInfoGroups(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -375,7 +374,7 @@ func TestXInfoConsumers(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -403,7 +402,7 @@ func TestXTrim(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加多条消息
 	for i := range 10 {
@@ -429,7 +428,7 @@ func TestXRange(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -465,7 +464,7 @@ func TestXRevRange(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -494,7 +493,7 @@ func TestXInfoStream(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{

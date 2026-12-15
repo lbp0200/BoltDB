@@ -2,6 +2,7 @@ package sentinel
 
 import (
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 )
@@ -34,10 +35,11 @@ func (cp *ConfigProvider) GetMasters() []map[string]string {
 	result := make([]map[string]string, 0, len(masters))
 
 	for name, master := range masters {
+		host, port := splitAddr(master.GetAddr())
 		info := map[string]string{
 			"name":                    name,
-			"ip":                      strings.Split(master.GetAddr(), ":")[0],
-			"port":                    strings.Split(master.GetAddr(), ":")[1],
+			"ip":                      host,
+			"port":                    port,
 			"runid":                   "",
 			"flags":                   master.GetState(),
 			"link-pending-commands":   "0",
@@ -73,10 +75,12 @@ func (cp *ConfigProvider) GetSlaves(masterName string) []map[string]string {
 	result := make([]map[string]string, 0, len(slaves))
 
 	for _, slave := range slaves {
+		host, port := splitAddr(slave.GetAddr())
+		masterHost, masterPort := splitAddr(master.GetAddr())
 		info := map[string]string{
 			"name":                    slave.ID,
-			"ip":                      strings.Split(slave.GetAddr(), ":")[0],
-			"port":                    strings.Split(slave.GetAddr(), ":")[1],
+			"ip":                      host,
+			"port":                    port,
 			"runid":                   "",
 			"flags":                   strings.Join(slave.Flags, ","),
 			"link-pending-commands":   "0",
@@ -90,8 +94,8 @@ func (cp *ConfigProvider) GetSlaves(masterName string) []map[string]string {
 			"role-reported-time":      "0",
 			"master-link-down-time":   "0",
 			"master-link-status":      "ok",
-			"master-host":             strings.Split(master.GetAddr(), ":")[0],
-			"master-port":             strings.Split(master.GetAddr(), ":")[1],
+			"master-host":             masterHost,
+			"master-port":             masterPort,
 			"slave-priority":          "100",
 			"slave-repl-offset":       strconv.FormatInt(slave.GetOffset(), 10),
 		}
@@ -99,4 +103,12 @@ func (cp *ConfigProvider) GetSlaves(masterName string) []map[string]string {
 	}
 
 	return result
+}
+
+// splitAddr 解析 host:port（支持 IPv6），格式非法时整串作为 host。
+func splitAddr(addr string) (host, port string) {
+	if h, p, err := net.SplitHostPort(addr); err == nil {
+		return h, p
+	}
+	return addr, ""
 }

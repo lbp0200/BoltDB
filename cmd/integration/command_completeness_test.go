@@ -55,7 +55,7 @@ func keyPrefix(t *testing.T) string {
 func TestCommandCompleteness_String(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- SET / GET ---
@@ -373,7 +373,7 @@ func TestCommandCompleteness_String(t *testing.T) {
 func TestCommandCompleteness_Key(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- DEL ---
@@ -700,7 +700,7 @@ func TestCommandCompleteness_Key(t *testing.T) {
 func TestCommandCompleteness_List(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- LPUSH / RPUSH ---
@@ -870,7 +870,7 @@ func TestCommandCompleteness_List(t *testing.T) {
 func TestCommandCompleteness_Hash(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- HSET / HGET ---
@@ -982,7 +982,7 @@ func TestCommandCompleteness_Hash(t *testing.T) {
 func TestCommandCompleteness_Set(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- SADD ---
@@ -1116,7 +1116,7 @@ func TestCommandCompleteness_Set(t *testing.T) {
 func TestCommandCompleteness_SortedSet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- ZADD ---
@@ -1401,7 +1401,7 @@ func TestCommandCompleteness_SortedSet(t *testing.T) {
 func TestCommandCompleteness_HLL(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- PFADD ---
@@ -1441,7 +1441,7 @@ func TestCommandCompleteness_HLL(t *testing.T) {
 func TestCommandCompleteness_Geo(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- GEOADD ---
@@ -1515,7 +1515,7 @@ func TestCommandCompleteness_Geo(t *testing.T) {
 func TestCommandCompleteness_Stream(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- XADD ---
@@ -1732,7 +1732,7 @@ func TestCommandCompleteness_Stream(t *testing.T) {
 func TestCommandCompleteness_JSON(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- JSON.SET ---
@@ -1829,7 +1829,7 @@ func TestCommandCompleteness_JSON(t *testing.T) {
 func TestCommandCompleteness_TimeSeries(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- TS.CREATE ---
@@ -1956,7 +1956,7 @@ func TestCommandCompleteness_TimeSeries(t *testing.T) {
 func TestCommandCompleteness_Transaction(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- MULTI / EXEC ---
@@ -2017,7 +2017,7 @@ func TestCommandCompleteness_Transaction(t *testing.T) {
 func TestCommandCompleteness_PubSub(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- PUBLISH ---
@@ -2090,7 +2090,7 @@ func TestCommandCompleteness_PubSub(t *testing.T) {
 func TestCommandCompleteness_Connection(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- PING ---
@@ -2177,7 +2177,7 @@ func TestCommandCompleteness_Connection(t *testing.T) {
 func TestCommandCompleteness_Server(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	p := keyPrefix(t)
 
 	// --- INFO ---
@@ -2323,7 +2323,7 @@ func TestCommandCompleteness_Server(t *testing.T) {
 func TestCommandCompleteness_Cluster(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// These commands may return errors in standalone mode,
 	// but we verify they don't panic and return valid responses.

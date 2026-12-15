@@ -34,11 +34,28 @@
 >
 > **轻量待观察（非阻塞）**：
 >
+> - **golang-modernize 全量扫描（2026-12-15 第 2 轮，cc-skills-golang skill）**：
+>   - 代码：`math/rand` → `math/rand/v2`（19 文件）、测试 `context.Background/TODO` → `t.Context()`
+>     （84 文件 870 处；fuzz target 保留 Background，因 vet 禁止 *F 方法）、测试 `wg.Add(1)+go func`
+>     → `wg.Go`（86 处）、`sort.Strings` → `slices.Sort`（20 处）、`maxLevel/max64` → 内建 `max`、
+>     `strings.SplitN(…,2)` → `strings.Cut`（3 处）、`cmp.Or`（4 处）、`strings.Index` → `strings.Cut`、
+>     `bytes.LastIndexByte` → `bytes.CutLast`、`net.JoinHostPort`/`SplitHostPort`（6 处）、
+>     `err == redis.Nil`/`Err*` → `errors.Is`（25 处）、简单 3 段循环 → `range N`（约 18 处）、
+>     去冗余 loopvar 复制（4 处）。
+>   - 工具链：go.mod `go 1.27.3 → 1.27.5`；`tool golang.org/x/vuln/cmd/govulncheck`（CI 与
+>     release-check 改用 `go tool govulncheck`）；CI lint 增加 `go fix -diff ./...` 门禁；
+>     Dockerfile 去 `-a -installsuffix cgo` 改 `-trimpath -ldflags "-s -w"`，alpine:3.19 → 3.25。
+>   - 暂缓（记 `.modernize`）：json/v2（严格性兼容评审）、slog（保持 zerolog）、Pyroscope（不引入）、
+>     elliptic.P256（官方豁免）、os.Root（管理路径不适用）、**PGO**（需生产代表性 profile + 基准对比，
+>     待单独评估）、**Dependabot**（内网代理手工升级流程，暂不引入）。
+>   - 其余项由 `go fix -diff` / modernize linter 确认无残留：reflect/atomic 旧 API、OnceValue 候选、
+>     sort.Slice、url.Values/big.Int、x/crypto、uuid 依赖等。
 > - **安全扫描（2026-12-15）**：`govulncheck` 首扫命中 6 个可达漏洞 → 已修复：
 >   Go 工具链 1.27.3 → **1.27.5**（net/http ×2、mime/multipart、encoding/json 等 5 项）、
 >   `otel/trace v1.41.0 → v1.48.0`（GO-2026-6974）；`govulncheck ./...` 现为
->   **No vulnerabilities found**。CI lint job 已接入 `govulncheck v1.11.0`（GHA/Docker 钉
->   1.27.5）；go.mod 的 `go` 指令保持 1.27.3（远端 1.251 工具链为 1.27.3，不改以免触发下载）。
+>   **No vulnerabilities found**。CI lint job 已接入 `go tool govulncheck`（tool 指令钉
+>   `golang.org/x/vuln v1.11.0`；GHA/Docker 钉 1.27.5）；go.mod 的 `go` 指令已升至 1.27.5
+>   （2.16 实测 `GOTOOLCHAIN=auto` 经 goproxy.cn 自动下载 1.27.5）。
 > - 剩余 profile 分配主要在 Badger 内部（`Txn.Get` / `newTransaction` / `skl.newArena`），
 >   属引擎固有开销；`FULLRESYNC` 写锁窗口已收窄到快照生成段（`69d16b2`）。
 > - **性能审计（2026-12-15，基于 cc-skills-golang 5 篇参考）**：

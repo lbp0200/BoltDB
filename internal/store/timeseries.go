@@ -924,10 +924,9 @@ func (s *BotreonStore) TSGetRule(sourceKey, destKey string) (string, int64, bool
 		if err != nil {
 			return err
 		}
-		parts := strings.SplitN(string(val), "|", 2)
-		if len(parts) == 2 {
-			agg = parts[0]
-			if d, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
+		if aggPart, durPart, ok := strings.Cut(string(val), "|"); ok {
+			agg = aggPart
+			if d, err := strconv.ParseInt(durPart, 10, 64); err == nil {
 				duration = d
 			}
 		}

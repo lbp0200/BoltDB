@@ -522,16 +522,16 @@ func getCommitsInWindow(repoDir string, since, until time.Time) []CommitInfo {
 		if line == "" {
 			continue
 		}
-		parts := strings.SplitN(line, " ", 2)
-		if len(parts) != 2 {
+		hash, rest, ok := strings.Cut(line, " ")
+		if !ok {
 			continue
 		}
 		var ts int64
-		if _, err := fmt.Sscanf(parts[1], "%d", &ts); err != nil {
+		if _, err := fmt.Sscanf(rest, "%d", &ts); err != nil {
 			continue
 		}
 		commits = append(commits, CommitInfo{
-			Hash: parts[0],
+			Hash: hash,
 			When: time.Unix(ts, 0),
 		})
 	}

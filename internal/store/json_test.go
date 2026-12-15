@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -336,7 +337,7 @@ func TestJSONSetWrongType(t *testing.T) {
 
 	// Try to set JSON on the same key - should return ErrWrongType
 	_, _, err = db.JSONSet("mykey", "$", `{"name":"John"}`, false, false)
-	if err != ErrWrongType {
+	if !errors.Is(err, ErrWrongType) {
 		t.Errorf("Expected ErrWrongType, got %v", err)
 	}
 }
@@ -349,7 +350,7 @@ func TestJSONKeyNotFound(t *testing.T) {
 
 	// Test JSON.GET on non-existent key
 	_, err = db.JSONGet("nonexistent")
-	if err != ErrKeyNotFound {
+	if !errors.Is(err, ErrKeyNotFound) {
 		t.Errorf("Expected ErrKeyNotFound, got %v", err)
 	}
 
@@ -364,7 +365,7 @@ func TestJSONKeyNotFound(t *testing.T) {
 
 	// Test JSON.TYPE on non-existent key
 	_, err = db.JSONType("nonexistent", "$")
-	if err != ErrKeyNotFound {
+	if !errors.Is(err, ErrKeyNotFound) {
 		t.Errorf("Expected ErrKeyNotFound, got %v", err)
 	}
 }

@@ -14,11 +14,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
 	"log"
-	"math/rand"
+	"math/rand/v2"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -247,17 +249,11 @@ func fetchSlotOwners(ctx context.Context, addr string) ([]slotOwner, error) {
 			// 取首个节点地址：BoltDB 的 SHARDS 中 Endpoint/IP 仅为 host，需拼接 Port；
 			// Redis 7+ 的 Endpoint 可能已含 host，统一用 host+Port 拼装。
 			node := shard.Nodes[0]
-			host := node.Endpoint
-			if host == "" {
-				host = node.IP
-			}
-			if host == "" {
-				host = node.Hostname
-			}
+			host := cmp.Or(node.Endpoint, node.IP, node.Hostname)
 			if host == "" || node.Port == 0 {
 				continue
 			}
-			nodeAddr := fmt.Sprintf("%s:%d", host, node.Port)
+			nodeAddr := net.JoinHostPort(host, strconv.FormatInt(node.Port, 10))
 			for _, r := range shard.Slots {
 				owners = append(owners, slotOwner{start: int(r.Start), end: int(r.End), addr: nodeAddr})
 			}
@@ -341,7 +337,7 @@ func measureGET(rdb *redis.ClusterClient, keyCount int64, concurrency int) {
 		sem <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			key := fmt.Sprintf("scale:k:%012d", rand.Int63n(keyCount))
+			key := fmt.Sprintf("scale:k:%012d", rand.Int64N(keyCount))
 			rdb.Get(context.Background(), key)
 		})
 	}
@@ -356,7 +352,7 @@ func makeValue(size int) string {
 	const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
 	b := make([]byte, size)
 	for i := range b {
-		b[i] = chars[rand.Intn(len(chars))]
+		b[i] = chars[rand.IntN(len(chars))]
 	}
 	return string(b)
 }

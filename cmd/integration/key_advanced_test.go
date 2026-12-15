@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
@@ -13,7 +12,7 @@ func TestScan(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	for i := range 20 {
@@ -42,7 +41,7 @@ func TestScanMatch(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	for i := range 10 {
@@ -72,7 +71,7 @@ func TestScanCount(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	for i := range 50 {
@@ -97,7 +96,7 @@ func TestScanType(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加不同类型的键
 	_ = sharedClient.Set(ctx, "stringkey", "value", 0).Err()
@@ -131,7 +130,7 @@ func TestDump(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试 String 类型
 	err := sharedClient.Set(ctx, "dump:string", "hello world", 0).Err()
@@ -208,7 +207,7 @@ func TestRestore(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试 String 类型的 DUMP/RESTORE
 	t.Run("String", func(t *testing.T) {
@@ -386,7 +385,7 @@ func TestSortBasic(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	_ = sharedClient.RPush(ctx, "sortlist", "3", "1", "2", "5", "4").Err()
@@ -405,7 +404,7 @@ func TestSortAlpha(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据（字母）
 	_ = sharedClient.RPush(ctx, "sortalpha", "c", "a", "b", "e", "d").Err()
@@ -424,7 +423,7 @@ func TestSortBy(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	_ = sharedClient.RPush(ctx, "sortby", "a", "b", "c").Err()
@@ -446,7 +445,7 @@ func TestSortGet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	_ = sharedClient.RPush(ctx, "sortget", "a", "b").Err()
@@ -467,7 +466,7 @@ func TestSortStore(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	_ = sharedClient.RPush(ctx, "sortstore", "3", "1", "2").Err()
@@ -487,7 +486,7 @@ func TestObjectRefCount(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 设置测试数据
 	_ = sharedClient.Set(ctx, "objkey", "value", 0).Err()
@@ -505,7 +504,7 @@ func TestObjectEncoding(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 设置测试数据
 	_ = sharedClient.Set(ctx, "encodestring", "value", 0).Err()
@@ -532,7 +531,7 @@ func TestObjectIdleTime(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 设置测试数据
 	_ = sharedClient.Set(ctx, "idletime", "value", 0).Err()
@@ -551,7 +550,7 @@ func TestObjectFreq(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 设置测试数据
 	_ = sharedClient.Set(ctx, "freqkey", "value", 0).Err()

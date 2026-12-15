@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -242,9 +243,7 @@ func (s *BotreonStore) JSONDel(key string, paths ...string) (int64, error) {
 // JSONType implements JSON.TYPE command
 // JSON.TYPE key [path]
 func (s *BotreonStore) JSONType(key string, path string) (string, error) {
-	if path == "" {
-		path = "$"
-	}
+	path = cmp.Or(path, "$")
 
 	jsonKey := s.jsonKey(key)
 	var jsonData []byte
@@ -371,9 +370,7 @@ func (s *BotreonStore) JSONArrAppend(key, path string, values ...string) (int64,
 // JSONArrLen implements JSON.ARRLEN command
 // JSON.ARRLEN key [path]
 func (s *BotreonStore) JSONArrLen(key, path string) (int64, error) {
-	if path == "" {
-		path = "$"
-	}
+	path = cmp.Or(path, "$")
 
 	jsonKey := s.jsonKey(key)
 	var jsonData []byte
@@ -426,9 +423,7 @@ func (s *BotreonStore) JSONArrLen(key, path string) (int64, error) {
 // JSONObjKeys implements JSON.OBJKEYS command
 // JSON.OBJKEYS key [path]
 func (s *BotreonStore) JSONObjKeys(key, path string) ([]string, error) {
-	if path == "" {
-		path = "$"
-	}
+	path = cmp.Or(path, "$")
 
 	jsonKey := s.jsonKey(key)
 	var jsonData []byte
@@ -629,9 +624,7 @@ func (s *BotreonStore) JSONNumMultBy(key, path string, multiplier float64) (floa
 func (s *BotreonStore) JSONClear(key, path string) (int64, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
-	if path == "" {
-		path = "$"
-	}
+	path = cmp.Or(path, "$")
 
 	var cleared int64
 	err := s.retryUpdate(func(txn *badger.Txn) error {

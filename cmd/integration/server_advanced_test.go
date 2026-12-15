@@ -14,7 +14,7 @@ func TestRole(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// ROLE - 获取角色（单机模式下是master）
 	result, err := sharedClient.Do(ctx, "ROLE").Result()
@@ -31,7 +31,7 @@ func TestConfigGet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CONFIG GET - 获取所有配置（RESP3: Map）
 	result, err := sharedClient.Do(ctx, "CONFIG", "GET", "*").Result()
@@ -57,7 +57,7 @@ func TestConfigSet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CONFIG SET - 设置已知可写配置（slowlog-max-len 为白名单参数）
 	result, err := sharedClient.Do(ctx, "CONFIG", "SET", "slowlog-max-len", "200").Result()
@@ -80,7 +80,7 @@ func TestClientList(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT LIST - 获取客户端列表
 	result, err := sharedClient.Do(ctx, "CLIENT", "LIST").Result()
@@ -98,7 +98,7 @@ func TestClientGetName(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT SETNAME - 设置客户端名称
 	result, err := sharedClient.Do(ctx, "CLIENT", "SETNAME", "test-client").Result()
@@ -116,7 +116,7 @@ func TestClientSetName(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT SETNAME - 设置客户端名称
 	result, err := sharedClient.Do(ctx, "CLIENT", "SETNAME", "myclient").Result()
@@ -133,7 +133,7 @@ func TestClientPause(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT PAUSE - 暂停客户端
 	result, err := sharedClient.Do(ctx, "CLIENT", "PAUSE", "1000").Result()
@@ -151,7 +151,7 @@ func TestBgSave(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// BGSAVE - 后台保存
 	result, err := sharedClient.Do(ctx, "BGSAVE").Result()
@@ -164,7 +164,7 @@ func TestLastSave(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 先执行 BGSAVE 来设置 lastSaveTime
 	_, err := sharedClient.Do(ctx, "BGSAVE").Result()
@@ -200,7 +200,7 @@ func TestShutdown(t *testing.T) {
 		_ = srv.listener.Close()
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	result, err := srv.Client.Do(ctx, "SHUTDOWN", "NOSAVE").Result()
@@ -229,7 +229,7 @@ func TestClientKill(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT KILL - 杀死客户端连接（格式: ip:port）
 	result, err := sharedClient.Do(ctx, "CLIENT", "KILL", "127.0.0.1:12345").Result()
@@ -243,7 +243,7 @@ func TestClientID(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT ID - 获取客户端ID
 	result, err := sharedClient.Do(ctx, "CLIENT", "ID").Result()
@@ -259,7 +259,7 @@ func TestClientInfo(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT INFO - 获取客户端信息
 	result, err := sharedClient.Do(ctx, "CLIENT", "INFO").Result()
@@ -275,7 +275,7 @@ func TestClientNoEvict(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT NOEVICT - 设置内存驱逐策略
 	result, err := sharedClient.Do(ctx, "CLIENT", "NOEVICT", "ON").Result()
@@ -292,7 +292,7 @@ func TestClientTracking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT TRACKING - 启用跟踪
 	result, err := sharedClient.Do(ctx, "CLIENT", "TRACKING", "ON").Result()
@@ -310,7 +310,7 @@ func TestModuleList(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MODULE LIST - 列出加载的模块
 	result, err := sharedClient.Do(ctx, "MODULE", "LIST").Result()

@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"net"
 	"os"
 	"runtime"
@@ -60,7 +60,7 @@ func startFuzzServer(t *testing.T) {
 			PubSub:      ps,
 			Backup:      bp,
 			Replication: rm,
-			Ctx:         context.Background(),
+			Ctx:         t.Context(),
 		}
 		fuzzSrv.lis, err = net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -73,7 +73,7 @@ func startFuzzServer(t *testing.T) {
 		fuzzSrv.client = redis.NewClient(&redis.Options{
 			Addr: fuzzSrv.lis.Addr().String(),
 		})
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		if _, err := fuzzSrv.client.Ping(ctx).Result(); err != nil {
 			fuzzSrv.lis.Close()
@@ -370,7 +370,7 @@ func FuzzServerRawBytes(f *testing.F) {
 }
 
 func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, inTx *bool, subscribed *bool) bool {
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15))
 
 	switch op {
 	case opPING:
@@ -398,7 +398,7 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 		*inTx = false
 		return true
 	case opWATCH:
-		keys := make([]string, rng.Intn(3)+1)
+		keys := make([]string, rng.IntN(3)+1)
 		for i := range keys {
 			keys[i] = randKey(rng)
 		}
@@ -460,7 +460,7 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 		return true
 	case opZADD:
 		key := randKey(rng)
-		score := strconv.Itoa(rng.Intn(1000))
+		score := strconv.Itoa(rng.IntN(1000))
 		member := randString(rng, 8)
 		sendRESP(conn, "ZADD", key, score, member)
 		return true
@@ -481,7 +481,7 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 		return true
 	case opEXPIRE:
 		key := randKey(rng)
-		ttl := strconv.Itoa(rng.Intn(100) + 1)
+		ttl := strconv.Itoa(rng.IntN(100) + 1)
 		sendRESP(conn, "EXPIRE", key, ttl)
 		return true
 	case opRPUSH:
@@ -519,15 +519,15 @@ func randString(rng *rand.Rand, n int) string {
 	var b strings.Builder
 	b.Grow(n)
 	for range n {
-		b.WriteByte(randKeyLetters[rng.Intn(len(randKeyLetters))])
+		b.WriteByte(randKeyLetters[rng.IntN(len(randKeyLetters))])
 	}
 	return b.String()
 }
 
 func randKey(rng *rand.Rand) string {
 	prefixes := []string{"fuzz:", "test:", "k:", "key:", "list:", "set:", "zset:", "stream:", ""}
-	prefix := prefixes[rng.Intn(len(prefixes))]
-	return prefix + randString(rng, rng.Intn(12)+1)
+	prefix := prefixes[rng.IntN(len(prefixes))]
+	return prefix + randString(rng, rng.IntN(12)+1)
 }
 
 func isConnClosed(conn net.Conn) bool {
@@ -628,10 +628,9 @@ func FuzzServerConcurrent(f *testing.F) {
 		var wg sync.WaitGroup
 
 		for i := range numClients {
-			wg.Add(1)
-			go func(clientID int) {
-				defer wg.Done()
-				rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(clientID)))
+			wg.Go(func() {
+				clientID := i
+				rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()+int64(clientID)), 0x9e3779b97f4a7c15))
 				conn, err := net.DialTimeout("tcp", fuzzSrv.lis.Addr().String(), 3*time.Second)
 				if err != nil {
 					return
@@ -646,12 +645,12 @@ func FuzzServerConcurrent(f *testing.F) {
 
 					var key string
 					if sharedKeys == 1 {
-						key = fmt.Sprintf("con:fuzz:%d", rng.Intn(5)) // shared: 5 keys
+						key = fmt.Sprintf("con:fuzz:%d", rng.IntN(5)) // shared: 5 keys
 					} else {
 						key = fmt.Sprintf("con:fuzz:%d_%d", clientID, j)
 					}
 
-					op := rng.Intn(6)
+					op := rng.IntN(6)
 					switch op {
 					case 0: // SET + GET contention
 						sendRESP(conn, "SET", key, randString(rng, 8))
@@ -682,7 +681,7 @@ func FuzzServerConcurrent(f *testing.F) {
 						_, _ = proto.ReadRESP(reader)
 					}
 				}
-			}(i)
+			})
 		}
 
 		wg.Wait()

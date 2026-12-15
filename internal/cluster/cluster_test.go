@@ -1,7 +1,6 @@
 package cluster
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -16,7 +15,7 @@ func setupTestCluster(t *testing.T) (*Cluster, func()) {
 	s, err := store.NewBotreonStore(dbPath)
 	assert.NoError(t, err)
 
-	cluster, err := NewCluster(s, "", "127.0.0.1:6379", context.Background())
+	cluster, err := NewCluster(s, "", "127.0.0.1:6379", t.Context())
 	assert.NoError(t, err)
 
 	return cluster, func() {

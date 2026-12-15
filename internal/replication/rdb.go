@@ -957,9 +957,8 @@ func readStreamGroupsInTxn(txn *badger.Txn, key string) ([]store.StreamGroup, er
 		}
 		if g.Name == "" {
 			// fallback: group name from key suffix stream:key:groups:NAME
-			full := string(item.Key())
-			if i := bytes.LastIndexByte(item.Key(), ':'); i >= 0 {
-				g.Name = full[i+1:]
+			if _, after, ok := bytes.CutLast(item.Key(), []byte(":")); ok {
+				g.Name = string(after)
 			}
 		}
 		groups = append(groups, g)

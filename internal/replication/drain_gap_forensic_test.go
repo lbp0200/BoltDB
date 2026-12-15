@@ -44,9 +44,7 @@ func TestDrainGapForensic(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for w := range writers {
-		wg.Add(1)
-		go func(w int) {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range perWriter {
 				k := fmt.Sprintf("live:%d-%d", w, i)
 				if err := s.Set(k, "1"); err != nil {
@@ -57,7 +55,7 @@ func TestDrainGapForensic(t *testing.T) {
 				commitWall[k] = time.Now().UnixNano()
 				mu.Unlock()
 			}
-		}(w)
+		})
 	}
 
 	type gapRec struct {

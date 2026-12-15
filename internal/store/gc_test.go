@@ -2,7 +2,7 @@ package store
 
 import (
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,10 +77,10 @@ func TestRunValueLogGC(t *testing.T) {
 	// 60000 keys × 1KB incompressible values → ~60MB of vlog data spanning
 	// many 1MB vlog files; enough keys to force multiple memtable flushes.
 	const n = 60000
-	rng := rand.New(rand.NewSource(42))
+	rng := rand.New(rand.NewPCG(uint64(42), 0x9e3779b97f4a7c15))
 	value := make([]byte, 1024)
 	for i := range value {
-		value[i] = byte(rng.Intn(256))
+		value[i] = byte(rng.IntN(256))
 	}
 	for i := range n {
 		if err := s.Set(fmt.Sprintf("gc:key:%d", i), string(value)); err != nil {

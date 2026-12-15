@@ -2,8 +2,7 @@ package integration
 
 import (
 	"bufio"
-	"context"
-	"math/rand"
+	"math/rand/v2"
 	"net"
 	"strconv"
 	"sync"
@@ -17,7 +16,7 @@ func TestChaos_PubSub(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	numClients := 50
 	numOps := 30
 	channels := []string{"chaos:a", "chaos:b", "chaos:c", "chaos:d", "chaos:e"}
@@ -25,9 +24,8 @@ func TestChaos_PubSub(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for i := range numClients {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			defer func() {
 				if r := recover(); r != nil {
 					t.Errorf("client %d panicked: %v", id, r)
@@ -44,20 +42,20 @@ func TestChaos_PubSub(t *testing.T) {
 			subscribed := make(map[string]bool)
 
 			for range numOps {
-				op := rand.Intn(8)
+				op := rand.IntN(8)
 				switch op {
 				case 0:
-					ch := channels[rand.Intn(len(channels))]
+					ch := channels[rand.IntN(len(channels))]
 					sendPubSubCmd(t, conn, "SUBSCRIBE", ch)
 					readPubSubResp(t, reader)
 					subscribed[ch] = true
 				case 1:
-					ch := channels[rand.Intn(len(channels))]
+					ch := channels[rand.IntN(len(channels))]
 					sendPubSubCmd(t, conn, "UNSUBSCRIBE", ch)
 					readPubSubResp(t, reader)
 					delete(subscribed, ch)
 				case 2:
-					ch := channels[rand.Intn(len(channels))]
+					ch := channels[rand.IntN(len(channels))]
 					sharedClient.Publish(ctx, ch, "chaos_msg")
 				case 3:
 					sendPubSubCmd(t, conn, "PING")
@@ -95,7 +93,7 @@ func TestChaos_PubSub(t *testing.T) {
 					}
 				}
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -110,16 +108,15 @@ func TestChaos_Transaction(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	numClients := 30
 	numOps := 20
 
 	var wg sync.WaitGroup
 
 	for i := range numClients {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			defer func() {
 				if r := recover(); r != nil {
 					t.Errorf("tx client %d panicked: %v", id, r)
@@ -136,7 +133,7 @@ func TestChaos_Transaction(t *testing.T) {
 			inTx := false
 
 			for range numOps {
-				op := rand.Intn(7)
+				op := rand.IntN(7)
 				switch op {
 				case 0:
 					sendRESP(conn, "MULTI")
@@ -189,7 +186,7 @@ func TestChaos_Transaction(t *testing.T) {
 				sendRESP(conn, "DISCARD")
 				proto.ReadRESP(reader)
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -204,7 +201,7 @@ func TestChaos_Blocking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	numBlockers := 20
 	numPushers := 10
 	numOps := 15
@@ -214,9 +211,8 @@ func TestChaos_Blocking(t *testing.T) {
 	blockersStarted := make(chan struct{}, numBlockers)
 
 	for i := range numBlockers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			defer func() {
 				if r := recover(); r != nil {
 					t.Errorf("blocker %d panicked: %v", id, r)
@@ -232,8 +228,8 @@ func TestChaos_Blocking(t *testing.T) {
 			blockersStarted <- struct{}{}
 
 			for range numOps {
-				timeout := rand.Intn(3) + 1 // 1-3s, never infinite
-				cmd := []string{"BLPOP", "BRPOP"}[rand.Intn(2)]
+				timeout := rand.IntN(3) + 1 // 1-3s, never infinite
+				cmd := []string{"BLPOP", "BRPOP"}[rand.IntN(2)]
 				proto.WriteRESP(conn, &proto.Array{
 					Args: [][]byte{
 						[]byte(cmd),
@@ -251,26 +247,25 @@ func TestChaos_Blocking(t *testing.T) {
 					t.Logf("blocker %d got data from %s", id, cmd)
 				}
 			}
-		}(i)
+		})
 	}
 
 	time.Sleep(200 * time.Millisecond)
 
 	for i := range numPushers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			defer func() {
 				if r := recover(); r != nil {
 					t.Errorf("pusher %d panicked: %v", id, r)
 				}
 			}()
 
-			for j := 0; j < numOps*2; j++ {
+			for range numOps * 2 {
 				sharedClient.LPush(ctx, "chaos:blist", "val")
-				time.Sleep(time.Duration(rand.Intn(50)) * time.Millisecond)
+				time.Sleep(time.Duration(rand.IntN(50)) * time.Millisecond)
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -285,7 +280,7 @@ func TestChaos_BlockingWithClientKill(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	numBlockers := 10
 
 	var wg sync.WaitGroup
@@ -295,9 +290,8 @@ func TestChaos_BlockingWithClientKill(t *testing.T) {
 	blockerConns := make([]net.Conn, 0, numBlockers)
 
 	for i := range numBlockers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			defer func() {
 				if r := recover(); r != nil {
 					t.Errorf("blocker %d panicked: %v", id, r)
@@ -320,7 +314,7 @@ func TestChaos_BlockingWithClientKill(t *testing.T) {
 
 			reader := bufio.NewReader(conn)
 			proto.ReadRESP(reader)
-		}(i)
+		})
 	}
 
 	time.Sleep(200 * time.Millisecond)
@@ -346,16 +340,15 @@ func TestChaos_MixedAll(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	numClients := 30
 	numOps := 25
 
 	var wg sync.WaitGroup
 
 	for i := range numClients {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			defer func() {
 				if r := recover(); r != nil {
 					t.Errorf("mixed client %d panicked: %v", id, r)
@@ -370,7 +363,7 @@ func TestChaos_MixedAll(t *testing.T) {
 			reader := bufio.NewReader(conn)
 
 			for range numOps {
-				op := rand.Intn(10)
+				op := rand.IntN(10)
 				switch op {
 				case 0:
 					sendPubSubCmd(t, conn, "SUBSCRIBE", "chaos:mix")
@@ -403,7 +396,7 @@ func TestChaos_MixedAll(t *testing.T) {
 					reader.ReadString('\n')
 				}
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()

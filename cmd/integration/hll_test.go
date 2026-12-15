@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"testing"
 
 	"github.com/zeebo/assert"
@@ -12,7 +11,7 @@ func TestPFAdd(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// PFADD - 添加元素
 	result, err := sharedClient.Do(ctx, "PFADD", "hllkey", "a", "b", "c").Result()
@@ -35,7 +34,7 @@ func TestPFCount(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试数据
 	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hllcount", "a", "b", "c", "d", "e").Err())
@@ -63,7 +62,7 @@ func TestPFCountMultiple(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 创建两个HyperLogLog
 	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hll1", "a", "b", "c").Err())
@@ -87,7 +86,7 @@ func TestPFMerge(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 创建两个HyperLogLog
 	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hllsource1", "a", "b", "c").Err())
@@ -120,7 +119,7 @@ func TestPFAddUnique(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加大量元素
 	for i := range 1000 {
@@ -144,7 +143,7 @@ func TestPFInfo(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 创建HyperLogLog
 	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hllinfo", "a", "b", "c").Err())

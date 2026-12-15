@@ -191,9 +191,7 @@ func TestReplLogTSMonotonicUnderConcurrentWrites(t *testing.T) {
 	const perWorker = 25
 	var wg sync.WaitGroup
 	for w := range workers {
-		wg.Add(1)
-		go func(w int) {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range perWorker {
 				k := fmt.Sprintf("conc:%d:%d", w, i)
 				if err := s.Set(k, "v"); err != nil {
@@ -201,7 +199,7 @@ func TestReplLogTSMonotonicUnderConcurrentWrites(t *testing.T) {
 					return
 				}
 			}
-		}(w)
+		})
 	}
 	wg.Wait()
 

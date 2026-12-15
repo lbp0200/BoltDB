@@ -180,11 +180,11 @@ func (sh *SentinelHandler) handleSentinelCommand(subcommand string, args [][]byt
 		if err != nil {
 			return &proto.Array{Args: [][]byte{}}
 		}
-		parts := strings.Split(addr, ":")
-		if len(parts) != 2 {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
 			return &proto.Array{Args: [][]byte{}}
 		}
-		return &proto.Array{Args: [][]byte{[]byte(parts[0]), []byte(parts[1])}}
+		return &proto.Array{Args: [][]byte{[]byte(host), []byte(port)}}
 
 	case "FAILOVER":
 		if len(args) < 1 {

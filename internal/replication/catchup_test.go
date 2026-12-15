@@ -162,7 +162,7 @@ func parseFeedCommands(t *testing.T, data []byte) []feedFrame {
 	for {
 		resp, err := proto.ReadRESP(r)
 		if err != nil {
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				return out
 			}
 			t.Fatalf("parse slave stream after %d frames: %v", len(out), err)

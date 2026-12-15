@@ -796,7 +796,7 @@ func (s *BotreonStore) BitOp(op string, destKey string, keys ...string) (int, er
 		}
 		// 执行位操作
 		result := make([]byte, maxLen)
-		for i := 0; i < maxLen; i++ {
+		for i := range maxLen {
 			var byteVal byte
 			switch op {
 			case "AND":
@@ -1124,7 +1124,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 
 			// Extract value from data (LSB first: offset 0 = bit 0, offset 1 = bit 1, etc.)
 			var extractedValue int64 = 0
-			for j := 0; j < op.bits; j++ {
+			for j := range op.bits {
 				currentBitOffset := bitOffset + int64(j)
 				currentByteIndex := int(currentBitOffset) / 8
 				currentBitIndex := uint(currentBitOffset) % 8
@@ -1152,7 +1152,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 				results = append(results, resultValue)
 			case "SET":
 				// Write value to data (LSB first)
-				for j := 0; j < op.bits; j++ {
+				for j := range op.bits {
 					currentBitOffset := bitOffset + int64(j)
 					currentByteIndex := int(currentBitOffset) / 8
 					currentBitIndex := uint(currentBitOffset) % 8
@@ -1200,7 +1200,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 						}
 					}
 					// Write new value to data (LSB first)
-					for j := 0; j < op.bits; j++ {
+					for j := range op.bits {
 						currentBitOffset := bitOffset + int64(j)
 						currentByteIndex := int(currentBitOffset) / 8
 						currentBitIndex := uint(currentBitOffset) % 8
@@ -1240,7 +1240,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 							}
 						}
 						newValue := int64(uNew)
-						for j := 0; j < op.bits; j++ {
+						for j := range op.bits {
 							currentBitOffset := bitOffset + int64(j)
 							currentByteIndex := int(currentBitOffset) / 8
 							currentBitIndex := uint(currentBitOffset) % 8
@@ -1281,7 +1281,7 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 							}
 						}
 						// Write new value to data (LSB first)
-						for j := 0; j < op.bits; j++ {
+						for j := range op.bits {
 							currentBitOffset := bitOffset + int64(j)
 							currentByteIndex := int(currentBitOffset) / 8
 							currentBitIndex := uint(currentBitOffset) % 8

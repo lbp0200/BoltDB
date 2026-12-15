@@ -3,7 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -873,7 +873,7 @@ func (h *Handler) handleXCLAIM(state *connState, args [][]byte, remoteAddr strin
 		for k := range entry.Fields {
 			keys = append(keys, k)
 		}
-		sort.Strings(keys)
+		slices.Sort(keys)
 		for _, k := range keys {
 			fields = append(fields, proto.NewBulkString([]byte(k)), proto.NewBulkString([]byte(entry.Fields[k])))
 		}
@@ -1110,7 +1110,7 @@ func (h *Handler) handleXPENDING(state *connState, args [][]byte, remoteAddr str
 	for n := range consumerCounts {
 		names = append(names, n)
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	for _, n := range names {
 		consumers = append(consumers, &proto.NestedArray{Elems: []proto.RESP{
 			proto.NewBulkString([]byte(n)),

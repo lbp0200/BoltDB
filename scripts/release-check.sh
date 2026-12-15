@@ -9,7 +9,7 @@
 #
 # 等价于：
 #   golangci-lint run --timeout 5m
-#   govulncheck ./...                    # 未安装则跳过（CI lint job 已跑）
+#   go tool govulncheck ./...             # tool 指令已钉 v1.11.0（go.mod）
 #   bash scripts/remote-test.sh --full   # 内网 10.1.2.16，-race，无 -short
 #
 # 注意：发布二进制必须用 Go ≥1.27.5 构建（stdlib 漏洞修复；GHA/Docker 已钉）。
@@ -24,11 +24,7 @@ echo "=== [1/3] golangci-lint ==="
 golangci-lint run --timeout 5m
 
 echo "=== [2/3] govulncheck ==="
-if command -v govulncheck >/dev/null 2>&1; then
-    govulncheck ./...
-else
-    echo "govulncheck 未安装 — 跳过（go install golang.org/x/vuln/cmd/govulncheck@latest）"
-fi
+go tool govulncheck ./...
 
 echo "=== [3/3] 全量测试 on 内网 2.16 (remote-test.sh --full) ==="
 bash scripts/remote-test.sh --full "$@"

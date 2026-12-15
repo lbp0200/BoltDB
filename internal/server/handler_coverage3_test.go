@@ -990,7 +990,7 @@ func TestCLIENT_UNBLOCK_WakesBlockedClient(t *testing.T) {
 	defer handler.Db.Close()
 
 	// 注册两个真实连接（阻塞者 + 执行 UNBLOCK 者）
-	blockedCtx, blockedCancel := context.WithCancel(context.Background())
+	blockedCtx, blockedCancel := context.WithCancel(t.Context())
 	blocked := &connState{ctx: blockedCtx, cancel: blockedCancel}
 	unblocker := &connState{}
 

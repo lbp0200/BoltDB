@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -174,7 +173,7 @@ func TestXReadImmediateCount(t *testing.T) {
 	}
 
 	// XREAD with COUNT 2 → should return at most 2 entries
-	results, err := s.XRead(context.Background(), 2, -1, "xri_cnt", "0")
+	results, err := s.XRead(t.Context(), 2, -1, "xri_cnt", "0")
 	assert.NoError(t, err)
 	if len(results) > 0 {
 		for _, streamMap := range results {
@@ -195,7 +194,7 @@ func TestXReadImmediateDollarID(t *testing.T) {
 		map[string]string{"f": "v1"})
 
 	// XREAD with "$" → no new entries
-	results, err := s.XRead(context.Background(), 0, -1, "xri_dollar", "$")
+	results, err := s.XRead(t.Context(), 0, -1, "xri_dollar", "$")
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(results))
 }
@@ -255,7 +254,7 @@ func TestXAck(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Read from group
-	results, _ := s.XReadGroup(context.Background(), "mygroup", "consumer1", 1, 0, "xack_ok")
+	results, _ := s.XReadGroup(t.Context(), "mygroup", "consumer1", 1, 0, "xack_ok")
 	assert.True(t, len(results) > 0)
 
 	// Get the ID from the first entry

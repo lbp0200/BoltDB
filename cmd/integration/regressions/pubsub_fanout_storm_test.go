@@ -23,7 +23,7 @@ func TestRegressionPubSubFanOutStorm(t *testing.T) {
 	srv := StartRegression(t)
 	defer srv.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
 	pm := srv.NewMonitor(3 * time.Second)
@@ -40,9 +40,8 @@ func TestRegressionPubSubFanOutStorm(t *testing.T) {
 	for i := range subCount {
 		sub := srv.Client.Subscribe(ctx, "storm:ch")
 		subs[i] = sub
-		subWg.Add(1)
-		go func(s *redis.PubSub) {
-			defer subWg.Done()
+		subWg.Go(func() {
+			s := sub
 			ch := s.Channel()
 			for {
 				select {
@@ -52,7 +51,7 @@ func TestRegressionPubSubFanOutStorm(t *testing.T) {
 					return
 				}
 			}
-		}(sub)
+		})
 	}
 	// Wait for subscriptions to propagate
 	time.Sleep(2 * time.Second)
@@ -67,10 +66,8 @@ func TestRegressionPubSubFanOutStorm(t *testing.T) {
 	floodCtx, floodCancel := context.WithTimeout(ctx, 10*time.Second)
 	defer floodCancel()
 
-	for i := range 10 {
-		pubWg.Add(1)
-		go func(id int) {
-			defer pubWg.Done()
+	for range 10 {
+		pubWg.Go(func() {
 			pubClient := srv.Client
 			count := 0
 			for floodCtx.Err() == nil {
@@ -84,7 +81,7 @@ func TestRegressionPubSubFanOutStorm(t *testing.T) {
 				count++
 			}
 			totalPublished.Add(int64(count))
-		}(i)
+		})
 	}
 
 	pubWg.Wait()

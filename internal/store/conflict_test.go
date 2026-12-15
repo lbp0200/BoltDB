@@ -54,11 +54,10 @@ func TestDeterministicConflict_Counter10(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			errs[idx] = deterministicConflictWrite(s, key, 30)
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -102,11 +101,10 @@ func TestDeterministicConflict_Counter100(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			errs[idx] = deterministicConflictWrite(s, key, 50)
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -228,13 +226,12 @@ func TestDeterministicConflict_HDelConcurrent(t *testing.T) {
 	deleted := make([]int, fields)
 	errs := make([]error, fields)
 	for i := range fields {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			n, err := s.HDel(key, fmt.Sprintf("f%d", idx))
 			deleted[idx] = n
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -281,11 +278,10 @@ func TestDeterministicConflict_LRemWithSourceConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, _ = s.LPush(key, fmt.Sprintf("extra%d", idx))
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -315,11 +311,10 @@ func TestDeterministicConflict_HSetSameField(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			errs[idx] = s.HSet("hash:conflict", "field", idx)
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -363,13 +358,12 @@ func TestDeterministicConflict_SPopConcurrent(t *testing.T) {
 	errs := make([]error, members)
 	popped := make([]string, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			member, err := s.SPop(key)
 			errs[idx] = err
 			popped[idx] = member
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -419,13 +413,12 @@ func TestDeterministicConflict_SPopNConcurrent(t *testing.T) {
 	errs := make([]error, members)
 	popped := make([][]string, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			got, err := s.SPopN(key, 1)
 			errs[idx] = err
 			popped[idx] = got
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -467,11 +460,10 @@ func TestDeterministicConflict_ZIncrByConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, errs[idx] = s.ZIncrBy(zSetName, "counter", increment)
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -515,14 +507,13 @@ func TestDeterministicConflict_ZRemConcurrent(t *testing.T) {
 	errs := make([]error, members)
 	deleted := make([]int64, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			member := fmt.Sprintf("m%d", idx)
 			n, err := s.ZRem(zSetName, member)
 			deleted[idx] = n
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -555,15 +546,14 @@ func TestDeterministicConflict_GeoAddConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, errs[idx] = s.GeoAdd(key, []GeoMember{{
 				Member: fmt.Sprintf("p%d", idx),
 				Lat:    1.0 + float64(idx)*0.01,
 				Lon:    2.0 + float64(idx)*0.01,
 			}})
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -605,11 +595,10 @@ func TestDeterministicConflict_GeoDelConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			errs[idx] = s.GeoDel(key, fmt.Sprintf("p%d", idx))
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -653,15 +642,14 @@ func TestDeterministicConflict_GeoRemoveBatchWithConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, _ = s.GeoAdd(key, []GeoMember{{
 				Member: fmt.Sprintf("extra%d", idx),
 				Lat:    39.9 + float64(idx)*0.01,
 				Lon:    116.4 + float64(idx)*0.01,
 			}})
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -708,11 +696,10 @@ func TestDeterministicConflict_ZSetDelConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			errs[idx] = s.ZSetDel(zSetName)
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -752,13 +739,12 @@ func TestDeterministicConflict_ZRemRangeByLexConcurrent(t *testing.T) {
 	errs := make([]error, goroutines)
 	removed := make([]int64, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			n, err := s.ZRemRangeByLex(zSetName, "[b", "[c")
 			removed[idx] = n
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -812,14 +798,13 @@ func TestDeterministicConflict_ZRemRangeByRankWithMetaConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_ = s.ZAdd(zSetName, []ZSetMember{{
 				Member: fmt.Sprintf("extra%d", idx),
 				Score:  100.0 + float64(idx),
 			}})
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -869,13 +854,12 @@ func TestDeterministicConflict_ZRemRangeByScoreConcurrent(t *testing.T) {
 	errs := make([]error, goroutines)
 	removed := make([]int64, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			n, err := s.ZRemRangeByScore(zSetName, 2.0, 3.0, false, false)
 			removed[idx] = n
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -920,13 +904,12 @@ func TestDeterministicConflict_ZPopMaxConcurrent(t *testing.T) {
 	errs := make([]error, members)
 	popped := make([][]ZSetMember, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			got, err := s.ZPopMax(zSetName, 1)
 			popped[idx] = got
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -980,13 +963,12 @@ func TestDeterministicConflict_ZPopMinConcurrent(t *testing.T) {
 	errs := make([]error, members)
 	popped := make([][]ZSetMember, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			got, err := s.ZPopMin(zSetName, 1)
 			popped[idx] = got
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1040,13 +1022,12 @@ func TestDeterministicConflict_SMoveConcurrent(t *testing.T) {
 	errs := make([]error, members)
 	moved := make([]bool, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			ok, err := s.SMove(source, dest, names[idx])
 			moved[idx] = ok
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1097,13 +1078,12 @@ func TestDeterministicConflict_ZMPopConcurrent(t *testing.T) {
 	errs := make([]error, members)
 	popped := make([][]ZSetMember, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, got, err := s.ZMPop([]string{zSetName}, "MAX", 1)
 			popped[idx] = got
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1148,13 +1128,12 @@ func TestDeterministicConflict_SetNXConcurrent(t *testing.T) {
 	errs := make([]error, goroutines)
 	wins := make([]bool, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			ok, err := s.SetNX(key, fmt.Sprintf("v%d", idx))
 			wins[idx] = ok
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1198,12 +1177,10 @@ func TestConcurrentSET_EventualConsistency(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
 		written[i] = fmt.Sprintf("val:%d", i)
-		go func(idx int) {
-			defer wg.Done()
-			errs[idx] = s.Set(key, written[idx])
-		}(i)
+		wg.Go(func() {
+			errs[i] = s.Set(key, written[i])
+		})
 	}
 	wg.Wait()
 
@@ -1238,11 +1215,10 @@ func TestConcurrentSET_DistinctKeys(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, keys)
 	for i := range keys {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			errs[idx] = s.Set(fmt.Sprintf("set:distinct:%d", idx), fmt.Sprintf("value:%d", idx))
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1293,14 +1269,13 @@ func TestDeterministicConflict_ZUnionStoreWithSourceConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_ = s.ZAdd("zus:1", []ZSetMember{{
 				Member: fmt.Sprintf("extra%d", idx),
 				Score:  10.0 + float64(idx),
 			}})
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1356,14 +1331,13 @@ func TestDeterministicConflict_ZInterStoreWithSourceConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_ = s.ZAdd("zis:2", []ZSetMember{{
 				Member: fmt.Sprintf("extra%d", idx),
 				Score:  10.0 + float64(idx),
 			}})
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1420,14 +1394,13 @@ func TestDeterministicConflict_ZDiffStoreWithSourceConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_ = s.ZAdd("zds:1", []ZSetMember{{
 				Member: fmt.Sprintf("extra%d", idx),
 				Score:  10.0 + float64(idx),
 			}})
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1484,15 +1457,14 @@ func TestDeterministicConflict_GeoSearchStoreWithSourceConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, _ = s.GeoAdd("gss:src", []GeoMember{{
 				Member: fmt.Sprintf("extra%d", idx),
 				Lat:    39.9 + float64(idx)*0.01,
 				Lon:    116.4 + float64(idx)*0.01,
 			}})
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1537,11 +1509,10 @@ func TestDeterministicConflict_LMoveWithSourceConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, _ = s.LPush("lm:src", fmt.Sprintf("extra%d", idx))
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1589,11 +1560,10 @@ func TestDeterministicConflict_RPopLPushWithSourceConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, _ = s.RPush("rpl:src", fmt.Sprintf("extra%d", idx))
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1645,13 +1615,12 @@ func TestDeterministicConflict_XDelConcurrent(t *testing.T) {
 	errs := make([]error, entries)
 	deleted := make([]int64, entries)
 	for i := range entries {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			n, err := s.XDel(stream, ids[idx])
 			deleted[idx] = n
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1690,11 +1659,10 @@ func TestDeterministicConflict_JSONArrAppendConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, errs[idx] = s.JSONArrAppend(key, "$", fmt.Sprintf(`"%d"`, idx))
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1734,11 +1702,10 @@ func TestConcurrentINCR_PreciseCount(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, errs[idx] = s.INCR(key)
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1780,11 +1747,10 @@ func TestConcurrentINCR_MultipleKeys(t *testing.T) {
 	for i := range keys {
 		key := fmt.Sprintf("incr:multi:%d", i)
 		for range opsPerKey {
-			wg.Add(1)
-			go func(k string, eidx int) {
-				defer wg.Done()
+			k, eidx := key, idx
+			wg.Go(func() {
 				_, errs[eidx] = s.INCR(k)
-			}(key, idx)
+			})
 			idx++
 		}
 	}
@@ -1824,11 +1790,10 @@ func TestDeterministicConflict_INCRBYConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, errs[idx] = s.INCRBY(key, 1)
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1860,13 +1825,12 @@ func TestDeterministicConflict_SAddConcurrent(t *testing.T) {
 	errs := make([]error, members)
 	added := make([]int, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			n, err := s.SAdd(key, fmt.Sprintf("m%d", idx))
 			added[idx] = n
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1902,13 +1866,12 @@ func TestDeterministicConflict_HSetNXConcurrent(t *testing.T) {
 	errs := make([]error, goroutines)
 	wins := make([]bool, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			ok, err := s.HSetNX(key, "field", fmt.Sprintf("v%d", idx))
 			wins[idx] = ok
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1945,11 +1908,10 @@ func TestDeterministicConflict_HIncrByConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, errs[idx] = s.HIncrBy(key, "counter", 1)
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -1989,13 +1951,12 @@ func TestDeterministicConflict_SRemConcurrent(t *testing.T) {
 	errs := make([]error, members)
 	removed := make([]int, members)
 	for i := range members {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			n, err := s.SRem(key, names[idx])
 			removed[idx] = n
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -2041,22 +2002,20 @@ func TestDeterministicConflict_TSDelWithAddConflict(t *testing.T) {
 	errs := make([]error, points)
 	deleted := make([]int64, points)
 	for i := range points {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			ts := strconv.FormatInt(timestamps[idx], 10)
 			n, err := s.TSDel(key, ts, ts)
 			deleted[idx] = n
 			errs[idx] = err
-		}(i)
+		})
 	}
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, _ = s.TSAdd(key, base+10000+int64(idx), float64(100+idx), TSAddOptions{})
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -2101,11 +2060,10 @@ func TestDeterministicConflict_LPushXWithSourceConflict(t *testing.T) {
 	})
 
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			_, _ = s.LPush(key, fmt.Sprintf("extra%d", idx))
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -2142,9 +2100,8 @@ func TestDeterministicConflict_RetryUpdateSuccessAfterConflict(t *testing.T) {
 	const opsPerWriter = 10
 
 	for w := range writers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := w
 			for j := range opsPerWriter {
 				err := deterministicConflictWrite(s, key, 30)
 				if err != nil {
@@ -2152,7 +2109,7 @@ func TestDeterministicConflict_RetryUpdateSuccessAfterConflict(t *testing.T) {
 					return
 				}
 			}
-		}(w)
+		})
 	}
 	wg.Wait()
 
@@ -2242,12 +2199,11 @@ func TestDeterministicConflict_HSetCountExact(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, goroutines)
 	for i := range goroutines {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			field := fmt.Sprintf("f%d", idx)
 			errs[idx] = s.HSet(key, field, idx)
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -2284,9 +2240,8 @@ func TestDeterministicConflict_HDelAndHSetCount(t *testing.T) {
 	errs := make([]error, writers)
 	half := writers / 2
 	for i := range writers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			var err error
 			if idx < half {
 				_, err = s.HDel(key, fmt.Sprintf("f%d", idx))
@@ -2294,7 +2249,7 @@ func TestDeterministicConflict_HDelAndHSetCount(t *testing.T) {
 				err = s.HSet(key, fmt.Sprintf("f%d", idx), idx+100)
 			}
 			errs[idx] = err
-		}(i)
+		})
 	}
 	wg.Wait()
 

@@ -31,7 +31,7 @@ func TestRegressionShutdownRace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	pubsubMgr := store.NewPubSubManager()
 	replMgr := replication.NewReplicationManager(db)
 	handler := &server.Handler{
@@ -59,19 +59,17 @@ func TestRegressionShutdownRace(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// Phase 1: concurrent writers
-	for i := range 8 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			client := redis.NewClient(&redis.Options{Addr: addr})
 			defer client.Close()
-			bg := context.Background()
+			bg := t.Context()
 			for j := range 50 {
 				client.Set(bg, "shutdown:k", "v", 0)
 				client.Incr(bg, "shutdown:counter")
 				client.LPush(bg, "shutdown:list", j)
 			}
-		}(i)
+		})
 	}
 
 	// Phase 2: blocking BLPOP

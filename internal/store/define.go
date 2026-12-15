@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"runtime"
 	"strings"
 	"sync"
@@ -288,9 +288,8 @@ func (s *BotreonStore) Check() error {
 			}
 			// 匹配 :data: 和 :index: 前缀（这些后面还有成员信息）
 			for _, prefix := range []string{":data:", ":index:"} {
-				if strings.Contains(rest, prefix) {
-					idx := strings.Index(rest, prefix)
-					return rest[:idx]
+				if before, _, ok := strings.Cut(rest, prefix); ok {
+					return before
 				}
 			}
 			// 其他后缀

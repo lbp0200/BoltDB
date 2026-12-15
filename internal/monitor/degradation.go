@@ -94,7 +94,7 @@ func (pm *PressureMonitor) CheckDegradation(t TestingT, a DegradationAssertion, 
 	// 若升高但稳定（正常负载抬升），不触发。
 	finalDelta := latest.Goroutines - baselineGoroutines
 	goroLevel := pm.checkGoroutineGrowth(baselineGoroutines, a)
-	level = maxLevel(level, goroLevel)
+	level = max(level, goroLevel)
 	switch goroLevel {
 	case LevelFail:
 		t.Errorf("DEGRADATION FAIL: goroutine monotonic rising trend (final delta=%d)", finalDelta)
@@ -106,17 +106,17 @@ func (pm *PressureMonitor) CheckDegradation(t TestingT, a DegradationAssertion, 
 
 	t.Logf("[pm]   active retries: final=%d (warn=%d, fail=%d)", latest.ActiveRetries, a.ActiveRetriesWarn, a.MaxActiveRetries)
 	if latest.ActiveRetries > a.MaxActiveRetries {
-		level = maxLevel(level, LevelFail)
+		level = max(level, LevelFail)
 		t.Errorf("DEGRADATION FAIL: active retries exceeded: %d > %d", latest.ActiveRetries, a.MaxActiveRetries)
 	} else if latest.ActiveRetries > a.ActiveRetriesWarn {
-		level = maxLevel(level, LevelWarn)
+		level = max(level, LevelWarn)
 		t.Logf("[pm]   WARN: active retries elevated: %d > %d", latest.ActiveRetries, a.ActiveRetriesWarn)
 	}
 
 	t.Logf("[pm]   final L0 score: %.1f (recovery=%.1f degraded=%.1f fail=%.1f)",
 		latest.LastL0Score, a.L0RecoveryThreshold, a.L0DegradedThreshold, a.MaxL0Score)
 	l0Level := checkL0Recovery(latest.LastL0Score, a)
-	level = maxLevel(level, l0Level)
+	level = max(level, l0Level)
 	switch l0Level {
 	case LevelFail:
 		t.Errorf("DEGRADATION FAIL: L0 score did not recover: %.1f > %.1f", latest.LastL0Score, a.MaxL0Score)
@@ -137,21 +137,21 @@ func (pm *PressureMonitor) CheckDegradation(t TestingT, a DegradationAssertion, 
 	}
 	t.Logf("[pm]   peak L0 score: %.1f (threshold: %.1f)", peakL0, a.MaxL0Score)
 	if peakL0 > a.MaxL0Score {
-		level = maxLevel(level, LevelFail)
+		level = max(level, LevelFail)
 		t.Errorf("DEGRADATION FAIL: L0 score peak exceeded: %.1f > %.1f", peakL0, a.MaxL0Score)
 	}
 
 	t.Logf("[pm]   reconnect count: %d (warn=%d, fail=%d)", latest.ReconnectCount, a.ReconnectWarnThreshold, a.MaxReconnectCount)
 	if latest.ReconnectCount > a.MaxReconnectCount {
-		level = maxLevel(level, LevelFail)
+		level = max(level, LevelFail)
 		t.Errorf("DEGRADATION FAIL: excessive reconnects: %d > %d", latest.ReconnectCount, a.MaxReconnectCount)
 	} else if latest.ReconnectCount > a.ReconnectWarnThreshold {
-		level = maxLevel(level, LevelWarn)
+		level = max(level, LevelWarn)
 		t.Logf("[pm]   WARN: reconnect count elevated: %d > %d", latest.ReconnectCount, a.ReconnectWarnThreshold)
 	}
 
 	monoLevel := pm.checkMonotonicGrowth(a)
-	level = maxLevel(level, monoLevel)
+	level = max(level, monoLevel)
 	switch monoLevel {
 	case LevelFail:
 		t.Errorf("DEGRADATION FAIL: L0 score shows strong monotonic rising trend")
@@ -176,30 +176,30 @@ func (pm *PressureMonitor) CheckDegradation(t TestingT, a DegradationAssertion, 
 			latest.AgreedSentinels, latest.TotalSentinels, agreedFraction*100, latest.LeaderChanges)
 
 		if a.MinAgreedFraction > 0 && agreedFraction < a.MinAgreedFraction {
-			level = maxLevel(level, LevelFail)
+			level = max(level, LevelFail)
 			t.Errorf("DEGRADATION FAIL: sentinel view divergence: %d/%d agreed (min %.0f%%)",
 				latest.AgreedSentinels, latest.TotalSentinels, a.MinAgreedFraction*100)
 		} else if a.MinAgreedFraction > 0 && agreedFraction < 1.0 {
-			level = maxLevel(level, LevelWarn)
+			level = max(level, LevelWarn)
 			t.Logf("[pm]   WARN: sentinel view not fully converged: %d/%d",
 				latest.AgreedSentinels, latest.TotalSentinels)
 		}
 
 		if a.MaxLeaderChurn > 0 && latest.LeaderChanges > a.MaxLeaderChurn {
-			level = maxLevel(level, LevelFail)
+			level = max(level, LevelFail)
 			t.Errorf("DEGRADATION FAIL: excessive leader churn: %d > %d", latest.LeaderChanges, a.MaxLeaderChurn)
 		} else if a.MaxLeaderChurn > 0 && latest.LeaderChanges > 0 {
 			t.Logf("[pm]   WARN: leader churn detected: %d", latest.LeaderChanges)
 		}
 
 		if latest.ClusterFragmented {
-			level = maxLevel(level, LevelFail)
+			level = max(level, LevelFail)
 			t.Errorf("DEGRADATION FAIL: cluster is in fragmented state (split-brain)")
 		}
 	}
 
 	dimLevel := pm.checkDimensionHealth(t, latest, samples)
-	level = maxLevel(level, dimLevel)
+	level = max(level, dimLevel)
 
 	t.Logf("[pm] === Degradation Result: %s ===", level)
 	return level
@@ -236,13 +236,6 @@ func (pm *PressureMonitor) checkDimensionHealth(t TestingT, latest PressureSampl
 		return LevelWarn
 	}
 	return LevelOK
-}
-
-func maxLevel(a, b DegradationLevel) DegradationLevel {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 // CountConsecutiveAbove returns the longest consecutive run of samples

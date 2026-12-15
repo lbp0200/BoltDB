@@ -453,7 +453,7 @@ func computeRecoveryStats(snaps []TemporalSnapshot, overalls []float64) Recovery
 
 	preDegScore := overalls[troughIdx-1]
 	if troughIdx > 1 {
-		for i := 0; i < troughIdx; i++ {
+		for i := range troughIdx {
 			if overalls[i] > preDegScore {
 				preDegScore = overalls[i]
 			}

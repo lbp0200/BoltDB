@@ -2,7 +2,6 @@ package integration
 
 import (
 	"bufio"
-	"context"
 	"net"
 	"testing"
 
@@ -50,7 +49,7 @@ func TestPublish(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	result, err := sharedClient.Publish(ctx, "channel1", "message1").Result()
 	assert.NoError(t, err)
@@ -127,7 +126,7 @@ func TestPubSubChannels(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	result, err := sharedClient.Do(ctx, "PUBSUB", "CHANNELS").Result()
 	assert.NoError(t, err)
@@ -145,7 +144,7 @@ func TestPubSubNumSub(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	result, err := sharedClient.Do(ctx, "PUBSUB", "NUMSUB", "channel1", "channel2").Result()
 	assert.NoError(t, err)
@@ -160,7 +159,7 @@ func TestPubSubNumPat(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	result, err := sharedClient.Do(ctx, "PUBSUB", "NUMPAT").Result()
 	assert.NoError(t, err)
@@ -175,7 +174,7 @@ func TestPubSubHelp(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	result, err := sharedClient.Do(ctx, "PUBSUB", "HELP").Result()
 	assert.NoError(t, err)
@@ -190,7 +189,7 @@ func TestPubSubMessageDelivery(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 订阅者: 原始 RESP 连接
 	subConn, subReader := dialPubSub(t)
@@ -225,7 +224,7 @@ func TestPubSubPatternDelivery(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	subConn, subReader := dialPubSub(t)
 	defer subConn.Close()
@@ -258,7 +257,7 @@ func TestPubSubMultipleSubscribers(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	sub1Conn, sub1Reader := dialPubSub(t)
 	defer sub1Conn.Close()
@@ -375,7 +374,7 @@ func TestPublishSubscribeIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pubClient := redis.NewClient(&redis.Options{
 		Addr:     sharedListener.Addr().String(),
@@ -397,7 +396,7 @@ func TestTimeoutUnsubscribe(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pubClient := redis.NewClient(&redis.Options{
 		Addr:     sharedListener.Addr().String(),

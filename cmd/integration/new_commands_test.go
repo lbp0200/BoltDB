@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ func TestUnlink(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create test keys
 	assert.NoError(t, sharedClient.Set(ctx, "unlink1", "val1", 0).Err())
@@ -61,7 +60,7 @@ func TestBitFieldRo(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SETBIT to set some bits
 	assert.NoError(t, sharedClient.SetBit(ctx, "bfro_key", 0, 1).Err())
@@ -90,7 +89,7 @@ func TestZInterCard(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create two sorted sets with some overlap
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zic_a", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}, redis.Z{Score: 3, Member: "c"}).Err())
@@ -123,7 +122,7 @@ func TestBzMPop(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Add members to sorted sets
 	assert.NoError(t, sharedClient.ZAdd(ctx, "bzmp_a", redis.Z{Score: 1, Member: "a1"}, redis.Z{Score: 2, Member: "a2"}).Err())
@@ -155,7 +154,7 @@ func TestXSetId(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create a stream
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -190,7 +189,7 @@ func TestXDelEx(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Add entries to stream
 	id1, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -230,7 +229,7 @@ func TestXNack(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create stream and consumer group
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -268,7 +267,7 @@ func TestXAckDel(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create stream and consumer group
 	id1, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -311,7 +310,7 @@ func TestXCfgSet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// XCFGSET should return OK (stub)
 	result, err := sharedClient.Do(ctx, "XCFGSET", "some_key", "some_param", "value").Result()
@@ -326,7 +325,7 @@ func TestTsRevRange(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create time series and add data
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsrev_temp").Err())
@@ -351,7 +350,7 @@ func TestTsMRange(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create time series
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsmr_a").Err())
@@ -373,7 +372,7 @@ func TestTsMRevRange(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create time series
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsmrv_a").Err())
@@ -392,7 +391,7 @@ func TestTsQueryIndex(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create time series
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsqi_sensor1").Err())
@@ -409,7 +408,7 @@ func TestTsMAdd(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create time series
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsmadd_a").Err())
@@ -437,7 +436,7 @@ func TestTsIncrBy(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create time series and add initial value
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsincr_temp").Err())
@@ -460,7 +459,7 @@ func TestTsCreateRule(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create source and destination time series
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsrule_src").Err())
@@ -477,7 +476,7 @@ func TestTsDeleteRule(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create source and destination time series
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsdelrule_src").Err())
@@ -500,7 +499,7 @@ func TestClientSetInfo(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT SETINFO LIB-NAME
 	result, err := sharedClient.Do(ctx, "CLIENT", "SETINFO", "LIB-NAME", "test-client").Result()
@@ -518,7 +517,7 @@ func TestClientNoTouch(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT NO-TOUCH ON
 	result, err := sharedClient.Do(ctx, "CLIENT", "NO-TOUCH", "ON").Result()
@@ -536,7 +535,7 @@ func TestClientCaching(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT CACHING YES
 	result, err := sharedClient.Do(ctx, "CLIENT", "CACHING", "YES").Result()
@@ -554,7 +553,7 @@ func TestClientGetRedir(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT GETREDIR - should return 0 (no redirection)
 	result, err := sharedClient.Do(ctx, "CLIENT", "GETREDIR").Result()
@@ -567,7 +566,7 @@ func TestObjectHelp(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// OBJECT HELP
 	result, err := sharedClient.Do(ctx, "OBJECT", "HELP").Result()
@@ -580,7 +579,7 @@ func TestDebugSetActiveExpire(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// DEBUG SET-ACTIVE-EXPIRE 1
 	result, err := sharedClient.Do(ctx, "DEBUG", "SET-ACTIVE-EXPIRE", "1").Result()
@@ -598,7 +597,7 @@ func TestInfoMemorySection(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO MEMORY
 	result, err := sharedClient.Do(ctx, "INFO", "MEMORY").Result()
@@ -613,7 +612,7 @@ func TestInfoClientsSection(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO CLIENTS
 	result, err := sharedClient.Do(ctx, "INFO", "CLIENTS").Result()
@@ -628,7 +627,7 @@ func TestInfoCpuSection(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO CPU
 	result, err := sharedClient.Do(ctx, "INFO", "CPU").Result()
@@ -645,7 +644,7 @@ func TestInfoKeyspaceSection(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO KEYSPACE
 	result, err := sharedClient.Do(ctx, "INFO", "KEYSPACE").Result()
@@ -658,7 +657,7 @@ func TestInfoCommandStatsSection(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO COMMANDSTATS
 	result, err := sharedClient.Do(ctx, "INFO", "COMMANDSTATS").Result()
@@ -671,7 +670,7 @@ func TestInfoLatencySection(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// INFO LATENCY
 	result, err := sharedClient.Do(ctx, "INFO", "LATENCY").Result()
@@ -684,7 +683,7 @@ func TestClusterBumpEpoch(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER BUMPEPOCH - only works in cluster mode, may error in standalone
 	// Just verify it's a recognized command (won't return "ERR unknown subcommand")
@@ -700,7 +699,7 @@ func TestClusterCountFailureReports(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER COUNT-FAILURE-REPORTS
 	result, err := sharedClient.Do(ctx, "CLUSTER", "COUNT-FAILURE-REPORTS", "some-node-id").Result()
@@ -713,7 +712,7 @@ func TestClusterLinks(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER LINKS
 	result, err := sharedClient.Do(ctx, "CLUSTER", "LINKS").Result()
@@ -729,7 +728,7 @@ func TestReplicationNewCommands(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// --- UNLINK ---
 	err := masterClient.Set(ctx, "repl_unlink1", "val1", 0).Err()
@@ -871,7 +870,7 @@ func TestReplicationStreamXDelex(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Add entries
 	id1, err := masterClient.XAdd(ctx, &redis.XAddArgs{
@@ -908,7 +907,7 @@ func TestReplicationSortedSetCommands(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// ZINTERCARD replication
 	err := masterClient.ZAdd(ctx, "repl_zs1", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}).Err()
@@ -948,7 +947,7 @@ func TestClusterNewSubcommands(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER BUMPEPOCH
 	result, err := clusterClient.Do(ctx, "CLUSTER", "BUMPEPOCH").Result()
@@ -977,7 +976,7 @@ func TestClusterNewDataCommands(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// UNLINK in cluster mode
 	err := clusterClient.Set(ctx, "c_unlink", "val", 0).Err()
@@ -1062,7 +1061,7 @@ func TestClusterClientSubcommands(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLIENT SETINFO
 	result, err := clusterClient.Do(ctx, "CLIENT", "SETINFO", "LIB-NAME", "cluster-test").Result()

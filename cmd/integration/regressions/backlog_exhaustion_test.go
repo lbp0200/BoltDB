@@ -35,7 +35,7 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Second)
 	defer cancel()
 
 	pm := master.NewMonitor(1 * time.Second)
@@ -99,7 +99,7 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	bytesWritten := postPartitionOffset - prePartitionOffset
 	t.Logf("  partition: wrote %d keys, %d bytes (backlog=%d bytes, ratio=%.1fx)",
 		writesDuringPartition, bytesWritten, backlogSize,
-		float64(bytesWritten)/float64(max64(1, backlogSize)))
+		float64(bytesWritten)/float64(max(1, backlogSize)))
 
 	// ========================================================================
 	// Phase 3: Wait for convergence — slave reconnects, should FULLRESYNC
@@ -168,7 +168,7 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	verifyBacklogData(t, ctx, slave.Client, "slave")
 
 	// Verify exhaustion keys replicated
-	exhaustBacklogRatio := float64(bytesWritten) / float64(max64(1, backlogSize))
+	exhaustBacklogRatio := float64(bytesWritten) / float64(max(1, backlogSize))
 	if exhaustBacklogRatio > 1.0 {
 		t.Log("  backlog was exceeded — verifying FULLRESYNC data integrity...")
 		sampleSize := min(int64(50), writesDuringPartition)
@@ -293,11 +293,4 @@ func verifyBacklogData(t *testing.T, ctx context.Context, c *redis.Client, label
 	} else if zcard != 2 {
 		t.Errorf("%s: known zset wrong cardinality: %d", label, zcard)
 	}
-}
-
-func max64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }

@@ -74,7 +74,6 @@ func TestTSSourceRecoveryFromMaxVersion(t *testing.T) {
 	}
 	last := uint64(7)
 	for ts := uint64(1); ts <= last; ts++ {
-		ts := ts
 		txn := db.NewTransactionAt(math.MaxUint64, true)
 		if err := txn.SetEntry(badger.NewEntry([]byte("k"), []byte{byte(ts)})); err != nil {
 			t.Fatal(err)

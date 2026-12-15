@@ -2,7 +2,7 @@ package regressions
 
 import (
 	"context"
-	"math/rand"
+	"math/rand/v2"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,7 +26,7 @@ func TestRegressionSnapshotConsistency(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping heavy regression in short mode")
 	}
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Store A: write all data types
 	storeAPath := t.TempDir()
@@ -41,7 +41,7 @@ func TestRegressionSnapshotConsistency(t *testing.T) {
 	clientA := srvA.Client
 
 	// Write diverse dataset
-	rng := rand.New(rand.NewSource(42))
+	rng := rand.New(rand.NewPCG(uint64(42), 0x9e3779b97f4a7c15))
 	writeAllTypes(ctx, t, clientA, rng)
 
 	// Verify source store is internally consistent
@@ -89,7 +89,7 @@ func TestRegressionSnapshotConsistency(t *testing.T) {
 // Failure doc: docs/failures/snapshot-inconsistency.md
 // Expected: RDB captures a consistent snapshot regardless of concurrent writes.
 func TestRegressionSnapshotConcurrentWrites(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	storeAPath := t.TempDir()
 	storeA, err := store.NewBotreonStore(storeAPath)
@@ -103,7 +103,7 @@ func TestRegressionSnapshotConcurrentWrites(t *testing.T) {
 	clientA := srvA.Client
 
 	// Write some initial data
-	rng := rand.New(rand.NewSource(99))
+	rng := rand.New(rand.NewPCG(uint64(99), 0x9e3779b97f4a7c15))
 	for i := range 100 {
 		key := "init:" + strconv.Itoa(i)
 		clientA.Set(ctx, key, "v0", 0)
@@ -113,8 +113,8 @@ func TestRegressionSnapshotConcurrentWrites(t *testing.T) {
 	errCh := make(chan error, 10)
 	go func() {
 		for range 500 {
-			key := "concurrent:" + strconv.Itoa(rng.Intn(200))
-			val := strconv.Itoa(rng.Intn(10000))
+			key := "concurrent:" + strconv.Itoa(rng.IntN(200))
+			val := strconv.Itoa(rng.IntN(10000))
 			if err := clientA.Set(ctx, key, val, 0).Err(); err != nil {
 				select {
 				case errCh <- err:
@@ -122,7 +122,7 @@ func TestRegressionSnapshotConcurrentWrites(t *testing.T) {
 				}
 				return
 			}
-			time.Sleep(time.Duration(rng.Intn(2)) * time.Millisecond)
+			time.Sleep(time.Duration(rng.IntN(2)) * time.Millisecond)
 		}
 	}()
 
@@ -206,7 +206,7 @@ func writeAllTypes(ctx context.Context, t *testing.T, client *redis.Client, rng 
 	// Strings (50 keys)
 	for i := range 50 {
 		key := "str:" + strconv.Itoa(i)
-		val := "value_" + strconv.Itoa(rng.Intn(10000))
+		val := "value_" + strconv.Itoa(rng.IntN(10000))
 		if err := client.Set(ctx, key, val, 0).Err(); err != nil {
 			t.Fatalf("SET %s: %v", key, err)
 		}
@@ -224,10 +224,10 @@ func writeAllTypes(ctx context.Context, t *testing.T, client *redis.Client, rng 
 	// Lists (20 keys, 5-20 elements each)
 	for i := range 20 {
 		key := "list:" + strconv.Itoa(i)
-		count := rng.Intn(16) + 5
+		count := rng.IntN(16) + 5
 		var members []string
 		for range count {
-			members = append(members, "elem_"+strconv.Itoa(rng.Intn(1000)))
+			members = append(members, "elem_"+strconv.Itoa(rng.IntN(1000)))
 		}
 		if err := client.RPush(ctx, key, members).Err(); err != nil {
 			t.Fatalf("RPUSH %s: %v", key, err)
@@ -238,10 +238,10 @@ func writeAllTypes(ctx context.Context, t *testing.T, client *redis.Client, rng 
 	for i := range 20 {
 		key := "hash:" + strconv.Itoa(i)
 		fields := make(map[string]string)
-		count := rng.Intn(11) + 5
+		count := rng.IntN(11) + 5
 		for j := range count {
 			f := "field_" + strconv.Itoa(j)
-			v := "hval_" + strconv.Itoa(rng.Intn(1000))
+			v := "hval_" + strconv.Itoa(rng.IntN(1000))
 			fields[f] = v
 		}
 		if err := client.HSet(ctx, key, fields).Err(); err != nil {
@@ -252,10 +252,10 @@ func writeAllTypes(ctx context.Context, t *testing.T, client *redis.Client, rng 
 	// Sets (15 keys, 5-20 members each)
 	for i := range 15 {
 		key := "set:" + strconv.Itoa(i)
-		count := rng.Intn(16) + 5
+		count := rng.IntN(16) + 5
 		var members []string
 		for range count {
-			members = append(members, "smem_"+strconv.Itoa(rng.Intn(500)))
+			members = append(members, "smem_"+strconv.Itoa(rng.IntN(500)))
 		}
 		if err := client.SAdd(ctx, key, members).Err(); err != nil {
 			t.Fatalf("SADD %s: %v", key, err)
@@ -265,12 +265,12 @@ func writeAllTypes(ctx context.Context, t *testing.T, client *redis.Client, rng 
 	// Sorted Sets (10 keys, 5-10 members each)
 	for i := range 10 {
 		key := "zset:" + strconv.Itoa(i)
-		count := rng.Intn(6) + 5
+		count := rng.IntN(6) + 5
 		var zs []redis.Z
 		for range count {
 			zs = append(zs, redis.Z{
-				Score:  float64(rng.Intn(1000)),
-				Member: "zmem_" + strconv.Itoa(rng.Intn(500)),
+				Score:  float64(rng.IntN(1000)),
+				Member: "zmem_" + strconv.Itoa(rng.IntN(500)),
 			})
 		}
 		if err := client.ZAdd(ctx, key, zs...).Err(); err != nil {

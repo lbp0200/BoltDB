@@ -1,9 +1,8 @@
 package integration
 
 import (
-	"context"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
@@ -25,7 +24,7 @@ func setupBenchmark(b *testing.B) {
 
 func BenchmarkSET(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 
@@ -39,7 +38,7 @@ func BenchmarkSET(b *testing.B) {
 
 func BenchmarkGET(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 
 	err := sharedClient.Set(ctx, "bench:get", "value", 0).Err()
 	if err != nil {
@@ -58,7 +57,7 @@ func BenchmarkGET(b *testing.B) {
 
 func BenchmarkPipeline_10(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 
@@ -76,7 +75,7 @@ func BenchmarkPipeline_10(b *testing.B) {
 
 func BenchmarkPipeline_100(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 
@@ -94,7 +93,7 @@ func BenchmarkPipeline_100(b *testing.B) {
 
 func BenchmarkMGET_100(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 
 	keys := make([]string, 100)
 	for i := range 100 {
@@ -118,7 +117,7 @@ func BenchmarkMGET_100(b *testing.B) {
 
 func BenchmarkLRANGE_1000(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 
 	for i := range 1000 {
 		err := sharedClient.RPush(ctx, "bench:lrange", fmt.Sprintf("item:%d", i)).Err()
@@ -139,7 +138,7 @@ func BenchmarkLRANGE_1000(b *testing.B) {
 
 func BenchmarkPubSubFanout_10(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 
 	const numSubs = 10
 	subs := make([]*redis.PubSub, numSubs)
@@ -176,7 +175,7 @@ func BenchmarkPubSubFanout_10(b *testing.B) {
 
 func BenchmarkTransaction_5(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 
@@ -196,7 +195,7 @@ func BenchmarkTransaction_5(b *testing.B) {
 
 func BenchmarkXAdd(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 
@@ -213,7 +212,7 @@ func BenchmarkXAdd(b *testing.B) {
 
 func BenchmarkXReadRange(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 
 	// pre-populate 100 entries
 	for i := range 100 {
@@ -244,12 +243,12 @@ func BenchmarkXReadRange(b *testing.B) {
 
 func BenchmarkConcurrentSET(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 
 	b.RunParallel(func(pb *testing.PB) {
-		id := rand.Int63()
+		id := rand.Int64()
 		var i int64
 		for pb.Next() {
 			err := sharedClient.Set(ctx, fmt.Sprintf("bench:con:set:%d:%d", id, i), "value", 0).Err()
@@ -264,7 +263,7 @@ func BenchmarkConcurrentSET(b *testing.B) {
 
 func BenchmarkConcurrentGET(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 
 	err := sharedClient.Set(ctx, "bench:con:get", "value", 0).Err()
 	if err != nil {
@@ -286,7 +285,7 @@ func BenchmarkConcurrentGET(b *testing.B) {
 
 func BenchmarkINCR(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 
@@ -300,7 +299,7 @@ func BenchmarkINCR(b *testing.B) {
 
 func BenchmarkMSET_10(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 
@@ -318,7 +317,7 @@ func BenchmarkMSET_10(b *testing.B) {
 
 func BenchmarkDEL(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 
 	for i := range 1000 {
 		err := sharedClient.Set(ctx, fmt.Sprintf("bench:del:%d", i), "value", 0).Err()
@@ -339,7 +338,7 @@ func BenchmarkDEL(b *testing.B) {
 
 func BenchmarkHSET_HGET(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 
@@ -358,7 +357,7 @@ func BenchmarkHSET_HGET(b *testing.B) {
 
 func BenchmarkSADD_SMEMBERS(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 
 	err := sharedClient.SAdd(ctx, "bench:set", "member").Err()
 	if err != nil {
@@ -377,7 +376,7 @@ func BenchmarkSADD_SMEMBERS(b *testing.B) {
 
 func BenchmarkZADD_ZRANGE(b *testing.B) {
 	setupBenchmark(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	b.ResetTimer()
 	b.ReportAllocs()
 

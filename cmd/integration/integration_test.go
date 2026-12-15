@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"strings"
@@ -54,7 +55,7 @@ func TestConnection(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// PING
 	pong, err := sharedClient.Ping(ctx).Result()
@@ -72,7 +73,7 @@ func TestString(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SET
 	err := sharedClient.Set(ctx, "key1", "value1", 0).Err()
@@ -131,7 +132,7 @@ func TestList(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// LPUSH
 	err := sharedClient.LPush(ctx, "list1", "a", "b", "c").Err()
@@ -172,7 +173,7 @@ func TestHash(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// HSET
 	err := sharedClient.HSet(ctx, "hash1", "field1", "value1").Err()
@@ -209,7 +210,7 @@ func TestSet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SADD
 	err := sharedClient.SAdd(ctx, "set1", "m1", "m2", "m3").Err()
@@ -245,7 +246,7 @@ func TestSortedSet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// ZADD
 	err := sharedClient.ZAdd(ctx, "zset1", redis.Z{Score: 100, Member: "Alice"}, redis.Z{Score: 90, Member: "Bob"}, redis.Z{Score: 80, Member: "Charlie"}).Err()
@@ -286,7 +287,7 @@ func TestServerCommands(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// PING
 	pong, err := sharedClient.Ping(ctx).Result()
@@ -315,7 +316,7 @@ func TestKeyCommands(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// EXISTS - 键不存在
 	exists, err := sharedClient.Exists(ctx, "nonexistent").Result()
@@ -378,7 +379,7 @@ func TestStringExtended(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SETNX - 键不存在时设置
 	set, err := sharedClient.SetNX(ctx, "setnxkey", "value", 0).Result()
@@ -443,7 +444,7 @@ func TestListExtended(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	_ = sharedClient.RPush(ctx, "listext", "a", "b", "c").Err()
@@ -476,7 +477,7 @@ func TestHashExtended(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// HSETNX - 字段不存在时设置
 	_ = sharedClient.HSet(ctx, "hashext", "field1", "value1").Err()
@@ -523,7 +524,7 @@ func TestSetExtended(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	_ = sharedClient.SAdd(ctx, "set1", "a", "b", "c").Err()
@@ -571,7 +572,7 @@ func TestSortedSetExtended(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	_ = sharedClient.ZAdd(ctx, "zsetext", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err()
@@ -602,7 +603,7 @@ func TestStringAdvanced(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SETEX - 设置过期时间的字符串
 	err := sharedClient.SetEx(ctx, "setexkey", "value", 5*time.Second).Err()
@@ -642,7 +643,7 @@ func TestKeyAdvanced(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// KEYS - 查找匹配的键
 	_ = sharedClient.Set(ctx, "testkey1", "value1", 0).Err()
@@ -693,7 +694,7 @@ func TestServerExtended(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// FLUSHDB - 清空当前数据库
 	_ = sharedClient.Set(ctx, "flushdbkey", "value", 0).Err()
@@ -727,7 +728,7 @@ func TestListAdvanced(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// LPUSHX - 列表存在时从左侧插入
 	_ = sharedClient.RPush(ctx, "listx", "a").Err()
@@ -763,7 +764,7 @@ func TestHashAdvanced(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// HINCRBYFLOAT - 浮点数递增
 	_ = sharedClient.HSet(ctx, "hashfloat", "field", "10.5").Err()
@@ -783,7 +784,7 @@ func TestSetAdvanced(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SINTERSTORE - 交集并存储
 	_ = sharedClient.SAdd(ctx, "setstore1", "a", "b", "c").Err()
@@ -827,7 +828,7 @@ func TestTransaction(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试 UNWATCH - 取消监控
 	result, err := sharedClient.Do(ctx, "UNWATCH").Result()
@@ -873,7 +874,7 @@ func TestTransactionExtended(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// ========== Error Cases ==========
 
@@ -923,7 +924,7 @@ func TestCOPY(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// COPY String - 源键不存在
 	result, err := sharedClient.Do(ctx, "COPY", "nonexistent", "dstkey").Result()
@@ -996,7 +997,7 @@ func TestSetAdvancedCommands(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	_ = sharedClient.SAdd(ctx, "smismem1", "a", "b", "c", "d").Err()
@@ -1031,7 +1032,7 @@ func TestHashAdvancedCommands(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	_ = sharedClient.HSet(ctx, "hashrand", "f1", "v1", "f2", "v2", "f3", "v3", "f4", "v4", "f5", "v5").Err()
@@ -1077,7 +1078,7 @@ func TestSortedSetAdvancedCommands(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	_ = sharedClient.ZAdd(ctx, "zunion1", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}).Err()
@@ -1133,7 +1134,7 @@ func TestSortedSetAdvancedCommands(t *testing.T) {
 func TestZRandMember(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	_ = sharedClient.ZAdd(ctx, "zrand_test", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}, redis.Z{Score: 3, Member: "c"}).Err()
@@ -1212,7 +1213,7 @@ func TestZRandMember(t *testing.T) {
 func TestZDIFF(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备数据
 	_ = sharedClient.ZAdd(ctx, "zdiff_a", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}, redis.Z{Score: 3, Member: "c"}).Err()
@@ -1265,7 +1266,7 @@ func TestSWAPDB(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// BoltDB 是单数据库实现，SWAPDB 返回OK但不做任何操作
 	result, err := sharedClient.Do(ctx, "SWAPDB", 0, 1).Result()
@@ -1278,7 +1279,7 @@ func TestXAutoClaim(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加测试流
 	id1, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -1325,7 +1326,7 @@ func TestXInfoHelp(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试XINFO HELP
 	result, err := sharedClient.Do(ctx, "XINFO", "HELP").Result()
@@ -1364,7 +1365,7 @@ func TestBLPOPBlocking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试有数据时立即返回
 	_ = sharedClient.LPush(ctx, "testlist", "value1")
@@ -1379,7 +1380,7 @@ func TestBRPOPBlocking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试有数据时立即返回
 	_ = sharedClient.RPush(ctx, "testlist", "value1")
@@ -1394,7 +1395,7 @@ func TestBRPOPLPUSHBlocking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备源列表
 	_ = sharedClient.RPush(ctx, "sourcelist", "value1")
@@ -1415,7 +1416,7 @@ func TestBLMoveBlocking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备源列表
 	_ = sharedClient.RPush(ctx, "sourcelist", "value1")
@@ -1437,7 +1438,7 @@ func TestBLPOPBlockingWithPush(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 使用原始 RESP 连接进行阻塞 BLPOP
 	conn, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -1474,7 +1475,7 @@ func TestXREADBlocking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 添加一条消息
 	id1, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
@@ -1517,7 +1518,7 @@ func TestJSONSet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Test basic JSON.SET
 	result, err := sharedClient.Do(ctx, "JSON.SET", "user:1", "$", `{"name":"John","age":30}`).Result()
@@ -1545,7 +1546,7 @@ func TestJSONGet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up test data
 	_, err := sharedClient.Do(ctx, "JSON.SET", "user:1", "$", `{"name":"John","age":30,"city":"NYC"}`).Result()
@@ -1567,7 +1568,7 @@ func TestJSONDel(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up test data
 	_, err := sharedClient.Do(ctx, "JSON.SET", "user:1", "$", `{"name":"John","age":30}`).Result()
@@ -1589,7 +1590,7 @@ func TestJSONType(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up test data
 	_, err := sharedClient.Do(ctx, "JSON.SET", "user:1", "$", `{"name":"John","age":30}`).Result()
@@ -1606,7 +1607,7 @@ func TestJSONArrAppend(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up array
 	_, err := sharedClient.Do(ctx, "JSON.SET", "arr", "$", `[]`).Result()
@@ -1633,7 +1634,7 @@ func TestJSONArrLen(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up array
 	_, err := sharedClient.Do(ctx, "JSON.SET", "arr", "$", `["a","b","c"]`).Result()
@@ -1650,7 +1651,7 @@ func TestJSONObjKeys(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up object
 	_, err := sharedClient.Do(ctx, "JSON.SET", "user:1", "$", `{"name":"John","age":30,"city":"NYC"}`).Result()
@@ -1670,7 +1671,7 @@ func TestJSONNumIncrBy(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up number
 	_, err := sharedClient.Do(ctx, "JSON.SET", "counter", "$", `10`).Result()
@@ -1687,7 +1688,7 @@ func TestJSONNumMultBy(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up number
 	_, err := sharedClient.Do(ctx, "JSON.SET", "counter", "$", `10`).Result()
@@ -1704,7 +1705,7 @@ func TestJSONClear(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up object
 	_, err := sharedClient.Do(ctx, "JSON.SET", "user:1", "$", `{"name":"John","age":30}`).Result()
@@ -1721,7 +1722,7 @@ func TestJSONDebugMemory(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up object
 	_, err := sharedClient.Do(ctx, "JSON.SET", "user:1", "$", `{"name":"John"}`).Result()
@@ -1740,7 +1741,7 @@ func TestJSONDebugMemoryPath(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up nested object
 	_, err := sharedClient.Do(ctx, "JSON.SET", "user:2", "$", `{"name":"Alice","age":25,"address":{"city":"NYC","zip":"10001"}}`).Result()
@@ -1772,7 +1773,7 @@ func TestJSONMGet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set up test data
 	_, err := sharedClient.Do(ctx, "JSON.SET", "user:1", "$", `{"name":"John"}`).Result()
@@ -1794,12 +1795,12 @@ func TestJSONNotFound(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Test JSON.GET on non-existent key - returns redis.Nil
 	result, err := sharedClient.Do(ctx, "JSON.GET", "nonexistent").Result()
 	assert.Equal(t, nil, result)
-	assert.True(t, err == redis.Nil || err == nil)
+	assert.True(t, errors.Is(err, redis.Nil) || err == nil)
 
 	// Test JSON.DEL on non-existent key
 	count, err := sharedClient.Do(ctx, "JSON.DEL", "nonexistent").Result()
@@ -1812,7 +1813,7 @@ func TestJSONWithExistingDB(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Test that JSON keys don't interfere with other types
 	_, err := sharedClient.Set(ctx, "string:key", "value", 0).Result()
@@ -1844,7 +1845,7 @@ func TestSelect(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SELECT should return OK for any database number (BoltDB is single-db)
 	result, err := sharedClient.Do(ctx, "SELECT", "0").Result()
@@ -1862,7 +1863,7 @@ func TestMove(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MOVE always returns 0 in single-db implementation
 	result, err := sharedClient.Do(ctx, "MOVE", "key", "1").Result()
@@ -1875,7 +1876,7 @@ func TestWait(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// WAIT should return 0 (no replication)
 	result, err := sharedClient.Do(ctx, "WAIT", "1", "1000").Result()
@@ -1887,7 +1888,7 @@ func TestWait(t *testing.T) {
 func TestSlowLog(t *testing.T) {
 	// Use isolated server to avoid shared slowlog state pollution across tests.
 	isolated := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Configure a tiny threshold so DEBUG SLEEP trips slowlog reliably.
 	_, _ = isolated.Client.Do(ctx, "CONFIG", "SET", "slowlog-log-slower-than", "1000").Result()
@@ -1932,7 +1933,7 @@ func TestMemoryUsage(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Set a string value
 	_ = sharedClient.Set(ctx, "memkey", "testvalue", 0).Err()
@@ -1947,7 +1948,7 @@ func TestMemoryUsage(t *testing.T) {
 	// MEMORY USAGE on non-existent key should return nil
 	result, err = sharedClient.Do(ctx, "MEMORY", "USAGE", "nonexistent").Result()
 	assert.Equal(t, nil, result)
-	assert.True(t, err == redis.Nil || err == nil)
+	assert.True(t, errors.Is(err, redis.Nil) || err == nil)
 
 	// MEMORY DOCTOR should return info
 	result, err = sharedClient.Do(ctx, "MEMORY", "DOCTOR").Result()
@@ -1968,7 +1969,7 @@ func TestLOLWUT(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// LOLWUT should return version info
 	result, err := sharedClient.Do(ctx, "LOLWUT").Result()
@@ -1992,7 +1993,7 @@ func TestLatency(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// LATENCY LATEST should return empty array
 	result, err := sharedClient.Do(ctx, "LATENCY", "LATEST").Result()
@@ -2030,7 +2031,7 @@ func TestReadOnlyReadWrite(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// READONLY should return OK
 	result, err := sharedClient.Do(ctx, "READONLY").Result()
@@ -2048,7 +2049,7 @@ func TestZRangeStore(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Create source sorted set
 	_ = sharedClient.ZAdd(ctx, "srczset", redis.Z{Score: 1, Member: "a"}).Err()
@@ -2122,7 +2123,7 @@ func TestWATCHConflict(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 使用原始 TCP 连接发送 RESP 命令以完全控制 WATCH/MULTI/EXEC 流程
 	connA, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -2189,7 +2190,7 @@ func TestBLPOPTimeout(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	start := time.Now()
 	result, err := sharedClient.BLPop(ctx, time.Second, "nonexistent_timeout_key").Result()
@@ -2208,7 +2209,7 @@ func TestConcurrentTransaction(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	clientA := redis.NewClient(&redis.Options{
 		Addr: sharedListener.Addr().String(),
@@ -2234,7 +2235,7 @@ func TestConcurrentTransaction(t *testing.T) {
 				})
 				return err
 			}, "concurrent_key")
-			if err != nil && err != redis.TxFailedErr {
+			if err != nil && !errors.Is(err, redis.TxFailedErr) {
 				t.Logf("Client A transaction error (expected): %v", err)
 			}
 		}
@@ -2252,7 +2253,7 @@ func TestConcurrentTransaction(t *testing.T) {
 				})
 				return err
 			}, "concurrent_key")
-			if err != nil && err != redis.TxFailedErr {
+			if err != nil && !errors.Is(err, redis.TxFailedErr) {
 				t.Logf("Client B transaction error (expected): %v", err)
 			}
 		}
@@ -2282,7 +2283,7 @@ func TestTransactionConnIsolationRegression(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// --- Sub-test 1: Independent MULTI sessions, no command leakage ---
 	connA, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -2406,7 +2407,7 @@ func TestMGetWrongTypeRegression(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// --- Sub-test 1: MGET mixed string + hash returns error, no garbled data ---
 	assert.NoError(t, sharedClient.Set(ctx, "mget_str", "hello", 0).Err())
@@ -2491,7 +2492,7 @@ func TestWriteRESPNilArrayRegression(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// --- Sub-test 1: BLPOP timeout returns *-1 via raw RESP ---
 	conn, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -2734,7 +2735,7 @@ func teardownTestSoft(t *testing.T) {
 func TestMONITOR(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 使用原始 TCP 连接作为 MONITOR 客户端
 	monConn, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -2801,7 +2802,7 @@ func TestMONITOR(t *testing.T) {
 func TestMONITOR_WrongArgs(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	err := sharedClient.Do(ctx, "MONITOR", "extra_arg").Err()
 	if err == nil {
@@ -2894,7 +2895,7 @@ func TestMONITOR_PING(t *testing.T) {
 func TestExpireTimeIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SET + EXPIRE + EXPIRETIME
 	assert.NoError(t, sharedClient.Set(ctx, "et_key", "v", 0).Err())
@@ -2927,7 +2928,7 @@ func TestExpireTimeIntegration(t *testing.T) {
 func TestPExpireTimeIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assert.NoError(t, sharedClient.Set(ctx, "pet_key", "v", 0).Err())
 	assert.NoError(t, sharedClient.Expire(ctx, "pet_key", 100*time.Second).Err())
@@ -2951,7 +2952,7 @@ func TestPExpireTimeIntegration(t *testing.T) {
 func TestLCSIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assert.NoError(t, sharedClient.Set(ctx, "lcs_a", "hello world", 0).Err())
 	assert.NoError(t, sharedClient.Set(ctx, "lcs_b", "hello there", 0).Err())
@@ -2979,7 +2980,7 @@ func TestLCSIntegration(t *testing.T) {
 func TestACLIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// ACL WHOAMI → BulkString "default"
 	val, err := sharedClient.Do(ctx, "ACL", "WHOAMI").Result()
@@ -3007,7 +3008,7 @@ func TestACLIntegration(t *testing.T) {
 func TestZINTERIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zi_a", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}).Err())
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zi_b", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 3, Member: "c"}).Err())
@@ -3040,7 +3041,7 @@ func TestZINTERIntegration(t *testing.T) {
 func TestZUNIONIntegration(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zu_a", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}).Err())
 	assert.NoError(t, sharedClient.ZAdd(ctx, "zu_b", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 3, Member: "c"}).Err())

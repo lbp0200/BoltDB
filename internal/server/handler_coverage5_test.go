@@ -459,7 +459,7 @@ func TestHandleSlaveReplicationConnection_CancelledContext(t *testing.T) {
 
 	handler.Replication = replication.NewReplicationManager(handler.Db)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	serverEnd, clientEnd := net.Pipe()
@@ -630,7 +630,7 @@ func TestHandleSlaveReplicationConnection_RepliesToGetAck(t *testing.T) {
 	handler.wg.Add(1)
 	done := make(chan struct{})
 	go func() {
-		handler.handleSlaveReplicationConnection(context.Background(), slaveConn)
+		handler.handleSlaveReplicationConnection(t.Context(), slaveConn)
 		close(done)
 	}()
 

@@ -61,7 +61,7 @@ func startBoltNode(t *testing.T) *testBoltNode {
 	addr := listener.Addr().String()
 	client := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: 5 * time.Second})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	assert.NoError(t, client.Ping(ctx).Err())
 
@@ -273,7 +273,7 @@ func TestSentinelFailoverConvergence(t *testing.T) {
 		t.Fatal("no leader change recorded")
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 	assert.NoError(t, promotee.Client.Set(ctx, "convergence:key", "ok", 0).Err())
 	val, err := promotee.Client.Get(ctx, "convergence:key").Result()
 	assert.NoError(t, err)

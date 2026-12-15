@@ -41,7 +41,7 @@ func main() {
 	ok("HELLO 3 Map", strings.HasPrefix(line, "%"))
 	if line[0] == '%' {
 		n, _ := strconv.Atoi(line[1:])
-		for i := 0; i < n*2; i++ {
+		for range n * 2 {
 			readRESP(read)
 		}
 	}
@@ -51,7 +51,7 @@ func main() {
 	ok("HELLO 3 re", strings.HasPrefix(line, "%"))
 	if line[0] == '%' {
 		n, _ := strconv.Atoi(line[1:])
-		for i := 0; i < n*2; i++ {
+		for range n * 2 {
 			readRESP(read)
 		}
 	}
@@ -81,7 +81,7 @@ func main() {
 	ok("HELLO 2 Array", strings.HasPrefix(line, "*"))
 	if line[0] == '*' {
 		n, _ := strconv.Atoi(line[1:])
-		for i := 0; i < n; i++ {
+		for range n {
 			readRESP(read)
 		}
 	}
@@ -110,7 +110,7 @@ func readRESP(read func() string) {
 		if line[0] == '%' {
 			elems = n * 2
 		}
-		for i := 0; i < elems; i++ {
+		for range elems {
 			readRESP(read)
 		}
 	}

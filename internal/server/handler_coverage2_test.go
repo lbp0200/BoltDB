@@ -50,7 +50,7 @@ func TestCLIENT_KILL_Blocking_NoDeadlock(t *testing.T) {
 	// Register a fake blocking client
 	blockState := &connState{}
 	blockState.blocking.Store(true)
-	_, cancel := context.WithCancel(context.Background())
+	_, cancel := context.WithCancel(t.Context())
 	blockState.cancel = cancel
 	handler.registerConnection(blockState, &mockConn{}, "127.0.0.1:9999")
 	defer handler.unregisterConnection(blockState)
@@ -2582,7 +2582,7 @@ func TestClientPause_PauseUnpause(t *testing.T) {
 
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
-	state.ctx = context.Background()
+	state.ctx = t.Context()
 
 	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("500")}, "127.0.0.1:12345")
 	assert.Equal(t, proto.OK, resp)
@@ -2614,7 +2614,7 @@ func TestClientPause_BlocksCommands(t *testing.T) {
 
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
-	state.ctx = context.Background()
+	state.ctx = t.Context()
 
 	// Pause for 400ms
 	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("400")}, "127.0.0.1:12345")
@@ -2647,7 +2647,7 @@ func TestClientPause_ShutdownExempt(t *testing.T) {
 
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
-	state.ctx = context.Background()
+	state.ctx = t.Context()
 
 	// Pause for a long window (5s)
 	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("5000")}, "127.0.0.1:12345")
@@ -2674,7 +2674,7 @@ func TestClientPause_UnpauseReleases(t *testing.T) {
 
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
-	state.ctx = context.Background()
+	state.ctx = t.Context()
 
 	// Pause for 5s (long window)
 	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("5000")}, "127.0.0.1:12345")
@@ -2711,7 +2711,7 @@ func TestShutdown_TriggersOnShutdown(t *testing.T) {
 
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
-	state.ctx = context.Background()
+	state.ctx = t.Context()
 
 	triggered := false
 	handler.OnShutdown = func() { triggered = true }
@@ -2748,7 +2748,7 @@ func TestShutdown_NilHookIsSafe(t *testing.T) {
 
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
-	state.ctx = context.Background()
+	state.ctx = t.Context()
 
 	resp := handler.executeCommand(state, "SHUTDOWN", nil, "127.0.0.1:12345")
 	assert.Equal(t, proto.OK, resp)

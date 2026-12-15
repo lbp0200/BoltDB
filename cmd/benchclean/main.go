@@ -36,8 +36,8 @@ func main() {
 		}
 
 		if strings.HasPrefix(line, "Benchmark") {
-			parts := strings.SplitN(line, "\t", 2)
-			name := strings.TrimSpace(parts[0])
+			name, _, _ := strings.Cut(line, "\t")
+			name = strings.TrimSpace(name)
 			if strings.Contains(name, "-") {
 				currentName = name
 			}

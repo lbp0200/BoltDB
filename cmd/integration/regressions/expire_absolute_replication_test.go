@@ -1,7 +1,6 @@
 package regressions
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +26,7 @@ func TestRegressionCanonicalExpireAbsolutePoint(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("MakeSlave failed: %v", err)

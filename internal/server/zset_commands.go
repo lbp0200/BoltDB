@@ -488,7 +488,7 @@ func (h *Handler) handleBZPOPMAX(state *connState, args [][]byte, remoteAddr str
 		return proto.NewError("ERR wrong number of arguments for 'BZPOPMAX' command")
 	}
 	keys := make([]string, len(args)-1)
-	for i := 0; i < len(args)-1; i++ {
+	for i := range len(args) - 1 {
 		keys[i] = string(args[i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
@@ -520,7 +520,7 @@ func (h *Handler) handleBZPOPMIN(state *connState, args [][]byte, remoteAddr str
 		return proto.NewError("ERR wrong number of arguments for 'BZPOPMIN' command")
 	}
 	keys := make([]string, len(args)-1)
-	for i := 0; i < len(args)-1; i++ {
+	for i := range len(args) - 1 {
 		keys[i] = string(args[i])
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {

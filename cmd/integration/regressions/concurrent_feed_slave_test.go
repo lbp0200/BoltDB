@@ -55,7 +55,7 @@ func TestRegressionConcurrentFeedSlaveReplayRate(t *testing.T) {
 	defer slave.Close()
 	slave.EnableFeedLoop()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 
 	if err := slave.MakeSlave(master.Addr); err != nil {

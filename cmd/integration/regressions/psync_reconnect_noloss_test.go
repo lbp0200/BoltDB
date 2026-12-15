@@ -40,7 +40,7 @@ func TestRegressionPsyncReconnectNoLoss(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
 	var writeCounter atomic.Uint64

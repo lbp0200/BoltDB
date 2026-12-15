@@ -3,7 +3,6 @@ package store
 import (
 	"errors"
 	"slices"
-	"sort"
 	"strings"
 	"uuid"
 
@@ -165,7 +164,7 @@ func (s *BotreonStore) lockListKeysOrdered(keys ...string) func() {
 		seen[key] = struct{}{}
 		unique = append(unique, key)
 	}
-	sort.Strings(unique)
+	slices.Sort(unique)
 	for _, key := range unique {
 		s.keyLockMgr.Lock(key)
 	}

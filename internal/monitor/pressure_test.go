@@ -33,7 +33,7 @@ func TestPressureMonitor_Stopped_Initially(t *testing.T) {
 
 func TestPressureMonitor_Start_Stop(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	pm := NewPressureMonitor(nil, nil)
 	pm.Start(ctx, 20*time.Millisecond)
 
@@ -47,7 +47,7 @@ func TestPressureMonitor_Start_Stop(t *testing.T) {
 
 func TestPressureMonitor_Start_AlreadyStopped(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	pm := NewPressureMonitor(nil, nil)
@@ -59,7 +59,7 @@ func TestPressureMonitor_Start_AlreadyStopped(t *testing.T) {
 
 func TestPressureMonitor_Samples_Snapshot(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	pm := NewPressureMonitor(nil, nil)
 	pm.Start(ctx, 20*time.Millisecond)
 
@@ -218,7 +218,7 @@ func TestPressureMonitor_LogSummary_Empty(t *testing.T) {
 
 func TestPressureMonitor_LogSummary_WithSamples(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	pm := NewPressureMonitor(nil, nil)
 	pm.interval = 20 * time.Millisecond
 	pm.Start(ctx, 20*time.Millisecond)
@@ -232,7 +232,7 @@ func TestPressureMonitor_LogSummary_WithSamples(t *testing.T) {
 
 func TestPressureMonitor_HealthScore(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	pm := NewPressureMonitor(nil, nil)
 	pm.Start(ctx, 20*time.Millisecond)
 
@@ -273,7 +273,7 @@ func TestPressureMonitor_SetJSONLPath_InvalidPath(t *testing.T) {
 
 func TestPressureMonitor_Wait(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	pm := NewPressureMonitor(nil, nil)
 	pm.Start(ctx, 20*time.Millisecond)
 
@@ -298,7 +298,7 @@ func TestPressureMonitor_Wait(t *testing.T) {
 func TestPressureMonitor_Start_WithJSONL(t *testing.T) {
 	t.Parallel()
 	tmpFile := t.TempDir() + "/test.jsonl"
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	pm := NewPressureMonitor(nil, nil)
 	err := pm.SetJSONLPath(tmpFile)
 	assert.NoError(t, err)

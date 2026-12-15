@@ -1,7 +1,6 @@
 package cluster
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
@@ -14,7 +13,7 @@ func TestGossip_StartStop(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.Start()
 	assert.True(t, g.started.Load())
 
@@ -27,7 +26,7 @@ func TestGossip_DoubleStart(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.Start()
 	g.Start()
 	assert.True(t, g.started.Load())
@@ -39,7 +38,7 @@ func TestGossip_DoubleStop(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.Start()
 	g.Stop()
 	g.Stop()
@@ -51,7 +50,7 @@ func TestGossip_StopWithoutStart(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.Stop()
 	assert.False(t, g.started.Load())
 }
@@ -61,7 +60,7 @@ func TestGossip_PingNoPeers(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 
 	// No peers → pingRandomPeers should be a safe no-op
 	g.pingRandomPeers()
@@ -86,7 +85,7 @@ func TestGossip_PingWithPeers(t *testing.T) {
 	cluster.Nodes["peer2"] = peer2
 	cluster.mu.Unlock()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.pingRandomPeers()
 
 	cluster.mu.RLock()
@@ -107,7 +106,7 @@ func TestGossip_PingManyPeersRespectsFanout(t *testing.T) {
 	}
 	cluster.mu.Unlock()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.pingRandomPeers()
 
 	// Without Bus, pingRandomPeers falls back to local timestamp update.
@@ -134,7 +133,7 @@ func TestGossip_CheckFailures_SkipsSelf(t *testing.T) {
 	cluster.Myself.PongRecv = time.Now().Add(-10 * time.Second).UnixMilli()
 	cluster.mu.Unlock()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.checkFailures()
 
 	cluster.mu.RLock()
@@ -153,7 +152,7 @@ func TestGossip_CheckFailures_SkipsNeverContacted(t *testing.T) {
 	cluster.Nodes["peer1"] = peer
 	cluster.mu.Unlock()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.checkFailures()
 
 	cluster.mu.RLock()
@@ -173,7 +172,7 @@ func TestGossip_CheckFailures_MarksPFAIL(t *testing.T) {
 	cluster.Nodes["peer1"] = peer
 	cluster.mu.Unlock()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.checkFailures()
 
 	cluster.mu.RLock()
@@ -198,7 +197,7 @@ func TestGossip_CheckFailures_RemovesStaleNode(t *testing.T) {
 	cluster.Nodes["peer1"] = peer
 	cluster.mu.Unlock()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.checkFailures()
 
 	cluster.mu.RLock()
@@ -226,7 +225,7 @@ func TestGossip_CheckFailures_StaleNodeSlotReassigned(t *testing.T) {
 	}
 	cluster.mu.Unlock()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.checkFailures()
 
 	cluster.mu.RLock()
@@ -241,7 +240,7 @@ func TestGossip_ContextCancellation(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	g.Start()
 	g.Stop()
 	assert.False(t, g.started.Load())
@@ -252,7 +251,7 @@ func TestGossip_SetPingInterval(t *testing.T) {
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
 
-	g := NewGossiper(context.Background(), cluster)
+	g := NewGossiper(t.Context(), cluster)
 	assert.Equal(t, pingPeriod, g.pingInterval) // default 1s
 
 	// Invalid values are ignored.
@@ -310,7 +309,7 @@ func TestApplyGossipPayload_UsurpReturnedAfterRestart(t *testing.T) {
 	t.Parallel()
 	cluster, cleanup := setupTestCluster(t)
 	defer cleanup()
-	bus := NewClusterBus(cluster, context.Background())
+	bus := NewClusterBus(cluster, t.Context())
 
 	peer := NewNode("peer1", "127.0.0.1:6380")
 	cluster.mu.Lock()

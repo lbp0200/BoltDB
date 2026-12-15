@@ -3,7 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -157,7 +157,7 @@ func (h *Handler) handleHGETALL(state *connState, args [][]byte, remoteAddr stri
 	for field := range data {
 		fields = append(fields, field)
 	}
-	sort.Strings(fields)
+	slices.Sort(fields)
 	for _, field := range fields {
 		results = append(results, []byte(field), data[field])
 	}

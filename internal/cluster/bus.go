@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"net"
 	"strconv"
 	"sync"
@@ -115,7 +115,7 @@ func (b *ClusterBus) SetTLSConfig(tlsCfg *tls.Config) {
 
 func (b *ClusterBus) Start(host string, dataPort int) error {
 	busPort := dataPort + BusPortOffset
-	addr := fmt.Sprintf("%s:%d", host, busPort)
+	addr := net.JoinHostPort(host, strconv.Itoa(busPort))
 
 	var ln net.Listener
 	var err error
@@ -738,7 +738,7 @@ func busAddrForPeer(peerAddr string) string {
 	if err != nil {
 		return peerAddr
 	}
-	return fmt.Sprintf("%s:%d", host, port+BusPortOffset)
+	return net.JoinHostPort(host, strconv.Itoa(port+BusPortOffset))
 }
 
 func formatSlotsBrief(ranges []SlotRange) string {

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -389,7 +388,7 @@ func TestXReadDollarID(t *testing.T) {
 		map[string]string{"f": "v1"})
 
 	// XREAD with "$" should return empty (no new entries)
-	results, err := s.XRead(context.Background(), 0, -1, "xread_dollar", "$")
+	results, err := s.XRead(t.Context(), 0, -1, "xread_dollar", "$")
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(results))
 }
@@ -404,7 +403,7 @@ func TestXReadDollarIDAfterNewEntry(t *testing.T) {
 		map[string]string{"f": "v1"})
 
 	// XREAD with "$" → empty
-	results, _ := s.XRead(context.Background(), 0, -1, "xread_dollar2", "$")
+	results, _ := s.XRead(t.Context(), 0, -1, "xread_dollar2", "$")
 	assert.Equal(t, 0, len(results))
 
 	// Add second entry
@@ -412,11 +411,11 @@ func TestXReadDollarIDAfterNewEntry(t *testing.T) {
 		map[string]string{"f": "v2"})
 
 	// XREAD with "$" → still empty (only new entries since last read)
-	results, _ = s.XRead(context.Background(), 0, -1, "xread_dollar2", "$")
+	results, _ = s.XRead(t.Context(), 0, -1, "xread_dollar2", "$")
 	assert.Equal(t, 0, len(results))
 
 	// XREAD with "0" → all entries
-	results, _ = s.XRead(context.Background(), 0, -1, "xread_dollar2", "0")
+	results, _ = s.XRead(t.Context(), 0, -1, "xread_dollar2", "0")
 	assert.True(t, len(results) > 0)
 }
 
@@ -434,7 +433,7 @@ func TestXReadCountLimit(t *testing.T) {
 	}
 
 	// XREAD with COUNT 2 → should return at most 2 entries
-	results, err := s.XRead(context.Background(), 2, -1, "xread_cnt", "0")
+	results, err := s.XRead(t.Context(), 2, -1, "xread_cnt", "0")
 	assert.NoError(t, err)
 	// Should have 1 stream with at most 2 entries
 	if len(results) > 0 {

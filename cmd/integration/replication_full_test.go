@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"runtime"
@@ -67,7 +66,7 @@ func setupMasterSlaveServer(t *testing.T) (masterClient, slaveClient *redis.Clie
 		DB:       0,
 	})
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err = masterClient.Ping(ctx).Result()
 	if err != nil {
 		masterListener.Close()
@@ -157,7 +156,7 @@ func setupMasterSlaveServer(t *testing.T) (masterClient, slaveClient *redis.Clie
 // 因此此函数写入一个测试键，轮询从库直到读到它，再删除。
 func waitForFullresync(t *testing.T, masterClient, slaveClient *redis.Client, timeout time.Duration) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	replSyncKey := "__boltdb_sync_check__"
 	if err := masterClient.Set(ctx, replSyncKey, "1", 0).Err(); err != nil {
@@ -186,7 +185,7 @@ func TestReplicationMasterSlaveBasic(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在主节点写入数据
 	err := masterClient.Set(ctx, "test_key", "test_value", 0).Err()
@@ -207,7 +206,7 @@ func TestReplicationMasterSlaveMultipleKeys(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在主节点写入多个键
 	for i := range 10 {
@@ -234,7 +233,7 @@ func TestReplicationMasterSlaveCounter(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在主节点执行INCR
 	val, err := masterClient.Incr(ctx, "counter").Result()
@@ -266,7 +265,7 @@ func TestReplicationMasterSlaveList(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在主节点创建列表
 	err := masterClient.RPush(ctx, "test_list", "a", "b", "c").Err()
@@ -291,7 +290,7 @@ func TestReplicationMasterSlaveHash(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在主节点创建哈希 - 使用HMSET命令
 	err := masterClient.Do(ctx, "HMSET", "test_hash", "field1", "value1", "field2", "value2").Err()
@@ -317,7 +316,7 @@ func TestReplicationMasterSlaveSet(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在主节点创建集合
 	err := masterClient.SAdd(ctx, "test_set", "a", "b", "c").Err()
@@ -343,7 +342,7 @@ func TestReplicationMasterSlaveZSet(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在主节点创建有序集合
 	err := masterClient.ZAdd(ctx, "test_zset",
@@ -373,7 +372,7 @@ func TestReplicationMasterSlaveDEL(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在主节点创建键
 	err := masterClient.Set(ctx, "to_delete", "value", 0).Err()
@@ -405,7 +404,7 @@ func TestReplicationMasterSlaveInfo(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在主节点写入一些数据
 	_ = masterClient.Set(ctx, "info_test", "value", 0).Err()
@@ -440,7 +439,7 @@ func TestReplicationMasterSlaveRole(t *testing.T) {
 	masterClient, slaveClient, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 检查主节点ROLE
 	result, err := masterClient.Do(ctx, "ROLE").Result()
@@ -463,7 +462,7 @@ func TestPropagation_SET(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	err := master.Set(ctx, "set_prop", "hello", 0).Err()
 	assert.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
@@ -479,7 +478,7 @@ func TestPropagation_SETEX(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	err := master.Do(ctx, "SETEX", "setex_prop", 100, "ttl_val").Err()
 	assert.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
@@ -495,7 +494,7 @@ func TestPropagation_EXPIRE(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := master.Set(ctx, "exp_prop", "val", 0).Result()
 	if err != nil {
 		t.Fatalf("master SET failed: %v", err)
@@ -547,7 +546,7 @@ func TestPropagation_DEL(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	master.Set(ctx, "del_prop_a", "val1", 0)
 	master.Set(ctx, "del_prop_b", "val2", 0)
 	time.Sleep(100 * time.Millisecond)
@@ -571,7 +570,7 @@ func TestPropagation_RENAME(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	master.Set(ctx, "rename_src", "rename_val", 0)
 	time.Sleep(100 * time.Millisecond)
 
@@ -594,7 +593,7 @@ func TestPropagation_MULTIEXEC(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pipe := master.TxPipeline()
 	pipe.Set(ctx, "multi_a", "1", 0)
@@ -618,7 +617,7 @@ func TestPropagation_LPUSH(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	n, err := master.LPush(ctx, "lpush_prop", "c", "b", "a").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), n)
@@ -635,7 +634,7 @@ func TestPropagation_SADD(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	master.SAdd(ctx, "sadd_prop", "m1", "m2", "m3")
 	time.Sleep(200 * time.Millisecond)
 
@@ -650,7 +649,7 @@ func TestPropagation_ZADD(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	master.ZAdd(ctx, "zadd_prop", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"})
 	time.Sleep(200 * time.Millisecond)
 
@@ -665,7 +664,7 @@ func TestPropagation_PERSIST(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	master.Set(ctx, "persist_prop", "val", 100*time.Second)
 	time.Sleep(100 * time.Millisecond)
 
@@ -685,7 +684,7 @@ func TestPropagation_HSET(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	master.HSet(ctx, "hset_prop", "f1", "v1", "f2", "v2")
 	time.Sleep(200 * time.Millisecond)
 
@@ -708,7 +707,7 @@ func TestPropagation_LPOP(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	master.LPush(ctx, "lpop_prop", "x", "y", "z")
 	time.Sleep(100 * time.Millisecond)
 
@@ -728,7 +727,7 @@ func TestPropagation_ReadOnly(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	master.Set(ctx, "ro_key", "base", 0)
 	time.Sleep(100 * time.Millisecond)
 
@@ -747,7 +746,7 @@ func TestReplicationChaos_Load(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	time.Sleep(500 * time.Millisecond)
 	baseline := runtime.NumGoroutine()
@@ -789,7 +788,7 @@ func TestReplicationChaos_RapidWrite(t *testing.T) {
 	master, slave, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	time.Sleep(500 * time.Millisecond)
 	baseline := runtime.NumGoroutine()
@@ -859,7 +858,7 @@ func TestReplicationChaos_SlowClient(t *testing.T) {
 	master, _, cleanup := setupMasterSlaveServer(t)
 	defer cleanup()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 大量写入，SlaveReconnector 会不断接收数据
 	// 不设 OutputBufferLimit，验证默认行为正常

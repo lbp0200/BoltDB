@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,12 +26,11 @@ func TestCompaction_HeavyWriteAndCompaction(t *testing.T) {
 	errs := make([]error, numKeys)
 
 	for i := range numKeys {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			errs[idx] = s.Set(fmt.Sprintf("compaction:%d", idx),
 				fmt.Sprintf("%s-%d", value, idx))
-		}(i)
+		})
 	}
 	wg.Wait()
 
@@ -86,11 +85,10 @@ func TestCompaction_MassDeleteThenVerify(t *testing.T) {
 	var delWg sync.WaitGroup
 	for i := range numKeys {
 		if rand.Float64() > keepRatio {
-			delWg.Add(1)
-			go func(idx int) {
-				defer delWg.Done()
+			delWg.Go(func() {
+				idx := i
 				_, _ = s.Del(fmt.Sprintf("massdel:%d", idx))
-			}(i)
+			})
 		}
 	}
 	delWg.Wait()
@@ -140,7 +138,7 @@ func TestCompaction_ConcurrentReadWriteDuringCompaction(t *testing.T) {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), duration)
+	ctx, cancel := context.WithTimeout(t.Context(), duration)
 	defer cancel()
 
 	var wg sync.WaitGroup
@@ -148,13 +146,12 @@ func TestCompaction_ConcurrentReadWriteDuringCompaction(t *testing.T) {
 
 	// Writers: continuously update random keys
 	for w := range writerCount {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(id)))
+		wg.Go(func() {
+			id := w
+			rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()+int64(id)), 0x9e3779b97f4a7c15))
 			for ctx.Err() == nil {
-				key := fmt.Sprintf("conccomp:k%d", rng.Intn(numKeys))
-				val := fmt.Sprintf("writer-%d-%d", id, rng.Intn(10000))
+				key := fmt.Sprintf("conccomp:k%d", rng.IntN(numKeys))
+				val := fmt.Sprintf("writer-%d-%d", id, rng.IntN(10000))
 				if err := s.Set(key, val); err != nil {
 					writeErrs.Add(1)
 					if !strings.Contains(err.Error(), "rejected") {
@@ -162,23 +159,22 @@ func TestCompaction_ConcurrentReadWriteDuringCompaction(t *testing.T) {
 					}
 				}
 			}
-		}(w)
+		})
 	}
 
 	// Readers: continuously read random keys
 	for r := range readerCount {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			rng := rand.New(rand.NewSource(time.Now().UnixNano() + 10000 + int64(id)))
+		wg.Go(func() {
+			id := r
+			rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()+10000+int64(id)), 0x9e3779b97f4a7c15))
 			for ctx.Err() == nil {
-				key := fmt.Sprintf("conccomp:k%d", rng.Intn(numKeys))
+				key := fmt.Sprintf("conccomp:k%d", rng.IntN(numKeys))
 				_, err := s.Get(key)
 				if err != nil {
 					readErrs.Add(1)
 				}
 			}
-		}(r)
+		})
 	}
 
 	wg.Wait()
@@ -202,9 +198,8 @@ func TestCompaction_StoreCheckAfterHeavyRW(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for i := range ops {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
+		wg.Go(func() {
+			idx := i
 			key := fmt.Sprintf("checkstress:k%d", idx%500)
 			switch idx % 4 {
 			case 0:
@@ -216,7 +211,7 @@ func TestCompaction_StoreCheckAfterHeavyRW(t *testing.T) {
 			case 3:
 				_, _ = s.SAdd(key, fmt.Sprintf("m%d", idx))
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 

@@ -2,7 +2,7 @@ package server
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,7 +29,7 @@ func TestReplicationSymmetry_WriteCommandsCovered(t *testing.T) {
 	}
 
 	if len(missing) > 0 {
-		sort.Strings(missing)
+		slices.Sort(missing)
 		t.Errorf("写命令在 executeReplicatedCommand 中缺失 (%d 个):\n%s",
 			len(missing), formatCmdList(missing))
 	}
@@ -57,7 +57,7 @@ func TestReplicationSymmetry_NoOrphanCommands(t *testing.T) {
 	}
 
 	if len(orphan) > 0 {
-		sort.Strings(orphan)
+		slices.Sort(orphan)
 		t.Errorf("ReplicatedCommands 中的命令不在 isWriteCommand 中 (可能是孤立/过期):\n%s",
 			formatCmdList(orphan))
 	}

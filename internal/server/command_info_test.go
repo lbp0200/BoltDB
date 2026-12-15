@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -332,7 +331,7 @@ func TestClusterSubcommandArity(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(db, "", "127.0.0.1:6379", context.Background())
+	c, err := cluster.NewCluster(db, "", "127.0.0.1:6379", t.Context())
 	assert.NoError(t, err)
 
 	cc := cluster.NewClusterCommands(c)

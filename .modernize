@@ -3,3 +3,8 @@
 2026-12-15 json-v2 评估后暂缓：encoding/json/v2 的 strictness（非法 UTF-8 / 重复键报错）可能改变 stream/JSON 持久化数据与 cluster gossip 线格式的兼容行为，需单独兼容性评审
 2026-12-15 slog-migration 保持 zerolog：项目既有日志封装、lumberjack 轮转与控制台格式，迁移收益低
 2026-12-15 pyroscope 不引入连续 profiling：无 Pyroscope 后端/运维，保留 pprof 端点（-pprof，BasicAuth）
+2026-12-15 elliptic P256 保留：crypto/elliptic 文档明确豁免 elliptic.P256 等曲线值配合 crypto/ecdsa 使用（仅 tls_test 生成自签证书）
+2026-12-15 os-root 不引入：备份/恢复路径来自管理员命令与配置文件（非不可信用户输入），且 os.Root 禁止绝对路径、会改变既有管理语义
+2026-12-15 pgo 暂缓：default.pgo 需生产代表性负载 profile 与基准对比验证，已记 docs/plans/TODO.md 待单独评估
+2026-12-15 dependabot 暂缓：仓库走内网代理手工升级流程，GitHub Actions 仅跑 lint+release，暂不引入自动依赖 PR
+2026-12-15 testing-context Fuzz 目标内禁用 f.Context()（go vet 规则），fuzz 测试继续用 context.Background()

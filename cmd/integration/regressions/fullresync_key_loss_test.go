@@ -25,7 +25,7 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// ========================================================================
 	// PHASE 1: Write known keys of every data type to master

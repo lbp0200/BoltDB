@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -34,12 +35,11 @@ func (h *Handler) handleROLE(state *connState, args [][]byte, remoteAddr string)
 			masterHost := ""
 			masterPort := "6379"
 			if masterAddr != "" {
-				parts := strings.Split(masterAddr, ":")
-				if len(parts) >= 2 {
-					masterHost = parts[0]
-					masterPort = parts[1]
-				} else if len(parts) == 1 {
-					masterHost = parts[0]
+				if host, port, err := net.SplitHostPort(masterAddr); err == nil {
+					masterHost = host
+					masterPort = port
+				} else {
+					masterHost = masterAddr
 				}
 			}
 			offset := h.Replication.GetMasterReplOffset()

@@ -42,7 +42,7 @@ func TestRegressionSplitBrainConvergence(t *testing.T) {
 	slave2 := StartRegression(t)
 	defer slave2.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
 	defer cancel()
 
 	pm := master.NewMonitor(3 * time.Second)

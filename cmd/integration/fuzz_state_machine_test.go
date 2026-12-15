@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"net"
 	"os"
 	"runtime"
@@ -96,7 +96,7 @@ var fsmOpNames = map[byte]string{
 //	FSM_ITERATIONS=500 go test -race -timeout 120s ./cmd/integration/ -run TestFuzzServerStateMachineChaos
 func TestFuzzServerStateMachineChaos(t *testing.T) {
 	iterations := getFSMIterations()
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15))
 
 	t.Logf("fsm-chaos: iterations=%d", iterations)
 	t.Logf("fsm-chaos: set FSM_ITERATIONS env to change (default=200)")
@@ -141,10 +141,10 @@ func testFSMSequence(t *testing.T, rng *rand.Rand, seq int) {
 	reader := bufio.NewReaderSize(conn, 4096)
 
 	// Generate sequence length: 5-30 ops
-	seqLen := rng.Intn(26) + 5
+	seqLen := rng.IntN(26) + 5
 	ops := make([]byte, seqLen)
 	for i := range ops {
-		ops[i] = byte(rng.Intn(fsmCount))
+		ops[i] = byte(rng.IntN(fsmCount))
 	}
 
 	var blockingOpsCount int
@@ -201,7 +201,7 @@ func testFSMSequence(t *testing.T, rng *rand.Rand, seq int) {
 	}
 
 	// verify server still responsive (no deadlock)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if err := sharedClient.Ping(ctx).Err(); err != nil {
 		t.Fatalf("seq %d: server not responsive: %v", seq, err)
@@ -291,7 +291,7 @@ func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rn
 		sendRESP(conn, "SADD", fsmRandKey(rng), fsmRandString(rng, 8))
 		return true
 	case fsmZADD:
-		sendRESP(conn, "ZADD", fsmRandKey(rng), strconv.Itoa(rng.Intn(1000)), fsmRandString(rng, 8))
+		sendRESP(conn, "ZADD", fsmRandKey(rng), strconv.Itoa(rng.IntN(1000)), fsmRandString(rng, 8))
 		return true
 	case fsmHSET:
 		sendRESP(conn, "HSET", fsmRandKey(rng), fsmRandString(rng, 8), fsmRandString(rng, 16))
@@ -300,7 +300,7 @@ func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rn
 		sendRESP(conn, "INCR", fsmRandKey(rng))
 		return true
 	case fsmEXPIRE:
-		sendRESP(conn, "EXPIRE", fsmRandKey(rng), strconv.Itoa(rng.Intn(100)+1))
+		sendRESP(conn, "EXPIRE", fsmRandKey(rng), strconv.Itoa(rng.IntN(100)+1))
 		return true
 	case fsmMONITOR:
 		sendRESP(conn, "MONITOR")
@@ -312,7 +312,7 @@ func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rn
 		// Rotate between safe subcommands — even with cluster disabled
 		// these should return an error, not crash
 		subs := []string{"INFO", "NODES", "MYID", "SLOTS", "KEYSLOT"}
-		sub := subs[rng.Intn(len(subs))]
+		sub := subs[rng.IntN(len(subs))]
 		if sub == "KEYSLOT" {
 			sendRESP(conn, "CLUSTER", sub, fsmRandKey(rng))
 		} else {
@@ -330,15 +330,15 @@ func fsmRandString(rng *rand.Rand, n int) string {
 	var b strings.Builder
 	b.Grow(n)
 	for range n {
-		b.WriteByte(fsmRandLetters[rng.Intn(len(fsmRandLetters))])
+		b.WriteByte(fsmRandLetters[rng.IntN(len(fsmRandLetters))])
 	}
 	return b.String()
 }
 
 func fsmRandKey(rng *rand.Rand) string {
 	prefixes := []string{"fsm:", "st:", "k:", "l:", "s:", "z:", "h:", "str:", ""}
-	prefix := prefixes[rng.Intn(len(prefixes))]
-	return prefix + fsmRandString(rng, rng.Intn(8)+1)
+	prefix := prefixes[rng.IntN(len(prefixes))]
+	return prefix + fsmRandString(rng, rng.IntN(8)+1)
 }
 
 // TestFuzzServerBlockingKill tests that blocking operations (BLPOP, BRPOP, BLMOVE,
@@ -346,7 +346,7 @@ func fsmRandKey(rng *rand.Rand) string {
 // or leaving orphaned blocking registrations.
 func TestFuzzServerBlockingKill(t *testing.T) {
 	iterations := getFSMIterations()
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15))
 
 	t.Logf("blocking-kill: iterations=%d", iterations)
 
@@ -375,14 +375,14 @@ func testBlockingKillSequence(t *testing.T, rng *rand.Rand, seq int) {
 
 	// Run the blocking op (infinite timeout = 0)
 	blockingOps := []string{"BLPOP", "BRPOP", "BZPOPMAX"}
-	blockingOp := blockingOps[rng.Intn(len(blockingOps))]
+	blockingOp := blockingOps[rng.IntN(len(blockingOps))]
 	sendRESP(blockConn, blockingOp, fmt.Sprintf("fsm:kill:%d", seq), "0")
 
 	// Wait for the blocking op to register
 	time.Sleep(100 * time.Millisecond)
 
 	// Kill the connection via CLIENT KILL by address
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	_, err = sharedClient.Do(ctx, "CLIENT", "KILL", "ADDR", blockAddr).Result()
 	cancel()
 	if err != nil {
@@ -404,7 +404,7 @@ func testBlockingKillSequence(t *testing.T, rng *rand.Rand, seq int) {
 	}
 
 	// Verify server responsive
-	pingCtx, pingCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	pingCtx, pingCancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer pingCancel()
 	if err := sharedClient.Ping(pingCtx).Err(); err != nil {
 		t.Fatalf("seq %d: server not responsive: %v", seq, err)
@@ -424,7 +424,7 @@ func testBlockingKillSequence(t *testing.T, rng *rand.Rand, seq int) {
 // clean up properly without orphaned subscribers or goroutines.
 func TestFuzzServerSubscriberChaos(t *testing.T) {
 	iterations := getFSMIterations()
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15))
 
 	t.Logf("subscriber-chaos: iterations=%d", iterations)
 
@@ -451,7 +451,7 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 	reader := bufio.NewReaderSize(conn, 1024)
 
 	// Transition pattern: enter subscriber/monitor mode then send illegal ops
-	switch rng.Intn(9) {
+	switch rng.IntN(9) {
 	case 0: // SUBSCRIBE → disconnect
 		sendRESP(conn, "SUBSCRIBE", fmt.Sprintf("fsm:sub:%d", seq))
 		readWithTimeout(reader, 200*time.Millisecond)
@@ -493,7 +493,7 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 		addr := conn.RemoteAddr().String()
 		conn.Close()
 
-		killCtx, killCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		killCtx, killCancel := context.WithTimeout(t.Context(), 3*time.Second)
 		sharedClient.Do(killCtx, "CLIENT", "KILL", "ADDR", addr)
 		killCancel()
 
@@ -536,7 +536,7 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 	}
 
 	// server responsiveness
-	pingCtx, pingCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	pingCtx, pingCancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer pingCancel()
 	if err := sharedClient.Ping(pingCtx).Err(); err != nil {
 		t.Fatalf("seq %d: server not responsive: %v", seq, err)
@@ -555,7 +555,7 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 // Uses the shared server with parallel clients doing conflicting state transitions.
 func TestFuzzServerConcurrentStateChaos(t *testing.T) {
 	iterations := getFSMIterations()
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15))
 
 	t.Logf("concurrent-state-chaos: iterations=%d", iterations)
 
@@ -574,17 +574,16 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 	t.Helper()
 
 	baseline := runtime.NumGoroutine()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	var wg sync.WaitGroup
-	clients := rng.Intn(6) + 3
+	clients := rng.IntN(6) + 3
 
 	for i := range clients {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			crng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(id) + int64(seq)*100))
+		wg.Go(func() {
+			id := i
+			crng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()+int64(id)+int64(seq)*100), 0x9e3779b97f4a7c15))
 
 			conn, err := net.DialTimeout("tcp", sharedListener.Addr().String(), 3*time.Second)
 			if err != nil {
@@ -593,13 +592,13 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 			defer conn.Close()
 			creader := bufio.NewReaderSize(conn, 512)
 
-			ops := crng.Intn(8) + 2
+			ops := crng.IntN(8) + 2
 			for range ops {
 				if ctx.Err() != nil {
 					return
 				}
 
-				op := byte(crng.Intn(fsmCount))
+				op := byte(crng.IntN(fsmCount))
 				executed := executeFSMOp(t, conn, creader, op, crng)
 				if !executed {
 					continue
@@ -613,7 +612,7 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 				drainRESP(creader)
 				conn.SetReadDeadline(time.Time{})
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -629,7 +628,7 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 	}
 
 	// server responsive
-	pingCtx, pingCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	pingCtx, pingCancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer pingCancel()
 	if err := sharedClient.Ping(pingCtx).Err(); err != nil {
 		t.Fatalf("seq %d: server not responsive: %v", seq, err)

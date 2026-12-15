@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"testing"
 
 	"github.com/zeebo/assert"
@@ -12,7 +11,7 @@ func TestBitSetGet(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SETBIT - 设置位
 	err := sharedClient.SetBit(ctx, "bitkey", 7, 1).Err()
@@ -42,7 +41,7 @@ func TestBitCount(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 设置一个字符串，其二进制表示中有几个位被设置
 	// "f" = 0x66 = 01100110，有4个位被设置
@@ -63,7 +62,7 @@ func TestBitOp(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	// "a" = 0x61 = 01100001
@@ -114,7 +113,7 @@ func TestBitField(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// BITFIELD mykey SET u8 0 255
 	result, err := sharedClient.Do(ctx, "BITFIELD", "bitfieldkey", "SET", "u8", "0", "255").Result()
@@ -145,7 +144,7 @@ func TestBitFieldIncr(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 设置初始值
 	_, err := sharedClient.Do(ctx, "BITFIELD", "incrkey", "SET", "i8", "0", "10").Result()
@@ -173,7 +172,7 @@ func TestBitPos(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// "\x00\x00\x00" - 所有位都是0
 	assert.NoError(t, sharedClient.Set(ctx, "bitposkey", "\x00\x00\x00", 0).Err())
@@ -205,7 +204,7 @@ func TestBitLen(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// "hello" = 5字节 = 40位
 	assert.NoError(t, sharedClient.Set(ctx, "bitlenkey", "hello", 0).Err())

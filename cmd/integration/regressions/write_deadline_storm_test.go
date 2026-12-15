@@ -40,7 +40,7 @@ func TestRegressionWriteDeadlineStorm(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
 	defer cancel()
 
 	pm := master.NewMonitor(3 * time.Second)

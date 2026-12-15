@@ -97,7 +97,7 @@ func (fm *FailoverManager) selectNewMaster(oldMaster *MasterInstance) *SlaveInst
 	}
 
 	// 按偏移量降序排列
-	for i := 0; i < len(candidates); i++ {
+	for i := range len(candidates) {
 		for j := i + 1; j < len(candidates); j++ {
 			if candidates[j].score > candidates[i].score {
 				candidates[i], candidates[j] = candidates[j], candidates[i]

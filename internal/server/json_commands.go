@@ -2,10 +2,11 @@ package server
 
 import (
 	"errors"
-	"github.com/lbp0200/BoltDB/internal/proto"
-	"github.com/lbp0200/BoltDB/internal/store"
 	"strconv"
 	"strings"
+
+	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/store"
 )
 
 // handleJSON_SET 实现 JSON.SET 命令
@@ -145,7 +146,7 @@ func (h *Handler) handleJSON_MGET(state *connState, args [][]byte, remoteAddr st
 	}
 	path := string(args[len(args)-1])
 	keys := make([]string, 0, len(args)-1)
-	for i := 0; i < len(args)-1; i++ {
+	for i := range len(args) - 1 {
 		keys = append(keys, string(args[i]))
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {

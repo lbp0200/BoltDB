@@ -43,7 +43,7 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 	master.EnableFeedLoop()
 	slave.EnableFeedLoop()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
 	var writeCounter atomic.Uint64

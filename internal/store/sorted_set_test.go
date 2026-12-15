@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"math"
 	"testing"
 	"time"
@@ -954,7 +953,7 @@ func TestBZPopMax(t *testing.T) {
 	})
 
 	// Test BZPopMax
-	key, member, err := store.BZPopMax(context.Background(), []string{"zset"}, 1)
+	key, member, err := store.BZPopMax(t.Context(), []string{"zset"}, 1)
 	assert.NoError(t, err)
 	assert.Equal(t, "zset", key)
 	assert.Equal(t, "c", member.Member)
@@ -978,7 +977,7 @@ func TestBZPopMin(t *testing.T) {
 	})
 
 	// Test BZPopMin
-	key, member, err := store.BZPopMin(context.Background(), []string{"zset"}, 1)
+	key, member, err := store.BZPopMin(t.Context(), []string{"zset"}, 1)
 	assert.NoError(t, err)
 	assert.Equal(t, "zset", key)
 	assert.Equal(t, "a", member.Member)
@@ -1146,7 +1145,7 @@ func TestBZMPOPBlocking_TimeoutZero(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 测试 1: timeout=0 且数据已存在 → 立即返回（不阻塞）
-	ctx := context.Background()
+	ctx := t.Context()
 	key, members, err := store.BZMPopBlocking(ctx, []string{"bzmpop_block_zero"}, "MIN", 1, 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "bzmpop_block_zero", key)

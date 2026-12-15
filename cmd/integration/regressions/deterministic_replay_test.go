@@ -1,7 +1,6 @@
 package regressions
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"testing"
@@ -25,7 +24,7 @@ func TestRegressionCanonicalSPOP(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Write set members to master
 	members := []string{"a", "b", "c", "d", "e"}
@@ -89,7 +88,7 @@ func TestRegressionLiveSPOPNoDoubleProp(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("MakeSlave failed: %v", err)
@@ -179,7 +178,7 @@ func TestRegressionMultiExecSPOPCanonical(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("MakeSlave failed: %v", err)
@@ -273,7 +272,7 @@ func TestRegressionCanonicalXAdd(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Connect slave first (streams are not in RDB — data must flow through backlog)
 	if err := slave.MakeSlave(master.Addr); err != nil {
@@ -337,7 +336,7 @@ func TestRegressionCanonicalExpire(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Connect slave first so all commands flow through backlog
 	if err := slave.MakeSlave(master.Addr); err != nil {
@@ -401,7 +400,7 @@ func TestRegressionCanonicalSPOPNoReplica(t *testing.T) {
 	srv := StartRegression(t)
 	defer srv.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	for _, m := range []string{"x", "y", "z"} {
 		if err := srv.Client.SAdd(ctx, "spop:alone", m).Err(); err != nil {
@@ -435,7 +434,7 @@ func TestRegressionCanonicalExpireOnExistingKey(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Connect slave first, then write through backlog
 	if err := slave.MakeSlave(master.Addr); err != nil {
@@ -495,7 +494,7 @@ func TestRegressionSlaveConnectionOwnership(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Connect slave
 	if err := slave.MakeSlave(master.Addr); err != nil {
@@ -580,7 +579,7 @@ func TestRegressionFullResyncGeo(t *testing.T) {
 	slave := StartRegression(t)
 	defer slave.Close()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Write GEO data to master
 	_, err := master.Client.Do(ctx, "GEOADD", "geo:test", "116.40", "39.90", "beijing").Result()
@@ -661,7 +660,7 @@ func TestRegressionLiveXClaimPEL(t *testing.T) {
 	defer master.Close()
 	slave := StartRegression(t)
 	defer slave.Close()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("MakeSlave: %v", err)
@@ -773,7 +772,7 @@ func TestRegressionLiveXAutoClaimPEL(t *testing.T) {
 	defer master.Close()
 	slave := StartRegression(t)
 	defer slave.Close()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("MakeSlave: %v", err)
@@ -847,7 +846,7 @@ autoclaim:
 // waitSlaveEqualString polls until slave GET matches want (visibility barrier).
 func waitSlaveEqualString(t *testing.T, slave *RegressionServer, key, want string, timeout time.Duration) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 	deadline := time.Now().Add(timeout)
 	var last string
 	var lastErr error
@@ -868,7 +867,7 @@ func TestRegressionLiveSortStore(t *testing.T) {
 	defer master.Close()
 	slave := StartRegression(t)
 	defer slave.Close()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("MakeSlave: %v", err)
@@ -932,7 +931,7 @@ func TestRegressionLiveNonIdempotentWrites(t *testing.T) {
 	defer master.Close()
 	slave := StartRegression(t)
 	defer slave.Close()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("MakeSlave: %v", err)

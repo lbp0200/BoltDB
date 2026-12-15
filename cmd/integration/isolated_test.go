@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -14,7 +13,7 @@ import (
 func TestIsolatedServer_SetGet(t *testing.T) {
 	t.Parallel()
 	srv := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// SET
 	err := srv.Client.Set(ctx, "mykey", "myvalue", 0).Err()
@@ -36,7 +35,7 @@ func TestIsolatedServer_SetGet(t *testing.T) {
 func TestIsolatedServer_TTL(t *testing.T) {
 	t.Parallel()
 	srv := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 使用 SET EX 设置带过期时间的键
 	err := srv.Client.Set(ctx, "ttlkey", "ttlval", 10*time.Second).Err()
@@ -66,7 +65,7 @@ func TestIsolatedServer_TTL(t *testing.T) {
 func TestIsolatedServer_MultiDataType(t *testing.T) {
 	t.Parallel()
 	srv := StartIsolatedServer(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// String
 	err := srv.Client.Set(ctx, "str", "hello", 0).Err()

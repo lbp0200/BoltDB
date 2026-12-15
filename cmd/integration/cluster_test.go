@@ -50,7 +50,7 @@ func setupClusterTestServer(t *testing.T) {
 	}
 
 	// 创建集群（使用实际的监听地址）
-	c, err := cluster.NewCluster(clusterDB, "", clusterListener.Addr().String(), context.Background())
+	c, err := cluster.NewCluster(clusterDB, "", clusterListener.Addr().String(), t.Context())
 	if err != nil {
 		clusterListener.Close()
 		clusterDB.Close()
@@ -79,7 +79,7 @@ func setupClusterTestServer(t *testing.T) {
 	})
 
 	// 测试连接
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err = clusterClient.Ping(ctx).Result()
 	if err != nil {
 		clusterListener.Close()
@@ -106,7 +106,7 @@ func TestClusterBasic(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试 CLUSTER MYID
 	nodeID, err := clusterClient.Do(ctx, "CLUSTER", "MYID").Result()
@@ -158,7 +158,7 @@ func TestClusterKeySlot(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 测试不同键的槽位计算
 	testCases := []struct {
@@ -185,7 +185,7 @@ func TestClusterSlotRedirect(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 在单机模式下，当前节点拥有所有槽位
 	// 所以不应该有重定向
@@ -209,7 +209,7 @@ func TestClusterMeet(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER MEET 应该返回 OK（简化实现）
 	result, err := clusterClient.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", "6380").Result()
@@ -222,7 +222,7 @@ func TestClusterAddSlots(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER ADDSLOTS 应该返回 OK（简化实现）
 	result, err := clusterClient.Do(ctx, "CLUSTER", "ADDSLOTS", "0", "1", "2").Result()
@@ -235,7 +235,7 @@ func TestClusterSetSlot(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER SETSLOT 应该返回 OK（简化实现）
 	result, err := clusterClient.Do(ctx, "CLUSTER", "SETSLOT", "0", "IMPORTING", "nodeid").Result()
@@ -248,7 +248,7 @@ func TestClusterForget(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// CLUSTER FORGET 应该返回 OK（简化实现）
 	result, err := clusterClient.Do(ctx, "CLUSTER", "FORGET", "somenodeid").Result()
@@ -261,7 +261,7 @@ func TestClusterReplicate(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 先使用 CLUSTER MEET 添加一个主节点
 	_, err := clusterClient.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", "6380").Result()
@@ -308,7 +308,7 @@ func TestClusterDataCommands(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// String commands
 	err := clusterClient.Set(ctx, "stringkey", "value", 0).Err()
@@ -356,7 +356,7 @@ func TestClusterMGetMSet(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MSET
 	err := clusterClient.MSet(ctx, "k1", "v1", "k2", "v2").Err()
@@ -374,7 +374,7 @@ func TestClusterDel(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, clusterClient.Set(ctx, "key1", "value1", 0).Err())
@@ -396,7 +396,7 @@ func TestClusterExists(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, clusterClient.Set(ctx, "key1", "value1", 0).Err())
@@ -417,7 +417,7 @@ func TestClusterExpire(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 准备测试数据
 	assert.NoError(t, clusterClient.Set(ctx, "expirekey", "value", 0).Err())
@@ -438,7 +438,7 @@ func TestClusterHashTag(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 带 hash tag 的键
 	key1 := "{tag}:key1"
@@ -472,7 +472,7 @@ func TestClusterBoundary_Info(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	info, err := clusterClient.Do(ctx, "CLUSTER", "INFO").Result()
 	assert.NoError(t, err)
@@ -494,7 +494,7 @@ func TestClusterBoundary_Nodes(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	nodes, err := clusterClient.Do(ctx, "CLUSTER", "NODES").Result()
 	assert.NoError(t, err)
@@ -514,7 +514,7 @@ func TestClusterBoundary_KeySlot(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	testCases := []struct {
 		key  string
@@ -546,7 +546,7 @@ func TestClusterBoundary_Slots(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Add some slots first
 	_, err := clusterClient.Do(ctx, "CLUSTER", "ADDSLOTS", 0, 1, 2, 3, 4).Result()
@@ -645,7 +645,7 @@ func startClusterNode(t *testing.T) *clusterNode {
 	tcpAddr := ln.Addr().(*net.TCPAddr)
 	addr := tcpAddr.String()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	c, err := cluster.NewCluster(db, "", addr, ctx)
 	assert.NoError(t, err)
 
@@ -718,7 +718,7 @@ func TestClusterMultiNode(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MEET from node1 to node2
 	result, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
@@ -792,7 +792,7 @@ func TestClusterGossipPropagation(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MEET from node1 to node2
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
@@ -840,7 +840,7 @@ func TestClusterSlotSync(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MEET from node1 to node2
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
@@ -901,7 +901,7 @@ func TestClusterSetSlotNodePropagation(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MEET from node1 to node2
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
@@ -951,7 +951,7 @@ func TestClusterMovedRedirect(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MEET from node1 to node2
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
@@ -1026,7 +1026,7 @@ func TestClusterAskRedirect(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
 	assert.NoError(t, err)
@@ -1175,7 +1175,7 @@ func TestClusterMigratingSourceWriteFence(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
@@ -1226,7 +1226,7 @@ func TestClusterMigrateSlot(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MEET from node1 to node2
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
@@ -1370,7 +1370,7 @@ func TestClusterMigrateRoundTripStability(t *testing.T) {
 	nodeB := startClusterNode(t)
 	defer nodeB.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := nodeA.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(nodeB.port)).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
@@ -1480,7 +1480,7 @@ func TestClusterMigrateNoReplacePreservesTarget(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
@@ -1531,7 +1531,7 @@ func TestClusterMigrateSlotMultiType(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
@@ -1610,7 +1610,7 @@ func TestClusterImportingWriteFence(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
@@ -1675,7 +1675,7 @@ func TestClusterDelKeysInSlot(t *testing.T) {
 
 	node := startClusterNode(t)
 	defer node.stop()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Hash-tag keys share one slot
 	keys := []string{
@@ -1723,7 +1723,7 @@ func TestClusterMigrateSlotAbortCleanup(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
@@ -1795,7 +1795,7 @@ func TestClusterMigrateSlotUnderLoad(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
@@ -1824,9 +1824,8 @@ func TestClusterMigrateSlotUnderLoad(t *testing.T) {
 	var otherErrs atomic.Int64
 	stop := make(chan struct{})
 	for w := range 8 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := w
 			cli := redis.NewClient(&redis.Options{Addr: node1.client.Options().Addr})
 			defer cli.Close()
 			i := 0
@@ -1847,7 +1846,7 @@ func TestClusterMigrateSlotUnderLoad(t *testing.T) {
 					}
 				}
 			}
-		}(w)
+		})
 	}
 
 	// Brief write pressure before migrate
@@ -1903,7 +1902,7 @@ func TestClusterFailover(t *testing.T) {
 	node3 := startClusterNode(t)
 	defer node3.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// MEET all to node1 (node1 learns about all)
 	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
@@ -1993,7 +1992,7 @@ func TestClusterMigrateKey(t *testing.T) {
 	node2 := startClusterNode(t)
 	defer node2.stop()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Write a key on node1
 	err := node1.client.Set(ctx, "migrate:test", "migrate-value", 0).Err()
@@ -2107,7 +2106,7 @@ func TestClusterBlockingFuzz(t *testing.T) {
 	setupClusterTestServer(t)
 	defer teardownClusterTestServer(t)
 
-	ctx := context.Background()
+	ctx := t.Context()
 	baseline := runtime.NumGoroutine()
 
 	var wg sync.WaitGroup

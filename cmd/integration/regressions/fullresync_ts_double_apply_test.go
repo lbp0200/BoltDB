@@ -43,7 +43,7 @@ func TestRegressionFullresyncTsDoubleApplyGuard(t *testing.T) {
 	defer slave.Close()
 	slave.EnableFeedLoop()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
 	// 预置写入：让 currentTS 起步非零（FULLRESYNC 响应 ts > 0）

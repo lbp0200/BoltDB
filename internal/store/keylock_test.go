@@ -284,9 +284,8 @@ func TestKeyLockManager_ConcurrentStress(t *testing.T) {
 
 	// 20 goroutines hammering Lock+write+Unlock on shared keys
 	for i := range 20 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			for j := range 50 {
 				key := string(rune('a' + (id+j)%10))
 				klm.Lock(key)
@@ -294,7 +293,7 @@ func TestKeyLockManager_ConcurrentStress(t *testing.T) {
 				mu.Unlock()
 				klm.Unlock(key)
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
@@ -307,9 +306,8 @@ func TestKeyLockManager_ConcurrentReadWriteStress(t *testing.T) {
 
 	// Mix of readers and writers on overlapping keys
 	for i := range 10 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		wg.Go(func() {
+			id := i
 			for j := range 30 {
 				key := string(rune('a' + (id+j)%5))
 				if j%3 == 0 {
@@ -320,7 +318,7 @@ func TestKeyLockManager_ConcurrentReadWriteStress(t *testing.T) {
 					klm.RUnlock(key)
 				}
 			}
-		}(i)
+		})
 	}
 
 	wg.Wait()
