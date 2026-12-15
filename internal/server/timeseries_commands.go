@@ -108,7 +108,12 @@ func (h *Handler) handleTS_ADD(state *connState, args [][]byte, remoteAddr strin
 		}
 	}
 	h.markDirtyKeys(state, key)
-	ts, err := h.Db.TSAdd(key, timestamp, value, opts)
+	ts, err := h.Db.TSAdd(
+		key,
+		timestamp,
+		value,
+		opts,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -146,7 +151,12 @@ func (h *Handler) handleTS_GET(state *connState, args [][]byte, remoteAddr strin
 	return &proto.Array{
 		Args: [][]byte{
 			[]byte(strconv.FormatInt(dp.Timestamp, 10)),
-			[]byte(strconv.FormatFloat(dp.Value, 'f', -1, 64)),
+			[]byte(strconv.FormatFloat(
+				dp.Value,
+				'f',
+				-1,
+				64,
+			)),
 		},
 	}
 }
@@ -173,7 +183,12 @@ func (h *Handler) handleTS_RANGE(state *connState, args [][]byte, remoteAddr str
 			count = c
 		}
 	}
-	results, err := h.Db.TSRange(key, start, stop, count)
+	results, err := h.Db.TSRange(
+		key,
+		start,
+		stop,
+		count,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -192,7 +207,12 @@ func (h *Handler) handleTS_RANGE(state *connState, args [][]byte, remoteAddr str
 	arr := make([][]byte, 0, len(results)*2)
 	for _, dp := range results {
 		arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-		arr = append(arr, []byte(strconv.FormatFloat(dp.Value, 'f', -1, 64)))
+		arr = append(arr, []byte(strconv.FormatFloat(
+			dp.Value,
+			'f',
+			-1,
+			64,
+		)))
 	}
 	return &proto.Array{Args: arr}
 }
@@ -326,7 +346,12 @@ func (h *Handler) handleTS_MGET(state *connState, args [][]byte, remoteAddr stri
 			arr = append(arr, []byte{})
 		} else {
 			arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-			arr = append(arr, []byte(strconv.FormatFloat(dp.Value, 'f', -1, 64)))
+			arr = append(arr, []byte(strconv.FormatFloat(
+				dp.Value,
+				'f',
+				-1,
+				64,
+			)))
 		}
 	}
 	return &proto.Array{Args: arr}
@@ -354,7 +379,12 @@ func (h *Handler) handleTS_REVRANGE(state *connState, args [][]byte, remoteAddr 
 			count = c
 		}
 	}
-	results, err := h.Db.TSRevRange(key, start, stop, count)
+	results, err := h.Db.TSRevRange(
+		key,
+		start,
+		stop,
+		count,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -373,7 +403,12 @@ func (h *Handler) handleTS_REVRANGE(state *connState, args [][]byte, remoteAddr 
 	arr := make([][]byte, 0, len(results)*2)
 	for _, dp := range results {
 		arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-		arr = append(arr, []byte(strconv.FormatFloat(dp.Value, 'f', -1, 64)))
+		arr = append(arr, []byte(strconv.FormatFloat(
+			dp.Value,
+			'f',
+			-1,
+			64,
+		)))
 	}
 	return &proto.Array{Args: arr}
 }
@@ -443,7 +478,12 @@ func (h *Handler) handleTS_MRANGE(state *connState, args [][]byte, remoteAddr st
 		arr := make([][]byte, 0, len(dps)*2)
 		for _, dp := range dps {
 			arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-			arr = append(arr, []byte(strconv.FormatFloat(dp.Value, 'f', -1, 64)))
+			arr = append(arr, []byte(strconv.FormatFloat(
+				dp.Value,
+				'f',
+				-1,
+				64,
+			)))
 		}
 		respElems[i] = &proto.NestedArray{
 			Elems: []proto.RESP{
@@ -489,7 +529,12 @@ func (h *Handler) handleTS_MREVRANGE(state *connState, args [][]byte, remoteAddr
 	}
 	results := [][]any{}
 	for _, key := range keys {
-		dps, err := h.Db.TSRevRange(key, start, stop, count)
+		dps, err := h.Db.TSRevRange(
+			key,
+			start,
+			stop,
+			count,
+		)
 		if err != nil {
 			if errors.Is(err, store.ErrKeyNotFound) || errors.Is(err, store.ErrWrongType) {
 				continue
@@ -523,7 +568,12 @@ func (h *Handler) handleTS_MREVRANGE(state *connState, args [][]byte, remoteAddr
 		arr := make([][]byte, 0, len(dps)*2)
 		for _, dp := range dps {
 			arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-			arr = append(arr, []byte(strconv.FormatFloat(dp.Value, 'f', -1, 64)))
+			arr = append(arr, []byte(strconv.FormatFloat(
+				dp.Value,
+				'f',
+				-1,
+				64,
+			)))
 		}
 		respElems[i] = &proto.NestedArray{
 			Elems: []proto.RESP{
@@ -595,7 +645,12 @@ func (h *Handler) handleTS_MADD(state *connState, args [][]byte, remoteAddr stri
 			return proto.NewError("ERR invalid value")
 		}
 		h.markDirtyKeys(state, key)
-		ts, err := h.Db.TSAdd(key, timestamp, value, store.TSAddOptions{})
+		ts, err := h.Db.TSAdd(
+			key,
+			timestamp,
+			value,
+			store.TSAddOptions{},
+		)
 		if err != nil {
 			if errors.Is(err, store.ErrWrongType) {
 				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -656,7 +711,12 @@ func (h *Handler) handleTS_INCRBY(state *connState, args [][]byte, remoteAddr st
 		}
 	}
 	h.markDirtyKeys(state, key)
-	ts, err := h.Db.TSIncrBy(key, timestamp, value, opts)
+	ts, err := h.Db.TSIncrBy(
+		key,
+		timestamp,
+		value,
+		opts,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrKeyNotFound) {
 			return proto.NewError("ERR the key does not exist")
@@ -689,7 +749,12 @@ func (h *Handler) handleTS_CREATERULE(state *connState, args [][]byte, remoteAdd
 		return proto.NewError("ERR invalid bucket duration")
 	}
 	h.markDirtyKeys(state, sourceKey, destKey)
-	if err := h.Db.TSAddRule(sourceKey, destKey, aggregator, bucketDuration); err != nil {
+	if err := h.Db.TSAddRule(
+		sourceKey,
+		destKey,
+		aggregator,
+		bucketDuration,
+	); err != nil {
 		return wrapStoreError(err)
 	}
 	return proto.NewSimpleString("OK")
@@ -715,7 +780,12 @@ func (h *Handler) handleTS_DELETERULE(state *connState, args [][]byte, remoteAdd
 		return proto.NewError("ERR invalid bucket duration")
 	}
 	h.markDirtyKeys(state, sourceKey, destKey)
-	if err := h.Db.TSDelRule(sourceKey, destKey, aggregator, bucketDuration); err != nil {
+	if err := h.Db.TSDelRule(
+		sourceKey,
+		destKey,
+		aggregator,
+		bucketDuration,
+	); err != nil {
 		return wrapStoreError(err)
 	}
 	return proto.NewSimpleString("OK")

@@ -58,7 +58,12 @@ func TestLoadRDB_WithListData(t *testing.T) {
 	defer testStore.Close()
 
 	// Add list data
-	testStore.RPush("listkey", "value1", "value2", "value3")
+	testStore.RPush(
+		"listkey",
+		"value1",
+		"value2",
+		"value3",
+	)
 
 	// Generate RDB
 	rdbData, err := GenerateRDB(testStore)
@@ -111,7 +116,12 @@ func TestLoadRDB_WithSetData(t *testing.T) {
 	defer testStore.Close()
 
 	// Add set data
-	testStore.SAdd("setkey", "member1", "member2", "member3")
+	testStore.SAdd(
+		"setkey",
+		"member1",
+		"member2",
+		"member3",
+	)
 
 	// Generate RDB
 	rdbData, err := GenerateRDB(testStore)
@@ -203,13 +213,25 @@ func TestLoadRDB_WithHLLData(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, err := testStore.PFAdd("hllkey", "a", "b", "c", "d", "e")
+	_, err := testStore.PFAdd(
+		"hllkey",
+		"a",
+		"b",
+		"c",
+		"d",
+		"e",
+	)
 	assert.NoError(t, err)
 	count, err := testStore.PFCount("hllkey")
 	assert.NoError(t, err)
 	assert.Equal(t, int64(5), count)
 
-	_, err = testStore.PFAdd("hllkey2", "x", "y", "z")
+	_, err = testStore.PFAdd(
+		"hllkey2",
+		"x",
+		"y",
+		"z",
+	)
 	assert.NoError(t, err)
 
 	// Generate RDB
@@ -300,7 +322,12 @@ func TestWriteListKeyValue(t *testing.T) {
 	defer testStore.Close()
 
 	// Add list data
-	testStore.RPush("mylist", "a", "b", "c")
+	testStore.RPush(
+		"mylist",
+		"a",
+		"b",
+		"c",
+	)
 
 	// Generate RDB
 	rdbData, err := GenerateRDB(testStore)
@@ -414,7 +441,12 @@ func TestLoadRDB_Overwrite(t *testing.T) {
 func TestWriteKeyValue_StringType(t *testing.T) {
 	t.Parallel()
 	enc := NewRDBEncoder()
-	err := enc.WriteKeyValue("testkey", "testvalue", store.KeyTypeString, 0)
+	err := enc.WriteKeyValue(
+		"testkey",
+		"testvalue",
+		store.KeyTypeString,
+		0,
+	)
 	assert.NoError(t, err)
 
 	rdbData := enc.Bytes()
@@ -426,7 +458,12 @@ func TestWriteKeyValue_WithTTL(t *testing.T) {
 	t.Parallel()
 	enc := NewRDBEncoder()
 	expireAt := time.Now().Unix() + 60
-	err := enc.WriteKeyValue("testkey", "testvalue", store.KeyTypeString, expireAt)
+	err := enc.WriteKeyValue(
+		"testkey",
+		"testvalue",
+		store.KeyTypeString,
+		expireAt,
+	)
 	assert.NoError(t, err)
 
 	rdbData := enc.Bytes()
@@ -437,7 +474,12 @@ func TestWriteKeyValue_WithTTL(t *testing.T) {
 func TestWriteKeyValue_ListType(t *testing.T) {
 	t.Parallel()
 	enc := NewRDBEncoder()
-	err := enc.WriteKeyValue("testkey", []string{"a", "b", "c"}, store.KeyTypeList, 0)
+	err := enc.WriteKeyValue(
+		"testkey",
+		[]string{"a", "b", "c"},
+		store.KeyTypeList,
+		0,
+	)
 	assert.NoError(t, err)
 
 	rdbData := enc.Bytes()
@@ -448,7 +490,12 @@ func TestWriteKeyValue_ListType(t *testing.T) {
 func TestWriteKeyValue_SetType(t *testing.T) {
 	t.Parallel()
 	enc := NewRDBEncoder()
-	err := enc.WriteKeyValue("testkey", []string{"a", "b", "c"}, store.KeyTypeSet, 0)
+	err := enc.WriteKeyValue(
+		"testkey",
+		[]string{"a", "b", "c"},
+		store.KeyTypeSet,
+		0,
+	)
 	assert.NoError(t, err)
 
 	rdbData := enc.Bytes()
@@ -459,7 +506,12 @@ func TestWriteKeyValue_SetType(t *testing.T) {
 func TestWriteKeyValue_HashType(t *testing.T) {
 	t.Parallel()
 	enc := NewRDBEncoder()
-	err := enc.WriteKeyValue("testkey", map[string][]byte{"field1": []byte("value1")}, store.KeyTypeHash, 0)
+	err := enc.WriteKeyValue(
+		"testkey",
+		map[string][]byte{"field1": []byte("value1")},
+		store.KeyTypeHash,
+		0,
+	)
 	assert.NoError(t, err)
 
 	rdbData := enc.Bytes()
@@ -471,7 +523,12 @@ func TestWriteKeyValue_HashType(t *testing.T) {
 func TestWriteKeyValue_ZSetType(t *testing.T) {
 	t.Parallel()
 	enc := NewRDBEncoder()
-	err := enc.WriteKeyValue("testkey", "dummy", store.KeyTypeSortedSet, 0)
+	err := enc.WriteKeyValue(
+		"testkey",
+		"dummy",
+		store.KeyTypeSortedSet,
+		0,
+	)
 	// No error is returned - it just writes the string value
 	assert.NoError(t, err)
 
@@ -488,7 +545,12 @@ func TestWriteKeyValue_LargeList(t *testing.T) {
 	for i := range values {
 		values[i] = string(rune(i % 256))
 	}
-	err := enc.WriteKeyValue("largekey", values, store.KeyTypeList, 0)
+	err := enc.WriteKeyValue(
+		"largekey",
+		values,
+		store.KeyTypeList,
+		0,
+	)
 	assert.NoError(t, err)
 
 	rdbData := enc.Bytes()
@@ -504,7 +566,12 @@ func TestWriteKeyValue_LargeHash(t *testing.T) {
 	for i := range 150 {
 		fields[string(rune(i))] = []byte("value")
 	}
-	err := enc.WriteKeyValue("largehash", fields, store.KeyTypeHash, 0)
+	err := enc.WriteKeyValue(
+		"largehash",
+		fields,
+		store.KeyTypeHash,
+		0,
+	)
 	assert.NoError(t, err)
 
 	rdbData := enc.Bytes()
@@ -520,7 +587,12 @@ func TestWriteKeyValue_LargeSet(t *testing.T) {
 	for i := range members {
 		members[i] = string(rune(i))
 	}
-	err := enc.WriteKeyValue("largetset", members, store.KeyTypeSet, 0)
+	err := enc.WriteKeyValue(
+		"largetset",
+		members,
+		store.KeyTypeSet,
+		0,
+	)
 	assert.NoError(t, err)
 
 	rdbData := enc.Bytes()
@@ -588,9 +660,19 @@ func TestLoadRDB_WithTimeSeriesData(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, err := testStore.TSAdd("myts", 1000, 42.5, store.TSAddOptions{})
+	_, err := testStore.TSAdd(
+		"myts",
+		1000,
+		42.5,
+		store.TSAddOptions{},
+	)
 	assert.NoError(t, err)
-	_, err = testStore.TSAdd("myts", 2000, 43.5, store.TSAddOptions{})
+	_, err = testStore.TSAdd(
+		"myts",
+		2000,
+		43.5,
+		store.TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
 	rdbData, err := GenerateRDB(testStore)
@@ -614,9 +696,19 @@ func TestLoadRDB_WithStreamData(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, err := testStore.XAdd("mystream", store.StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1", "field2": "value2"})
+	_, err := testStore.XAdd(
+		"mystream",
+		store.StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1", "field2": "value2"},
+	)
 	assert.NoError(t, err)
-	_, err = testStore.XAdd("mystream", store.StreamXAddOptions{}, "1000000000001-0", map[string]string{"field3": "value3"})
+	_, err = testStore.XAdd(
+		"mystream",
+		store.StreamXAddOptions{},
+		"1000000000001-0",
+		map[string]string{"field3": "value3"},
+	)
 	assert.NoError(t, err)
 
 	rdbData, err := GenerateRDB(testStore)
@@ -628,7 +720,12 @@ func TestLoadRDB_WithStreamData(t *testing.T) {
 	err = LoadRDBWithStore(rdbData, testStore2)
 	assert.NoError(t, err)
 
-	entries, err := testStore2.XRange("mystream", "-", "+", 0)
+	entries, err := testStore2.XRange(
+		"mystream",
+		"-",
+		"+",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(entries))
 	assert.Equal(t, "1000000000000-0", entries[0].ID)
@@ -640,7 +737,12 @@ func TestLoadRDB_StreamWithConsumerGroups(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, err := testStore.XAdd("sgstream", store.StreamXAddOptions{}, "2000000000000-0", map[string]string{"f": "v"})
+	_, err := testStore.XAdd(
+		"sgstream",
+		store.StreamXAddOptions{},
+		"2000000000000-0",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	assert.NoError(t, testStore.XGroupCreate("sgstream", "g1", "0"))
 
@@ -680,7 +782,12 @@ func TestLoadRDB_StreamWithConsumerGroups(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, len(pending), len(pending2))
 
-	entries, err := testStore2.XRange("sgstream", "-", "+", 0)
+	entries, err := testStore2.XRange(
+		"sgstream",
+		"-",
+		"+",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(entries))
 }
@@ -690,26 +797,51 @@ func TestDecodeLatLonBits(t *testing.T) {
 	t.Parallel()
 
 	// All zeros → converges toward min
-	result := store.DecodeLatLonBits(0, -90, 90, 26)
+	result := store.DecodeLatLonBits(
+		0,
+		-90,
+		90,
+		26,
+	)
 	if !(result > -90 && result < -89) {
 		t.Errorf("expected near -90, got %f", result)
 	}
 
 	// All ones → converges toward max
-	result = store.DecodeLatLonBits(0x3FFFFFF, -90, 90, 26)
+	result = store.DecodeLatLonBits(
+		0x3FFFFFF,
+		-90,
+		90,
+		26,
+	)
 	if !(result > 89 && result < 90) {
 		t.Errorf("expected near 90, got %f", result)
 	}
 
 	// Single bit at position 25 (MSB of 26) → positive
-	result = store.DecodeLatLonBits(0x2000000, -90, 90, 26)
+	result = store.DecodeLatLonBits(
+		0x2000000,
+		-90,
+		90,
+		26,
+	)
 	if !(result > 0) {
 		t.Errorf("expected positive, got %f", result)
 	}
 
 	// 1-bit encoding: 0 → -90, 1 → 90
-	result = store.DecodeLatLonBits(0, -180, 180, 1)
+	result = store.DecodeLatLonBits(
+		0,
+		-180,
+		180,
+		1,
+	)
 	assert.Equal(t, float64(-90), result)
-	result = store.DecodeLatLonBits(1, -180, 180, 1)
+	result = store.DecodeLatLonBits(
+		1,
+		-180,
+		180,
+		1,
+	)
 	assert.Equal(t, float64(90), result)
 }

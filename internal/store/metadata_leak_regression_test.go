@@ -132,7 +132,12 @@ func TestHScan_NoMetadataLeakage(t *testing.T) {
 	assert.NoError(t, store.HSet("h", "f1", "v1"))
 	assert.NoError(t, store.HSet("h", "f2", "v2"))
 
-	result, err := store.HScan("h", 0, "*", 100)
+	result, err := store.HScan(
+		"h",
+		0,
+		"*",
+		100,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(result.Fields))
 
@@ -152,7 +157,12 @@ func TestZScan_NoMetadataLeakage(t *testing.T) {
 	assert.NoError(t, store.ZAdd("z", []ZSetMember{{Member: "a", Score: 1.0}}))
 	assert.NoError(t, store.ZAdd("z", []ZSetMember{{Member: "b", Score: 2.0}}))
 
-	result, err := store.ZScan("z", 0, "*", 100)
+	result, err := store.ZScan(
+		"z",
+		0,
+		"*",
+		100,
+	)
 	assert.NoError(t, err)
 	// ZScan returns at least 2 members for {a, b}
 	assert.True(t, len(result.Members) >= 2)
@@ -170,9 +180,19 @@ func TestSScan_NoMetadataLeakage(t *testing.T) {
 	assert.NoError(t, err)
 	defer store.Close()
 
-	_, _ = store.SAdd("s", "a", "b", "c")
+	_, _ = store.SAdd(
+		"s",
+		"a",
+		"b",
+		"c",
+	)
 
-	result, err := store.SScan("s", 0, "*", 100)
+	result, err := store.SScan(
+		"s",
+		0,
+		"*",
+		100,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(result.Members))
 

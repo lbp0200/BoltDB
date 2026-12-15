@@ -39,7 +39,12 @@ func BenchmarkExecuteCommand_PING(b *testing.B) {
 
 	b.ResetTimer()
 	for b.Loop() {
-		handler.executeCommand(state, "PING", nil, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"PING",
+			nil,
+			"127.0.0.1:12345",
+		)
 	}
 }
 
@@ -51,7 +56,12 @@ func BenchmarkExecuteCommand_SET(b *testing.B) {
 
 	b.ResetTimer()
 	for b.Loop() {
-		handler.executeCommand(state, "SET", [][]byte{[]byte("key"), []byte("value")}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("key"), []byte("value")},
+			"127.0.0.1:12345",
+		)
 	}
 }
 
@@ -62,11 +72,21 @@ func BenchmarkExecuteCommand_GET(b *testing.B) {
 	defer handler.Db.Close()
 
 	// Pre-populate
-	handler.executeCommand(state, "SET", [][]byte{[]byte("key"), []byte("value")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("key"), []byte("value")},
+		"127.0.0.1:12345",
+	)
 
 	b.ResetTimer()
 	for b.Loop() {
-		handler.executeCommand(state, "GET", [][]byte{[]byte("key")}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"GET",
+			[][]byte{[]byte("key")},
+			"127.0.0.1:12345",
+		)
 	}
 }
 
@@ -78,7 +98,12 @@ func BenchmarkExecuteCommand_INCR(b *testing.B) {
 
 	b.ResetTimer()
 	for b.Loop() {
-		handler.executeCommand(state, "INCR", [][]byte{[]byte("counter")}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"INCR",
+			[][]byte{[]byte("counter")},
+			"127.0.0.1:12345",
+		)
 	}
 }
 
@@ -90,12 +115,22 @@ func BenchmarkExecuteCommand_DEL(b *testing.B) {
 
 	// Pre-populate
 	for range 100 {
-		handler.executeCommand(state, "SET", [][]byte{[]byte("key"), []byte("value")}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("key"), []byte("value")},
+			"127.0.0.1:12345",
+		)
 	}
 
 	b.ResetTimer()
 	for b.Loop() {
-		handler.executeCommand(state, "DEL", [][]byte{[]byte("key")}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"DEL",
+			[][]byte{[]byte("key")},
+			"127.0.0.1:12345",
+		)
 	}
 }
 

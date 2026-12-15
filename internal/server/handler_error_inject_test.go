@@ -26,7 +26,12 @@ func TestErrorInjection_GetHandlerError(t *testing.T) {
 	defer handler.Db.Close()
 
 	// 先写入一个正常 key
-	resp := handler.executeCommand(state, "SET", [][]byte{[]byte("ek1"), []byte("ev1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("ek1"), []byte("ev1")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// 注入 store.Get 错误
@@ -37,7 +42,12 @@ func TestErrorInjection_GetHandlerError(t *testing.T) {
 	injector.Set("Get", errors.New("store error: disk full"))
 
 	// GET 命令应返回 RESP Error
-	resp = handler.executeCommand(state, "GET", [][]byte{[]byte("ek1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("ek1")},
+		"127.0.0.1:12345",
+	)
 	checkErrorResp(t, resp)
 }
 
@@ -54,7 +64,12 @@ func TestErrorInjection_SetHandlerError(t *testing.T) {
 
 	injector.Set("Set", errors.New("store error: read-only"))
 
-	resp := handler.executeCommand(state, "SET", [][]byte{[]byte("k"), []byte("v")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	checkErrorResp(t, resp)
 }
 
@@ -66,7 +81,12 @@ func TestErrorInjection_DelHandlerError(t *testing.T) {
 	defer handler.Db.Close()
 
 	// 先写入 key
-	resp := handler.executeCommand(state, "SET", [][]byte{[]byte("delme"), []byte("v")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("delme"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	injector := store.NewErrorInjector()
@@ -75,7 +95,12 @@ func TestErrorInjection_DelHandlerError(t *testing.T) {
 
 	injector.Set("Del", errors.New("store error: del failed"))
 
-	resp = handler.executeCommand(state, "DEL", [][]byte{[]byte("delme")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"DEL",
+		[][]byte{[]byte("delme")},
+		"127.0.0.1:12345",
+	)
 	checkErrorResp(t, resp)
 }
 
@@ -87,7 +112,12 @@ func TestErrorInjection_ExpireHandlerError(t *testing.T) {
 	defer handler.Db.Close()
 
 	// 先写入 key
-	resp := handler.executeCommand(state, "SET", [][]byte{[]byte("exk"), []byte("v")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("exk"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	injector := store.NewErrorInjector()
@@ -96,7 +126,12 @@ func TestErrorInjection_ExpireHandlerError(t *testing.T) {
 
 	injector.Set("Expire", errors.New("store error: expire failed"))
 
-	resp = handler.executeCommand(state, "EXPIRE", [][]byte{[]byte("exk"), []byte("100")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"EXPIRE",
+		[][]byte{[]byte("exk"), []byte("100")},
+		"127.0.0.1:12345",
+	)
 	checkErrorResp(t, resp)
 }
 
@@ -113,7 +148,12 @@ func TestErrorInjection_HSetHandlerError(t *testing.T) {
 
 	injector.Set("HSet", errors.New("store error: hset failed"))
 
-	resp := handler.executeCommand(state, "HSET", [][]byte{[]byte("h"), []byte("f"), []byte("v")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte("h"), []byte("f"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	checkErrorResp(t, resp)
 }
 
@@ -130,7 +170,12 @@ func TestErrorInjection_ZAddHandlerError(t *testing.T) {
 
 	injector.Set("ZAdd", errors.New("store error: zadd failed"))
 
-	resp := handler.executeCommand(state, "ZADD", [][]byte{[]byte("z"), []byte("1"), []byte("m")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{[]byte("z"), []byte("1"), []byte("m")},
+		"127.0.0.1:12345",
+	)
 	checkErrorResp(t, resp)
 }
 
@@ -147,7 +192,12 @@ func TestErrorInjection_LPushHandlerError(t *testing.T) {
 
 	injector.Set("LPush", errors.New("store error: lpush failed"))
 
-	resp := handler.executeCommand(state, "LPUSH", [][]byte{[]byte("l"), []byte("v")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LPUSH",
+		[][]byte{[]byte("l"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	checkErrorResp(t, resp)
 }
 
@@ -164,6 +214,11 @@ func TestErrorInjection_SAddHandlerError(t *testing.T) {
 
 	injector.Set("SAdd", errors.New("store error: sadd failed"))
 
-	resp := handler.executeCommand(state, "SADD", [][]byte{[]byte("s"), []byte("m")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SADD",
+		[][]byte{[]byte("s"), []byte("m")},
+		"127.0.0.1:12345",
+	)
 	checkErrorResp(t, resp)
 }

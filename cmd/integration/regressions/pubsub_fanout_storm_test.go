@@ -107,7 +107,12 @@ func TestRegressionPubSubFanOutStorm(t *testing.T) {
 	}
 
 	// Verify normal operations work
-	srv.Client.Set(ctx, "storm:post", "ok", 0)
+	srv.Client.Set(
+		ctx,
+		"storm:post",
+		"ok",
+		0,
+	)
 	val, err := srv.Client.Get(ctx, "storm:post").Result()
 	if err != nil || val != "ok" {
 		t.Errorf("pubsub-storm: post-storm read failed: %v", err)
@@ -120,11 +125,19 @@ func TestRegressionPubSubFanOutStorm(t *testing.T) {
 	finalGoroutines := runtime.NumGoroutine()
 	delta := finalGoroutines - baseline
 	if delta > 60 {
-		t.Errorf("pubsub-storm: goroutine leak (delta=%d > 60, baseline=%d final=%d)",
-			delta, baseline, finalGoroutines)
+		t.Errorf(
+			"pubsub-storm: goroutine leak (delta=%d > 60, baseline=%d final=%d)",
+			delta,
+			baseline,
+			finalGoroutines,
+		)
 	} else {
-		t.Logf("pubsub-storm: PASS: goroutine delta=%d (baseline=%d final=%d)",
-			delta, baseline, finalGoroutines)
+		t.Logf(
+			"pubsub-storm: PASS: goroutine delta=%d (baseline=%d final=%d)",
+			delta,
+			baseline,
+			finalGoroutines,
+		)
 	}
 
 	if err := srv.DB.Check(); err != nil {

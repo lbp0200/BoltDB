@@ -31,7 +31,12 @@ func (s *BotreonStore) ZAdd(zSetName string, members []ZSetMember) error {
 		args := make([][]byte, 0, 1+2*len(members))
 		args = append(args, []byte("ZADD"), []byte(zSetName))
 		for _, m := range members {
-			args = append(args, []byte(strconv.FormatFloat(m.Score, 'f', -1, 64)), []byte(m.Member))
+			args = append(args, []byte(strconv.FormatFloat(
+				m.Score,
+				'f',
+				-1,
+				64,
+			)), []byte(m.Member))
 		}
 		return encodePropagateCommand(args...)
 	}())
@@ -72,7 +77,12 @@ func (s *BotreonStore) ZAddWithOptions(zSetName string, opts ZAddOptions, member
 	var addedNewMember bool
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		var err error
-		changed, addedNewMember, err = zAddMembersInTxnOpts(txn, zSetName, opts, members)
+		changed, addedNewMember, err = zAddMembersInTxnOpts(
+			txn,
+			zSetName,
+			opts,
+			members,
+		)
 		return err
 	}, 20, func() []byte {
 		// D4 全重放：ZADD zSetName [NX|XX] [GT|LT] [CH] [INCR] <score> <member>...
@@ -97,7 +107,12 @@ func (s *BotreonStore) ZAddWithOptions(zSetName string, opts ZAddOptions, member
 			args = append(args, []byte("INCR"))
 		}
 		for _, m := range members {
-			args = append(args, []byte(strconv.FormatFloat(m.Score, 'f', -1, 64)), []byte(m.Member))
+			args = append(args, []byte(strconv.FormatFloat(
+				m.Score,
+				'f',
+				-1,
+				64,
+			)), []byte(m.Member))
 		}
 		return encodePropagateCommand(args...)
 	}())
@@ -159,12 +174,6 @@ func zAddMembersInTxnOpts(
 
 	meta.Version++
 
-	type operation struct {
-		dataKey     []byte
-		indexKey    []byte
-		oldIndexKey []byte
-		score       []byte
-	}
 	ops := make([]operation, 0, len(members))
 	var changed int64
 	var addedCount int64
@@ -223,12 +232,22 @@ func zAddMembersInTxnOpts(
 		}
 
 		op := operation{
-			dataKey:  dataKey,
-			indexKey: sortedSetKeyIndex(zSetName, score, member, meta.Version),
-			score:    encodeDataValue(score, meta.Version),
+			dataKey: dataKey,
+			indexKey: sortedSetKeyIndex(
+				zSetName,
+				score,
+				member,
+				meta.Version,
+			),
+			score: encodeDataValue(score, meta.Version),
 		}
 		if exists {
-			op.oldIndexKey = sortedSetKeyIndex(zSetName, oldScore, member, oldVersion)
+			op.oldIndexKey = sortedSetKeyIndex(
+				zSetName,
+				oldScore,
+				member,
+				oldVersion,
+			)
 		}
 		ops = append(ops, op)
 		changed++
@@ -243,21 +262,8 @@ func zAddMembersInTxnOpts(
 		return 0, false, err
 	}
 
-	for _, op := range ops {
-		if op.oldIndexKey != nil {
-			if err := txn.Delete(op.oldIndexKey); err != nil {
-				logger.Logger.Error().Err(err).Str("zset_name", zSetName).Msg("ZAdd: Failed to delete old index")
-				return 0, false, err
-			}
-		}
-		if err := txn.Set(op.dataKey, op.score); err != nil {
-			logger.Logger.Error().Err(err).Str("zset_name", zSetName).Msg("ZAdd: Failed to set member score")
-			return 0, false, err
-		}
-		if err := txn.Set(op.indexKey, []byte{1}); err != nil {
-			logger.Logger.Error().Err(err).Str("zset_name", zSetName).Msg("ZAdd: Failed to set index")
-			return 0, false, err
-		}
+	if err := zaddApplyOperations(txn, zSetName, ops); err != nil {
+		return 0, false, err
 	}
 
 	// CH: 返回添加+更新总数；默认仅返回新增数。
@@ -348,12 +354,22 @@ func zAddMembersInTxn(txn *badger.Txn, zSetName string, members []ZSetMember) (b
 		}
 
 		op := operation{
-			dataKey:  dataKey,
-			indexKey: sortedSetKeyIndex(zSetName, score, member, meta.Version),
-			score:    encodeDataValue(score, meta.Version),
+			dataKey: dataKey,
+			indexKey: sortedSetKeyIndex(
+				zSetName,
+				score,
+				member,
+				meta.Version,
+			),
+			score: encodeDataValue(score, meta.Version),
 		}
 		if err == nil {
-			op.oldIndexKey = sortedSetKeyIndex(zSetName, oldScore, member, oldVersion)
+			op.oldIndexKey = sortedSetKeyIndex(
+				zSetName,
+				oldScore,
+				member,
+				oldVersion,
+			)
 		}
 		ops = append(ops, op)
 	}
@@ -512,7 +528,12 @@ func zRemMemberInTxn(txn *badger.Txn, zSetName, member string) (int64, error) {
 		return 0, err
 	}
 
-	indexKey := sortedSetKeyIndex(zSetName, score, member, memberVersion)
+	indexKey := sortedSetKeyIndex(
+		zSetName,
+		score,
+		member,
+		memberVersion,
+	)
 	if err := txn.Delete(indexKey); err != nil {
 		logger.Logger.Error().Err(err).Msg("ZRem: Failed to delete index key")
 		return 0, err
@@ -544,7 +565,12 @@ func (s *BotreonStore) ZRemRangeByRank(zSetName string, start, stop int64) (int6
 	var removed int64
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		removed = 0
-		members, err := zRangeByRankInTxn(txn, zSetName, start, stop)
+		members, err := zRangeByRankInTxn(
+			txn,
+			zSetName,
+			start,
+			stop,
+		)
 		if err != nil {
 			return err
 		}
@@ -608,15 +634,30 @@ func (s *BotreonStore) ZRemRangeByScore(opts ZRemRangeByScoreOptions) (int64, er
 		return nil
 	}, 20, func() []byte {
 		// D4 全重放：ZREMRANGEBYSCORE zSetName <min> <max>——exclusive 用 "(" 前缀
-		minS := strconv.FormatFloat(minScore, 'f', -1, 64)
-		maxS := strconv.FormatFloat(maxScore, 'f', -1, 64)
+		minS := strconv.FormatFloat(
+			minScore,
+			'f',
+			-1,
+			64,
+		)
+		maxS := strconv.FormatFloat(
+			maxScore,
+			'f',
+			-1,
+			64,
+		)
 		if minExclusive {
 			minS = "(" + minS
 		}
 		if maxExclusive {
 			maxS = "(" + maxS
 		}
-		return encodePropagateCommand([]byte("ZREMRANGEBYSCORE"), []byte(zSetName), []byte(minS), []byte(maxS))
+		return encodePropagateCommand(
+			[]byte("ZREMRANGEBYSCORE"),
+			[]byte(zSetName),
+			[]byte(minS),
+			[]byte(maxS),
+		)
 	}())
 	s.markZSetDirty(zSetName)
 	return removed, err
@@ -645,7 +686,12 @@ func zRangeAllMembersInTxn(txn *badger.Txn, zSetName string) ([]ZSetMember, erro
 
 // zRangeByRankInTxn returns member names in the inclusive rank range inside an update txn.
 func zRangeByRankInTxn(txn *badger.Txn, zSetName string, start, stop int64) ([]string, error) {
-	members, err := zRangeMembersByRankInTxn(txn, zSetName, start, stop)
+	members, err := zRangeMembersByRankInTxn(
+		txn,
+		zSetName,
+		start,
+		stop,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -712,7 +758,12 @@ func zReadZSetMembersInTxn(txn *badger.Txn, zSetName string) ([]ZSetMember, erro
 	if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
 		return nil, err
 	}
-	return zRangeMembersByRankInTxn(txn, zSetName, 0, -1)
+	return zRangeMembersByRankInTxn(
+		txn,
+		zSetName,
+		0,
+		-1,
+	)
 }
 
 // zStoreReplaceFromScores replaces a zset with members from a score map.
@@ -792,7 +843,12 @@ func zUnionScoresInTxn(
 		for _, m := range members {
 			score := m.Score * weight
 			existing, exists := memberScores[m.Member]
-			memberScores[m.Member] = applyAggregateScore(existing, exists, score, aggregate)
+			memberScores[m.Member] = applyAggregateScore(
+				existing,
+				exists,
+				score,
+				aggregate,
+			)
 		}
 	}
 	return memberScores, nil
@@ -852,7 +908,12 @@ func zInterScoresInTxn(
 				return nil, valErr
 			}
 			existing := memberScores[member]
-			memberScores[member] = applyAggregateScore(existing, true, otherScore*weight, aggregate)
+			memberScores[member] = applyAggregateScore(
+				existing,
+				true,
+				otherScore*weight,
+				aggregate,
+			)
 		}
 	}
 	return memberScores, nil
@@ -897,4 +958,33 @@ func zDiffMembersInTxn(txn *badger.Txn, keys []string) ([]ZSetMember, error) {
 		}
 	}
 	return result, nil
+}
+
+// zaddApplyOperations writes accumulated zset member/index operations.
+func zaddApplyOperations(txn *badger.Txn, zSetName string, ops []operation) error {
+	for _, op := range ops {
+		if op.oldIndexKey != nil {
+			if err := txn.Delete(op.oldIndexKey); err != nil {
+				logger.Logger.Error().Err(err).Str("zset_name", zSetName).Msg("ZAdd: Failed to delete old index")
+				return err
+			}
+		}
+		if err := txn.Set(op.dataKey, op.score); err != nil {
+			logger.Logger.Error().Err(err).Str("zset_name", zSetName).Msg("ZAdd: Failed to set member score")
+			return err
+		}
+		if err := txn.Set(op.indexKey, []byte{1}); err != nil {
+			logger.Logger.Error().Err(err).Str("zset_name", zSetName).Msg("ZAdd: Failed to set index")
+			return err
+		}
+	}
+	return nil
+}
+
+// operation represents one pending zset member/index update.
+type operation struct {
+	dataKey     []byte
+	indexKey    []byte
+	oldIndexKey []byte
+	score       []byte
 }

@@ -28,14 +28,24 @@ func encodePropagateZSetStoreArgs(opts encodePropagateZSetStoreArgsOptions) []by
 	weights := opts.Weights
 	aggregate := opts.Aggregate
 	args := make([][]byte, 0, 3+len(keys)+2*len(weights)+2)
-	args = append(args, cmd, []byte(destination), []byte(strconv.Itoa(len(keys))))
+	args = append(
+		args,
+		cmd,
+		[]byte(destination),
+		[]byte(strconv.Itoa(len(keys))),
+	)
 	for _, k := range keys {
 		args = append(args, []byte(k))
 	}
 	if len(weights) > 0 {
 		args = append(args, []byte("WEIGHTS"))
 		for _, w := range weights {
-			args = append(args, []byte(strconv.FormatFloat(w, 'f', -1, 64)))
+			args = append(args, []byte(strconv.FormatFloat(
+				w,
+				'f',
+				-1,
+				64,
+			)))
 		}
 	}
 	if aggregate != "" {
@@ -58,7 +68,12 @@ func (s *BotreonStore) ZUnionStore(
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		count = 0
 		notify = false
-		memberScores, err := zUnionScoresInTxn(txn, keys, weights, aggregate)
+		memberScores, err := zUnionScoresInTxn(
+			txn,
+			keys,
+			weights,
+			aggregate,
+		)
 		if err != nil {
 			return err
 		}
@@ -99,7 +114,12 @@ func (s *BotreonStore) ZInterStore(
 		if len(keys) == 0 {
 			return zSetDelInTxn(txn, destination)
 		}
-		memberScores, err := zInterScoresInTxn(txn, keys, weights, aggregate)
+		memberScores, err := zInterScoresInTxn(
+			txn,
+			keys,
+			weights,
+			aggregate,
+		)
 		if err != nil {
 			return err
 		}
@@ -163,7 +183,12 @@ func (s *BotreonStore) ZDiffStore(destination string, keys []string) (int64, err
 func (s *BotreonStore) ZInter(keys []string, weights []float64, aggregate string) ([]ZSetMember, error) {
 	result := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		memberScores, err := zInterScoresInTxn(txn, keys, weights, aggregate)
+		memberScores, err := zInterScoresInTxn(
+			txn,
+			keys,
+			weights,
+			aggregate,
+		)
 		if err != nil {
 			return err
 		}
@@ -225,7 +250,12 @@ func (s *BotreonStore) ZInterCard(keys []string, limit int64) (int64, error) {
 func (s *BotreonStore) ZUnion(keys []string, weights []float64, aggregate string) ([]ZSetMember, error) {
 	result := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		memberScores, err := zUnionScoresInTxn(txn, keys, weights, aggregate)
+		memberScores, err := zUnionScoresInTxn(
+			txn,
+			keys,
+			weights,
+			aggregate,
+		)
 		if err != nil {
 			return err
 		}

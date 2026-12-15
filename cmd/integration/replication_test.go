@@ -49,7 +49,12 @@ func TestReplicationCommandProp(t *testing.T) {
 
 	// 添加一些数据
 	for i := range 10 {
-		err := sharedClient.Set(ctx, "prop_key_"+string(rune('a'+i)), "value_"+string(rune('a'+i)), 0).Err()
+		err := sharedClient.Set(
+			ctx,
+			"prop_key_"+string(rune('a'+i)),
+			"value_"+string(rune('a'+i)),
+			0,
+		).Err()
 		assert.NoError(t, err)
 	}
 
@@ -90,7 +95,12 @@ func TestReplicationMultipleSlaves(t *testing.T) {
 	ctx := t.Context()
 
 	// 主节点上添加数据
-	err := sharedClient.Set(ctx, "multi_slave_test", "value", 0).Err()
+	err := sharedClient.Set(
+		ctx,
+		"multi_slave_test",
+		"value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	// INFO replication - 获取从节点数量
@@ -148,7 +158,12 @@ func TestReplicationStress(t *testing.T) {
 	// 快速添加大量数据
 	for i := range 100 {
 		key := "stress_key_" + string(rune('a'+i%26)) + "_" + string(rune('0'+i/26))
-		err := sharedClient.Set(ctx, key, "stress_value_"+string(rune('a'+i)), 0).Err()
+		err := sharedClient.Set(
+			ctx,
+			key,
+			"stress_value_"+string(rune('a'+i)),
+			0,
+		).Err()
 		assert.NoError(t, err)
 	}
 
@@ -169,19 +184,41 @@ func TestReplicationWithDifferentTypes(t *testing.T) {
 	ctx := t.Context()
 
 	// String
-	err := sharedClient.Set(ctx, "type_string", "value", 0).Err()
+	err := sharedClient.Set(
+		ctx,
+		"type_string",
+		"value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	// List
-	err = sharedClient.RPush(ctx, "type_list", "a", "b", "c").Err()
+	err = sharedClient.RPush(
+		ctx,
+		"type_list",
+		"a",
+		"b",
+		"c",
+	).Err()
 	assert.NoError(t, err)
 
 	// Hash
-	err = sharedClient.HSet(ctx, "type_hash", "field", "value").Err()
+	err = sharedClient.HSet(
+		ctx,
+		"type_hash",
+		"field",
+		"value",
+	).Err()
 	assert.NoError(t, err)
 
 	// Set
-	err = sharedClient.SAdd(ctx, "type_set", "a", "b", "c").Err()
+	err = sharedClient.SAdd(
+		ctx,
+		"type_set",
+		"a",
+		"b",
+		"c",
+	).Err()
 	assert.NoError(t, err)
 
 	// ZSet
@@ -205,12 +242,22 @@ func TestReplicaOfCommand(t *testing.T) {
 	ctx := t.Context()
 
 	// 测试 REPLICAOF NO ONE (停止复制，提升为主节点)
-	result, err := sharedClient.Do(ctx, "REPLICAOF", "NO", "ONE").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"REPLICAOF",
+		"NO",
+		"ONE",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// 测试 SLAVEOF NO ONE (别名)
-	result, err = sharedClient.Do(ctx, "SLAVEOF", "NO", "ONE").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"SLAVEOF",
+		"NO",
+		"ONE",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }

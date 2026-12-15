@@ -96,20 +96,20 @@ func (pm *PressureMonitor) CheckDegradation(
 	// 50 并发下 goroutine 自然抬升 ~64（正常负载），超过 MaxGoroutineDelta=50 但非泄漏。
 	// 改为检测单调增长趋势：若 goroutine 在持续上升（泄漏），触发 FAIL；
 	// 若升高但稳定（正常负载抬升），不触发。
-	finalDelta := latest.Goroutines - baselineGoroutines
-	goroLevel := pm.checkGoroutineGrowth(baselineGoroutines, a)
+	goroLevel := pm.goroutineDegradationLevel(
+		t,
+		a,
+		baselineGoroutines,
+		latest.Goroutines,
+	)
 	level = max(level, goroLevel)
-	switch goroLevel {
-	case LevelFail:
-		t.Errorf("DEGRADATION FAIL: goroutine monotonic rising trend (final delta=%d)", finalDelta)
-	case LevelWarn:
-		t.Logf("[pm]   WARN: goroutine mild rising trend (final delta=%d)", finalDelta)
-	case LevelOK:
-		t.Logf("[pm]   goroutine: final delta=%d, stable or OK (steady-state load)", finalDelta)
-	}
 
-	t.Logf("[pm]   active retries: final=%d (warn=%d, fail=%d)",
-		latest.ActiveRetries, a.ActiveRetriesWarn, a.MaxActiveRetries)
+	t.Logf(
+		"[pm]   active retries: final=%d (warn=%d, fail=%d)",
+		latest.ActiveRetries,
+		a.ActiveRetriesWarn,
+		a.MaxActiveRetries,
+	)
 	if latest.ActiveRetries > a.MaxActiveRetries {
 		level = max(level, LevelFail)
 		t.Errorf("DEGRADATION FAIL: active retries exceeded: %d > %d", latest.ActiveRetries, a.MaxActiveRetries)
@@ -118,8 +118,13 @@ func (pm *PressureMonitor) CheckDegradation(
 		t.Logf("[pm]   WARN: active retries elevated: %d > %d", latest.ActiveRetries, a.ActiveRetriesWarn)
 	}
 
-	t.Logf("[pm]   final L0 score: %.1f (recovery=%.1f degraded=%.1f fail=%.1f)",
-		latest.LastL0Score, a.L0RecoveryThreshold, a.L0DegradedThreshold, a.MaxL0Score)
+	t.Logf(
+		"[pm]   final L0 score: %.1f (recovery=%.1f degraded=%.1f fail=%.1f)",
+		latest.LastL0Score,
+		a.L0RecoveryThreshold,
+		a.L0DegradedThreshold,
+		a.MaxL0Score,
+	)
 	l0Level := checkL0Recovery(latest.LastL0Score, a)
 	level = max(level, l0Level)
 	switch l0Level {
@@ -146,8 +151,12 @@ func (pm *PressureMonitor) CheckDegradation(
 		t.Errorf("DEGRADATION FAIL: L0 score peak exceeded: %.1f > %.1f", peakL0, a.MaxL0Score)
 	}
 
-	t.Logf("[pm]   reconnect count: %d (warn=%d, fail=%d)",
-		latest.ReconnectCount, a.ReconnectWarnThreshold, a.MaxReconnectCount)
+	t.Logf(
+		"[pm]   reconnect count: %d (warn=%d, fail=%d)",
+		latest.ReconnectCount,
+		a.ReconnectWarnThreshold,
+		a.MaxReconnectCount,
+	)
 	if latest.ReconnectCount > a.MaxReconnectCount {
 		level = max(level, LevelFail)
 		t.Errorf("DEGRADATION FAIL: excessive reconnects: %d > %d", latest.ReconnectCount, a.MaxReconnectCount)
@@ -178,13 +187,22 @@ func (pm *PressureMonitor) CheckDegradation(
 		if latest.TotalSentinels > 0 {
 			agreedFraction = float64(latest.AgreedSentinels) / float64(latest.TotalSentinels)
 		}
-		t.Logf("[pm]   sentinel agreement: %d/%d (%.0f%%) leaderChurn=%d",
-			latest.AgreedSentinels, latest.TotalSentinels, agreedFraction*100, latest.LeaderChanges)
+		t.Logf(
+			"[pm]   sentinel agreement: %d/%d (%.0f%%) leaderChurn=%d",
+			latest.AgreedSentinels,
+			latest.TotalSentinels,
+			agreedFraction*100,
+			latest.LeaderChanges,
+		)
 
 		if a.MinAgreedFraction > 0 && agreedFraction < a.MinAgreedFraction {
 			level = max(level, LevelFail)
-			t.Errorf("DEGRADATION FAIL: sentinel view divergence: %d/%d agreed (min %.0f%%)",
-				latest.AgreedSentinels, latest.TotalSentinels, a.MinAgreedFraction*100)
+			t.Errorf(
+				"DEGRADATION FAIL: sentinel view divergence: %d/%d agreed (min %.0f%%)",
+				latest.AgreedSentinels,
+				latest.TotalSentinels,
+				a.MinAgreedFraction*100,
+			)
 		} else if a.MinAgreedFraction > 0 && agreedFraction < 1.0 {
 			level = max(level, LevelWarn)
 			t.Logf("[pm]   WARN: sentinel view not fully converged: %d/%d",
@@ -234,8 +252,13 @@ func (pm *PressureMonitor) checkDimensionHealth(
 		lowestScore = hs.HealthCluster
 		lowest = "cluster"
 	}
-	t.Logf("[pm]   dimensions: S=%.2f R=%.2f C=%.2f (weakest=%s)",
-		hs.HealthStorage, hs.HealthReplication, hs.HealthCluster, lowest)
+	t.Logf(
+		"[pm]   dimensions: S=%.2f R=%.2f C=%.2f (weakest=%s)",
+		hs.HealthStorage,
+		hs.HealthReplication,
+		hs.HealthCluster,
+		lowest,
+	)
 
 	if lowestScore < 0.4 {
 		t.Errorf("DEGRADATION FAIL: %s dimension critically degraded (%.2f)", lowest, lowestScore)
@@ -332,4 +355,24 @@ func (pm *PressureMonitor) checkGoroutineGrowth(baselineGoroutines int, a Degrad
 		return LevelWarn
 	}
 	return LevelOK
+}
+
+// goroutineDegradationLevel evaluates goroutine growth and reports its trend.
+func (pm *PressureMonitor) goroutineDegradationLevel(
+	t TestingT,
+	a DegradationAssertion,
+	baselineGoroutines,
+	latestGoroutines int,
+) DegradationLevel {
+	finalDelta := latestGoroutines - baselineGoroutines
+	goroLevel := pm.checkGoroutineGrowth(baselineGoroutines, a)
+	switch goroLevel {
+	case LevelFail:
+		t.Errorf("DEGRADATION FAIL: goroutine monotonic rising trend (final delta=%d)", finalDelta)
+	case LevelWarn:
+		t.Logf("[pm]   WARN: goroutine mild rising trend (final delta=%d)", finalDelta)
+	case LevelOK:
+		t.Logf("[pm]   goroutine: final delta=%d, stable or OK (steady-state load)", finalDelta)
+	}
+	return goroLevel
 }

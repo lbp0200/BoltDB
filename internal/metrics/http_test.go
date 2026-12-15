@@ -103,7 +103,12 @@ func TestServeMetrics_Shutdown(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- ServeMetrics(ctx, "localhost:0", c, PprofConfig{})
+		errCh <- ServeMetrics(
+			ctx,
+			"localhost:0",
+			c,
+			PprofConfig{},
+		)
 	}()
 
 	time.Sleep(50 * time.Millisecond)
@@ -194,7 +199,12 @@ func TestServeMetrics_AddrInError(t *testing.T) {
 	c := NewCollector()
 	ctx := t.Context()
 
-	err := ServeMetrics(ctx, "127.0.0.1:-1", c, PprofConfig{})
+	err := ServeMetrics(
+		ctx,
+		"127.0.0.1:-1",
+		c,
+		PprofConfig{},
+	)
 
 	assert.Error(t, err)
 	assert.True(t, strings.Contains(fmt.Sprintf("%v", err), "listen tcp"))

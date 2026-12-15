@@ -47,14 +47,26 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 			popCancel()
 			t.Fatalf("pre-populate timeout at key %d", i)
 		}
-		master.Client.Set(popCtx, fmt.Sprintf("pre:s:%04d", i), fmt.Sprintf("v%d", i), 0)
+		master.Client.Set(
+			popCtx,
+			fmt.Sprintf("pre:s:%04d", i),
+			fmt.Sprintf("v%d", i),
+			0,
+		)
 	}
 	for i := range 1000 {
 		if popCtx.Err() != nil {
 			popCancel()
 			t.Fatalf("pre-populate hash timeout at %d", i)
 		}
-		master.Client.HSet(popCtx, fmt.Sprintf("pre:h:%04d", i), "f1", "v1", "f2", "v2")
+		master.Client.HSet(
+			popCtx,
+			fmt.Sprintf("pre:h:%04d", i),
+			"f1",
+			"v1",
+			"f2",
+			"v2",
+		)
 	}
 	for i := range 500 {
 		if popCtx.Err() != nil {
@@ -62,7 +74,13 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 			t.Fatalf("pre-populate list timeout at %d", i)
 		}
 		p := master.Client.Pipeline()
-		p.RPush(popCtx, fmt.Sprintf("pre:l:%04d", i), "a", "b", "c")
+		p.RPush(
+			popCtx,
+			fmt.Sprintf("pre:l:%04d", i),
+			"a",
+			"b",
+			"c",
+		)
 		p.Exec(popCtx)
 	}
 	for i := range 500 {
@@ -71,7 +89,13 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 			t.Fatalf("pre-populate set timeout at %d", i)
 		}
 		p := master.Client.Pipeline()
-		p.SAdd(popCtx, fmt.Sprintf("pre:set:%04d", i), "x", "y", "z")
+		p.SAdd(
+			popCtx,
+			fmt.Sprintf("pre:set:%04d", i),
+			"x",
+			"y",
+			"z",
+		)
 		p.Exec(popCtx)
 	}
 	popCancel()
@@ -92,7 +116,12 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 			rng := rand.New(rand.NewPCG(uint64(int64(writerID)), 0x9e3779b97f4a7c15))
 			for loadCtx.Err() == nil {
 				key := fmt.Sprintf("storm:s:%06d", rng.IntN(50000))
-				if err := master.Client.Set(loadCtx, key, fmt.Sprintf("v:%d", rng.IntN(100000)), 0).Err(); err != nil {
+				if err := master.Client.Set(
+					loadCtx,
+					key,
+					fmt.Sprintf("v:%d", rng.IntN(100000)),
+					0,
+				).Err(); err != nil {
 					select {
 					case errCh <- fmt.Errorf("writer %d: %w", writerID, err):
 					default:
@@ -121,7 +150,12 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 	// Wait for sync (generous timeout since writes are ongoing)
 	t.Log("backlog-wrap: waiting for sync (writes continue)...")
 	syncStart := time.Now()
-	syncOk := slave.WaitForReplicaSync(ctx, master, slave, 120*time.Second)
+	syncOk := slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		120*time.Second,
+	)
 
 	// Stop writes
 	loadCancel()
@@ -137,13 +171,22 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 		t.Logf("backlog-wrap: sync timed out during write storm (duration=%v) — waiting for convergence after load stop",
 			time.Since(syncStart))
 		// Give it more time after writes stop
-		syncOk = slave.WaitForReplicaSync(ctx, master, slave, 60*time.Second)
+		syncOk = slave.WaitForReplicaSync(
+			ctx,
+			master,
+			slave,
+			60*time.Second,
+		)
 		if !syncOk {
 			t.Fatalf("backlog-wrap: slave STILL did not sync after writes stopped")
 		}
 	}
-	t.Logf("backlog-wrap: sync completed in %v (mo=%d so=%d)",
-		time.Since(syncStart), master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
+	t.Logf(
+		"backlog-wrap: sync completed in %v (mo=%d so=%d)",
+		time.Since(syncStart),
+		master.GetMasterOffset(),
+		int64(slave.GetSlaveAppliedTS()),
+	)
 
 	// Allow residual lag to close
 	time.Sleep(5 * time.Second)
@@ -152,7 +195,12 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 	mo := master.GetMasterOffset()
 	so := int64(slave.GetSlaveAppliedTS())
 	lag := mo - so
-	t.Logf("backlog-wrap: final offsets mo=%d so=%d lag=%d", mo, so, lag)
+	t.Logf(
+		"backlog-wrap: final offsets mo=%d so=%d lag=%d",
+		mo,
+		so,
+		lag,
+	)
 	if lag > 10000 {
 		t.Errorf("backlog-wrap: final lag too large (%d > 10000)", lag)
 	}
@@ -162,8 +210,18 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 	// ========================================================================
 	t.Log("backlog-wrap: phase 4 — comparing all keys")
 
-	masterKeys := scanAllKeys(ctx, t, master.Client, "master")
-	slaveKeys := scanAllKeys(ctx, t, slave.Client, "slave")
+	masterKeys := scanAllKeys(
+		ctx,
+		t,
+		master.Client,
+		"master",
+	)
+	slaveKeys := scanAllKeys(
+		ctx,
+		t,
+		slave.Client,
+		"slave",
+	)
 
 	t.Logf("backlog-wrap: master=%d keys, slave=%d keys", len(masterKeys), len(slaveKeys))
 
@@ -192,8 +250,14 @@ func TestRegressionFullresyncBacklogWrap(t *testing.T) {
 	recon := slave.GetReconnectCount()
 	delta := runtime.NumGoroutine() - baseline
 
-	t.Logf("backlog-wrap: recon=%d lost=%d ghost=%d lag=%d goroutine_delta=%d",
-		recon, lostKeys, ghostKeys, lag, delta)
+	t.Logf(
+		"backlog-wrap: recon=%d lost=%d ghost=%d lag=%d goroutine_delta=%d",
+		recon,
+		lostKeys,
+		ghostKeys,
+		lag,
+		delta,
+	)
 
 	if lostKeys > 0 {
 		t.Errorf("backlog-wrap: FAIL: %d keys lost", lostKeys)

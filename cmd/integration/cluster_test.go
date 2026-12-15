@@ -50,7 +50,12 @@ func setupClusterTestServer(t *testing.T) {
 	}
 
 	// 创建集群（使用实际的监听地址）
-	c, err := cluster.NewCluster(t.Context(), clusterDB, "", clusterListener.Addr().String())
+	c, err := cluster.NewCluster(
+		t.Context(),
+		clusterDB,
+		"",
+		clusterListener.Addr().String(),
+	)
 	if err != nil {
 		clusterListener.Close()
 		clusterDB.Close()
@@ -172,7 +177,12 @@ func TestClusterKeySlot(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		slot, err := clusterClient.Do(ctx, "CLUSTER", "KEYSLOT", tc.key).Result()
+		slot, err := clusterClient.Do(
+			ctx,
+			"CLUSTER",
+			"KEYSLOT",
+			tc.key,
+		).Result()
 		assert.NoError(t, err)
 		slotNum, ok := slot.(int64)
 		assert.True(t, ok)
@@ -190,7 +200,12 @@ func TestClusterSlotRedirect(t *testing.T) {
 	// 在单机模式下，当前节点拥有所有槽位
 	// 所以不应该有重定向
 	// SET 应该成功
-	err := clusterClient.Set(ctx, "testkey", "value", 0).Err()
+	err := clusterClient.Set(
+		ctx,
+		"testkey",
+		"value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	// GET 应该成功
@@ -212,7 +227,13 @@ func TestClusterMeet(t *testing.T) {
 	ctx := t.Context()
 
 	// CLUSTER MEET 应该返回 OK（简化实现）
-	result, err := clusterClient.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", "6380").Result()
+	result, err := clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		"6380",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -225,7 +246,14 @@ func TestClusterAddSlots(t *testing.T) {
 	ctx := t.Context()
 
 	// CLUSTER ADDSLOTS 应该返回 OK（简化实现）
-	result, err := clusterClient.Do(ctx, "CLUSTER", "ADDSLOTS", "0", "1", "2").Result()
+	result, err := clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"ADDSLOTS",
+		"0",
+		"1",
+		"2",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -238,7 +266,14 @@ func TestClusterSetSlot(t *testing.T) {
 	ctx := t.Context()
 
 	// CLUSTER SETSLOT 应该返回 OK（简化实现）
-	result, err := clusterClient.Do(ctx, "CLUSTER", "SETSLOT", "0", "IMPORTING", "nodeid").Result()
+	result, err := clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		"0",
+		"IMPORTING",
+		"nodeid",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -251,7 +286,12 @@ func TestClusterForget(t *testing.T) {
 	ctx := t.Context()
 
 	// CLUSTER FORGET 应该返回 OK（简化实现）
-	result, err := clusterClient.Do(ctx, "CLUSTER", "FORGET", "somenodeid").Result()
+	result, err := clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"FORGET",
+		"somenodeid",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -264,7 +304,13 @@ func TestClusterReplicate(t *testing.T) {
 	ctx := t.Context()
 
 	// 先使用 CLUSTER MEET 添加一个主节点
-	_, err := clusterClient.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", "6380").Result()
+	_, err := clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		"6380",
+	).Result()
 	assert.NoError(t, err)
 
 	// 获取新节点的ID
@@ -298,7 +344,12 @@ func TestClusterReplicate(t *testing.T) {
 	}
 
 	// CLUSTER REPLICATE 需要指定真实存在的节点ID
-	result, err := clusterClient.Do(ctx, "CLUSTER", "REPLICATE", newNodeID).Result()
+	result, err := clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"REPLICATE",
+		newNodeID,
+	).Result()
 	// 如果节点不存在，REPLICATE 会返回错误，这是预期的行为
 	assert.True(t, err != nil || result != nil)
 }
@@ -311,7 +362,12 @@ func TestClusterDataCommands(t *testing.T) {
 	ctx := t.Context()
 
 	// String commands
-	err := clusterClient.Set(ctx, "stringkey", "value", 0).Err()
+	err := clusterClient.Set(
+		ctx,
+		"stringkey",
+		"value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	val, err := clusterClient.Get(ctx, "stringkey").Result()
@@ -319,7 +375,13 @@ func TestClusterDataCommands(t *testing.T) {
 	assert.Equal(t, "value", val)
 
 	// List commands
-	err = clusterClient.LPush(ctx, "listkey", "a", "b", "c").Err()
+	err = clusterClient.LPush(
+		ctx,
+		"listkey",
+		"a",
+		"b",
+		"c",
+	).Err()
 	assert.NoError(t, err)
 
 	length, err := clusterClient.LLen(ctx, "listkey").Result()
@@ -327,7 +389,12 @@ func TestClusterDataCommands(t *testing.T) {
 	assert.Equal(t, int64(3), length)
 
 	// Hash commands
-	err = clusterClient.HSet(ctx, "hashkey", "field1", "value1").Err()
+	err = clusterClient.HSet(
+		ctx,
+		"hashkey",
+		"field1",
+		"value1",
+	).Err()
 	assert.NoError(t, err)
 
 	val, err = clusterClient.HGet(ctx, "hashkey", "field1").Result()
@@ -335,7 +402,13 @@ func TestClusterDataCommands(t *testing.T) {
 	assert.Equal(t, "value1", val)
 
 	// Set commands
-	err = clusterClient.SAdd(ctx, "setkey", "m1", "m2", "m3").Err()
+	err = clusterClient.SAdd(
+		ctx,
+		"setkey",
+		"m1",
+		"m2",
+		"m3",
+	).Err()
 	assert.NoError(t, err)
 
 	members, err := clusterClient.SMembers(ctx, "setkey").Result()
@@ -343,7 +416,12 @@ func TestClusterDataCommands(t *testing.T) {
 	assert.Equal(t, 3, len(members))
 
 	// SortedSet commands
-	err = clusterClient.ZAdd(ctx, "zsetkey", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}).Err()
+	err = clusterClient.ZAdd(
+		ctx,
+		"zsetkey",
+		redis.Z{Score: 1, Member: "a"},
+		redis.Z{Score: 2, Member: "b"},
+	).Err()
 	assert.NoError(t, err)
 
 	count, err := clusterClient.ZCard(ctx, "zsetkey").Result()
@@ -359,7 +437,13 @@ func TestClusterMGetMSet(t *testing.T) {
 	ctx := t.Context()
 
 	// MSET
-	err := clusterClient.MSet(ctx, "k1", "v1", "k2", "v2").Err()
+	err := clusterClient.MSet(
+		ctx,
+		"k1",
+		"v1",
+		"k2",
+		"v2",
+	).Err()
 	assert.NoError(t, err)
 
 	// MGET
@@ -377,8 +461,18 @@ func TestClusterDel(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, clusterClient.Set(ctx, "key1", "value1", 0).Err())
-	assert.NoError(t, clusterClient.Set(ctx, "key2", "value2", 0).Err())
+	assert.NoError(t, clusterClient.Set(
+		ctx,
+		"key1",
+		"value1",
+		0,
+	).Err())
+	assert.NoError(t, clusterClient.Set(
+		ctx,
+		"key2",
+		"value2",
+		0,
+	).Err())
 
 	// DEL 单个键
 	deleted, err := clusterClient.Del(ctx, "key1").Result()
@@ -399,7 +493,12 @@ func TestClusterExists(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, clusterClient.Set(ctx, "key1", "value1", 0).Err())
+	assert.NoError(t, clusterClient.Set(
+		ctx,
+		"key1",
+		"value1",
+		0,
+	).Err())
 
 	// EXISTS 单个键
 	exists, err := clusterClient.Exists(ctx, "key1").Result()
@@ -420,7 +519,12 @@ func TestClusterExpire(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, clusterClient.Set(ctx, "expirekey", "value", 0).Err())
+	assert.NoError(t, clusterClient.Set(
+		ctx,
+		"expirekey",
+		"value",
+		0,
+	).Err())
 
 	// EXPIRE
 	set, err := clusterClient.Expire(ctx, "expirekey", 10*time.Second).Result()
@@ -445,11 +549,21 @@ func TestClusterHashTag(t *testing.T) {
 	key2 := "{tag}:key2"
 
 	// 这些键应该在同一个槽位
-	slot1, err := clusterClient.Do(ctx, "CLUSTER", "KEYSLOT", key1).Result()
+	slot1, err := clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"KEYSLOT",
+		key1,
+	).Result()
 	assert.NoError(t, err)
 	slot1Num, _ := slot1.(int64)
 
-	slot2, err := clusterClient.Do(ctx, "CLUSTER", "KEYSLOT", key2).Result()
+	slot2, err := clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"KEYSLOT",
+		key2,
+	).Result()
 	assert.NoError(t, err)
 	slot2Num, _ := slot2.(int64)
 
@@ -457,7 +571,12 @@ func TestClusterHashTag(t *testing.T) {
 	assert.Equal(t, slot1Num, slot2Num)
 
 	// 测试 SET 和 GET
-	err = clusterClient.Set(ctx, key1, "value1", 0).Err()
+	err = clusterClient.Set(
+		ctx,
+		key1,
+		"value1",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	val, err := clusterClient.Get(ctx, key1).Result()
@@ -527,7 +646,12 @@ func TestClusterBoundary_KeySlot(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
-			slot, err := clusterClient.Do(ctx, "CLUSTER", "KEYSLOT", tc.key).Result()
+			slot, err := clusterClient.Do(
+				ctx,
+				"CLUSTER",
+				"KEYSLOT",
+				tc.key,
+			).Result()
 			assert.NoError(t, err)
 			slotNum, ok := slot.(int64)
 			if !ok {
@@ -549,7 +673,16 @@ func TestClusterBoundary_Slots(t *testing.T) {
 	ctx := t.Context()
 
 	// Add some slots first
-	_, err := clusterClient.Do(ctx, "CLUSTER", "ADDSLOTS", 0, 1, 2, 3, 4).Result()
+	_, err := clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"ADDSLOTS",
+		0,
+		1,
+		2,
+		3,
+		4,
+	).Result()
 	assert.NoError(t, err)
 
 	slots, err := clusterClient.Do(ctx, "CLUSTER", "SLOTS").Result()
@@ -586,7 +719,12 @@ func TestClusterBoundary_Slots(t *testing.T) {
 			continue
 		}
 		if start < 0 || end >= 16384 || start > end {
-			t.Errorf("slot entry %d range [%d,%d] out of bounds", i, start, end)
+			t.Errorf(
+				"slot entry %d range [%d,%d] out of bounds",
+				i,
+				start,
+				end,
+			)
 		}
 		if coveredStart < 0 || start < coveredStart {
 			coveredStart = start
@@ -646,7 +784,12 @@ func startClusterNode(t *testing.T) *clusterNode {
 	addr := tcpAddr.String()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	c, err := cluster.NewCluster(ctx, db, "", addr)
+	c, err := cluster.NewCluster(
+		ctx,
+		db,
+		"",
+		addr,
+	)
 	assert.NoError(t, err)
 
 	h := &server.Handler{
@@ -721,7 +864,13 @@ func TestClusterMultiNode(t *testing.T) {
 	ctx := t.Context()
 
 	// MEET from node1 to node2
-	result, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	result, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
@@ -795,7 +944,13 @@ func TestClusterGossipPropagation(t *testing.T) {
 	ctx := t.Context()
 
 	// MEET from node1 to node2
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 
 	// Allow gossip to exchange
@@ -823,7 +978,7 @@ func TestClusterGossipPropagation(t *testing.T) {
 	// be consistent
 	n2node2 := node2.handler.Cluster.GetNodeByID(node2.nodeID)
 	if n2node2 != nil {
-		t.Logf("node2's self view: epoch=%d flags=%v", n2node2.Epoch, n2node2.Flags)
+		t.Logf("node2's self view: epoch=%d flags=%v", n2node2.Epoch, n2node2.GetFlags())
 	}
 }
 
@@ -843,13 +998,26 @@ func TestClusterSlotSync(t *testing.T) {
 	ctx := t.Context()
 
 	// MEET from node1 to node2
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 
 	time.Sleep(2 * time.Second)
 
 	// Assign specific slots to node1
-	_, err = node1.client.Do(ctx, "CLUSTER", "ADDSLOTS", "100", "101", "102").Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"ADDSLOTS",
+		"100",
+		"101",
+		"102",
+	).Result()
 	assert.NoError(t, err)
 
 	// Node1 should own these slots
@@ -904,13 +1072,26 @@ func TestClusterSetSlotNodePropagation(t *testing.T) {
 	ctx := t.Context()
 
 	// MEET from node1 to node2
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 
 	time.Sleep(2 * time.Second)
 
 	// On node1: assign slot 500 to node2 via SETSLOT NODE
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", "500", "NODE", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		"500",
+		"NODE",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// Verify node1 sees slot 500 owned by node2
@@ -954,7 +1135,13 @@ func TestClusterMovedRedirect(t *testing.T) {
 	ctx := t.Context()
 
 	// MEET from node1 to node2
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 
 	time.Sleep(2 * time.Second)
@@ -964,7 +1151,14 @@ func TestClusterMovedRedirect(t *testing.T) {
 	targetSlot := cluster.Slot(testKey)
 
 	// Reassign this key's slot to node2 on node1
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(targetSlot), 10), "NODE", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		"NODE",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// Wait for gossip to propagate
@@ -987,7 +1181,12 @@ func TestClusterMovedRedirect(t *testing.T) {
 	if owner2 == nil {
 		t.Fatalf("node2 should have an owner for slot %d", targetSlot)
 	}
-	t.Logf("node2: slot %d → %s (epoch=%d)", targetSlot, owner2.ID, owner2.Epoch)
+	t.Logf(
+		"node2: slot %d → %s (epoch=%d)",
+		targetSlot,
+		owner2.ID,
+		owner2.Epoch,
+	)
 
 	// GET from node1 → expects MOVED to the slot owner
 	conn, err := net.DialTimeout("tcp", node1.client.Options().Addr, 5*time.Second)
@@ -1028,7 +1227,13 @@ func TestClusterAskRedirect(t *testing.T) {
 
 	ctx := t.Context()
 
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 
 	time.Sleep(2 * time.Second)
@@ -1043,15 +1248,34 @@ func TestClusterAskRedirect(t *testing.T) {
 	}
 
 	// Write key on node1 first (before marking slot as migrating)
-	_, err = node1.client.Set(ctx, testKey, "ask-value", 0).Result()
+	_, err = node1.client.Set(
+		ctx,
+		testKey,
+		"ask-value",
+		0,
+	).Result()
 	assert.NoError(t, err)
 
 	// Node1: SETSLOT <slot> MIGRATING <node2_id>
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(targetSlot), 10), "MIGRATING", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		"MIGRATING",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// Node2: SETSLOT <slot> IMPORTING <node1_id>
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(targetSlot), 10), "IMPORTING", node1.nodeID).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		"IMPORTING",
+		node1.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// Verify migration state on both nodes
@@ -1128,9 +1352,23 @@ func TestClusterAskRedirect(t *testing.T) {
 	// Fresh topology where node2 does NOT own the slot (NODE→node1) but is IMPORTING.
 	// startClusterNode assigns all slots to each node by default; without NODE reassignment
 	// a second GET would still "own" the slot and never prove sticky-ASKING is fixed.
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(targetSlot), 10), "NODE", node1.nodeID).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		"NODE",
+		node1.nodeID,
+	).Result()
 	assert.NoError(t, err)
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(targetSlot), 10), "IMPORTING", node1.nodeID).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		"IMPORTING",
+		node1.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	conn4, err := net.DialTimeout("tcp", node2.client.Options().Addr, 5*time.Second)
@@ -1176,15 +1414,33 @@ func TestClusterMigratingSourceWriteFence(t *testing.T) {
 	defer node2.stop()
 
 	ctx := t.Context()
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
 
 	key := fmt.Sprintf("srcfence:{mig}:%d", time.Now().UnixNano())
 	slot := cluster.Slot(key)
-	assert.NoError(t, node1.client.Set(ctx, key, "original", 0).Err())
+	assert.NoError(t, node1.client.Set(
+		ctx,
+		key,
+		"original",
+		0,
+	).Err())
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "MIGRATING", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"MIGRATING",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// Existing key still readable
@@ -1193,7 +1449,12 @@ func TestClusterMigratingSourceWriteFence(t *testing.T) {
 	assert.Equal(t, "original", val)
 
 	// Write must be fenced
-	setErr := node1.client.Set(ctx, key, "overwrite", 0).Err()
+	setErr := node1.client.Set(
+		ctx,
+		key,
+		"overwrite",
+		0,
+	).Err()
 	if setErr == nil {
 		t.Fatal("expected MIGRATING write fence on SET of existing key")
 	}
@@ -1229,7 +1490,13 @@ func TestClusterMigrateSlot(t *testing.T) {
 	ctx := t.Context()
 
 	// MEET from node1 to node2
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 
 	time.Sleep(2 * time.Second)
@@ -1245,7 +1512,12 @@ func TestClusterMigrateSlot(t *testing.T) {
 	// Verify all test keys are in the same slot
 	for _, k := range testKeys {
 		if cluster.Slot(k) != targetSlot {
-			t.Fatalf("key %s should be in slot %d, got %d", k, targetSlot, cluster.Slot(k))
+			t.Fatalf(
+				"key %s should be in slot %d, got %d",
+				k,
+				targetSlot,
+				cluster.Slot(k),
+			)
 		}
 	}
 
@@ -1264,7 +1536,12 @@ func TestClusterMigrateSlot(t *testing.T) {
 
 	// Write test keys on node1
 	for _, k := range testKeys {
-		err := node1.client.Set(ctx, k, "migrate-slot-value", 0).Err()
+		err := node1.client.Set(
+			ctx,
+			k,
+			"migrate-slot-value",
+			0,
+		).Err()
 		assert.NoError(t, err)
 	}
 
@@ -1276,11 +1553,25 @@ func TestClusterMigrateSlot(t *testing.T) {
 	}
 
 	// Set the slot as MIGRATING on node1
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(targetSlot), 10), "MIGRATING", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		"MIGRATING",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// Set the slot as IMPORTING on node2
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(targetSlot), 10), "IMPORTING", node1.nodeID).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		"IMPORTING",
+		node1.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// Verify migration state
@@ -1293,7 +1584,13 @@ func TestClusterMigrateSlot(t *testing.T) {
 
 	// Execute CLUSTER MIGRATESLOT from node1
 	t.Logf("starting slot migration: slot %d → node2 (%s)", targetSlot, node2.nodeID)
-	_, err = node1.client.Do(ctx, "CLUSTER", "MIGRATESLOT", strconv.FormatUint(uint64(targetSlot), 10), node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MIGRATESLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		node2.nodeID,
+	).Result()
 	if err != nil {
 		t.Fatalf("MIGRATESLOT failed: %v", err)
 	}
@@ -1371,7 +1668,13 @@ func TestClusterMigrateRoundTripStability(t *testing.T) {
 	defer nodeB.stop()
 
 	ctx := t.Context()
-	_, err := nodeA.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(nodeB.port)).Result()
+	_, err := nodeA.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(nodeB.port),
+	).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
 
@@ -1400,7 +1703,13 @@ func TestClusterMigrateRoundTripStability(t *testing.T) {
 		if o != nil {
 			got = o.ID
 		}
-		t.Fatalf("slot %d owner on %s: got %s want %s", slot, n.nodeID, got, wantID)
+		t.Fatalf(
+			"slot %d owner on %s: got %s want %s",
+			slot,
+			n.nodeID,
+			got,
+			wantID,
+		)
 	}
 
 	// Initially both own all slots; write on A then migrate A→B, B→A, ...
@@ -1408,18 +1717,48 @@ func TestClusterMigrateRoundTripStability(t *testing.T) {
 	for r := range rounds {
 		val := fmt.Sprintf("round-%d", r)
 		// Ensure src is the owner before writes (after reverse hops)
-		waitOwner(t, src, src.nodeID, 10*time.Second)
+		waitOwner(
+			t,
+			src,
+			src.nodeID,
+			10*time.Second,
+		)
 
 		for _, k := range keys {
-			assert.NoError(t, src.client.Set(ctx, k, val, 0).Err())
+			assert.NoError(t, src.client.Set(
+				ctx,
+				k,
+				val,
+				0,
+			).Err())
 		}
 
-		_, err = src.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "MIGRATING", dst.nodeID).Result()
+		_, err = src.client.Do(
+			ctx,
+			"CLUSTER",
+			"SETSLOT",
+			strconv.FormatUint(uint64(slot), 10),
+			"MIGRATING",
+			dst.nodeID,
+		).Result()
 		assert.NoError(t, err)
-		_, err = dst.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "IMPORTING", src.nodeID).Result()
+		_, err = dst.client.Do(
+			ctx,
+			"CLUSTER",
+			"SETSLOT",
+			strconv.FormatUint(uint64(slot), 10),
+			"IMPORTING",
+			src.nodeID,
+		).Result()
 		assert.NoError(t, err)
 
-		_, err = src.client.Do(ctx, "CLUSTER", "MIGRATESLOT", strconv.FormatUint(uint64(slot), 10), dst.nodeID).Result()
+		_, err = src.client.Do(
+			ctx,
+			"CLUSTER",
+			"MIGRATESLOT",
+			strconv.FormatUint(uint64(slot), 10),
+			dst.nodeID,
+		).Result()
 		if err != nil {
 			t.Fatalf("round %d MIGRATESLOT: %v", r, err)
 		}
@@ -1427,12 +1766,36 @@ func TestClusterMigrateRoundTripStability(t *testing.T) {
 		// Pin ownership on both nodes before reads/reverse hop.
 		// Gossip lag can leave MOVED thrash even when data RESTORE succeeded;
 		// this test isolates multi-round *data* migrate correctness.
-		_, err = src.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "NODE", dst.nodeID).Result()
+		_, err = src.client.Do(
+			ctx,
+			"CLUSTER",
+			"SETSLOT",
+			strconv.FormatUint(uint64(slot), 10),
+			"NODE",
+			dst.nodeID,
+		).Result()
 		assert.NoError(t, err)
-		_, err = dst.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "NODE", dst.nodeID).Result()
+		_, err = dst.client.Do(
+			ctx,
+			"CLUSTER",
+			"SETSLOT",
+			strconv.FormatUint(uint64(slot), 10),
+			"NODE",
+			dst.nodeID,
+		).Result()
 		assert.NoError(t, err)
-		waitOwner(t, src, dst.nodeID, 10*time.Second)
-		waitOwner(t, dst, dst.nodeID, 10*time.Second)
+		waitOwner(
+			t,
+			src,
+			dst.nodeID,
+			10*time.Second,
+		)
+		waitOwner(
+			t,
+			dst,
+			dst.nodeID,
+			10*time.Second,
+		)
 
 		for _, k := range keys {
 			var got string
@@ -1446,7 +1809,14 @@ func TestClusterMigrateRoundTripStability(t *testing.T) {
 				time.Sleep(50 * time.Millisecond)
 			}
 			if gerr != nil || got != val {
-				t.Fatalf("round %d: key %s on dest got %q err=%v want %q", r, k, got, gerr, val)
+				t.Fatalf(
+					"round %d: key %s on dest got %q err=%v want %q",
+					r,
+					k,
+					got,
+					gerr,
+					val,
+				)
 			}
 			n, _ := src.client.Exists(ctx, k).Result()
 			if n != 0 {
@@ -1481,7 +1851,13 @@ func TestClusterMigrateNoReplacePreservesTarget(t *testing.T) {
 	defer node2.stop()
 
 	ctx := t.Context()
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
 
@@ -1489,17 +1865,47 @@ func TestClusterMigrateNoReplacePreservesTarget(t *testing.T) {
 	slot := cluster.Slot(key)
 
 	// Source snapshot (stale relative to target)
-	assert.NoError(t, node1.client.Set(ctx, key, "source-stale", 0).Err())
+	assert.NoError(t, node1.client.Set(
+		ctx,
+		key,
+		"source-stale",
+		0,
+	).Err())
 	// Target already has a newer value (simulates ASKING client write before fence,
 	// or a prior partial Phase-1). startClusterNode owns all slots so SET works.
-	assert.NoError(t, node2.client.Set(ctx, key, "target-newer", 0).Err())
+	assert.NoError(t, node2.client.Set(
+		ctx,
+		key,
+		"target-newer",
+		0,
+	).Err())
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "MIGRATING", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"MIGRATING",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "IMPORTING", node1.nodeID).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"IMPORTING",
+		node1.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "MIGRATESLOT", strconv.FormatUint(uint64(slot), 10), node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MIGRATESLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		node2.nodeID,
+	).Result()
 	if err != nil {
 		t.Fatalf("MIGRATESLOT: %v", err)
 	}
@@ -1532,7 +1938,13 @@ func TestClusterMigrateSlotMultiType(t *testing.T) {
 	defer node2.stop()
 
 	ctx := t.Context()
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
 
@@ -1549,18 +1961,61 @@ func TestClusterMigrateSlotMultiType(t *testing.T) {
 		}
 	}
 
-	assert.NoError(t, node1.client.Set(ctx, strKey, "hello", 0).Err())
-	assert.NoError(t, node1.client.HSet(ctx, hashKey, "f1", "v1", "f2", "v2").Err())
-	assert.NoError(t, node1.client.RPush(ctx, listKey, "a", "b", "c").Err())
-	assert.NoError(t, node1.client.SAdd(ctx, setKey, "m1", "m2").Err())
+	assert.NoError(t, node1.client.Set(
+		ctx,
+		strKey,
+		"hello",
+		0,
+	).Err())
+	assert.NoError(t, node1.client.HSet(
+		ctx,
+		hashKey,
+		"f1",
+		"v1",
+		"f2",
+		"v2",
+	).Err())
+	assert.NoError(t, node1.client.RPush(
+		ctx,
+		listKey,
+		"a",
+		"b",
+		"c",
+	).Err())
+	assert.NoError(t, node1.client.SAdd(
+		ctx,
+		setKey,
+		"m1",
+		"m2",
+	).Err())
 	assert.NoError(t, node1.client.ZAdd(ctx, zsetKey, redis.Z{Score: 1.5, Member: "zm"}).Err())
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "MIGRATING", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"MIGRATING",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "IMPORTING", node1.nodeID).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"IMPORTING",
+		node1.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "MIGRATESLOT", strconv.FormatUint(uint64(slot), 10), node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MIGRATESLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		node2.nodeID,
+	).Result()
 	if err != nil {
 		t.Fatalf("MIGRATESLOT multi-type: %v", err)
 	}
@@ -1575,7 +2030,12 @@ func TestClusterMigrateSlotMultiType(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, map[string]string{"f1": "v1", "f2": "v2"}, hv)
 	// List order
-	list, err := node2.client.LRange(ctx, listKey, 0, -1).Result()
+	list, err := node2.client.LRange(
+		ctx,
+		listKey,
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"a", "b", "c"}, list)
 	// Set membership
@@ -1611,18 +2071,43 @@ func TestClusterImportingWriteFence(t *testing.T) {
 	defer node2.stop()
 
 	ctx := t.Context()
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
 
 	testKey := fmt.Sprintf("fence:{mig}:%d", time.Now().UnixNano())
 	targetSlot := cluster.Slot(testKey)
 
-	assert.NoError(t, node1.client.Set(ctx, testKey, "src-val", 0).Err())
+	assert.NoError(t, node1.client.Set(
+		ctx,
+		testKey,
+		"src-val",
+		0,
+	).Err())
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(targetSlot), 10), "MIGRATING", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		"MIGRATING",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(targetSlot), 10), "IMPORTING", node1.nodeID).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(targetSlot), 10),
+		"IMPORTING",
+		node1.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// ASKING + SET on IMPORTING target → fenced
@@ -1632,7 +2117,12 @@ func TestClusterImportingWriteFence(t *testing.T) {
 	reader := bufio.NewReaderSize(conn, 4096)
 
 	sendRESP(conn, "ASKING")
-	sendRESP(conn, "SET", testKey, "client-overwrite")
+	sendRESP(
+		conn,
+		"SET",
+		testKey,
+		"client-overwrite",
+	)
 	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	_, err = proto.ReadRESP(reader) // ASKING OK
 	assert.NoError(t, err)
@@ -1687,10 +2177,20 @@ func TestClusterDelKeysInSlot(t *testing.T) {
 		if cluster.Slot(k) != slot {
 			t.Fatalf("keys must share slot")
 		}
-		assert.NoError(t, node.client.Set(ctx, k, "v", 0).Err())
+		assert.NoError(t, node.client.Set(
+			ctx,
+			k,
+			"v",
+			0,
+		).Err())
 	}
 
-	n, err := node.client.Do(ctx, "CLUSTER", "DELKEYSINSLOT", strconv.FormatUint(uint64(slot), 10)).Result()
+	n, err := node.client.Do(
+		ctx,
+		"CLUSTER",
+		"DELKEYSINSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+	).Result()
 	assert.NoError(t, err)
 	// go-redis may return int64
 	if nInt, ok := n.(int64); ok {
@@ -1724,7 +2224,13 @@ func TestClusterMigrateSlotAbortCleanup(t *testing.T) {
 	defer node2.stop()
 
 	ctx := t.Context()
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
 
@@ -1734,12 +2240,31 @@ func TestClusterMigrateSlotAbortCleanup(t *testing.T) {
 	}
 	slot := cluster.Slot(keys[0])
 	for _, k := range keys {
-		assert.NoError(t, node1.client.Set(ctx, k, "partial", 0).Err())
+		assert.NoError(t, node1.client.Set(
+			ctx,
+			k,
+			"partial",
+			0,
+		).Err())
 	}
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "MIGRATING", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"MIGRATING",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "IMPORTING", node1.nodeID).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"IMPORTING",
+		node1.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// Simulate partial Phase-1: DUMP from source, RESTORE on target (no REPLACE)
@@ -1747,7 +2272,12 @@ func TestClusterMigrateSlotAbortCleanup(t *testing.T) {
 		dump, err := node1.client.Dump(ctx, k).Result()
 		assert.NoError(t, err)
 		// RESTORE key 0 payload
-		err = node2.client.Restore(ctx, k, 0, dump).Err()
+		err = node2.client.Restore(
+			ctx,
+			k,
+			0,
+			dump,
+		).Err()
 		assert.NoError(t, err)
 	}
 	// Orphans present on target
@@ -1758,11 +2288,28 @@ func TestClusterMigrateSlotAbortCleanup(t *testing.T) {
 	}
 
 	// Abort cleanup: DELKEYSINSLOT + STABLE (matches abortTargetImport)
-	_, err = node2.client.Do(ctx, "CLUSTER", "DELKEYSINSLOT", strconv.FormatUint(uint64(slot), 10)).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"DELKEYSINSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+	).Result()
 	assert.NoError(t, err)
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "STABLE").Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"STABLE",
+	).Result()
 	assert.NoError(t, err)
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "STABLE").Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"STABLE",
+	).Result()
 	assert.NoError(t, err)
 
 	for _, k := range keys {
@@ -1796,7 +2343,13 @@ func TestClusterMigrateSlotUnderLoad(t *testing.T) {
 	defer node2.stop()
 
 	ctx := t.Context()
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
 
@@ -1810,12 +2363,31 @@ func TestClusterMigrateSlotUnderLoad(t *testing.T) {
 		if cluster.Slot(k) != slot {
 			t.Fatalf("keys must share hash tag slot")
 		}
-		assert.NoError(t, node1.client.Set(ctx, k, "seed", 0).Err())
+		assert.NoError(t, node1.client.Set(
+			ctx,
+			k,
+			"seed",
+			0,
+		).Err())
 	}
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "MIGRATING", node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"MIGRATING",
+		node2.nodeID,
+	).Result()
 	assert.NoError(t, err)
-	_, err = node2.client.Do(ctx, "CLUSTER", "SETSLOT", strconv.FormatUint(uint64(slot), 10), "IMPORTING", node1.nodeID).Result()
+	_, err = node2.client.Do(
+		ctx,
+		"CLUSTER",
+		"SETSLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		"IMPORTING",
+		node1.nodeID,
+	).Result()
 	assert.NoError(t, err)
 
 	// Concurrent writers: hammer existing keys on source — must see write fence
@@ -1837,7 +2409,12 @@ func TestClusterMigrateSlotUnderLoad(t *testing.T) {
 				}
 				k := keys[i%nKeys]
 				i++
-				err := cli.Set(ctx, k, fmt.Sprintf("w%d-%d", id, i), 0).Err()
+				err := cli.Set(
+					ctx,
+					k,
+					fmt.Sprintf("w%d-%d", id, i),
+					0,
+				).Err()
 				if err != nil {
 					if strings.Contains(err.Error(), "MIGRATING") || strings.Contains(err.Error(), "fenced") {
 						fenceHits.Add(1)
@@ -1852,7 +2429,13 @@ func TestClusterMigrateSlotUnderLoad(t *testing.T) {
 	// Brief write pressure before migrate
 	time.Sleep(200 * time.Millisecond)
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "MIGRATESLOT", strconv.FormatUint(uint64(slot), 10), node2.nodeID).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MIGRATESLOT",
+		strconv.FormatUint(uint64(slot), 10),
+		node2.nodeID,
+	).Result()
 	if err != nil {
 		close(stop)
 		wg.Wait()
@@ -1905,11 +2488,23 @@ func TestClusterFailover(t *testing.T) {
 	ctx := t.Context()
 
 	// MEET all to node1 (node1 learns about all)
-	_, err := node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node2.port)).Result()
+	_, err := node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node2.port),
+	).Result()
 	assert.NoError(t, err)
 	time.Sleep(500 * time.Millisecond)
 
-	_, err = node1.client.Do(ctx, "CLUSTER", "MEET", "127.0.0.1", strconv.Itoa(node3.port)).Result()
+	_, err = node1.client.Do(
+		ctx,
+		"CLUSTER",
+		"MEET",
+		"127.0.0.1",
+		strconv.Itoa(node3.port),
+	).Result()
 	assert.NoError(t, err)
 
 	// Wait for full mesh gossip (all nodes know each other). 全量套件并发负载下
@@ -1925,8 +2520,17 @@ func TestClusterFailover(t *testing.T) {
 				break
 			}
 			nodesStr := fmt.Sprintf("%v", nodes)
-			if !strings.Contains(nodesStr, node1.nodeID) || !strings.Contains(nodesStr, node2.nodeID) || !strings.Contains(nodesStr, node3.nodeID) {
-				meshErr = fmt.Sprintf("node should know all 3 nodes (want %s / %s / %s, from %s): %s", node1.nodeID, node2.nodeID, node3.nodeID, n.nodeID, nodesStr)
+			if !strings.Contains(nodesStr, node1.nodeID) ||
+				!strings.Contains(nodesStr, node2.nodeID) ||
+				!strings.Contains(nodesStr, node3.nodeID) {
+				meshErr = fmt.Sprintf(
+					"node should know all 3 nodes (want %s / %s / %s, from %s): %s",
+					node1.nodeID,
+					node2.nodeID,
+					node3.nodeID,
+					n.nodeID,
+					nodesStr,
+				)
 				break
 			}
 		}
@@ -1974,9 +2578,9 @@ func TestClusterFailover(t *testing.T) {
 		t.Fatal("node1 should exist on node3")
 	}
 	if !n1onNode3.IsFailed() {
-		t.Fatalf("node1 should be marked FAIL on node3 after PFAIL report from node2. Flags: %v", n1onNode3.Flags)
+		t.Fatalf("node1 should be marked FAIL on node3 after PFAIL report from node2. Flags: %v", n1onNode3.GetFlags())
 	}
-	t.Logf("node1 promoted to FAIL on node3: flags=%v slots reassigned", n1onNode3.Flags)
+	t.Logf("node1 promoted to FAIL on node3: flags=%v slots reassigned", n1onNode3.GetFlags())
 }
 
 // TestClusterMigrateKey verifies the MIGRATE command copies a key between nodes.
@@ -1995,7 +2599,12 @@ func TestClusterMigrateKey(t *testing.T) {
 	ctx := t.Context()
 
 	// Write a key on node1
-	err := node1.client.Set(ctx, "migrate:test", "migrate-value", 0).Err()
+	err := node1.client.Set(
+		ctx,
+		"migrate:test",
+		"migrate-value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	// Verify key exists on node1
@@ -2015,7 +2624,14 @@ func TestClusterMigrateKey(t *testing.T) {
 	t.Logf("DUMP data length: %d", len(dumpData))
 
 	// Try direct RESTORE on node2
-	_, err = node2.client.Do(ctx, "RESTORE", "migrate:test", "0", dumpData, "REPLACE").Result()
+	_, err = node2.client.Do(
+		ctx,
+		"RESTORE",
+		"migrate:test",
+		"0",
+		dumpData,
+		"REPLACE",
+	).Result()
 	if err != nil {
 		t.Fatalf("direct RESTORE on node2: %v", err)
 	}
@@ -2035,7 +2651,15 @@ func TestClusterMigrateKey(t *testing.T) {
 	assert.NoError(t, err)
 	defer conn.Close()
 
-	sendRESP(conn, "MIGRATE", host, portStr, "migrate:test", "0", "5000")
+	sendRESP(
+		conn,
+		"MIGRATE",
+		host,
+		portStr,
+		"migrate:test",
+		"0",
+		"5000",
+	)
 	reader := bufio.NewReader(conn)
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	migrateResp, err := proto.ReadRESP(reader)
@@ -2062,11 +2686,25 @@ func TestClusterMigrateKey(t *testing.T) {
 	t.Log("MIGRATE: key successfully moved from node1 to node2")
 
 	// Test MIGRATE with COPY (key should remain on source)
-	err = node2.client.Set(ctx, "migrate:copy", "copy-value", 0).Err()
+	err = node2.client.Set(
+		ctx,
+		"migrate:copy",
+		"copy-value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	host2, portStr2, _ := net.SplitHostPort(node1.client.Options().Addr)
-	_, err = node2.client.Do(ctx, "MIGRATE", host2, portStr2, "migrate:copy", "0", "5000", "COPY").Result()
+	_, err = node2.client.Do(
+		ctx,
+		"MIGRATE",
+		host2,
+		portStr2,
+		"migrate:copy",
+		"0",
+		"5000",
+		"COPY",
+	).Result()
 	assert.NoError(t, err)
 
 	// Key should still be on node2 (COPY)
@@ -2082,12 +2720,31 @@ func TestClusterMigrateKey(t *testing.T) {
 	t.Log("MIGRATE with COPY: key exists on both nodes")
 
 	// Test MIGRATE with REPLACE (overwrite existing key)
-	err = node1.client.Set(ctx, "migrate:replace", "old-value", 0).Err()
+	err = node1.client.Set(
+		ctx,
+		"migrate:replace",
+		"old-value",
+		0,
+	).Err()
 	assert.NoError(t, err)
-	err = node2.client.Set(ctx, "migrate:replace", "new-value", 0).Err()
+	err = node2.client.Set(
+		ctx,
+		"migrate:replace",
+		"new-value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
-	_, err = node1.client.Do(ctx, "MIGRATE", host, portStr, "migrate:replace", "0", "5000", "REPLACE").Result()
+	_, err = node1.client.Do(
+		ctx,
+		"MIGRATE",
+		host,
+		portStr,
+		"migrate:replace",
+		"0",
+		"5000",
+		"REPLACE",
+	).Result()
 	assert.NoError(t, err)
 
 	val, err = node2.client.Get(ctx, "migrate:replace").Result()
@@ -2122,7 +2779,12 @@ func TestClusterBlockingFuzz(t *testing.T) {
 		defer conn.Close()
 
 		// Blocking BLPOP with 1s timeout
-		sendRESP(conn, "BLPOP", "blkfuzz:list", "1")
+		sendRESP(
+			conn,
+			"BLPOP",
+			"blkfuzz:list",
+			"1",
+		)
 		reader := bufio.NewReader(conn)
 		_, err = proto.ReadRESP(reader)
 		if err != nil {
@@ -2141,7 +2803,12 @@ func TestClusterBlockingFuzz(t *testing.T) {
 			sub := cmds[i%len(cmds)]
 			var err error
 			if sub == "KEYSLOT" {
-				_, err = cli.Do(ctx, "CLUSTER", sub, fmt.Sprintf("blkfuzz:key:%d", i)).Result()
+				_, err = cli.Do(
+					ctx,
+					"CLUSTER",
+					sub,
+					fmt.Sprintf("blkfuzz:key:%d", i),
+				).Result()
 			} else {
 				_, err = cli.Do(ctx, "CLUSTER", sub).Result()
 			}
@@ -2174,7 +2841,12 @@ func TestClusterBlockingFuzz(t *testing.T) {
 	time.Sleep(goroutineSettleTime)
 	final := runtime.NumGoroutine()
 	if leak := final - baseline; leak > goroutineTolerance {
-		t.Errorf("goroutine leak: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"goroutine leak: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server still responsive

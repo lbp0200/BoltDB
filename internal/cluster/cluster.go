@@ -396,9 +396,17 @@ func (c *Cluster) formatNodeLine(node *Node) string {
 	epoch := node.Epoch
 	node.mu.RUnlock()
 
-	return fmt.Sprintf("%s %s %s %s %d %d %d connected%s",
-		node.ID, node.Addr, flags, masterID,
-		pingSent, pongRecv, epoch, slots)
+	return fmt.Sprintf(
+		"%s %s %s %s %d %d %d connected%s",
+		node.ID,
+		node.Addr,
+		flags,
+		masterID,
+		pingSent,
+		pongRecv,
+		epoch,
+		slots,
+	)
 }
 
 // GetClusterSlots 获取槽位分配信息（用于CLUSTER SLOTS命令）
@@ -784,16 +792,7 @@ func (c *Cluster) MigrateSlot(slot uint32, targetNodeID string, copyKeys bool) e
 
 	// 通知目标节点清除 IMPORTING 状态（通过现有的 TCP 连接）
 	if !copyKeys {
-		stableCmd := &proto.Array{
-			Args: [][]byte{
-				[]byte("CLUSTER"),
-				[]byte("SETSLOT"),
-				[]byte(strconv.FormatUint(uint64(slot), 10)),
-				[]byte("STABLE"),
-			},
-		}
-		_ = proto.WriteRESP(conn, stableCmd)
-		// 不检查响应——连接将在函数返回时关闭
+		c.notifySlotStable(conn, slot)
 	}
 
 	logger.Logger.Info().
@@ -821,4 +820,18 @@ func (c *Cluster) GetAskRedirect(key string) *RedirectError {
 	}
 
 	return nil
+}
+
+// notifySlotStable asks the migration target to clear IMPORTING state.
+func (c *Cluster) notifySlotStable(conn net.Conn, slot uint32) {
+	stableCmd := &proto.Array{
+		Args: [][]byte{
+			[]byte("CLUSTER"),
+			[]byte("SETSLOT"),
+			[]byte(strconv.FormatUint(uint64(slot), 10)),
+			[]byte("STABLE"),
+		},
+	}
+	// 不检查响应——连接将在函数返回时关闭
+	_ = proto.WriteRESP(conn, stableCmd)
 }

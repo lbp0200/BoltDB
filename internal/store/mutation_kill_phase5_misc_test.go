@@ -92,13 +92,23 @@ func TestConvertGeoRadiusToMetersKM(t *testing.T) {
 func TestConvertGeoRadiusToMetersMI(t *testing.T) {
 	t.Parallel()
 	m := convertGeoRadiusToMeters(1, "MI")
-	assert.InDelta(t, 1609.344, m, 0.01)
+	assert.InDelta(
+		t,
+		1609.344,
+		m,
+		0.01,
+	)
 }
 
 func TestConvertGeoRadiusToMetersFT(t *testing.T) {
 	t.Parallel()
 	m := convertGeoRadiusToMeters(10, "FT")
-	assert.InDelta(t, 3.048, m, 0.01)
+	assert.InDelta(
+		t,
+		3.048,
+		m,
+		0.01,
+	)
 }
 
 func TestConvertGeoRadiusToMetersUnknown(t *testing.T) {
@@ -116,13 +126,23 @@ func TestFormatGeoDistanceKM(t *testing.T) {
 func TestFormatGeoDistanceMI(t *testing.T) {
 	t.Parallel()
 	d := formatGeoDistance(1609.344, "MI")
-	assert.InDelta(t, 1.0, d, 0.01)
+	assert.InDelta(
+		t,
+		1.0,
+		d,
+		0.01,
+	)
 }
 
 func TestFormatGeoDistanceFT(t *testing.T) {
 	t.Parallel()
 	d := formatGeoDistance(1, "FT")
-	assert.InDelta(t, 3.28084, d, 0.01)
+	assert.InDelta(
+		t,
+		3.28084,
+		d,
+		0.01,
+	)
 }
 
 func TestFormatGeoDistanceDefault(t *testing.T) {
@@ -457,7 +477,12 @@ func TestPFAddAndGetBasic(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	added, err := s.PFAdd("hll_basic", "a", "b", "c")
+	added, err := s.PFAdd(
+		"hll_basic",
+		"a",
+		"b",
+		"c",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), added)
 
@@ -506,7 +531,12 @@ func TestSPopZeroCount(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("spop_z", "a", "b", "c")
+	s.SAdd(
+		"spop_z",
+		"a",
+		"b",
+		"c",
+	)
 	members, err := s.SPopN("spop_z", 0)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(members))
@@ -516,7 +546,12 @@ func TestSPopNegativeCount(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("spop_n", "a", "b", "c")
+	s.SAdd(
+		"spop_n",
+		"a",
+		"b",
+		"c",
+	)
 	members, err := s.SPopN("spop_n", -5)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(members))
@@ -550,7 +585,14 @@ func TestLPosWithRankAndCount(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lpos_rc", "a", "b", "a", "c", "a")
+	s.LPush(
+		"lpos_rc",
+		"a",
+		"b",
+		"a",
+		"c",
+		"a",
+	)
 	// rank=2 means find 2nd occurrence
 	positions, err := s.LPos(LPosOptions{
 		Key:     "lpos_rc",
@@ -588,7 +630,12 @@ func TestLMoveLeftRight(t *testing.T) {
 	s.LPush("lmv_a", "b", "a")
 	s.LPush("lmv_b", "d")
 
-	val, err := s.LMove("lmv_a", "lmv_b", "LEFT", "RIGHT")
+	val, err := s.LMove(
+		"lmv_a",
+		"lmv_b",
+		"LEFT",
+		"RIGHT",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", val)
 
@@ -606,7 +653,12 @@ func TestLMoveRightLeft(t *testing.T) {
 	s.LPush("lmvrl_a", "b", "a")
 	s.LPush("lmvrl_b", "d")
 
-	val, err := s.LMove("lmvrl_a", "lmvrl_b", "RIGHT", "LEFT")
+	val, err := s.LMove(
+		"lmvrl_a",
+		"lmvrl_b",
+		"RIGHT",
+		"LEFT",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "b", val)
 }
@@ -615,7 +667,13 @@ func TestLRemRemoveFirst(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lrem_f", "c", "b", "a", "b")
+	s.LPush(
+		"lrem_f",
+		"c",
+		"b",
+		"a",
+		"b",
+	)
 	count, err := s.LRem("lrem_f", 1, "b")
 	assert.NoError(t, err)
 	assert.Equal(t, 1, count)
@@ -625,7 +683,13 @@ func TestLRemRemoveAll(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lrem_a", "b", "a", "b", "a")
+	s.LPush(
+		"lrem_a",
+		"b",
+		"a",
+		"b",
+		"a",
+	)
 	count, err := s.LRem("lrem_a", 0, "a")
 	assert.NoError(t, err)
 	assert.Equal(t, 2, count)
@@ -635,12 +699,28 @@ func TestLRemRemoveNegativeCount(t *testing.T) {
 	// Not parallel — avoids BadgerDB contention with other store tests
 	s := setupTestStore(t)
 
-	n, err := s.LPush("lrem_n", "b", "a", "b", "a")
+	n, err := s.LPush(
+		"lrem_n",
+		"b",
+		"a",
+		"b",
+		"a",
+	)
 	assert.NoError(t, err)
-	assert.Equal(t, 4, n, "LPush should return 4")
+	assert.Equal(
+		t,
+		4,
+		n,
+		"LPush should return 4",
+	)
 	count, err := s.LRem("lrem_n", -1, "a")
 	assert.NoError(t, err)
-	assert.Equal(t, 1, count, "LRem should remove 1 element from tail")
+	assert.Equal(
+		t,
+		1,
+		count,
+		"LRem should remove 1 element from tail",
+	)
 
 	// Verify final state
 	vals, err := s.LRange("lrem_n", 0, -1)
@@ -652,7 +732,12 @@ func TestLSetValidIndex(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lset_v", "c", "b", "a")
+	s.LPush(
+		"lset_v",
+		"c",
+		"b",
+		"a",
+	)
 	err := s.LSet("lset_v", 1, "x")
 	assert.NoError(t, err)
 
@@ -664,7 +749,14 @@ func TestLTrimKeepMiddle(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("ltrm_m", "e", "d", "c", "b", "a")
+	s.LPush(
+		"ltrm_m",
+		"e",
+		"d",
+		"c",
+		"b",
+		"a",
+	)
 	err := s.LTrim("ltrm_m", 1, 3)
 	assert.NoError(t, err)
 
@@ -677,7 +769,12 @@ func TestLInsertBefore(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.LPush("lins_b", "c", "a")
-	count, err := s.LInsert("lins_b", "BEFORE", "a", "b")
+	count, err := s.LInsert(
+		"lins_b",
+		"BEFORE",
+		"a",
+		"b",
+	)
 	assert.NoError(t, err)
 	assert.True(t, count > 0)
 
@@ -697,7 +794,12 @@ func TestLInsertAfter(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.LPush("lins_a", "c", "a")
-	count, err := s.LInsert("lins_a", "AFTER", "a", "b")
+	count, err := s.LInsert(
+		"lins_a",
+		"AFTER",
+		"a",
+		"b",
+	)
 	assert.NoError(t, err)
 	assert.True(t, count > 0)
 }
@@ -707,7 +809,12 @@ func TestLInsertPivotNotFound(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.LPush("lins_nf", "c", "a")
-	count, err := s.LInsert("lins_nf", "BEFORE", "z", "x")
+	count, err := s.LInsert(
+		"lins_nf",
+		"BEFORE",
+		"z",
+		"x",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, -1, count) // pivot not found returns -1
 }
@@ -798,7 +905,12 @@ func TestHScanBasic(t *testing.T) {
 	s.HSet("hs_b", "f2", "v2")
 	s.HSet("hs_b", "g1", "w1")
 
-	result, err := s.HScan("hs_b", 0, "f*", 10)
+	result, err := s.HScan(
+		"hs_b",
+		0,
+		"f*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.True(t, len(result.Fields) > 0)
 }
@@ -807,7 +919,12 @@ func TestHScanEmpty(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	result, err := s.HScan("hs_e", 0, "*", 10)
+	result, err := s.HScan(
+		"hs_e",
+		0,
+		"*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result.Fields))
 }
@@ -817,7 +934,12 @@ func TestHScanNoMatch(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.HSet("hs_nm", "f1", "v1")
-	result, err := s.HScan("hs_nm", 0, "g*", 10)
+	result, err := s.HScan(
+		"hs_nm",
+		0,
+		"g*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result.Fields))
 }
@@ -830,10 +952,20 @@ func TestHScanWithCursor(t *testing.T) {
 		s.HSet("hs_c", string(rune('a'+i%26)), "v")
 	}
 
-	result1, err := s.HScan("hs_c", 0, "", 5)
+	result1, err := s.HScan(
+		"hs_c",
+		0,
+		"",
+		5,
+	)
 	assert.NoError(t, err)
 	if result1.Cursor > 0 {
-		result2, err := s.HScan("hs_c", result1.Cursor, "", 5)
+		result2, err := s.HScan(
+			"hs_c",
+			result1.Cursor,
+			"",
+			5,
+		)
 		assert.NoError(t, err)
 		_ = result2
 	}
@@ -844,7 +976,12 @@ func TestHScanCountDefault(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.HSet("hs_cd", "f1", "v1")
-	result, err := s.HScan("hs_cd", 0, "f*", 0) // count <= 0 should default to 10
+	result, err := s.HScan(
+		"hs_cd",
+		0,
+		"f*",
+		0,
+	) // count <= 0 should default to 10
 	assert.NoError(t, err)
 	assert.True(t, len(result.Fields) > 0)
 }

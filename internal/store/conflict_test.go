@@ -638,7 +638,12 @@ func TestDeterministicConflict_GeoRemoveBatchWithConflict(t *testing.T) {
 	var removed int64
 
 	wg.Go(func() {
-		removed, removeErr = s.GeoRemove(key, "drop1", "drop2", "missing")
+		removed, removeErr = s.GeoRemove(
+			key,
+			"drop1",
+			"drop2",
+			"missing",
+		)
 	})
 
 	for i := range writers {
@@ -1242,7 +1247,12 @@ func TestConcurrentSET_DistinctKeys(t *testing.T) {
 		}
 		want := fmt.Sprintf("value:%d", i)
 		if val != want {
-			t.Errorf("key %d: got %q, want %q", i, val, want)
+			t.Errorf(
+				"key %d: got %q, want %q",
+				i,
+				val,
+				want,
+			)
 		}
 	}
 }
@@ -1271,7 +1281,12 @@ func TestDeterministicConflict_ZUnionStoreWithSourceConflict(t *testing.T) {
 	var unionErr error
 
 	wg.Go(func() {
-		_, unionErr = s.ZUnionStore("zus:dest", []string{"zus:1", "zus:2"}, nil, "")
+		_, unionErr = s.ZUnionStore(
+			"zus:dest",
+			[]string{"zus:1", "zus:2"},
+			nil,
+			"",
+		)
 	})
 
 	for i := range writers {
@@ -1333,7 +1348,12 @@ func TestDeterministicConflict_ZInterStoreWithSourceConflict(t *testing.T) {
 	var interErr error
 
 	wg.Go(func() {
-		_, interErr = s.ZInterStore("zis:dest", []string{"zis:1", "zis:2"}, nil, "")
+		_, interErr = s.ZInterStore(
+			"zis:dest",
+			[]string{"zis:1", "zis:2"},
+			nil,
+			"",
+		)
 	})
 
 	for i := range writers {
@@ -1513,7 +1533,12 @@ func TestDeterministicConflict_LMoveWithSourceConflict(t *testing.T) {
 	s := setupTestStore(t)
 	const writers = 4
 
-	if _, err := s.RPush("lm:src", "a", "b", "c"); err != nil {
+	if _, err := s.RPush(
+		"lm:src",
+		"a",
+		"b",
+		"c",
+	); err != nil {
 		t.Fatalf("RPush lm:src: %v", err)
 	}
 
@@ -1522,7 +1547,12 @@ func TestDeterministicConflict_LMoveWithSourceConflict(t *testing.T) {
 	var moved string
 
 	wg.Go(func() {
-		moved, moveErr = s.LMove("lm:src", "lm:dst", "LEFT", "RIGHT")
+		moved, moveErr = s.LMove(
+			"lm:src",
+			"lm:dst",
+			"LEFT",
+			"RIGHT",
+		)
 	})
 
 	for i := range writers {
@@ -1564,7 +1594,12 @@ func TestDeterministicConflict_RPopLPushWithSourceConflict(t *testing.T) {
 	s := setupTestStore(t)
 	const writers = 4
 
-	if _, err := s.RPush("rpl:src", "a", "b", "c"); err != nil {
+	if _, err := s.RPush(
+		"rpl:src",
+		"a",
+		"b",
+		"c",
+	); err != nil {
 		t.Fatalf("RPush rpl:src: %v", err)
 	}
 
@@ -1619,9 +1654,14 @@ func TestDeterministicConflict_XDelConcurrent(t *testing.T) {
 	ids := make([]string, entries)
 	for i := range entries {
 		id := fmt.Sprintf("100000000000%d-0", i)
-		got, err := s.XAdd(stream, StreamXAddOptions{}, id, map[string]string{
-			"field": fmt.Sprintf("v%d", i),
-		})
+		got, err := s.XAdd(
+			stream,
+			StreamXAddOptions{},
+			id,
+			map[string]string{
+				"field": fmt.Sprintf("v%d", i),
+			},
+		)
 		if err != nil {
 			t.Fatalf("XAdd %s: %v", id, err)
 		}
@@ -1793,7 +1833,12 @@ func TestConcurrentINCR_MultipleKeys(t *testing.T) {
 		}
 		want := strconv.FormatInt(int64(opsPerKey), 10)
 		if val != want {
-			t.Errorf("key %q: got %q, want %q", key, val, want)
+			t.Errorf(
+				"key %q: got %q, want %q",
+				key,
+				val,
+				want,
+			)
 		}
 	}
 }
@@ -2016,7 +2061,12 @@ func TestDeterministicConflict_TSDelWithAddConflict(t *testing.T) {
 	timestamps := make([]int64, points)
 	for i := range points {
 		timestamps[i] = base + int64(i)*1000
-		if _, err := s.TSAdd(key, timestamps[i], float64(i), TSAddOptions{}); err != nil {
+		if _, err := s.TSAdd(
+			key,
+			timestamps[i],
+			float64(i),
+			TSAddOptions{},
+		); err != nil {
 			t.Fatalf("TSAdd %d: %v", i, err)
 		}
 	}
@@ -2037,7 +2087,12 @@ func TestDeterministicConflict_TSDelWithAddConflict(t *testing.T) {
 	for i := range writers {
 		wg.Go(func() {
 			idx := i
-			_, _ = s.TSAdd(key, base+10000+int64(idx), float64(100+idx), TSAddOptions{})
+			_, _ = s.TSAdd(
+				key,
+				base+10000+int64(idx),
+				float64(100+idx),
+				TSAddOptions{},
+			)
 		})
 	}
 	wg.Wait()
@@ -2053,7 +2108,12 @@ func TestDeterministicConflict_TSDelWithAddConflict(t *testing.T) {
 		t.Errorf("total deleted: got %d, want %d", totalDeleted, points)
 	}
 
-	results, err := s.TSRange(key, "-", "+", -1)
+	results, err := s.TSRange(
+		key,
+		"-",
+		"+",
+		-1,
+	)
 	if err != nil {
 		t.Fatalf("TSRange: %v", err)
 	}
@@ -2128,7 +2188,12 @@ func TestDeterministicConflict_RetryUpdateSuccessAfterConflict(t *testing.T) {
 			for j := range opsPerWriter {
 				err := deterministicConflictWrite(s, key, 30)
 				if err != nil {
-					t.Errorf("writer %d op %d: %v", id, j, err)
+					t.Errorf(
+						"writer %d op %d: %v",
+						id,
+						j,
+						err,
+					)
 					return
 				}
 			}

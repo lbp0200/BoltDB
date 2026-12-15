@@ -53,7 +53,12 @@ func TestRegressionWriteDeadlineStorm(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second)
 
-	if !master.WaitForReplicaSync(ctx, master, slave, 10*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		10*time.Second,
+	) {
 		t.Fatal("write-deadline: slave did not complete initial sync")
 	}
 	t.Logf("write-deadline: initial sync ok (mo=%d so=%d)",
@@ -66,7 +71,12 @@ func TestRegressionWriteDeadlineStorm(t *testing.T) {
 	// Phase 2: heavy writes to advance master past backlog
 	t.Log("write-deadline: phase 2 — heavy writes (15s)")
 	errCh := make(chan error, 100)
-	master.RunLoad(ctx, 8, 5*time.Second, errCh)
+	master.RunLoad(
+		ctx,
+		8,
+		5*time.Second,
+		errCh,
+	)
 
 	mOffBefore := master.GetMasterOffset()
 	t.Logf("write-deadline: after initial writes — master_offset=%d", mOffBefore)
@@ -76,12 +86,23 @@ func TestRegressionWriteDeadlineStorm(t *testing.T) {
 	t.Log("write-deadline: phase 3 — kill slave + heavy writes during FULLRESYNC")
 
 	// Kill slave connection from master side
-	if err := master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave").Err(); err != nil {
+	if err := master.Client.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"TYPE",
+		"slave",
+	).Err(); err != nil {
 		t.Logf("write-deadline: CLIENT KILL error (expected): %v", err)
 	}
 
 	// Keep writing heavily while slave is doing FULLRESYNC
-	go master.RunLoad(ctx, 8, 30*time.Second, errCh)
+	go master.RunLoad(
+		ctx,
+		8,
+		30*time.Second,
+		errCh,
+	)
 
 	// Wait for the storm to potentially happen — give time for FULLRESYNC
 	// The original bug would show reconnect count climbing rapidly here
@@ -99,8 +120,13 @@ func TestRegressionWriteDeadlineStorm(t *testing.T) {
 	sOff := slave.GetSlaveOffset()
 	recon := slave.GetReconnectCount()
 	lag := mOff - sOff
-	t.Logf("write-deadline: post-drain — reconnects=%d mo=%d so=%d lag=%d",
-		recon, mOff, sOff, lag)
+	t.Logf(
+		"write-deadline: post-drain — reconnects=%d mo=%d so=%d lag=%d",
+		recon,
+		mOff,
+		sOff,
+		lag,
+	)
 
 	// Convergence barrier
 	t.Log("write-deadline: convergence barrier — waiting for monitor sample...")
@@ -110,8 +136,12 @@ func TestRegressionWriteDeadlineStorm(t *testing.T) {
 		moff := master.GetMasterOffset()
 		lag := moff - l.SlaveOffset
 		if l.ConnectedSlaves > 0 && lag < 10000 {
-			t.Logf("write-deadline: monitor captured convergence (mo=%d so=%d lag=%d)",
-				moff, l.SlaveOffset, lag)
+			t.Logf(
+				"write-deadline: monitor captured convergence (mo=%d so=%d lag=%d)",
+				moff,
+				l.SlaveOffset,
+				lag,
+			)
 			barrierOk = true
 			break
 		}
@@ -119,8 +149,12 @@ func TestRegressionWriteDeadlineStorm(t *testing.T) {
 	}
 	if !barrierOk {
 		l := pm.Latest()
-		t.Logf("write-deadline: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
-			master.GetMasterOffset(), l.SlaveOffset, l.ConnectedSlaves)
+		t.Logf(
+			"write-deadline: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
+			master.GetMasterOffset(),
+			l.SlaveOffset,
+			l.ConnectedSlaves,
+		)
 	}
 
 	pm.LogSummary(t)

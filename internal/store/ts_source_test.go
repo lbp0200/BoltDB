@@ -38,7 +38,12 @@ func TestTSSourceOrderedWatermark(t *testing.T) {
 	ts2 := src.Begin()
 	ts3 := src.Begin()
 	if ts1 != 1 || ts2 != 2 || ts3 != 3 {
-		t.Fatalf("unexpected allocation order: %d %d %d", ts1, ts2, ts3)
+		t.Fatalf(
+			"unexpected allocation order: %d %d %d",
+			ts1,
+			ts2,
+			ts3,
+		)
 	}
 
 	// 乱序完成：3 先完成——前缀断裂（1、2 未完成）——水位不得推进。

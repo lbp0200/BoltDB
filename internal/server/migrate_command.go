@@ -87,7 +87,12 @@ func (h *Handler) handleMIGRATE(state *connState, args [][]byte, remoteAddr stri
 		if replace {
 			headerFmt = "*5\r\n$7\r\nRESTORE\r\n$%d\r\n%s\r\n$1\r\n0\r\n$%d\r\n"
 		}
-		restoreData := []byte(fmt.Sprintf(headerFmt, len(migrateKey), migrateKey, len(data)))
+		restoreData := []byte(fmt.Sprintf(
+			headerFmt,
+			len(migrateKey),
+			migrateKey,
+			len(data),
+		))
 		restoreData = append(restoreData, data...)
 		restoreData = append(restoreData, "\r\n"...)
 		if replace {

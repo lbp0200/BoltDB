@@ -48,7 +48,12 @@ func TestRegressionFullresyncTsDoubleApplyGuard(t *testing.T) {
 
 	// 预置写入：让 currentTS 起步非零（FULLRESYNC 响应 ts > 0）
 	for i := range 10 {
-		if err := master.Client.Set(ctx, fmt.Sprintf("guard:seed:%d", i), "v", 0).Err(); err != nil {
+		if err := master.Client.Set(
+			ctx,
+			fmt.Sprintf("guard:seed:%d", i),
+			"v",
+			0,
+		).Err(); err != nil {
 			t.Fatalf("guard: seed SET: %v", err)
 		}
 	}
@@ -73,15 +78,31 @@ func TestRegressionFullresyncTsDoubleApplyGuard(t *testing.T) {
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("guard: MakeSlave: %v", err)
 	}
-	if !master.WaitForReplicaSync(ctx, master, slave, 15*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		15*time.Second,
+	) {
 		t.Fatal("guard: initial FULLRESYNC sync failed")
 	}
-	mBefore := getInt(ctx, t, master.Client, "guard:ctr")
+	mBefore := getInt(
+		ctx,
+		t,
+		master.Client,
+		"guard:ctr",
+	)
 	t.Logf("guard: initial sync ok — master ctr=%d (want %d)", mBefore, K)
 
 	// 立刻断连（不经任何额外 apply——hook 后主侧无更多写——feed 流为空）→ 重连
 	// pre-fix：从侧以过旧 ts 续播 → 重发 (staleTs, snapshotTs] → INCR 双应用。
-	if _, err := master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave").Result(); err != nil {
+	if _, err := master.Client.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"TYPE",
+		"slave",
+	).Result(); err != nil {
 		t.Fatalf("guard: CLIENT KILL: %v", err)
 	}
 
@@ -102,13 +123,33 @@ func TestRegressionFullresyncTsDoubleApplyGuard(t *testing.T) {
 	time.Sleep(2 * time.Second) // settle 重连后的补发 apply
 
 	// 最终断言：从侧计数 == K（pre-fix 双应用 → 2K——守卫必须红）
-	got := getInt(ctx, t, slave.Client, "guard:ctr")
-	mGot := getInt(ctx, t, master.Client, "guard:ctr")
+	got := getInt(
+		ctx,
+		t,
+		slave.Client,
+		"guard:ctr",
+	)
+	mGot := getInt(
+		ctx,
+		t,
+		master.Client,
+		"guard:ctr",
+	)
 	if got != K {
-		t.Fatalf("guard: FAIL — slave ctr=%d, want %d (double-apply => %d; master=%d)",
-			got, K, 2*K, mGot)
+		t.Fatalf(
+			"guard: FAIL — slave ctr=%d, want %d (double-apply => %d; master=%d)",
+			got,
+			K,
+			2*K,
+			mGot,
+		)
 	}
-	t.Logf("guard: OK — slave ctr=%d == K=%d (no double apply; master=%d)", got, K, mGot)
+	t.Logf(
+		"guard: OK — slave ctr=%d == K=%d (no double apply; master=%d)",
+		got,
+		K,
+		mGot,
+	)
 }
 
 // getInt 读取整数值（守卫/测量共用——非幂等判据的读取面）。

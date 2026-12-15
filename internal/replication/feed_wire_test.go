@@ -49,7 +49,12 @@ func TestFeedEntryRoundtrip(t *testing.T) {
 			}
 			for i := range cmd {
 				if cmd[i] != c.command[i] {
-					t.Fatalf("cmd[%d] = %q, want %q", i, cmd[i], c.command[i])
+					t.Fatalf(
+						"cmd[%d] = %q, want %q",
+						i,
+						cmd[i],
+						c.command[i],
+					)
 				}
 			}
 		})
@@ -85,7 +90,13 @@ func TestEncodeReplconfAck(t *testing.T) {
 		gotOffset, _ := strconv.ParseInt(string(req.Args[2]), 10, 64)
 		gotTS, _ := strconv.ParseUint(string(req.Args[3]), 10, 64)
 		if gotOffset != c.offset || gotTS != c.ts {
-			t.Fatalf("roundtrip (%d, %d) != (%d, %d)", gotOffset, gotTS, c.offset, c.ts)
+			t.Fatalf(
+				"roundtrip (%d, %d) != (%d, %d)",
+				gotOffset,
+				gotTS,
+				c.offset,
+				c.ts,
+			)
 		}
 	}
 }

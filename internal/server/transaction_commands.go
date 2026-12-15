@@ -106,28 +106,188 @@ func (h *Handler) handleMULTI(state *connState, args [][]byte, remoteAddr string
 }
 
 // handleEXEC 实现 EXEC 命令
+// execWatchDirty aborts EXEC when any WATCHed key was modified.
+func (h *Handler) execWatchDirty(state *connState) (proto.RESP, bool) {
+	if len(state.watchedKeys) == 0 {
+		return nil, false
+	}
+	h.watchMu.Lock()
+	defer h.watchMu.Unlock()
+	for watchKey := range state.watchedKeys {
+		if _, dirty := state.dirtyKeys[watchKey]; !dirty {
+			continue
+		}
+		state.inTransaction = false
+		state.commands = nil
+		// RESP3: nil array must use the Null type ('_'); redis-py 8's
+		// RESP3 parser turns '*-1' into an empty list, which makes
+		// pipeline.execute report "Wrong number of response items"
+		// instead of raising WatchError.
+		if state.respVersion == 3 {
+			return &proto.Null{}, true
+		}
+		return proto.NilArray{}, true
+	}
+	return nil, false
+}
+
+// applyExecWatchAndStats applies WATCH dirty marking and per-command stats for
+// one queued transaction command.
+func (h *Handler) applyExecWatchAndStats(
+	state *connState,
+	tc TransactionCommand,
+	result proto.RESP,
+	remoteAddr string,
+) {
+	cmdStart := time.Now()
+	isErr := isErrorResponse(result)
+	// WATCH 脏标记：仅对成功执行的写操作生效（错误命令不污染 WATCH）。
+	if !isErr {
+		shouldDirty := isWriteCommand(tc.Command) && shouldPropagateCommand(tc.Command)
+		if tc.Command == "SORT" {
+			hasStore := false
+			for _, a := range tc.Args {
+				if strings.EqualFold(string(a), "STORE") {
+					hasStore = true
+					break
+				}
+			}
+			if !hasStore {
+				shouldDirty = false
+			}
+		}
+		if tc.Command == "SET" {
+			hasNX, hasXX := false, false
+			for _, a := range tc.Args {
+				switch strings.ToUpper(string(a)) {
+				case "NX":
+					hasNX = true
+				case "XX":
+					hasXX = true
+				}
+			}
+			if hasNX || hasXX {
+				if _, isNull := result.(*proto.Null); isNull {
+					shouldDirty = false
+				} else if bs, ok := result.(*proto.BulkString); ok && bs == nil {
+					shouldDirty = false
+				}
+			}
+		}
+		if tc.Command == "SETNX" || tc.Command == "MSETNX" || tc.Command == "HSETNX" {
+			if !isPositiveIntegerResp(result) {
+				shouldDirty = false
+			}
+		}
+		if tc.Command == "SPOP" {
+			if spopResultToSREM(tc.Args, result) == nil {
+				shouldDirty = false
+			}
+		}
+		if shouldDirty {
+			keys := queuedCommandKeys(tc.Command, tc.Args)
+			if len(keys) == 1 && keys[0] == "*" {
+				h.markAllWatchDirty()
+			} else if len(keys) > 0 {
+				h.markDirtyKeys(state, keys...)
+			}
+		}
+	}
+	// 统计：事务内每条命令（无论成功/失败）均计入 OPS 与 COMMANDSTATS，
+	// 与非事务路径 executeCommand 的 defer 语义一致；bumpRdbChanges
+	// 仅对写命令计入（与主路径相同，错误写也会留下脏位，等待下次 BGSAVE）。
+	h.recordOps()
+	if isWriteCommand(tc.Command) {
+		h.bumpRdbChanges()
+	}
+	h.incrementCmdCounter(tc.Command)
+	if tc.Command != "SLOWLOG" {
+		h.maybeSlowlog(maybeSlowlogOptions{
+			Start:      cmdStart,
+			State:      state,
+			Cmd:        tc.Command,
+			Args:       tc.Args,
+			RemoteAddr: remoteAddr,
+		})
+	}
+}
+
+// propagateExecResults replicates successful queued write commands in order.
+func (h *Handler) propagateExecResults(state *connState, results []proto.RESP) {
+	// 传播事务中的写命令到从节点。
+	// SPOP 必须规范化为 SREM（与非事务 handleSPOP 一致），否则 slave 独立随机 pop。
+	// 错误回复与未实现复制的写命令不进入 backlog。
+	if h.Replication == nil || !h.Replication.IsMaster() {
+		return
+	}
+	for i, tc := range state.commands {
+		if !isWriteCommand(tc.Command) || isErrorResponse(results[i]) {
+			continue
+		}
+		propCmd := tc.Command
+		propArgs := tc.Args
+		if tc.Command == "SPOP" {
+			sremArgs := spopResultToSREM(tc.Args, results[i])
+			if sremArgs == nil {
+				continue // empty pop — nothing to replicate
+			}
+			propCmd = "SREM"
+			propArgs = sremArgs
+		} else if !shouldPropagateCommand(tc.Command) {
+			continue
+		}
+		// SORT 仅带 STORE 时写；不带 STORE 的 SORT 是只读，不进 backlog（R7）
+		if tc.Command == "SORT" {
+			hasStore := false
+			for _, a := range tc.Args {
+				if strings.EqualFold(string(a), "STORE") {
+					hasStore = true
+					break
+				}
+			}
+			if !hasStore {
+				continue
+			}
+		}
+		// SET 条件写（NX/XX）空转返回 Null 时未写入
+		if tc.Command == "SET" {
+			hasNX := false
+			hasXX := false
+			for _, a := range tc.Args {
+				switch strings.ToUpper(string(a)) {
+				case "NX":
+					hasNX = true
+				case "XX":
+					hasXX = true
+				}
+			}
+			if hasNX || hasXX {
+				if _, isNull := results[i].(*proto.Null); isNull {
+					continue
+				}
+				if bs, ok := results[i].(*proto.BulkString); ok && bs == nil {
+					continue
+				}
+			}
+		}
+		if tc.Command == "SETNX" || tc.Command == "MSETNX" || tc.Command == "HSETNX" {
+			if !isPositiveIntegerResp(results[i]) {
+				continue
+			}
+		}
+		fullArgs := make([][]byte, 1, len(propArgs)+1)
+		fullArgs[0] = []byte(propCmd)
+		fullArgs = append(fullArgs, propArgs...)
+		h.Replication.PropagateCommand(fullArgs)
+	}
+}
+
 func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if !state.inTransaction {
 		return proto.NewError("ERR EXEC without MULTI")
 	}
-	if len(state.watchedKeys) > 0 {
-		h.watchMu.Lock()
-		for watchKey := range state.watchedKeys {
-			if _, dirty := state.dirtyKeys[watchKey]; dirty {
-				h.watchMu.Unlock()
-				state.inTransaction = false
-				state.commands = nil
-				// RESP3: nil array must use the Null type ('_'); redis-py 8's
-				// RESP3 parser turns '*-1' into an empty list, which makes
-				// pipeline.execute report "Wrong number of response items"
-				// instead of raising WatchError.
-				if state.respVersion == 3 {
-					return &proto.Null{}
-				}
-				return proto.NilArray{}
-			}
-		}
-		h.watchMu.Unlock()
+	if resp, aborted := h.execWatchDirty(state); aborted {
+		return resp
 	}
 	results := make([]proto.RESP, len(state.commands))
 	for i, tc := range state.commands {
@@ -138,147 +298,16 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 	// 否则其它连接 WATCH 的乐观锁不会因本事务的写而失效（watch 正确性漏洞），
 	// 且 rdbChanges/instantaneous_ops 会漏计事务内的写。
 	// SLOWLOG：事务内逐条命令若慢于阈值也需入环（与主路径一致，EXEC 本身已在外层计过一次）。
-	execStart := time.Now()
 	for i, tc := range state.commands {
-		cmdStart := time.Now()
-		isErr := isErrorResponse(results[i])
-		// WATCH 脏标记：仅对成功执行的写操作生效（错误命令不污染 WATCH）。
-		if !isErr {
-			shouldDirty := isWriteCommand(tc.Command) && shouldPropagateCommand(tc.Command)
-			if tc.Command == "SORT" {
-				hasStore := false
-				for _, a := range tc.Args {
-					if strings.EqualFold(string(a), "STORE") {
-						hasStore = true
-						break
-					}
-				}
-				if !hasStore {
-					shouldDirty = false
-				}
-			}
-			if tc.Command == "SET" {
-				hasNX, hasXX := false, false
-				for _, a := range tc.Args {
-					switch strings.ToUpper(string(a)) {
-					case "NX":
-						hasNX = true
-					case "XX":
-						hasXX = true
-					}
-				}
-				if hasNX || hasXX {
-					if _, isNull := results[i].(*proto.Null); isNull {
-						shouldDirty = false
-					} else if bs, ok := results[i].(*proto.BulkString); ok && bs == nil {
-						shouldDirty = false
-					}
-				}
-			}
-			if tc.Command == "SETNX" || tc.Command == "MSETNX" || tc.Command == "HSETNX" {
-				if !isPositiveIntegerResp(results[i]) {
-					shouldDirty = false
-				}
-			}
-			if tc.Command == "SPOP" {
-				if spopResultToSREM(tc.Args, results[i]) == nil {
-					shouldDirty = false
-				}
-			}
-			if shouldDirty {
-				keys := queuedCommandKeys(tc.Command, tc.Args)
-				if len(keys) == 1 && keys[0] == "*" {
-					h.markAllWatchDirty()
-				} else if len(keys) > 0 {
-					h.markDirtyKeys(state, keys...)
-				}
-			}
-		}
-		// 统计：事务内每条命令（无论成功/失败）均计入 OPS 与 COMMANDSTATS，
-		// 与非事务路径 executeCommand 的 defer 语义一致；bumpRdbChanges
-		// 仅对写命令计入（与主路径相同，错误写也会留下脏位，等待下次 BGSAVE）。
-		h.recordOps()
-		if isWriteCommand(tc.Command) {
-			h.bumpRdbChanges()
-		}
-		h.incrementCmdCounter(tc.Command)
-		if tc.Command != "SLOWLOG" {
-			h.maybeSlowlog(maybeSlowlogOptions{
-				Start:      cmdStart,
-				State:      state,
-				Cmd:        tc.Command,
-				Args:       tc.Args,
-				RemoteAddr: remoteAddr,
-			})
-		}
+		h.applyExecWatchAndStats(
+			state,
+			tc,
+			results[i],
+			remoteAddr,
+		)
 	}
-	_ = execStart
 
-	// 传播事务中的写命令到从节点。
-	// SPOP 必须规范化为 SREM（与非事务 handleSPOP 一致），否则 slave 独立随机 pop。
-	// 错误回复与未实现复制的写命令不进入 backlog。
-	if h.Replication != nil && h.Replication.IsMaster() {
-		for i, tc := range state.commands {
-			if !isWriteCommand(tc.Command) || isErrorResponse(results[i]) {
-				continue
-			}
-			propCmd := tc.Command
-			propArgs := tc.Args
-			if tc.Command == "SPOP" {
-				sremArgs := spopResultToSREM(tc.Args, results[i])
-				if sremArgs == nil {
-					continue // empty pop — nothing to replicate
-				}
-				propCmd = "SREM"
-				propArgs = sremArgs
-			} else if !shouldPropagateCommand(tc.Command) {
-				continue
-			}
-			// SORT 仅带 STORE 时写；不带 STORE 的 SORT 是只读，不进 backlog（R7）
-			if tc.Command == "SORT" {
-				hasStore := false
-				for _, a := range tc.Args {
-					if strings.EqualFold(string(a), "STORE") {
-						hasStore = true
-						break
-					}
-				}
-				if !hasStore {
-					continue
-				}
-			}
-			// SET 条件写（NX/XX）空转返回 Null 时未写入
-			if tc.Command == "SET" {
-				hasNX := false
-				hasXX := false
-				for _, a := range tc.Args {
-					switch strings.ToUpper(string(a)) {
-					case "NX":
-						hasNX = true
-					case "XX":
-						hasXX = true
-					}
-				}
-				if hasNX || hasXX {
-					if _, isNull := results[i].(*proto.Null); isNull {
-						continue
-					}
-					if bs, ok := results[i].(*proto.BulkString); ok && bs == nil {
-						continue
-					}
-				}
-			}
-			if tc.Command == "SETNX" || tc.Command == "MSETNX" || tc.Command == "HSETNX" {
-				if !isPositiveIntegerResp(results[i]) {
-					continue
-				}
-			}
-			fullArgs := make([][]byte, 1, len(propArgs)+1)
-			fullArgs[0] = []byte(propCmd)
-			fullArgs = append(fullArgs, propArgs...)
-			h.Replication.PropagateCommand(fullArgs)
-		}
-	}
+	h.propagateExecResults(state, results)
 
 	state.inTransaction = false
 	state.commands = nil

@@ -81,7 +81,12 @@ func TestSlaveReconnector_GoroutineLeak(t *testing.T) {
 		}
 	}
 	after := runtime.NumGoroutine()
-	t.Errorf("goroutine leak suspected: before=%d after=%d leaked=%d", before, after, after-before)
+	t.Errorf(
+		"goroutine leak suspected: before=%d after=%d leaked=%d",
+		before,
+		after,
+		after-before,
+	)
 }
 
 // Shutdown invariant (AGENTS.md): after ReplicationManager.Stop() returns, no
@@ -825,7 +830,8 @@ func TestSlaveReconnector_readCommandLoop_ApplyIdleDistinguishesStall(t *testing
 	skipIdle := sr.GetApplyIdle()
 	// lastDataTime 在 skip 处理时刷新——data idle 应远小于 apply idle
 	if skipIdle <= appliedIdle {
-		t.Fatalf("skip GetApplyIdle = %v, want > applied idle %v (lastApplyTime must NOT advance on transient skip)", skipIdle, appliedIdle)
+		t.Fatalf("skip GetApplyIdle = %v, want > applied idle %v (lastApplyTime "+
+			"must NOT advance on transient skip)", skipIdle, appliedIdle)
 	}
 	t.Logf("apply_idle after skip = %v (vs post-apply %v) — data arrived but apply stalled", skipIdle, appliedIdle)
 

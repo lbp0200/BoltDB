@@ -52,14 +52,13 @@ func main() {
 	// Parse size
 	sizeBytes := parseSize(*sizeFlag)
 	if *dryRun {
-		keyOverhead := 30 // key prefix + separator + random digits
-		totalKeys := sizeBytes / int64(*valueSize+keyOverhead)
-		fmt.Printf("Size: %s (%d bytes)\n", *sizeFlag, sizeBytes)
-		fmt.Printf("Value size: %d bytes\n", *valueSize)
-		fmt.Printf("Key overhead: ~30 bytes\n")
-		fmt.Printf("Concurrency: %d per node (%d total)\n", *concurrency, *concurrency*len(nodes))
-		fmt.Printf("Estimated total keys: %d\n", totalKeys)
-		fmt.Printf("Keys per node: ~%d\n", totalKeys/int64(len(nodes)))
+		printDryRunEstimate(
+			*sizeFlag,
+			sizeBytes,
+			*valueSize,
+			*concurrency,
+			len(nodes),
+		)
 		return
 	}
 
@@ -125,7 +124,12 @@ func main() {
 	const maxBatchBytes = 16 << 20 // 16MB
 	batchSize := max(maxBatchBytes/(*valueSize+keyOverhead), 1)
 
-	log.Printf("Target: %s = %d keys, %d bytes each", *sizeFlag, totalKeys, *valueSize)
+	log.Printf(
+		"Target: %s = %d keys, %d bytes each",
+		*sizeFlag,
+		totalKeys,
+		*valueSize,
+	)
 	log.Printf("Starting fill with %d concurrent workers...", *concurrency)
 
 	value := makeValue(*valueSize)
@@ -145,8 +149,14 @@ func main() {
 				elapsed := time.Since(start).Seconds()
 				rate := float64(done) / elapsed
 				pct := float64(done) * 100 / float64(totalKeys)
-				log.Printf("  %d/%d keys (%.1f%%) — %.0f keys/s, %d errors",
-					done, totalKeys, pct, rate, errors.Load())
+				log.Printf(
+					"  %d/%d keys (%.1f%%) — %.0f keys/s, %d errors",
+					done,
+					totalKeys,
+					pct,
+					rate,
+					errors.Load(),
+				)
 			case <-done:
 				ticker.Stop()
 				return
@@ -154,81 +164,27 @@ func main() {
 		}
 	}()
 
-	// Worker pool: each batch is split by slot ownership and sent as one
-	// pipeline per owner node (all keys in a group belong to that node).
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, *concurrency)
-	for i := 0; i < totalKeys; i += batchSize {
-		sem <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-sem }()
-			keyStart := i
+	fillBatches(
+		ctx,
+		slotOwners,
+		clients,
+		totalKeys,
+		batchSize,
+		*concurrency,
+		value,
+		&completed,
+		&errors,
+	)
 
-			end := min(keyStart+batchSize, totalKeys)
-
-			// Group keys by owning node.
-			groups := make(map[string][]string)
-			for j := keyStart; j < end; j++ {
-				key := fmt.Sprintf("scale:k:%012d", j)
-				addr := ownerAddr(slotOwners, keySlot(key))
-				if addr == "" {
-					errors.Add(1)
-					continue
-				}
-				groups[addr] = append(groups[addr], key)
-			}
-
-			for addr, keys := range groups {
-				client := clients[addr]
-				pipe := client.Pipeline()
-				for _, key := range keys {
-					pipe.Set(ctx, key, value, 0)
-				}
-				if _, err := pipe.Exec(ctx); err != nil {
-					// Pipeline failed (e.g. i/o timeout): retry each key
-					// individually so the completed counter reflects reality
-					// instead of unconditionally counting the whole batch.
-					for _, key := range keys {
-						if e := client.Set(ctx, key, value, 0).Err(); e != nil {
-							errors.Add(1)
-							if errors.Load() <= 10 {
-								log.Printf("  Write error: %v", e)
-							}
-						} else {
-							completed.Add(1)
-						}
-					}
-				} else {
-					completed.Add(int64(len(keys)))
-				}
-			}
-		})
-	}
-
-	wg.Wait()
-	close(done)
-
-	elapsed := time.Since(start)
-	log.Printf("=== Fill complete ===")
-	log.Printf("  Keys written: %d", completed.Load())
-	log.Printf("  Errors: %d", errors.Load())
-	log.Printf("  Elapsed: %s (%.0f keys/s)", elapsed, float64(completed.Load())/elapsed.Seconds())
-
-	// Final DBSIZE
-	var foundKeys int64
-	for _, node := range nodes {
-		c := redis.NewClient(&redis.Options{Addr: node, PoolSize: 1})
-		n, err := c.DBSize(ctx).Result()
-		if err == nil {
-			foundKeys += n
-		}
-		_ = c.Close()
-	}
-	log.Printf("  Total DBSIZE (sum): %d", foundKeys)
-
-	// Performance measurement
-	log.Printf("=== Performance after fill ===")
-	measureGET(rdb, foundKeys, *concurrency)
+	reportFillResult(
+		ctx,
+		nodes,
+		rdb,
+		*concurrency,
+		&completed,
+		&errors,
+		time.Since(start),
+	)
 }
 
 // fetchSlotOwners 通过任一节点拉取集群槽位映射，优先 CLUSTER SHARDS（Redis 7+，
@@ -345,8 +301,12 @@ func measureGET(rdb *redis.ClusterClient, keyCount int64, concurrency int) {
 	wg.Wait()
 	elapsed := time.Since(start)
 	avgLatency := float64(elapsed.Microseconds()) / float64(samples)
-	log.Printf("  GET %d samples: %s total, %.2f µs avg",
-		samples, elapsed, avgLatency)
+	log.Printf(
+		"  GET %d samples: %s total, %.2f µs avg",
+		samples,
+		elapsed,
+		avgLatency,
+	)
 }
 
 func makeValue(size int) string {
@@ -381,4 +341,119 @@ func parseSize(s string) int64 {
 		log.Fatalf("invalid size: %s", s)
 	}
 	return v * multiplier
+}
+
+// fillBatches runs the concurrent key-filling worker pool.
+func fillBatches(
+	ctx context.Context,
+	slotOwners []slotOwner,
+	clients map[string]*redis.Client,
+	totalKeys, batchSize, concurrency int,
+	value string,
+	completed, errors *atomic.Int64,
+) {
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, concurrency)
+	for i := 0; i < totalKeys; i += batchSize {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			keyStart := i
+			end := min(keyStart+batchSize, totalKeys)
+			// Group keys by owning node.
+			groups := make(map[string][]string)
+			for j := keyStart; j < end; j++ {
+				key := fmt.Sprintf("scale:k:%012d", j)
+				addr := ownerAddr(slotOwners, keySlot(key))
+				if addr == "" {
+					errors.Add(1)
+					continue
+				}
+				groups[addr] = append(groups[addr], key)
+			}
+			for addr, keys := range groups {
+				client := clients[addr]
+				pipe := client.Pipeline()
+				for _, key := range keys {
+					pipe.Set(
+						ctx,
+						key,
+						value,
+						0,
+					)
+				}
+				if _, err := pipe.Exec(ctx); err != nil {
+					// Pipeline failed (e.g. i/o timeout): retry each key
+					// individually so the completed counter reflects reality
+					// instead of unconditionally counting the whole batch.
+					for _, key := range keys {
+						if e := client.Set(
+							ctx,
+							key,
+							value,
+							0,
+						).Err(); e != nil {
+							errors.Add(1)
+							if errors.Load() <= 10 {
+								log.Printf("  Write error: %v", e)
+							}
+						} else {
+							completed.Add(1)
+						}
+					}
+				} else {
+					completed.Add(int64(len(keys)))
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// collectFinalDBSize sums DBSIZE across all configured nodes.
+func collectFinalDBSize(ctx context.Context, nodes []string) int64 {
+	var foundKeys int64
+	for _, node := range nodes {
+		c := redis.NewClient(&redis.Options{Addr: node, PoolSize: 1})
+		n, err := c.DBSize(ctx).Result()
+		if err == nil {
+			foundKeys += n
+		}
+		_ = c.Close()
+	}
+	return foundKeys
+}
+
+// reportFillResult logs the fill summary, final DBSIZE and runs measureGET.
+func reportFillResult(
+	ctx context.Context,
+	nodes []string,
+	rdb *redis.ClusterClient,
+	concurrency int,
+	completed, errors *atomic.Int64,
+	elapsed time.Duration,
+) {
+	log.Printf("=== Fill complete ===")
+	log.Printf("  Keys written: %d", completed.Load())
+	log.Printf("  Errors: %d", errors.Load())
+	log.Printf("  Elapsed: %s (%.0f keys/s)", elapsed, float64(completed.Load())/elapsed.Seconds())
+
+	foundKeys := collectFinalDBSize(ctx, nodes)
+	log.Printf("  Total DBSIZE (sum): %d", foundKeys)
+
+	// Performance measurement
+	log.Printf("=== Performance after fill ===")
+	measureGET(rdb, foundKeys, concurrency)
+}
+
+// printDryRunEstimate prints the estimated key counts for -dry-run.
+func printDryRunEstimate(sizeLabel string, sizeBytes int64, valueSize, concurrency, nodeCount int) {
+	keyOverhead := 30 // key prefix + separator + random digits
+	totalKeys := sizeBytes / int64(valueSize+keyOverhead)
+	fmt.Printf("Size: %s (%d bytes)\n", sizeLabel, sizeBytes)
+	fmt.Printf("Value size: %d bytes\n", valueSize)
+	fmt.Printf("Key overhead: ~30 bytes\n")
+	fmt.Printf("Concurrency: %d per node (%d total)\n", concurrency, concurrency*nodeCount)
+	fmt.Printf("Estimated total keys: %d\n", totalKeys)
+	fmt.Printf("Keys per node: ~%d\n", totalKeys/int64(nodeCount))
 }

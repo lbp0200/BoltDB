@@ -40,8 +40,18 @@ type GeoSearchResult struct {
 // encodeGeoHash encodes latitude and longitude into a 52-bit integer geohash
 func encodeGeoHash(lat, lon float64) uint64 {
 	// Redis uses 26-bit geohash for lat/lon each, combined to 52-bit
-	latBits := encodeLatLonBits(lat, -90, 90, 26)
-	lonBits := encodeLatLonBits(lon, -180, 180, 26)
+	latBits := encodeLatLonBits(
+		lat,
+		-90,
+		90,
+		26,
+	)
+	lonBits := encodeLatLonBits(
+		lon,
+		-180,
+		180,
+		26,
+	)
 	return (latBits << 26) | lonBits
 }
 
@@ -66,8 +76,18 @@ func encodeLatLonBits(value, min, max float64, bits uint) uint64 {
 func DecodeGeoHash(hash uint64) (lat, lon float64) {
 	latBits := hash >> 26
 	lonBits := hash & ((1 << 26) - 1)
-	lat = DecodeLatLonBits(latBits, -90, 90, 26)
-	lon = DecodeLatLonBits(lonBits, -180, 180, 26)
+	lat = DecodeLatLonBits(
+		latBits,
+		-90,
+		90,
+		26,
+	)
+	lon = DecodeLatLonBits(
+		lonBits,
+		-180,
+		180,
+		26,
+	)
 	return
 }
 
@@ -148,33 +168,14 @@ func (s *BotreonStore) GeoAddWithOptions(key string, opts GeoAddOptions, members
 	var added int64
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		added = 0 // reset each attempt; stale value must not survive conflict retry
-		// Set type key
-		typeKey := TypeOfKeyGet(key)
-
-		// Check if key already exists with a different type
-		item, err := txn.Get(typeKey)
-		if err == nil {
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeGeo {
-				return ErrWrongType
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
-		}
-
-		if err := txn.Set(typeKey, []byte(KeyTypeGeo)); err != nil {
-			logger.Logger.Error().Err(err).Str("key", key).Msg("GeoAdd: Failed to set type")
+		if err := geoaddEnsureType(txn, key); err != nil {
 			return err
 		}
 
 		// Get current count
 		metaKey := geoKey(key)
 		var count int64 = 0
-		item, err = txn.Get(metaKey)
+		item, err := txn.Get(metaKey)
 		if err == nil {
 			err = item.Value(func(val []byte) error {
 				count = int64(binary.BigEndian.Uint64(val))
@@ -229,7 +230,12 @@ func (s *BotreonStore) GeoAddWithOptions(key string, opts GeoAddOptions, members
 			}
 
 			score := encodeScore(float64(hash))
-			ops[i].indexKey = sortedSetKeyIndex(key, float64(hash), m.Member, 0)
+			ops[i].indexKey = sortedSetKeyIndex(
+				key,
+				float64(hash),
+				m.Member,
+				0,
+			)
 			ops[i].coordKey = geoIndexKey(key, m.Member)
 			ops[i].hashKey = geoHashToCoordKey(key, hash)
 			ops[i].score = score
@@ -257,7 +263,12 @@ func (s *BotreonStore) GeoAddWithOptions(key string, opts GeoAddOptions, members
 			}
 			// Delete old index entry if exists
 			if op.exists {
-				oldIndexKey := sortedSetKeyIndex(key, float64(op.oldHash), members[i].Member, 0)
+				oldIndexKey := sortedSetKeyIndex(
+					key,
+					float64(op.oldHash),
+					members[i].Member,
+					0,
+				)
 				if err := txn.Delete(oldIndexKey); err != nil {
 					return err
 				}
@@ -292,25 +303,7 @@ func (s *BotreonStore) GeoAddWithOptions(key string, opts GeoAddOptions, members
 		}
 
 		return nil
-	}, 20, func() []byte {
-		// D4 全重放：GEOADD key [NX|XX] [CH] <lon> <lat> <member>...
-		args := make([][]byte, 0, 1+3*len(members)+3)
-		args = append(args, []byte("GEOADD"), []byte(key))
-		if opts.NX {
-			args = append(args, []byte("NX"))
-		}
-		if opts.XX {
-			args = append(args, []byte("XX"))
-		}
-		if opts.CH {
-			args = append(args, []byte("CH"))
-		}
-		for _, m := range members {
-			args = append(args, []byte(strconv.FormatFloat(m.Lon, 'f', -1, 64)),
-				[]byte(strconv.FormatFloat(m.Lat, 'f', -1, 64)), []byte(m.Member))
-		}
-		return encodePropagateCommand(args...)
-	}())
+	}, 20, geoaddPropagateArgs(key, opts, members))
 
 	return added, err
 }
@@ -424,7 +417,12 @@ func (s *BotreonStore) GeoDist(key, member1, member2, unit string) (float64, err
 		}
 		lat2, lon2 := DecodeGeoHash(hash2)
 
-		dist = calculateDistance(lat1, lon1, lat2, lon2)
+		dist = calculateDistance(
+			lat1,
+			lon1,
+			lat2,
+			lon2,
+		)
 
 		// Convert unit
 		switch strings.ToUpper(unit) {
@@ -451,10 +449,30 @@ func geoHashToBoundingBox(hash uint64) (minLat, maxLat, minLon, maxLon float64) 
 	latBits := hash >> 26
 	lonBits := hash & ((1 << 26) - 1)
 
-	minLat = DecodeLatLonBits(latBits, -90, 90, 26)
-	maxLat = DecodeLatLonBits(latBits|((1<<26)-1), -90, 90, 26)
-	minLon = DecodeLatLonBits(lonBits, -180, 180, 26)
-	maxLon = DecodeLatLonBits(lonBits|((1<<26)-1), -180, 180, 26)
+	minLat = DecodeLatLonBits(
+		latBits,
+		-90,
+		90,
+		26,
+	)
+	maxLat = DecodeLatLonBits(
+		latBits|((1<<26)-1),
+		-90,
+		90,
+		26,
+	)
+	minLon = DecodeLatLonBits(
+		lonBits,
+		-180,
+		180,
+		26,
+	)
+	maxLon = DecodeLatLonBits(
+		lonBits|((1<<26)-1),
+		-180,
+		180,
+		26,
+	)
 
 	return
 }
@@ -604,7 +622,12 @@ func geoRadiusInTxn(options geoRadiusInTxnOptions) ([]GeoSearchResult, error) {
 		memberHash := score
 		memberLat, memberLon := DecodeGeoHash(uint64(memberHash))
 
-		dist := calculateDistance(lat, lon, memberLat, memberLon)
+		dist := calculateDistance(
+			lat,
+			lon,
+			memberLat,
+			memberLon,
+		)
 		if dist > radiusM {
 			continue
 		}
@@ -759,7 +782,12 @@ func geoBoxInTxn(options geoBoxInTxnOptions) ([]GeoSearchResult, error) {
 			continue
 		}
 		// WITHDIST: Redis reports distance from the box center (haversine).
-		dist := calculateDistance(lat, lon, memberLat, memberLon)
+		dist := calculateDistance(
+			lat,
+			lon,
+			memberLat,
+			memberLon,
+		)
 		result := GeoSearchResult{
 			Member: member,
 			Lat:    memberLat,
@@ -963,14 +991,55 @@ func (s *BotreonStore) GeoSearchStore(opts GeoSearchStoreOptions) (int64, error)
 		// D4 全重放：GEOSEARCHSTORE dst src FROMLONLAT <lon> <lat>
 		// BYRADIUS <r> <unit> 或 BYBOX <w> <h> <unit>——[COUNT <n>] [STOREDIST]
 		args := make([][]byte, 0, 10)
-		args = append(args, []byte("GEOSEARCHSTORE"), []byte(dstKey), []byte(srcKey),
-			[]byte("FROMLONLAT"), []byte(strconv.FormatFloat(centerLon, 'f', -1, 64)),
-			[]byte(strconv.FormatFloat(centerLat, 'f', -1, 64)))
+		args = append(
+			args,
+			[]byte("GEOSEARCHSTORE"),
+			[]byte(dstKey),
+			[]byte(srcKey),
+			[]byte("FROMLONLAT"),
+			[]byte(strconv.FormatFloat(
+				centerLon,
+				'f',
+				-1,
+				64,
+			)),
+			[]byte(strconv.FormatFloat(
+				centerLat,
+				'f',
+				-1,
+				64,
+			)),
+		)
 		if shape == "BOX" {
-			args = append(args, []byte("BYBOX"), []byte(strconv.FormatFloat(radius, 'f', -1, 64)),
-				[]byte(strconv.FormatFloat(boxHeight, 'f', -1, 64)), []byte(unit))
+			args = append(
+				args,
+				[]byte("BYBOX"),
+				[]byte(strconv.FormatFloat(
+					radius,
+					'f',
+					-1,
+					64,
+				)),
+				[]byte(strconv.FormatFloat(
+					boxHeight,
+					'f',
+					-1,
+					64,
+				)),
+				[]byte(unit),
+			)
 		} else {
-			args = append(args, []byte("BYRADIUS"), []byte(strconv.FormatFloat(radius, 'f', -1, 64)), []byte(unit))
+			args = append(
+				args,
+				[]byte("BYRADIUS"),
+				[]byte(strconv.FormatFloat(
+					radius,
+					'f',
+					-1,
+					64,
+				)),
+				[]byte(unit),
+			)
 		}
 		if count > 0 {
 			args = append(args, []byte("COUNT"), []byte(strconv.Itoa(count)))
@@ -1019,7 +1088,12 @@ func geoDelMemberInTxn(txn *badger.Txn, key, member string) (bool, error) {
 	if err := txn.Delete(sortedSetKeyMember(key, member)); err != nil {
 		return false, err
 	}
-	if err := txn.Delete(sortedSetKeyIndex(key, float64(hash), member, 0)); err != nil {
+	if err := txn.Delete(sortedSetKeyIndex(
+		key,
+		float64(hash),
+		member,
+		0,
+	)); err != nil {
 		return false, err
 	}
 	if err := txn.Delete(hashKey); err != nil {
@@ -1292,10 +1366,72 @@ func (s *BotreonStore) GeoGetAllDistances(key string, fromMember string, unit st
 			if member == fromMember {
 				continue
 			}
-			dist := calculateDistance(fromPos[0], fromPos[1], pos[0], pos[1])
+			dist := calculateDistance(
+				fromPos[0],
+				fromPos[1],
+				pos[0],
+				pos[1],
+			)
 			result[member] = formatGeoDistance(dist, unit)
 		}
 		return nil
 	})
 	return result, err
+}
+
+// geoaddEnsureType validates/initializes the Geo type key for key.
+func geoaddEnsureType(txn *badger.Txn, key string) error {
+	typeKey := TypeOfKeyGet(key)
+	item, err := txn.Get(typeKey)
+	if err == nil {
+		val, err := item.ValueCopy(nil)
+		if err != nil {
+			return err
+		}
+		keyType := string(val)
+		if keyType != "" && keyType != KeyTypeGeo {
+			return ErrWrongType
+		}
+	} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		return err
+	}
+	if err := txn.Set(typeKey, []byte(KeyTypeGeo)); err != nil {
+		logger.Logger.Error().Err(err).Str("key", key).Msg("GeoAdd: Failed to set type")
+		return err
+	}
+	return nil
+}
+
+// geoaddPropagateArgs builds the D4 full-replay GEOADD command.
+func geoaddPropagateArgs(key string, opts GeoAddOptions, members []GeoMember) []byte {
+	args := make([][]byte, 0, 1+3*len(members)+3)
+	args = append(args, []byte("GEOADD"), []byte(key))
+	if opts.NX {
+		args = append(args, []byte("NX"))
+	}
+	if opts.XX {
+		args = append(args, []byte("XX"))
+	}
+	if opts.CH {
+		args = append(args, []byte("CH"))
+	}
+	for _, m := range members {
+		args = append(
+			args,
+			[]byte(strconv.FormatFloat(
+				m.Lon,
+				'f',
+				-1,
+				64,
+			)),
+			[]byte(strconv.FormatFloat(
+				m.Lat,
+				'f',
+				-1,
+				64,
+			)),
+			[]byte(m.Member),
+		)
+	}
+	return encodePropagateCommand(args...)
 }

@@ -188,6 +188,8 @@ func (fm *FailoverManager) updateConfiguration(oldMaster *MasterInstance, newMas
 	oldMaster.mu.Lock()
 	oldMaster.addr = newMaster.Addr
 	oldMaster.state = "ok"
+	oldMaster.sdownReporters = make(map[string]bool)
+	oldMaster.lastPongTime = time.Now()
 	oldMaster.mu.Unlock()
 
 	fm.sentinel.Metrics.RecordLeaderChange()

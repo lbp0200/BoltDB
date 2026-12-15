@@ -168,12 +168,22 @@ func TestXReadImmediateCount(t *testing.T) {
 
 	// Add 5 entries
 	for i := range 5 {
-		_, _ = s.XAdd("xri_cnt", StreamXAddOptions{}, "*",
-			map[string]string{"f": fmt.Sprintf("v%d", i)})
+		_, _ = s.XAdd(
+			"xri_cnt",
+			StreamXAddOptions{},
+			"*",
+			map[string]string{"f": fmt.Sprintf("v%d", i)},
+		)
 	}
 
 	// XREAD with COUNT 2 → should return at most 2 entries
-	results, err := s.XRead(t.Context(), 2, -1, "xri_cnt", "0")
+	results, err := s.XRead(
+		t.Context(),
+		2,
+		-1,
+		"xri_cnt",
+		"0",
+	)
 	assert.NoError(t, err)
 	if len(results) > 0 {
 		for _, streamMap := range results {
@@ -190,11 +200,21 @@ func TestXReadImmediateDollarID(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd("xri_dollar", StreamXAddOptions{}, "*",
-		map[string]string{"f": "v1"})
+	_, _ = s.XAdd(
+		"xri_dollar",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v1"},
+	)
 
 	// XREAD with "$" → no new entries
-	results, err := s.XRead(t.Context(), 0, -1, "xri_dollar", "$")
+	results, err := s.XRead(
+		t.Context(),
+		0,
+		-1,
+		"xri_dollar",
+		"$",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(results))
 }
@@ -206,12 +226,21 @@ func TestXRangeWithCount(t *testing.T) {
 	s := setupTestStore(t)
 
 	for i := range 10 {
-		_, _ = s.XAdd("xr_cnt", StreamXAddOptions{}, "*",
-			map[string]string{"f": fmt.Sprintf("v%d", i)})
+		_, _ = s.XAdd(
+			"xr_cnt",
+			StreamXAddOptions{},
+			"*",
+			map[string]string{"f": fmt.Sprintf("v%d", i)},
+		)
 	}
 
 	// XRange with count 3
-	entries, err := s.XRange("xr_cnt", "-", "+", 3)
+	entries, err := s.XRange(
+		"xr_cnt",
+		"-",
+		"+",
+		3,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(entries))
 }
@@ -220,7 +249,12 @@ func TestXRangeEmpty(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	entries, err := s.XRange("xr_empty", "-", "+", 0)
+	entries, err := s.XRange(
+		"xr_empty",
+		"-",
+		"+",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(entries))
 }
@@ -232,11 +266,20 @@ func TestXRevRange(t *testing.T) {
 	s := setupTestStore(t)
 
 	for i := range 5 {
-		_, _ = s.XAdd("xrr_ok", StreamXAddOptions{}, "*",
-			map[string]string{"f": fmt.Sprintf("v%d", i)})
+		_, _ = s.XAdd(
+			"xrr_ok",
+			StreamXAddOptions{},
+			"*",
+			map[string]string{"f": fmt.Sprintf("v%d", i)},
+		)
 	}
 
-	entries, err := s.XRevRange("xrr_ok", "+", "-", 3)
+	entries, err := s.XRevRange(
+		"xrr_ok",
+		"+",
+		"-",
+		3,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(entries))
 }
@@ -247,8 +290,12 @@ func TestXAck(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd("xack_ok", StreamXAddOptions{}, "*",
-		map[string]string{"f": "v1"})
+	_, _ = s.XAdd(
+		"xack_ok",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v1"},
+	)
 
 	err := s.XGroupCreate("xack_ok", "mygroup", "0")
 	assert.NoError(t, err)
@@ -286,8 +333,12 @@ func TestXPending(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd("xpend_ok", StreamXAddOptions{}, "*",
-		map[string]string{"f": "v1"})
+	_, _ = s.XAdd(
+		"xpend_ok",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v1"},
+	)
 
 	err := s.XGroupCreate("xpend_ok", "mygroup", "0")
 	assert.NoError(t, err)
@@ -303,8 +354,12 @@ func TestXInfo(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd("xinfo_ok", StreamXAddOptions{}, "*",
-		map[string]string{"f": "v1"})
+	_, _ = s.XAdd(
+		"xinfo_ok",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v1"},
+	)
 
 	info, err := s.XInfo("xinfo_ok")
 	assert.NoError(t, err)
@@ -315,8 +370,12 @@ func TestXInfoGroups(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd("xinfo_grp", StreamXAddOptions{}, "*",
-		map[string]string{"f": "v1"})
+	_, _ = s.XAdd(
+		"xinfo_grp",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v1"},
+	)
 
 	s.XGroupCreate("xinfo_grp", "g1", "0")
 
@@ -331,11 +390,16 @@ func TestZPopMaxStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zpopmax_ok", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zpopmax_ok",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 2},
+		},
+	)
 
 	members, err := s.ZPopMax("zpopmax_ok", 2)
 	assert.NoError(t, err)
@@ -347,11 +411,16 @@ func TestZPopMinStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zpopmin_ok", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zpopmin_ok",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 2},
+		},
+	)
 
 	members, err := s.ZPopMin("zpopmin_ok", 2)
 	assert.NoError(t, err)
@@ -365,13 +434,23 @@ func TestZScanStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zscan_ok", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zscan_ok",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+		},
+	)
 
-	result, err := s.ZScan("zscan_ok", 0, "", 10)
+	result, err := s.ZScan(
+		"zscan_ok",
+		0,
+		"",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(result.Members))
 	assert.Equal(t, uint64(0), result.Cursor) // finished
@@ -381,13 +460,23 @@ func TestZScanWithMatch(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zscan_m", []ZSetMember{
-		{Member: "abc", Score: 1},
-		{Member: "abd", Score: 2},
-		{Member: "xyz", Score: 3},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zscan_m",
+		[]ZSetMember{
+			{Member: "abc", Score: 1},
+			{Member: "abd", Score: 2},
+			{Member: "xyz", Score: 3},
+		},
+	)
 
-	result, err := s.ZScan("zscan_m", 0, "ab*", 10)
+	result, err := s.ZScan(
+		"zscan_m",
+		0,
+		"ab*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(result.Members))
 }
@@ -398,11 +487,16 @@ func TestZRandMemberStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zrm_ok", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zrm_ok",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+		},
+	)
 
 	members, err := s.ZRandMember("zrm_ok", 2)
 	assert.NoError(t, err)
@@ -415,12 +509,22 @@ func TestZMScoreStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zmscore_ok", []ZSetMember{
-		{Member: "a", Score: 1.5},
-		{Member: "b", Score: 2.5},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zmscore_ok",
+		[]ZSetMember{
+			{Member: "a", Score: 1.5},
+			{Member: "b", Score: 2.5},
+		},
+	)
 
-	scores, err := s.ZMScore("zmscore_ok", "a", "b", "c")
+	scores, err := s.ZMScore(
+		"zmscore_ok",
+		"a",
+		"b",
+		"c",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(scores))
 	assert.Equal(t, 1.5, scores[0])
@@ -433,14 +537,24 @@ func TestZInterStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zinter_a", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
-	mustZAdd(t, s, "zinter_b", []ZSetMember{
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 4},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zinter_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zinter_b",
+		[]ZSetMember{
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 4},
+		},
+	)
 
 	members, err := s.ZInter([]string{"zinter_a", "zinter_b"}, nil, "SUM")
 	assert.NoError(t, err)
@@ -452,14 +566,24 @@ func TestZUnionStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zunion_a", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
-	mustZAdd(t, s, "zunion_b", []ZSetMember{
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 4},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zunion_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zunion_b",
+		[]ZSetMember{
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 4},
+		},
+	)
 
 	members, err := s.ZUnion([]string{"zunion_a", "zunion_b"}, nil, "SUM")
 	assert.NoError(t, err)
@@ -505,7 +629,12 @@ func TestRestoreRoundTrip(t *testing.T) {
 	_, _ = s.Del("restore_rt")
 
 	// Restore
-	err = s.Restore("restore_rt", data, 0, true)
+	err = s.Restore(
+		"restore_rt",
+		data,
+		0,
+		true,
+	)
 	assert.NoError(t, err)
 
 	// Verify
@@ -673,9 +802,21 @@ func TestMGetMSetStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.MSet("m1", "v1", "m2", "v2", "m3", "v3")
+	s.MSet(
+		"m1",
+		"v1",
+		"m2",
+		"v2",
+		"m3",
+		"v3",
+	)
 
-	values, err := s.MGet("m1", "m2", "m3", "m4")
+	values, err := s.MGet(
+		"m1",
+		"m2",
+		"m3",
+		"m4",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 4, len(values))
 	assert.Equal(t, "v1", values[0])
@@ -690,7 +831,12 @@ func TestLRangeFullStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lr_full", "c", "b", "a")
+	s.LPush(
+		"lr_full",
+		"c",
+		"b",
+		"a",
+	)
 
 	data, err := s.LRange("lr_full", 0, -1)
 	assert.NoError(t, err)
@@ -703,7 +849,12 @@ func TestLIndexStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("li_ok", "a", "b", "c")
+	s.LPush(
+		"li_ok",
+		"a",
+		"b",
+		"c",
+	)
 
 	val, err := s.LIndex("li_ok", 1)
 	assert.NoError(t, err)
@@ -786,7 +937,12 @@ func TestSAddSMembersStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("sasm_ok", "a", "b", "c")
+	s.SAdd(
+		"sasm_ok",
+		"a",
+		"b",
+		"c",
+	)
 	members, err := s.SMembers("sasm_ok")
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
@@ -796,7 +952,12 @@ func TestSRemStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("srem_ok", "a", "b", "c")
+	s.SAdd(
+		"srem_ok",
+		"a",
+		"b",
+		"c",
+	)
 	count, err := s.SRem("srem_ok", "a", "b")
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), count)

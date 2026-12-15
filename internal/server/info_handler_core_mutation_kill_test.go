@@ -393,7 +393,12 @@ func TestBuildInfoResponse_ClusterEnabled(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		db,
+		"",
+		"127.0.0.1:6337",
+	)
 	assert.NoError(t, err)
 
 	handler := &Handler{
@@ -491,7 +496,12 @@ func TestCheckAndHandleRedirect_NoRedirect(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		db,
+		"",
+		"127.0.0.1:6337",
+	)
 	assert.NoError(t, err)
 
 	handler := &Handler{
@@ -516,7 +526,12 @@ func TestCheckAndHandleRedirect_ImportingWriteFence(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		db,
+		"",
+		"127.0.0.1:6337",
+	)
 	assert.NoError(t, err)
 	source := cluster.NewNode("source-node", "127.0.0.1:6338")
 	c.AddNode(source)
@@ -578,7 +593,12 @@ func TestCheckAndHandleRedirect_MigratingWriteFence(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		db,
+		"",
+		"127.0.0.1:6337",
+	)
 	assert.NoError(t, err)
 	target := cluster.NewNode("target-node", "127.0.0.1:6338")
 	c.AddNode(target)
@@ -639,7 +659,12 @@ func TestCheckAndHandleMultiKeyRedirect_NoRedirect(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6337")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		db,
+		"",
+		"127.0.0.1:6337",
+	)
 	assert.NoError(t, err)
 
 	handler := &Handler{
@@ -749,16 +774,31 @@ func TestProcessRequest_ExpireNormalization(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SET a key first
-	handler.executeCommand(state, "SET", [][]byte{[]byte("expirekey"), []byte("val")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("expirekey"), []byte("val")},
+		"127.0.0.1:12345",
+	)
 
 	// EXPIRE should succeed (returns Integer 1)
-	resp := handler.executeCommand(state, "EXPIRE", [][]byte{[]byte("expirekey"), []byte("100")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXPIRE",
+		[][]byte{[]byte("expirekey"), []byte("100")},
+		"127.0.0.1:12345",
+	)
 	intResp, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*intResp))
 
 	// Verify key has TTL
-	ttlResp := handler.executeCommand(state, "TTL", [][]byte{[]byte("expirekey")}, "127.0.0.1:12345")
+	ttlResp := handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("expirekey")},
+		"127.0.0.1:12345",
+	)
 	ttlInt, ok := ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.True(t, int64(*ttlInt) > 0 && int64(*ttlInt) <= 100)
@@ -771,16 +811,31 @@ func TestProcessRequest_PexpireNormalization(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("pexpirekey"), []byte("val")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("pexpirekey"), []byte("val")},
+		"127.0.0.1:12345",
+	)
 
 	// PEXPIRE with 50000ms
-	resp := handler.executeCommand(state, "PEXPIRE", [][]byte{[]byte("pexpirekey"), []byte("50000")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PEXPIRE",
+		[][]byte{[]byte("pexpirekey"), []byte("50000")},
+		"127.0.0.1:12345",
+	)
 	intResp, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*intResp))
 
 	// Verify key has TTL in ms range
-	pttlResp := handler.executeCommand(state, "PTTL", [][]byte{[]byte("pexpirekey")}, "127.0.0.1:12345")
+	pttlResp := handler.executeCommand(
+		state,
+		"PTTL",
+		[][]byte{[]byte("pexpirekey")},
+		"127.0.0.1:12345",
+	)
 	pttlInt, ok := pttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.True(t, int64(*pttlInt) > 0 && int64(*pttlInt) <= 50000)
@@ -793,10 +848,20 @@ func TestProcessRequest_ExpireInvalidSeconds(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("expirekey2"), []byte("val")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("expirekey2"), []byte("val")},
+		"127.0.0.1:12345",
+	)
 
 	// EXPIRE with non-numeric seconds → should not normalize, still execute as EXPIRE
-	resp := handler.executeCommand(state, "EXPIRE", [][]byte{[]byte("expirekey2"), []byte("abc")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXPIRE",
+		[][]byte{[]byte("expirekey2"), []byte("abc")},
+		"127.0.0.1:12345",
+	)
 	// EXPIRE with invalid value returns an error from the store layer
 	_ = resp
 }
@@ -808,10 +873,20 @@ func TestProcessRequest_PexpireInvalidMs(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("pexpirekey2"), []byte("val")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("pexpirekey2"), []byte("val")},
+		"127.0.0.1:12345",
+	)
 
 	// PEXPIRE with non-numeric ms → should not normalize, still execute as PEXPIRE
-	resp := handler.executeCommand(state, "PEXPIRE", [][]byte{[]byte("pexpirekey2"), []byte("xyz")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PEXPIRE",
+		[][]byte{[]byte("pexpirekey2"), []byte("xyz")},
+		"127.0.0.1:12345",
+	)
 	_ = resp
 }
 
@@ -822,7 +897,12 @@ func TestProcessRequest_ExpireNonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "EXPIRE", [][]byte{[]byte("nonexistent"), []byte("100")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXPIRE",
+		[][]byte{[]byte("nonexistent"), []byte("100")},
+		"127.0.0.1:12345",
+	)
 	intResp, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*intResp))
@@ -835,7 +915,12 @@ func TestProcessRequest_PexpireNonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "PEXPIRE", [][]byte{[]byte("nonexistent"), []byte("50000")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PEXPIRE",
+		[][]byte{[]byte("nonexistent"), []byte("50000")},
+		"127.0.0.1:12345",
+	)
 	intResp, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*intResp))
@@ -997,7 +1082,12 @@ func TestProcessRequest_ReplicaofNotPropagated(t *testing.T) {
 	defer handler.Db.Close()
 
 	// REPLICAOF without replication manager → error (not propagated)
-	resp := handler.executeCommand(state, "REPLICAOF", [][]byte{[]byte("NO"), []byte("ONE")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"REPLICAOF",
+		[][]byte{[]byte("NO"), []byte("ONE")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR replication not enabled"))
@@ -1011,9 +1101,14 @@ func TestProcessRequest_MigrateNotPropagated(t *testing.T) {
 	defer handler.Db.Close()
 
 	// MIGRATE with invalid target should return error (not panic)
-	resp := handler.executeCommand(state, "MIGRATE", [][]byte{
-		[]byte("127.0.0.1"), []byte("0"), []byte("key"), []byte("0"), []byte("100"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MIGRATE",
+		[][]byte{
+			[]byte("127.0.0.1"), []byte("0"), []byte("key"), []byte("0"), []byte("100"),
+		},
+		"127.0.0.1:12345",
+	)
 	// Should return an error (connection refused or similar)
 	_ = resp
 }
@@ -1026,7 +1121,12 @@ func TestProcessRequest_ReplconfNotPropagated(t *testing.T) {
 	defer handler.Db.Close()
 
 	// REPLCONF should execute without being propagated
-	resp := handler.executeCommand(state, "REPLCONF", [][]byte{[]byte("ACK"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"REPLCONF",
+		[][]byte{[]byte("ACK"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	_ = resp
 }
 
@@ -1038,7 +1138,12 @@ func TestProcessRequest_PsyncNotPropagated(t *testing.T) {
 	defer handler.Db.Close()
 
 	// PSYNC without replication manager should return error
-	resp := handler.executeCommand(state, "PSYNC", [][]byte{[]byte("?"), []byte("-1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PSYNC",
+		[][]byte{[]byte("?"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	_ = resp
 }
 
@@ -1051,16 +1156,31 @@ func TestProcessRequest_ExpirePropagation(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("ekey"), []byte("val")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("ekey"), []byte("val")},
+		"127.0.0.1:12345",
+	)
 
 	// EXPIRE with 100 seconds (large enough to survive test execution)
-	resp := handler.executeCommand(state, "EXPIRE", [][]byte{[]byte("ekey"), []byte("100")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXPIRE",
+		[][]byte{[]byte("ekey"), []byte("100")},
+		"127.0.0.1:12345",
+	)
 	intResp, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*intResp))
 
 	// Verify TTL is positive (key has expiry)
-	ttlResp := handler.executeCommand(state, "TTL", [][]byte{[]byte("ekey")}, "127.0.0.1:12345")
+	ttlResp := handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("ekey")},
+		"127.0.0.1:12345",
+	)
 	ttlInt, ok := ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	ttl := int64(*ttlInt)
@@ -1074,16 +1194,31 @@ func TestProcessRequest_PexpirePropagation(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("pkey"), []byte("val")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("pkey"), []byte("val")},
+		"127.0.0.1:12345",
+	)
 
 	// PEXPIRE with 1000ms
-	resp := handler.executeCommand(state, "PEXPIRE", [][]byte{[]byte("pkey"), []byte("1000")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PEXPIRE",
+		[][]byte{[]byte("pkey"), []byte("1000")},
+		"127.0.0.1:12345",
+	)
 	intResp, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*intResp))
 
 	// Verify PTTL is approximately 1000ms
-	pttlResp := handler.executeCommand(state, "PTTL", [][]byte{[]byte("pkey")}, "127.0.0.1:12345")
+	pttlResp := handler.executeCommand(
+		state,
+		"PTTL",
+		[][]byte{[]byte("pkey")},
+		"127.0.0.1:12345",
+	)
 	pttlInt, ok := pttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	pttl := int64(*pttlInt)

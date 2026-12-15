@@ -18,39 +18,16 @@ func (s *BotreonStore) LInsert(key string, where string, pivot, value string) (i
 			return nil
 		}
 
-		currentNodeID := start
-		var pivotNodeID string
-		visited := make(map[string]bool)
-		for range length {
-			if visited[currentNodeID] {
-				break
-			}
-			visited[currentNodeID] = true
-			nodeKey := s.listKey(key, currentNodeID)
-			item, err := txn.Get([]byte(nodeKey))
-			if err != nil {
-				break
-			}
-			valueBytes, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			if string(valueBytes) == pivot {
-				pivotNodeID = currentNodeID
-				break
-			}
-			nextKey := s.listKey(key, currentNodeID, "next")
-			item, err = txn.Get([]byte(nextKey))
-			if err != nil {
-				break
-			}
-			nextVal, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			currentNodeID = string(nextVal)
+		pivotNodeID, err := s.linsertFindPivot(
+			txn,
+			key,
+			length,
+			start,
+			pivot,
+		)
+		if err != nil {
+			return err
 		}
-
 		if pivotNodeID == "" {
 			newLength = -1
 			return nil
@@ -81,10 +58,20 @@ func (s *BotreonStore) LInsert(key string, where string, pivot, value string) (i
 				return err
 			}
 
-			if err := s.linkNodes(txn, key, prevNodeID, newNodeID); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				prevNodeID,
+				newNodeID,
+			); err != nil {
 				return err
 			}
-			if err := s.linkNodes(txn, key, newNodeID, pivotNodeID); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				newNodeID,
+				pivotNodeID,
+			); err != nil {
 				return err
 			}
 
@@ -118,10 +105,20 @@ func (s *BotreonStore) LInsert(key string, where string, pivot, value string) (i
 			}
 			nextNodeID := string(nextVal)
 
-			if err := s.linkNodes(txn, key, pivotNodeID, newNodeID); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				pivotNodeID,
+				newNodeID,
+			); err != nil {
 				return err
 			}
-			if err := s.linkNodes(txn, key, newNodeID, nextNodeID); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				newNodeID,
+				nextNodeID,
+			); err != nil {
 				return err
 			}
 
@@ -146,7 +143,13 @@ func (s *BotreonStore) LInsert(key string, where string, pivot, value string) (i
 		}
 		newLength = int(length) + 1
 		return nil
-	}, 30, encodePropagateCommand([]byte("LINSERT"), []byte(key), []byte(where), []byte(pivot), []byte(value)))
+	}, 30, encodePropagateCommand(
+		[]byte("LINSERT"),
+		[]byte(key),
+		[]byte(where),
+		[]byte(pivot),
+		[]byte(value),
+	))
 	return newLength, err
 }
 
@@ -254,65 +257,162 @@ func (s *BotreonStore) LRem(key string, count int64, value string) (int, error) 
 			return metaErr
 		}
 
-		for _, nodeID := range nodesToRemove {
-			prevKey := s.listKey(key, nodeID, "prev")
-			nextKey := s.listKey(key, nodeID, "next")
-			prevItem, err := txn.Get([]byte(prevKey))
-			if err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
-				return err
-			}
-			nextItem, err := txn.Get([]byte(nextKey))
-			if err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
-				return err
-			}
-			var prevID, nextID string
-			if prevItem != nil {
-				prevVal, err := prevItem.ValueCopy(nil)
-				if err != nil {
-					return err
-				}
-				prevID = string(prevVal)
-			}
-			if nextItem != nil {
-				nextVal, err := nextItem.ValueCopy(nil)
-				if err != nil {
-					return err
-				}
-				nextID = string(nextVal)
-			}
-
-			if err := s.linkNodes(txn, key, prevID, nextID); err != nil {
-				return err
-			}
-
-			if nodeID == currentStart {
-				currentStart = nextID
-			}
-			if nodeID == currentEnd {
-				currentEnd = prevID
-			}
-
-			if err := s.deleteNode(txn, key, nodeID); err != nil {
-				return err
-			}
-			removed++
+		var nodeErr error
+		removed, currentStart, currentEnd, nodeErr = s.lremRemoveNodes(
+			txn,
+			key,
+			nodesToRemove,
+			currentStart,
+			currentEnd,
+		)
+		if nodeErr != nil {
+			return nodeErr
 		}
 
-		if removed > 0 {
-			newLength := length - uint64(removed)
-			if newLength == 0 {
-				currentStart = ""
-				currentEnd = ""
-			}
-			return s.listUpdateMeta(listUpdateMetaOptions{
-				Txn:    txn,
-				Key:    key,
-				Length: newLength,
-				Start:  currentStart,
-				End:    currentEnd,
-			})
-		}
-		return nil
-	}, 30, encodePropagateCommand([]byte("LREM"), []byte(key), []byte(strconv.FormatInt(count, 10)), []byte(value)))
+		return s.lremPersistMeta(
+			txn,
+			key,
+			length,
+			removed,
+			currentStart,
+			currentEnd,
+		)
+	}, 30, lremPropagateArgs(key, count, value))
 	return removed, err
+}
+
+// lremPersistMeta updates list metadata after removals.
+func (s *BotreonStore) lremPersistMeta(
+	txn *badger.Txn,
+	key string,
+	length uint64,
+	removed int,
+	start,
+	end string,
+) error {
+	if removed == 0 {
+		return nil
+	}
+	newLength := length - uint64(removed)
+	if newLength == 0 {
+		start = ""
+		end = ""
+	}
+	return s.listUpdateMeta(listUpdateMetaOptions{
+		Txn:    txn,
+		Key:    key,
+		Length: newLength,
+		Start:  start,
+		End:    end,
+	})
+}
+
+func lremPropagateArgs(key string, count int64, value string) []byte {
+	return encodePropagateCommand(
+		[]byte("LREM"),
+		[]byte(key),
+		[]byte(strconv.FormatInt(count, 10)),
+		[]byte(value),
+	)
+}
+
+func (s *BotreonStore) lremRemoveNodes(
+	txn *badger.Txn,
+	key string,
+	nodesToRemove []string,
+	currentStart,
+	currentEnd string,
+) (int, string, string, error) {
+	removed := 0
+	for _, nodeID := range nodesToRemove {
+		prevKey := s.listKey(key, nodeID, "prev")
+		nextKey := s.listKey(key, nodeID, "next")
+		prevItem, err := txn.Get([]byte(prevKey))
+		if err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+			return 0, currentStart, currentEnd, err
+		}
+		nextItem, err := txn.Get([]byte(nextKey))
+		if err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+			return 0, currentStart, currentEnd, err
+		}
+		var prevID, nextID string
+		if prevItem != nil {
+			prevVal, err := prevItem.ValueCopy(nil)
+			if err != nil {
+				return 0, currentStart, currentEnd, err
+			}
+			prevID = string(prevVal)
+		}
+		if nextItem != nil {
+			nextVal, err := nextItem.ValueCopy(nil)
+			if err != nil {
+				return 0, currentStart, currentEnd, err
+			}
+			nextID = string(nextVal)
+		}
+
+		if err := s.linkNodes(
+			txn,
+			key,
+			prevID,
+			nextID,
+		); err != nil {
+			return 0, currentStart, currentEnd, err
+		}
+
+		if nodeID == currentStart {
+			currentStart = nextID
+		}
+		if nodeID == currentEnd {
+			currentEnd = prevID
+		}
+
+		if err := s.deleteNode(txn, key, nodeID); err != nil {
+			return 0, currentStart, currentEnd, err
+		}
+		removed++
+	}
+	return removed, currentStart, currentEnd, nil
+}
+
+func (s *BotreonStore) linsertFindPivot(
+	txn *badger.Txn,
+	key string,
+	length uint64,
+	start,
+	pivot string,
+) (string, error) {
+	currentNodeID := start
+	var pivotNodeID string
+	visited := make(map[string]bool)
+	for range length {
+		if visited[currentNodeID] {
+			break
+		}
+		visited[currentNodeID] = true
+		nodeKey := s.listKey(key, currentNodeID)
+		item, err := txn.Get([]byte(nodeKey))
+		if err != nil {
+			break
+		}
+		valueBytes, err := item.ValueCopy(nil)
+		if err != nil {
+			return "", err
+		}
+		if string(valueBytes) == pivot {
+			pivotNodeID = currentNodeID
+			break
+		}
+		nextKey := s.listKey(key, currentNodeID, "next")
+		item, err = txn.Get([]byte(nextKey))
+		if err != nil {
+			break
+		}
+		nextVal, err := item.ValueCopy(nil)
+		if err != nil {
+			return "", err
+		}
+		currentNodeID = string(nextVal)
+	}
+	return pivotNodeID, nil
 }

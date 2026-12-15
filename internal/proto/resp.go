@@ -172,7 +172,12 @@ func formatRESPDouble(f float64) string {
 	case math.IsNaN(f):
 		return "nan"
 	}
-	return strconv.FormatFloat(f, 'g', -1, 64)
+	return strconv.FormatFloat(
+		f,
+		'g',
+		-1,
+		64,
+	)
 }
 
 // Boolean represents a RESP3 Boolean value, wire prefix '#'
@@ -510,7 +515,13 @@ func appendRESP(w io.Writer, buf []byte, resp RESP) ([]byte, error) {
 		buf = append(buf, "_\r\n"...)
 	case Double:
 		buf = append(buf, ',')
-		buf = strconv.AppendFloat(buf, v.Value, 'g', -1, 64)
+		buf = strconv.AppendFloat(
+			buf,
+			v.Value,
+			'g',
+			-1,
+			64,
+		)
 		buf = append(buf, crlfBytes...)
 	case Boolean:
 		if v.Value {

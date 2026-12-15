@@ -238,336 +238,37 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 		}
 
 		// 根据类型读取值
+		var loadErr error
 		switch typeByte {
-		case 0: // STRING
-			value, err := dec.readString()
-			if err != nil {
-				return fmt.Errorf("读取字符串值失败 key=%s: %w", key, err)
-			}
-			entries = append(entries, store.StringEntry{
-				Key:   key,
-				Value: value,
-				TTL:   ttl,
-			})
-			if len(entries) >= rdbBatchSize {
-				fsErr := flushStrings()
-				if fsErr != nil {
-					logger.Logger.Warn().Err(fsErr).Msg("刷新字符串批量缓冲区失败")
-				}
-			}
-
-		case 1: // LIST
-			length, err := dec.readLength()
-			if err != nil {
-				return fmt.Errorf("读取列表长度失败 key=%s: %w", key, err)
-			}
-			values := make([]string, 0, length)
-			for range length {
-				val, err := dec.readString()
-				if err != nil {
-					return fmt.Errorf("读取列表元素失败 key=%s: %w", key, err)
-				}
-				values = append(values, val)
-			}
-			for _, v := range values {
-				if _, err := s.RPush(key, v); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("存储列表值失败")
-				}
-			}
-			if ttl > 0 {
-				if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置列表TTL失败")
-				}
-			}
-
-		case 2: // SET
-			length, err := dec.readLength()
-			if err != nil {
-				return fmt.Errorf("读取集合长度失败 key=%s: %w", key, err)
-			}
-			for range length {
-				member, err := dec.readString()
-				if err != nil {
-					return fmt.Errorf("读取集合元素失败 key=%s: %w", key, err)
-				}
-				if _, err := s.SAdd(key, member); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("存储集合值失败")
-				}
-			}
-			if ttl > 0 {
-				if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置集合TTL失败")
-				}
-			}
-
-		case 3: // HASH
-			length, err := dec.readLength()
-			if err != nil {
-				return fmt.Errorf("读取哈希长度失败 key=%s: %w", key, err)
-			}
-			for range length {
-				field, err := dec.readString()
-				if err != nil {
-					return fmt.Errorf("读取哈希字段失败 key=%s: %w", key, err)
-				}
-				value, err := dec.readString()
-				if err != nil {
-					return fmt.Errorf("读取哈希值失败 key=%s field=%s: %w", key, field, err)
-				}
-				if err := s.HSet(key, field, value); err != nil {
-					logger.Logger.Warn().Str("key", key).Str("field", field).Err(err).Msg("存储哈希值失败")
-				}
-			}
-			if ttl > 0 {
-				if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置哈希TTL失败")
-				}
-			}
-
-		case 4: // ZSET (SortedSet)
-			length, err := dec.readLength()
-			if err != nil {
-				return fmt.Errorf("读取有序集合长度失败 key=%s: %w", key, err)
-			}
-			members := make([]store.ZSetMember, 0, length)
-			for range length {
-				member, err := dec.readString()
-				if err != nil {
-					return fmt.Errorf("读取有序集合成员失败 key=%s: %w", key, err)
-				}
-				scoreBytes, err := dec.readBytes()
-				if err != nil {
-					return fmt.Errorf("读取有序集合分数失败 key=%s member=%s: %w", key, member, err)
-				}
-				score, err := strconv.ParseFloat(string(scoreBytes), 64)
-				if err != nil {
-					return fmt.Errorf("解析有序集合分数失败 key=%s member=%s: %w", key, member, err)
-				}
-				members = append(members, store.ZSetMember{Member: member, Score: score})
-			}
-			if len(members) > 0 {
-				if err := s.ZAdd(key, members); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("存储有序集合值失败")
-				}
-			}
-			if ttl > 0 {
-				if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置有序集合TTL失败")
-				}
-			}
-
-		case 5, 15: // STREAM (5=entries only; 15=entries+groups/PEL)
-			_, err := dec.readLength() // total length (skip, use numEntries below)
-			if err != nil {
-				return fmt.Errorf("读取stream长度失败 key=%s: %w", key, err)
-			}
-			_, err = dec.readString()
-			if err != nil {
-				return fmt.Errorf("读取stream firstID失败 key=%s: %w", key, err)
-			}
-			_, err = dec.readString()
-			if err != nil {
-				return fmt.Errorf("读取stream lastID失败 key=%s: %w", key, err)
-			}
-			numEntries, err := dec.readLength()
-			if err != nil {
-				return fmt.Errorf("读取stream条目数失败 key=%s: %w", key, err)
-			}
-			for range numEntries {
-				entryID, err := dec.readString()
-				if err != nil {
-					return fmt.Errorf("读取stream条目ID失败 key=%s: %w", key, err)
-				}
-				numFields, err := dec.readLength()
-				if err != nil {
-					return fmt.Errorf("读取stream字段数失败 key=%s: %w", key, err)
-				}
-				fields := make(map[string]string)
-				for range numFields {
-					fieldName, err := dec.readString()
-					if err != nil {
-						return fmt.Errorf("读取stream字段名失败 key=%s: %w", key, err)
-					}
-					fieldValue, err := dec.readString()
-					if err != nil {
-						return fmt.Errorf("读取stream字段值失败 key=%s field=%s: %w", key, fieldName, err)
-					}
-					fields[fieldName] = fieldValue
-				}
-				if _, err := s.XAdd(key, store.StreamXAddOptions{}, entryID, fields); err != nil {
-					logger.Logger.Warn().Str("key", key).Str("id", entryID).Err(err).Msg("RDB加载stream条目失败")
-				}
-			}
-			// type 15: consumer groups + PEL
-			if typeByte == 15 {
-				numGroups, gErr := dec.readLength()
-				if gErr != nil {
-					return fmt.Errorf("读取stream groups数失败 key=%s: %w", key, gErr)
-				}
-				for range numGroups {
-					gName, err := dec.readString()
-					if err != nil {
-						return fmt.Errorf("读取stream group name失败 key=%s: %w", key, err)
-					}
-					lastID, err := dec.readString()
-					if err != nil {
-						return fmt.Errorf("读取stream group lastDeliveredID失败 key=%s: %w", key, err)
-					}
-					group := &store.StreamGroup{
-						Name:            gName,
-						LastDeliveredID: lastID,
-						Consumers:       make(map[string]*store.StreamConsumer),
-						Pending:         make(map[string]*store.StreamPendingEntry),
-					}
-					nCons, err := dec.readLength()
-					if err != nil {
-						return fmt.Errorf("读取stream group consumers数失败 key=%s: %w", key, err)
-					}
-					for range nCons {
-						cName, err := dec.readString()
-						if err != nil {
-							return fmt.Errorf("读取stream consumer name失败 key=%s: %w", key, err)
-						}
-						var lastSeen int64
-						if err := binary.Read(dec.buf, binary.LittleEndian, &lastSeen); err != nil {
-							return fmt.Errorf("读取stream consumer lastSeen失败 key=%s: %w", key, err)
-						}
-						group.Consumers[cName] = &store.StreamConsumer{Name: cName, LastSeen: lastSeen}
-					}
-					nPend, err := dec.readLength()
-					if err != nil {
-						return fmt.Errorf("读取stream group pending数失败 key=%s: %w", key, err)
-					}
-					for range nPend {
-						pID, err := dec.readString()
-						if err != nil {
-							return fmt.Errorf("读取stream pending entry ID失败 key=%s: %w", key, err)
-						}
-						pCons, err := dec.readString()
-						if err != nil {
-							return fmt.Errorf("读取stream pending consumer失败 key=%s: %w", key, err)
-						}
-						var dCount, lastDel int64
-						if err := binary.Read(dec.buf, binary.LittleEndian, &dCount); err != nil {
-							return fmt.Errorf("读取stream pending delivery count失败 key=%s: %w", key, err)
-						}
-						if err := binary.Read(dec.buf, binary.LittleEndian, &lastDel); err != nil {
-							return fmt.Errorf("读取stream pending last delivery失败 key=%s: %w", key, err)
-						}
-						group.Pending[pID] = &store.StreamPendingEntry{
-							ID:            pID,
-							Consumer:      pCons,
-							DeliveryCount: dCount,
-							LastDelivery:  lastDel,
-						}
-					}
-					if err := s.XGroupRestore(key, group); err != nil {
-						logger.Logger.Warn().Str("key", key).Str("group", gName).Err(err).Msg("RDB恢复stream group失败")
-					}
-				}
-			}
-			if ttl > 0 {
-				if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置stream TTL失败")
-				}
-			}
-
-		case 6: // GEO
-			length, err := dec.readLength()
-			if err != nil {
-				return fmt.Errorf("读取geo长度失败 key=%s: %w", key, err)
-			}
-			geoMembers := []store.GeoMember{}
-			for range length {
-				member, err := dec.readString()
-				if err != nil {
-					return fmt.Errorf("读取geo成员失败 key=%s: %w", key, err)
-				}
-				var lat, lon float64
-				if err := binary.Read(dec.buf, binary.LittleEndian, &lat); err != nil {
-					return fmt.Errorf("读取geo纬度失败 key=%s: %w", key, err)
-				}
-				if err := binary.Read(dec.buf, binary.LittleEndian, &lon); err != nil {
-					return fmt.Errorf("读取geo经度失败 key=%s: %w", key, err)
-				}
-				geoMembers = append(geoMembers, store.GeoMember{Member: member, Lat: lat, Lon: lon})
-			}
-			if len(geoMembers) > 0 {
-				if _, err := s.GeoAdd(key, geoMembers); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("存储geo值失败")
-				}
-			}
-			if ttl > 0 {
-				if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置geo TTL失败")
-				}
-			}
-
-		case 7: // JSON
-			value, err := dec.readString()
-			if err != nil {
-				return fmt.Errorf("读取JSON值失败 key=%s: %w", key, err)
-			}
-			if _, _, err := s.JSONSet(store.JSONSetOptions{
-				Key:   key,
-				Path:  "$",
-				Value: value,
-				NX:    false,
-				XX:    false,
-			}); err != nil {
-				logger.Logger.Warn().Str("key", key).Err(err).Msg("存储JSON值失败")
-			}
-			if ttl > 0 {
-				if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置JSON TTL失败")
-				}
-			}
-
-		case 9: // HLL
-			data, err := dec.readBytes()
-			if err != nil {
-				return fmt.Errorf("读取HLL数据失败 key=%s: %w", key, err)
-			}
-			if err := s.RestoreHLL(key, data); err != nil {
-				logger.Logger.Warn().Str("key", key).Err(err).Msg("存储HLL值失败")
-			}
-			if ttl > 0 {
-				if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置HLL TTL失败")
-				}
-			}
-
-		case 8: // TIMESERIES
-			length, err := dec.readLength()
-			if err != nil {
-				return fmt.Errorf("读取time series长度失败 key=%s: %w", key, err)
-			}
-			for range length {
-				var timestamp int64
-				var value float64
-				if err := binary.Read(dec.buf, binary.LittleEndian, &timestamp); err != nil {
-					return fmt.Errorf("读取time series时间戳失败 key=%s: %w", key, err)
-				}
-				if err := binary.Read(dec.buf, binary.LittleEndian, &value); err != nil {
-					return fmt.Errorf("读取time series值失败 key=%s: %w", key, err)
-				}
-				opts := store.TSAddOptions{}
-				if _, err := s.TSAdd(key, timestamp, value, opts); err != nil {
-					logger.Logger.Warn().Str("key", key).Int64("ts", timestamp).Err(err).Msg("RDB加载time series数据点失败")
-				}
-			}
-			if ttl > 0 {
-				if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
-					logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置time series TTL失败")
-				}
-			}
-
-		case 0xFE: // DATABASE SELECTOR
-			// 忽略数据库选择器，我们只使用数据库0
-			logger.Logger.Debug().Msg("跳过数据库选择器")
-
+		case 0, 1, 2, 3, 4:
+			loadErr = loadRDBBasicValue(
+				dec,
+				s,
+				typeByte,
+				key,
+				ttl,
+				&entries,
+				flushStrings,
+			)
+		case 5, 15:
+			loadErr = loadRDBStreamValue(
+				dec,
+				s,
+				typeByte,
+				key,
+				ttl,
+			)
 		default:
-			return fmt.Errorf("未知的RDB数据类型 type=0x%02x key=%s", typeByte, key)
+			loadErr = loadRDBComplexValue(
+				dec,
+				s,
+				typeByte,
+				key,
+				ttl,
+			)
+		}
+		if loadErr != nil {
+			return loadErr
 		}
 	}
 
@@ -577,6 +278,398 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 		logger.Logger.Warn().Err(fsErr).Msg("最终刷新字符串批量缓冲区失败")
 	}
 
+	if err := verifyRDBCRC64(dec); err != nil {
+		return err
+	}
+	logger.Logger.Info().Msg("RDB数据加载完成，CRC64校验通过")
+	return nil
+}
+
+func loadRDBBasicValue(
+	dec *RDBDecoder,
+	s *store.BotreonStore,
+	typeByte byte,
+	key string,
+	ttl time.Duration,
+	entries *[]store.StringEntry,
+	flush func() error,
+) error {
+	switch typeByte {
+	case 0: // STRING
+		value, err := dec.readString()
+		if err != nil {
+			return fmt.Errorf("读取字符串值失败 key=%s: %w", key, err)
+		}
+		*entries = append(*entries, store.StringEntry{
+			Key:   key,
+			Value: value,
+			TTL:   ttl,
+		})
+		if len(*entries) >= rdbBatchSize {
+			fsErr := flush()
+			if fsErr != nil {
+				logger.Logger.Warn().Err(fsErr).Msg("刷新字符串批量缓冲区失败")
+			}
+		}
+
+	case 1: // LIST
+		length, err := dec.readLength()
+		if err != nil {
+			return fmt.Errorf("读取列表长度失败 key=%s: %w", key, err)
+		}
+		values := make([]string, 0, length)
+		for range length {
+			val, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf("读取列表元素失败 key=%s: %w", key, err)
+			}
+			values = append(values, val)
+		}
+		for _, v := range values {
+			if _, err := s.RPush(key, v); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("存储列表值失败")
+			}
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置列表TTL失败")
+			}
+		}
+
+	case 2: // SET
+		length, err := dec.readLength()
+		if err != nil {
+			return fmt.Errorf("读取集合长度失败 key=%s: %w", key, err)
+		}
+		for range length {
+			member, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf("读取集合元素失败 key=%s: %w", key, err)
+			}
+			if _, err := s.SAdd(key, member); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("存储集合值失败")
+			}
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置集合TTL失败")
+			}
+		}
+
+	case 3: // HASH
+		length, err := dec.readLength()
+		if err != nil {
+			return fmt.Errorf("读取哈希长度失败 key=%s: %w", key, err)
+		}
+		for range length {
+			field, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf("读取哈希字段失败 key=%s: %w", key, err)
+			}
+			value, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf(
+					"读取哈希值失败 key=%s field=%s: %w",
+					key,
+					field,
+					err,
+				)
+			}
+			if err := s.HSet(key, field, value); err != nil {
+				logger.Logger.Warn().Str("key", key).Str("field", field).Err(err).Msg("存储哈希值失败")
+			}
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置哈希TTL失败")
+			}
+		}
+
+	case 4: // ZSET (SortedSet)
+		length, err := dec.readLength()
+		if err != nil {
+			return fmt.Errorf("读取有序集合长度失败 key=%s: %w", key, err)
+		}
+		members := make([]store.ZSetMember, 0, length)
+		for range length {
+			member, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf("读取有序集合成员失败 key=%s: %w", key, err)
+			}
+			scoreBytes, err := dec.readBytes()
+			if err != nil {
+				return fmt.Errorf(
+					"读取有序集合分数失败 key=%s member=%s: %w",
+					key,
+					member,
+					err,
+				)
+			}
+			score, err := strconv.ParseFloat(string(scoreBytes), 64)
+			if err != nil {
+				return fmt.Errorf(
+					"解析有序集合分数失败 key=%s member=%s: %w",
+					key,
+					member,
+					err,
+				)
+			}
+			members = append(members, store.ZSetMember{Member: member, Score: score})
+		}
+		if len(members) > 0 {
+			if err := s.ZAdd(key, members); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("存储有序集合值失败")
+			}
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置有序集合TTL失败")
+			}
+		}
+
+	}
+	return nil
+}
+func loadRDBStreamValue(dec *RDBDecoder, s *store.BotreonStore, typeByte byte, key string, ttl time.Duration) error {
+	switch typeByte {
+	case 5, 15: // STREAM (5=entries only; 15=entries+groups/PEL)
+		_, err := dec.readLength() // total length (skip, use numEntries below)
+		if err != nil {
+			return fmt.Errorf("读取stream长度失败 key=%s: %w", key, err)
+		}
+		_, err = dec.readString()
+		if err != nil {
+			return fmt.Errorf("读取stream firstID失败 key=%s: %w", key, err)
+		}
+		_, err = dec.readString()
+		if err != nil {
+			return fmt.Errorf("读取stream lastID失败 key=%s: %w", key, err)
+		}
+		numEntries, err := dec.readLength()
+		if err != nil {
+			return fmt.Errorf("读取stream条目数失败 key=%s: %w", key, err)
+		}
+		for range numEntries {
+			entryID, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf("读取stream条目ID失败 key=%s: %w", key, err)
+			}
+			numFields, err := dec.readLength()
+			if err != nil {
+				return fmt.Errorf("读取stream字段数失败 key=%s: %w", key, err)
+			}
+			fields := make(map[string]string)
+			for range numFields {
+				fieldName, err := dec.readString()
+				if err != nil {
+					return fmt.Errorf("读取stream字段名失败 key=%s: %w", key, err)
+				}
+				fieldValue, err := dec.readString()
+				if err != nil {
+					return fmt.Errorf(
+						"读取stream字段值失败 key=%s field=%s: %w",
+						key,
+						fieldName,
+						err,
+					)
+				}
+				fields[fieldName] = fieldValue
+			}
+			if _, err := s.XAdd(
+				key,
+				store.StreamXAddOptions{},
+				entryID,
+				fields,
+			); err != nil {
+				logger.Logger.Warn().Str("key", key).Str("id", entryID).Err(err).Msg("RDB加载stream条目失败")
+			}
+		}
+		// type 15: consumer groups + PEL
+		if typeByte == 15 {
+			numGroups, gErr := dec.readLength()
+			if gErr != nil {
+				return fmt.Errorf("读取stream groups数失败 key=%s: %w", key, gErr)
+			}
+			for range numGroups {
+				gName, err := dec.readString()
+				if err != nil {
+					return fmt.Errorf("读取stream group name失败 key=%s: %w", key, err)
+				}
+				lastID, err := dec.readString()
+				if err != nil {
+					return fmt.Errorf("读取stream group lastDeliveredID失败 key=%s: %w", key, err)
+				}
+				group := &store.StreamGroup{
+					Name:            gName,
+					LastDeliveredID: lastID,
+					Consumers:       make(map[string]*store.StreamConsumer),
+					Pending:         make(map[string]*store.StreamPendingEntry),
+				}
+				nCons, err := dec.readLength()
+				if err != nil {
+					return fmt.Errorf("读取stream group consumers数失败 key=%s: %w", key, err)
+				}
+				for range nCons {
+					cName, err := dec.readString()
+					if err != nil {
+						return fmt.Errorf("读取stream consumer name失败 key=%s: %w", key, err)
+					}
+					var lastSeen int64
+					if err := binary.Read(dec.buf, binary.LittleEndian, &lastSeen); err != nil {
+						return fmt.Errorf("读取stream consumer lastSeen失败 key=%s: %w", key, err)
+					}
+					group.Consumers[cName] = &store.StreamConsumer{Name: cName, LastSeen: lastSeen}
+				}
+				nPend, err := dec.readLength()
+				if err != nil {
+					return fmt.Errorf("读取stream group pending数失败 key=%s: %w", key, err)
+				}
+				for range nPend {
+					pID, err := dec.readString()
+					if err != nil {
+						return fmt.Errorf("读取stream pending entry ID失败 key=%s: %w", key, err)
+					}
+					pCons, err := dec.readString()
+					if err != nil {
+						return fmt.Errorf("读取stream pending consumer失败 key=%s: %w", key, err)
+					}
+					var dCount, lastDel int64
+					if err := binary.Read(dec.buf, binary.LittleEndian, &dCount); err != nil {
+						return fmt.Errorf("读取stream pending delivery count失败 key=%s: %w", key, err)
+					}
+					if err := binary.Read(dec.buf, binary.LittleEndian, &lastDel); err != nil {
+						return fmt.Errorf("读取stream pending last delivery失败 key=%s: %w", key, err)
+					}
+					group.Pending[pID] = &store.StreamPendingEntry{
+						ID:            pID,
+						Consumer:      pCons,
+						DeliveryCount: dCount,
+						LastDelivery:  lastDel,
+					}
+				}
+				if err := s.XGroupRestore(key, group); err != nil {
+					logger.Logger.Warn().Str("key", key).Str("group", gName).Err(err).Msg("RDB恢复stream group失败")
+				}
+			}
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置stream TTL失败")
+			}
+		}
+
+	}
+	return nil
+}
+func loadRDBComplexValue(dec *RDBDecoder, s *store.BotreonStore, typeByte byte, key string, ttl time.Duration) error {
+	switch typeByte {
+	case 6: // GEO
+		length, err := dec.readLength()
+		if err != nil {
+			return fmt.Errorf("读取geo长度失败 key=%s: %w", key, err)
+		}
+		geoMembers := []store.GeoMember{}
+		for range length {
+			member, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf("读取geo成员失败 key=%s: %w", key, err)
+			}
+			var lat, lon float64
+			if err := binary.Read(dec.buf, binary.LittleEndian, &lat); err != nil {
+				return fmt.Errorf("读取geo纬度失败 key=%s: %w", key, err)
+			}
+			if err := binary.Read(dec.buf, binary.LittleEndian, &lon); err != nil {
+				return fmt.Errorf("读取geo经度失败 key=%s: %w", key, err)
+			}
+			geoMembers = append(geoMembers, store.GeoMember{Member: member, Lat: lat, Lon: lon})
+		}
+		if len(geoMembers) > 0 {
+			if _, err := s.GeoAdd(key, geoMembers); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("存储geo值失败")
+			}
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置geo TTL失败")
+			}
+		}
+
+	case 7: // JSON
+		value, err := dec.readString()
+		if err != nil {
+			return fmt.Errorf("读取JSON值失败 key=%s: %w", key, err)
+		}
+		if _, _, err := s.JSONSet(store.JSONSetOptions{
+			Key:   key,
+			Path:  "$",
+			Value: value,
+			NX:    false,
+			XX:    false,
+		}); err != nil {
+			logger.Logger.Warn().Str("key", key).Err(err).Msg("存储JSON值失败")
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置JSON TTL失败")
+			}
+		}
+
+	case 9: // HLL
+		data, err := dec.readBytes()
+		if err != nil {
+			return fmt.Errorf("读取HLL数据失败 key=%s: %w", key, err)
+		}
+		if err := s.RestoreHLL(key, data); err != nil {
+			logger.Logger.Warn().Str("key", key).Err(err).Msg("存储HLL值失败")
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置HLL TTL失败")
+			}
+		}
+
+	case 8: // TIMESERIES
+		length, err := dec.readLength()
+		if err != nil {
+			return fmt.Errorf("读取time series长度失败 key=%s: %w", key, err)
+		}
+		for range length {
+			var timestamp int64
+			var value float64
+			if err := binary.Read(dec.buf, binary.LittleEndian, &timestamp); err != nil {
+				return fmt.Errorf("读取time series时间戳失败 key=%s: %w", key, err)
+			}
+			if err := binary.Read(dec.buf, binary.LittleEndian, &value); err != nil {
+				return fmt.Errorf("读取time series值失败 key=%s: %w", key, err)
+			}
+			opts := store.TSAddOptions{}
+			if _, err := s.TSAdd(
+				key,
+				timestamp,
+				value,
+				opts,
+			); err != nil {
+				logger.Logger.Warn().Str("key", key).Int64("ts", timestamp).Err(err).Msg("RDB加载time series数据点失败")
+			}
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置time series TTL失败")
+			}
+		}
+
+	case 0xFE: // DATABASE SELECTOR
+		// 忽略数据库选择器，我们只使用数据库0
+		logger.Logger.Debug().Msg("跳过数据库选择器")
+
+	default:
+		return fmt.Errorf("未知的RDB数据类型 type=0x%02x key=%s", typeByte, key)
+	}
+	return nil
+}
+
+// verifyRDBCRC64 validates the EOF marker and trailing CRC64 checksum.
+func verifyRDBCRC64(dec *RDBDecoder) error {
 	// CRC64 校验：验证 RDB 尾部 8 字节校验和
 	const crc64Size = 8
 
@@ -618,6 +711,5 @@ func loadRDBEntries(dec *RDBDecoder, s *store.BotreonStore) error {
 		return fmt.Errorf("RDB CRC64 checksum mismatch: stored %x, computed %x", storedCRC, expectedCRC)
 	}
 
-	logger.Logger.Info().Msg("RDB数据加载完成，CRC64校验通过")
 	return nil
 }

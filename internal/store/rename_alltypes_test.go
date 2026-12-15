@@ -58,11 +58,21 @@ func TestRenameAllTypes(t *testing.T) {
 		{
 			name: "Stream",
 			setup: func(s *BotreonStore) error {
-				_, err := s.XAdd("rn_stream_src", StreamXAddOptions{}, "*", map[string]string{"f": "v"})
+				_, err := s.XAdd(
+					"rn_stream_src",
+					StreamXAddOptions{},
+					"*",
+					map[string]string{"f": "v"},
+				)
 				return err
 			},
 			verify: func(s *BotreonStore, dst string) error {
-				entries, err := s.XRange(dst, "-", "+", 0)
+				entries, err := s.XRange(
+					dst,
+					"-",
+					"+",
+					0,
+				)
 				if err != nil {
 					return err
 				}
@@ -75,11 +85,21 @@ func TestRenameAllTypes(t *testing.T) {
 		{
 			name: "TimeSeries",
 			setup: func(s *BotreonStore) error {
-				_, err := s.TSAdd("rn_ts_src", 1000, 1.23, TSAddOptions{})
+				_, err := s.TSAdd(
+					"rn_ts_src",
+					1000,
+					1.23,
+					TSAddOptions{},
+				)
 				return err
 			},
 			verify: func(s *BotreonStore, dst string) error {
-				dps, err := s.TSRange(dst, "-", "+", 0)
+				dps, err := s.TSRange(
+					dst,
+					"-",
+					"+",
+					0,
+				)
 				if err != nil {
 					return err
 				}
@@ -92,7 +112,12 @@ func TestRenameAllTypes(t *testing.T) {
 		{
 			name: "HLL",
 			setup: func(s *BotreonStore) error {
-				_, err := s.PFAdd("rn_hll_src", "a", "b", "c")
+				_, err := s.PFAdd(
+					"rn_hll_src",
+					"a",
+					"b",
+					"c",
+				)
 				return err
 			},
 			verify: func(s *BotreonStore, dst string) error {
@@ -172,7 +197,12 @@ func TestRenameTTLPreservedAllTypes(t *testing.T) {
 func TestRenameOverwriteDifferentTypes(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "rn_over_src", "hello")
+	mustSet(
+		t,
+		s,
+		"rn_over_src",
+		"hello",
+	)
 	_, _ = s.GeoAdd("rn_over_dst", []GeoMember{{Member: "x", Lat: 1, Lon: 1}})
 	assert.NoError(t, s.Rename("rn_over_src", "rn_over_dst"))
 	typ, _ := s.Type("rn_over_dst")

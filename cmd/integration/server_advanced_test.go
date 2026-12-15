@@ -34,7 +34,12 @@ func TestConfigGet(t *testing.T) {
 	ctx := t.Context()
 
 	// CONFIG GET - 获取所有配置（RESP3: Map）
-	result, err := sharedClient.Do(ctx, "CONFIG", "GET", "*").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CONFIG",
+		"GET",
+		"*",
+	).Result()
 	assert.NoError(t, err)
 
 	m, ok := result.(map[any]any)
@@ -42,7 +47,12 @@ func TestConfigGet(t *testing.T) {
 	assert.True(t, len(m) >= 2)
 
 	// CONFIG GET - 获取特定配置（RESP3: Map with one entry）
-	result, err = sharedClient.Do(ctx, "CONFIG", "GET", "maxmemory").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"CONFIG",
+		"GET",
+		"maxmemory",
+	).Result()
 	assert.NoError(t, err)
 
 	m, ok = result.(map[any]any)
@@ -60,12 +70,24 @@ func TestConfigSet(t *testing.T) {
 	ctx := t.Context()
 
 	// CONFIG SET - 设置已知可写配置（slowlog-max-len 为白名单参数）
-	result, err := sharedClient.Do(ctx, "CONFIG", "SET", "slowlog-max-len", "200").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CONFIG",
+		"SET",
+		"slowlog-max-len",
+		"200",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// CONFIG SET - 已知 no-op 配置（save 等）也应返回 OK
-	result, err = sharedClient.Do(ctx, "CONFIG", "SET", "save", "").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"CONFIG",
+		"SET",
+		"save",
+		"",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
@@ -101,7 +123,12 @@ func TestClientGetName(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT SETNAME - 设置客户端名称
-	result, err := sharedClient.Do(ctx, "CLIENT", "SETNAME", "test-client").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"SETNAME",
+		"test-client",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
@@ -119,7 +146,12 @@ func TestClientSetName(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT SETNAME - 设置客户端名称
-	result, err := sharedClient.Do(ctx, "CLIENT", "SETNAME", "myclient").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"SETNAME",
+		"myclient",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
@@ -136,7 +168,12 @@ func TestClientPause(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT PAUSE - 暂停客户端
-	result, err := sharedClient.Do(ctx, "CLIENT", "PAUSE", "1000").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"PAUSE",
+		"1000",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
@@ -232,7 +269,12 @@ func TestClientKill(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT KILL - 杀死客户端连接（格式: ip:port）
-	result, err := sharedClient.Do(ctx, "CLIENT", "KILL", "127.0.0.1:12345").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"127.0.0.1:12345",
+	).Result()
 	assert.NoError(t, err)
 	// 如果连接不存在，返回0
 	assert.Equal(t, int64(0), result)
@@ -278,11 +320,21 @@ func TestClientNoEvict(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT NOEVICT - 设置内存驱逐策略
-	result, err := sharedClient.Do(ctx, "CLIENT", "NOEVICT", "ON").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"NOEVICT",
+		"ON",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
-	result, err = sharedClient.Do(ctx, "CLIENT", "NOEVICT", "OFF").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"NOEVICT",
+		"OFF",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -295,12 +347,22 @@ func TestClientTracking(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT TRACKING - 启用跟踪
-	result, err := sharedClient.Do(ctx, "CLIENT", "TRACKING", "ON").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"TRACKING",
+		"ON",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// CLIENT TRACKING - 禁用跟踪
-	result, err = sharedClient.Do(ctx, "CLIENT", "TRACKING", "OFF").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"TRACKING",
+		"OFF",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }

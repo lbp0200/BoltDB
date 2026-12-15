@@ -46,12 +46,22 @@ func TestChaos_PubSub(t *testing.T) {
 				switch op {
 				case 0:
 					ch := channels[rand.IntN(len(channels))]
-					sendPubSubCmd(t, conn, "SUBSCRIBE", ch)
+					sendPubSubCmd(
+						t,
+						conn,
+						"SUBSCRIBE",
+						ch,
+					)
 					readPubSubResp(t, reader)
 					subscribed[ch] = true
 				case 1:
 					ch := channels[rand.IntN(len(channels))]
-					sendPubSubCmd(t, conn, "UNSUBSCRIBE", ch)
+					sendPubSubCmd(
+						t,
+						conn,
+						"UNSUBSCRIBE",
+						ch,
+					)
 					readPubSubResp(t, reader)
 					delete(subscribed, ch)
 				case 2:
@@ -66,7 +76,12 @@ func TestChaos_PubSub(t *testing.T) {
 				case 4:
 					if len(subscribed) > 0 {
 						for ch := range subscribed {
-							sendPubSubCmd(t, conn, "UNSUBSCRIBE", ch)
+							sendPubSubCmd(
+								t,
+								conn,
+								"UNSUBSCRIBE",
+								ch,
+							)
 							readPubSubResp(t, reader)
 							break
 						}
@@ -83,7 +98,12 @@ func TestChaos_PubSub(t *testing.T) {
 					}
 					return
 				case 7:
-					sendPubSubCmd(t, conn, "GET", "somekey")
+					sendPubSubCmd(
+						t,
+						conn,
+						"GET",
+						"somekey",
+					)
 					line, err := reader.ReadString('\n')
 					if err != nil {
 						return
@@ -146,7 +166,12 @@ func TestChaos_Transaction(t *testing.T) {
 					}
 				case 1:
 					if inTx {
-						sendRESP(conn, "SET", "chaos:txkey", "val")
+						sendRESP(
+							conn,
+							"SET",
+							"chaos:txkey",
+							"val",
+						)
 						proto.ReadRESP(reader)
 						sendRESP(conn, "EXEC")
 						rawLine, err := reader.ReadString('\n')
@@ -175,7 +200,12 @@ func TestChaos_Transaction(t *testing.T) {
 					sendRESP(conn, "UNWATCH")
 					proto.ReadRESP(reader)
 				case 5:
-					sharedClient.Set(ctx, "chaos:watch", "modified", 0)
+					sharedClient.Set(
+						ctx,
+						"chaos:watch",
+						"modified",
+						0,
+					)
 				case 6:
 					conn.Close()
 					return
@@ -273,7 +303,12 @@ func TestChaos_Blocking(t *testing.T) {
 	sharedClient.Ping(ctx)
 
 	setupTest(t)
-	t.Logf("Blocking chaos completed: %d blockers, %d pushers, %d ops each", numBlockers, numPushers, numOps)
+	t.Logf(
+		"Blocking chaos completed: %d blockers, %d pushers, %d ops each",
+		numBlockers,
+		numPushers,
+		numOps,
+	)
 }
 
 func TestChaos_BlockingWithClientKill(t *testing.T) {
@@ -321,7 +356,13 @@ func TestChaos_BlockingWithClientKill(t *testing.T) {
 
 	addrsMu.Lock()
 	for _, addr := range blockerAddrs {
-		sharedClient.Do(ctx, "CLIENT", "KILL", "ADDR", addr)
+		sharedClient.Do(
+			ctx,
+			"CLIENT",
+			"KILL",
+			"ADDR",
+			addr,
+		)
 	}
 	addrsMu.Unlock()
 
@@ -366,10 +407,20 @@ func TestChaos_MixedAll(t *testing.T) {
 				op := rand.IntN(10)
 				switch op {
 				case 0:
-					sendPubSubCmd(t, conn, "SUBSCRIBE", "chaos:mix")
+					sendPubSubCmd(
+						t,
+						conn,
+						"SUBSCRIBE",
+						"chaos:mix",
+					)
 					readPubSubResp(t, reader)
 				case 1:
-					sendPubSubCmd(t, conn, "UNSUBSCRIBE", "chaos:mix")
+					sendPubSubCmd(
+						t,
+						conn,
+						"UNSUBSCRIBE",
+						"chaos:mix",
+					)
 					readPubSubResp(t, reader)
 				case 2:
 					sharedClient.Publish(ctx, "chaos:mix", "data")
@@ -386,7 +437,12 @@ func TestChaos_MixedAll(t *testing.T) {
 					sendRESP(conn, "WATCH", "chaos:mix")
 					proto.ReadRESP(reader)
 				case 7:
-					sendRESP(conn, "SET", "chaos:mix", "value")
+					sendRESP(
+						conn,
+						"SET",
+						"chaos:mix",
+						"value",
+					)
 					proto.ReadRESP(reader)
 				case 8:
 					sendRESP(conn, "GET", "chaos:mix")

@@ -183,7 +183,14 @@ func TestCheckDataExists_StringNotFound(t *testing.T) {
 func TestCheckDataExists_List(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustLPush(t, s, "listkey", "a", "b", "c")
+	mustLPush(
+		t,
+		s,
+		"listkey",
+		"a",
+		"b",
+		"c",
+	)
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		exists, err := s.checkDataExists(txn, "listkey", KeyTypeList)
@@ -197,7 +204,13 @@ func TestCheckDataExists_List(t *testing.T) {
 func TestCheckDataExists_Hash(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustHSet(t, s, "hashkey", "field1", "val1")
+	mustHSet(
+		t,
+		s,
+		"hashkey",
+		"field1",
+		"val1",
+	)
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		exists, err := s.checkDataExists(txn, "hashkey", KeyTypeHash)
@@ -211,7 +224,13 @@ func TestCheckDataExists_Hash(t *testing.T) {
 func TestCheckDataExists_Set(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSAdd(t, s, "setkey", "m1", "m2")
+	mustSAdd(
+		t,
+		s,
+		"setkey",
+		"m1",
+		"m2",
+	)
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		exists, err := s.checkDataExists(txn, "setkey", KeyTypeSet)
@@ -225,7 +244,12 @@ func TestCheckDataExists_Set(t *testing.T) {
 func TestCheckDataExists_SortedSet(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustZAdd(t, s, "zsetkey", []ZSetMember{{Score: 1.0, Member: "a"}})
+	mustZAdd(
+		t,
+		s,
+		"zsetkey",
+		[]ZSetMember{{Score: 1.0, Member: "a"}},
+	)
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		exists, err := s.checkDataExists(txn, "zsetkey", "zset")
@@ -252,7 +276,14 @@ func TestCheckDataExists_Default(t *testing.T) {
 func TestGetListData(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustRPush(t, s, "testlist", "a", "b", "c")
+	mustRPush(
+		t,
+		s,
+		"testlist",
+		"a",
+		"b",
+		"c",
+	)
 
 	data, err := s.getListData("testlist")
 	assert.NoError(t, err)
@@ -274,7 +305,12 @@ func TestGetListData_Empty(t *testing.T) {
 func TestGetListData_Single(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustRPush(t, s, "singlelist", "only")
+	mustRPush(
+		t,
+		s,
+		"singlelist",
+		"only",
+	)
 
 	data, err := s.getListData("singlelist")
 	assert.NoError(t, err)
@@ -286,7 +322,12 @@ func TestRestoreLegacy_String(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("legacykey", []byte("string:hello"), 0, false)
+	err := s.restoreLegacy(
+		"legacykey",
+		[]byte("string:hello"),
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.Get("legacykey")
@@ -298,7 +339,12 @@ func TestRestoreLegacy_StringWithTTL(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("legacyttl", []byte("string:world"), time.Second, false)
+	err := s.restoreLegacy(
+		"legacyttl",
+		[]byte("string:world"),
+		time.Second,
+		false,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.Get("legacyttl")
@@ -310,7 +356,12 @@ func TestRestoreLegacy_List(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("legacylist", []byte("list:a,b,c"), 0, false)
+	err := s.restoreLegacy(
+		"legacylist",
+		[]byte("list:a,b,c"),
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.LIndex("legacylist", 0)
@@ -322,7 +373,12 @@ func TestRestoreLegacy_Hash(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("legacyhash", []byte("hash:f1=v1,f2=v2"), 0, false)
+	err := s.restoreLegacy(
+		"legacyhash",
+		[]byte("hash:f1=v1,f2=v2"),
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.HGet("legacyhash", "f1")
@@ -334,7 +390,12 @@ func TestRestoreLegacy_Set(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("legacyset", []byte("set:m1,m2"), 0, false)
+	err := s.restoreLegacy(
+		"legacyset",
+		[]byte("set:m1,m2"),
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	exists, err := s.SIsMember("legacyset", "m1")
@@ -346,7 +407,12 @@ func TestRestoreLegacy_InvalidFormat(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("badkey", []byte("nocolon"), 0, false)
+	err := s.restoreLegacy(
+		"badkey",
+		[]byte("nocolon"),
+		0,
+		false,
+	)
 	assert.Error(t, err)
 }
 
@@ -354,7 +420,12 @@ func TestRestoreLegacy_UnsupportedType(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("badtype", []byte("unknown:data"), 0, false)
+	err := s.restoreLegacy(
+		"badtype",
+		[]byte("unknown:data"),
+		0,
+		false,
+	)
 	assert.Error(t, err)
 }
 
@@ -362,7 +433,12 @@ func TestRestoreLegacy_EmptyList(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("emptylist", []byte("list:"), 0, false)
+	err := s.restoreLegacy(
+		"emptylist",
+		[]byte("list:"),
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	llen, err := s.LLen("emptylist")
@@ -373,7 +449,14 @@ func TestRestoreLegacy_EmptyList(t *testing.T) {
 func TestCopyKeysByPrefix_List(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustRPush(t, s, "oldlist", "a", "b", "c")
+	mustRPush(
+		t,
+		s,
+		"oldlist",
+		"a",
+		"b",
+		"c",
+	)
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		return copyKeysByPrefix(copyKeysByPrefixOptions{
@@ -418,7 +501,12 @@ func TestRestoreLegacy_EmptyHash(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("emptyhash", []byte("hash:"), 0, false)
+	err := s.restoreLegacy(
+		"emptyhash",
+		[]byte("hash:"),
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	exists, err := s.Exists("emptyhash")
@@ -430,7 +518,12 @@ func TestRestoreLegacy_EmptySet(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	err := s.restoreLegacy("emptyset", []byte("set:"), 0, false)
+	err := s.restoreLegacy(
+		"emptyset",
+		[]byte("set:"),
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	exists, err := s.Exists("emptyset")

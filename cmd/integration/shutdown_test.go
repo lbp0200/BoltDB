@@ -60,7 +60,12 @@ func TestGracefulShutdown(t *testing.T) {
 			defer client.Close()
 			ctx := t.Context()
 			for range 20 {
-				client.Set(ctx, "shutdown:write", "v", 0)
+				client.Set(
+					ctx,
+					"shutdown:write",
+					"v",
+					0,
+				)
 				client.Incr(ctx, "shutdown:counter")
 			}
 		})
@@ -117,7 +122,12 @@ func TestGracefulShutdown(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > 10 {
-		t.Errorf("goroutine leak: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"goroutine leak: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 }
 
@@ -158,7 +168,12 @@ func TestShutdownWithReplication(t *testing.T) {
 
 	ctxBg := t.Context()
 	for range 100 {
-		client.Set(ctxBg, "shutdown:repl", "v", 0)
+		client.Set(
+			ctxBg,
+			"shutdown:repl",
+			"v",
+			0,
+		)
 	}
 
 	// 创建一个真实的 slave TCP 连接

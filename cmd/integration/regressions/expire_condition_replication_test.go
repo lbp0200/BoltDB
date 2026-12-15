@@ -29,18 +29,33 @@ func TestRegressionCanonicalExpireConditionRejected(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync in time")
 	}
 
 	// Seed a key WITH a TTL first (state our NX should reject).
-	if err := master.Client.Set(ctx, "expire:cond", "val", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		"expire:cond",
+		"val",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("SET failed: %v", err)
 	}
 	if err := master.Client.Expire(ctx, "expire:cond", 100*time.Second).Err(); err != nil {
 		t.Fatalf("seed EXPIRE failed: %v", err)
 	}
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync after seed")
 	}
 
@@ -50,7 +65,13 @@ func TestRegressionCanonicalExpireConditionRejected(t *testing.T) {
 	}
 
 	// NX should REJECT since the key already has a TTL → returns 0.
-	nxResult, err := master.Client.Do(ctx, "EXPIRE", "expire:cond", "200", "NX").Result()
+	nxResult, err := master.Client.Do(
+		ctx,
+		"EXPIRE",
+		"expire:cond",
+		"200",
+		"NX",
+	).Result()
 	if err != nil {
 		t.Fatalf("EXPIRE NX failed: %v", err)
 	}
@@ -73,7 +94,12 @@ func TestRegressionCanonicalExpireConditionRejected(t *testing.T) {
 	}
 
 	// Wait for replication then verify slave TTL stays consistent with master.
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync after rejected NX")
 	}
 	slaveTTL, err := slave.Client.TTL(ctx, "expire:cond").Result()
@@ -82,6 +108,11 @@ func TestRegressionCanonicalExpireConditionRejected(t *testing.T) {
 	}
 	diff := masterTTL - slaveTTL
 	if diff < 0 || diff > 5*time.Second {
-		t.Fatalf("slave TTL drifted after rejected NX: masterTTL=%v slaveTTL=%v (diff=%v)", masterTTL, slaveTTL, diff)
+		t.Fatalf(
+			"slave TTL drifted after rejected NX: masterTTL=%v slaveTTL=%v (diff=%v)",
+			masterTTL,
+			slaveTTL,
+			diff,
+		)
 	}
 }

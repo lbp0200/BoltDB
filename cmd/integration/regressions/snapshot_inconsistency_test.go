@@ -42,7 +42,12 @@ func TestRegressionSnapshotConsistency(t *testing.T) {
 
 	// Write diverse dataset
 	rng := rand.New(rand.NewPCG(uint64(42), 0x9e3779b97f4a7c15))
-	writeAllTypes(ctx, t, clientA, rng)
+	writeAllTypes(
+		ctx,
+		t,
+		clientA,
+		rng,
+	)
 
 	// Verify source store is internally consistent
 	if err := storeA.Check(); err != nil {
@@ -80,7 +85,13 @@ func TestRegressionSnapshotConsistency(t *testing.T) {
 	defer srvB.Close()
 	clientB := srvB.Client
 
-	compareAllTypes(ctx, t, clientA, clientB, rng)
+	compareAllTypes(
+		ctx,
+		t,
+		clientA,
+		clientB,
+		rng,
+	)
 }
 
 // TestRegressionSnapshotConcurrentWrites verifies that RDB generation is
@@ -106,7 +117,12 @@ func TestRegressionSnapshotConcurrentWrites(t *testing.T) {
 	rng := rand.New(rand.NewPCG(uint64(99), 0x9e3779b97f4a7c15))
 	for i := range 100 {
 		key := "init:" + strconv.Itoa(i)
-		clientA.Set(ctx, key, "v0", 0)
+		clientA.Set(
+			ctx,
+			key,
+			"v0",
+			0,
+		)
 	}
 
 	// Generate RDB while writes are happening concurrently
@@ -115,7 +131,12 @@ func TestRegressionSnapshotConcurrentWrites(t *testing.T) {
 		for range 500 {
 			key := "concurrent:" + strconv.Itoa(rng.IntN(200))
 			val := strconv.Itoa(rng.IntN(10000))
-			if err := clientA.Set(ctx, key, val, 0).Err(); err != nil {
+			if err := clientA.Set(
+				ctx,
+				key,
+				val,
+				0,
+			).Err(); err != nil {
 				select {
 				case errCh <- err:
 				default:
@@ -162,7 +183,12 @@ func TestRegressionSnapshotConcurrentWrites(t *testing.T) {
 	srvB := StartRegressionWithStore(t, storeB)
 	defer srvB.Close()
 
-	keys, _, err := srvB.Client.Scan(ctx, 0, "*", 1000).Result()
+	keys, _, err := srvB.Client.Scan(
+		ctx,
+		0,
+		"*",
+		1000,
+	).Result()
 	if err != nil {
 		t.Fatalf("concurrent: scan failed: %v", err)
 	}
@@ -187,7 +213,12 @@ func TestRegressionSnapshotConcurrentWrites(t *testing.T) {
 		}
 		if err != nil {
 			badKeys++
-			t.Logf("concurrent: key %q type=%s read error: %v", k, typ, err)
+			t.Logf(
+				"concurrent: key %q type=%s read error: %v",
+				k,
+				typ,
+				err,
+			)
 		}
 	}
 	if badKeys > 0 {
@@ -207,7 +238,12 @@ func writeAllTypes(ctx context.Context, t *testing.T, client *redis.Client, rng 
 	for i := range 50 {
 		key := "str:" + strconv.Itoa(i)
 		val := "value_" + strconv.Itoa(rng.IntN(10000))
-		if err := client.Set(ctx, key, val, 0).Err(); err != nil {
+		if err := client.Set(
+			ctx,
+			key,
+			val,
+			0,
+		).Err(); err != nil {
 			t.Fatalf("SET %s: %v", key, err)
 		}
 	}
@@ -216,7 +252,12 @@ func writeAllTypes(ctx context.Context, t *testing.T, client *redis.Client, rng 
 	for i := range 10 {
 		key := "strttl:" + strconv.Itoa(i)
 		val := "ttl_val_" + strconv.Itoa(i)
-		if err := client.SetEx(ctx, key, val, 3600*time.Second).Err(); err != nil {
+		if err := client.SetEx(
+			ctx,
+			key,
+			val,
+			3600*time.Second,
+		).Err(); err != nil {
 			t.Fatalf("SETEX %s: %v", key, err)
 		}
 	}
@@ -285,11 +326,21 @@ func writeAllTypes(ctx context.Context, t *testing.T, client *redis.Client, rng 
 func compareAllTypes(ctx context.Context, t *testing.T, a, b *redis.Client, rng *rand.Rand) {
 	t.Helper()
 
-	keysA, _, err := a.Scan(ctx, 0, "str:*", 1000).Result()
+	keysA, _, err := a.Scan(
+		ctx,
+		0,
+		"str:*",
+		1000,
+	).Result()
 	if err != nil {
 		t.Fatalf("scan A failed: %v", err)
 	}
-	keysB, _, err := b.Scan(ctx, 0, "*", 1000).Result()
+	keysB, _, err := b.Scan(
+		ctx,
+		0,
+		"*",
+		1000,
+	).Result()
 	if err != nil {
 		t.Fatalf("scan B failed: %v", err)
 	}
@@ -314,13 +365,24 @@ func compareAllTypes(ctx context.Context, t *testing.T, a, b *redis.Client, rng 
 		typB, _ := b.Type(ctx, ka).Result()
 		if typA != typB {
 			if typeMismatches == 0 {
-				t.Errorf("snapshot: type mismatch %q: A=%q B=%q", ka, typA, typB)
+				t.Errorf(
+					"snapshot: type mismatch %q: A=%q B=%q",
+					ka,
+					typA,
+					typB,
+				)
 			}
 			typeMismatches++
 			continue
 		}
 
-		match := compareValue(ctx, a, b, ka, typA)
+		match := compareValue(
+			ctx,
+			a,
+			b,
+			ka,
+			typA,
+		)
 		if !match {
 			if valueMismatches == 0 {
 				t.Errorf("snapshot: value mismatch for %q (type=%s)", ka, typA)
@@ -368,8 +430,18 @@ func compareValue(ctx context.Context, a, b *redis.Client, key, typ string) bool
 		}
 		return va == vb
 	case "list":
-		la, _ := a.LRange(ctx, key, 0, -1).Result()
-		lb, _ := b.LRange(ctx, key, 0, -1).Result()
+		la, _ := a.LRange(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
+		lb, _ := b.LRange(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
 		return stringSliceEqual(la, lb)
 	case "hash":
 		ha, _ := a.HGetAll(ctx, key).Result()
@@ -380,8 +452,18 @@ func compareValue(ctx context.Context, a, b *redis.Client, key, typ string) bool
 		sb, _ := b.SMembers(ctx, key).Result()
 		return stringSetEqual(sa, sb)
 	case "zset":
-		za, _ := a.ZRangeWithScores(ctx, key, 0, -1).Result()
-		zb, _ := b.ZRangeWithScores(ctx, key, 0, -1).Result()
+		za, _ := a.ZRangeWithScores(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
+		zb, _ := b.ZRangeWithScores(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
 		return zSetEqual(za, zb)
 	default:
 		return true // skip unknown types

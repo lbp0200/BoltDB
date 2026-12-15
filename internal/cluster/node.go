@@ -345,6 +345,13 @@ func (n *Node) hasFailFlag() bool {
 }
 
 // IsFailed 检查节点是否失败
+// GetFlags returns a copy of the node flags under the node lock.
+func (n *Node) GetFlags() []string {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return copyFlags(n.Flags)
+}
+
 func (n *Node) IsFailed() bool {
 	n.mu.RLock()
 	defer n.mu.RUnlock()

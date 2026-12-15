@@ -252,7 +252,12 @@ func TestExecuteCommand_NilState_Coverage(t *testing.T) {
 	handler, _ := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(nil, "PING", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		nil,
+		"PING",
+		nil,
+		"127.0.0.1:12345",
+	)
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*err), "nil connState"))
@@ -264,7 +269,12 @@ func TestExecuteCommand_EmptyCommand_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"",
+		nil,
+		"127.0.0.1:12345",
+	)
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*err), "unknown command"))
@@ -276,7 +286,12 @@ func TestExecuteCommand_WAIT_NoRepl_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "WAIT", [][]byte{[]byte("1"), []byte("1000")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"WAIT",
+		[][]byte{[]byte("1"), []byte("1000")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -288,8 +303,18 @@ func TestExecuteCommand_TTL_PersistentKey_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("persistkey"), []byte("value")}, "127.0.0.1:12345")
-	resp := handler.executeCommand(state, "TTL", [][]byte{[]byte("persistkey")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("persistkey"), []byte("value")},
+		"127.0.0.1:12345",
+	)
+	resp := handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("persistkey")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(-1), int64(*integer))
@@ -301,8 +326,18 @@ func TestExecuteCommand_SORT_Store_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "LPUSH", [][]byte{[]byte("sortlist"), []byte("3"), []byte("1"), []byte("2")}, "127.0.0.1:12345")
-	resp := handler.executeCommand(state, "SORT", [][]byte{[]byte("sortlist"), []byte("STORE"), []byte("sortedresult")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"LPUSH",
+		[][]byte{[]byte("sortlist"), []byte("3"), []byte("1"), []byte("2")},
+		"127.0.0.1:12345",
+	)
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{[]byte("sortlist"), []byte("STORE"), []byte("sortedresult")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
@@ -314,9 +349,24 @@ func TestExecuteCommand_GETEX_Persist_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("getexkey"), []byte("value")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "EXPIRE", [][]byte{[]byte("getexkey"), []byte("100")}, "127.0.0.1:12345")
-	resp := handler.executeCommand(state, "GETEX", [][]byte{[]byte("getexkey"), []byte("PERSIST")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("getexkey"), []byte("value")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"EXPIRE",
+		[][]byte{[]byte("getexkey"), []byte("100")},
+		"127.0.0.1:12345",
+	)
+	resp := handler.executeCommand(
+		state,
+		"GETEX",
+		[][]byte{[]byte("getexkey"), []byte("PERSIST")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "value", string(*bs))
@@ -328,8 +378,18 @@ func TestExecuteCommand_EXPIRETIME_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("ekey"), []byte("value")}, "127.0.0.1:12345")
-	resp := handler.executeCommand(state, "EXPIRETIME", [][]byte{[]byte("ekey")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("ekey"), []byte("value")},
+		"127.0.0.1:12345",
+	)
+	resp := handler.executeCommand(
+		state,
+		"EXPIRETIME",
+		[][]byte{[]byte("ekey")},
+		"127.0.0.1:12345",
+	)
 	// EXPIRETIME returns absolute Unix timestamp in seconds
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
@@ -343,8 +403,18 @@ func TestExecuteCommand_PEXPIRETIME_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("pekey"), []byte("value")}, "127.0.0.1:12345")
-	resp := handler.executeCommand(state, "PEXPIRETIME", [][]byte{[]byte("pekey")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("pekey"), []byte("value")},
+		"127.0.0.1:12345",
+	)
+	resp := handler.executeCommand(
+		state,
+		"PEXPIRETIME",
+		[][]byte{[]byte("pekey")},
+		"127.0.0.1:12345",
+	)
 	// PEXPIRETIME returns absolute Unix timestamp in milliseconds
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
@@ -358,7 +428,12 @@ func TestExecuteCommand_HELLO_Resp3_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "HELLO", [][]byte{[]byte("3")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HELLO",
+		[][]byte{[]byte("3")},
+		"127.0.0.1:12345",
+	)
 	_, ok := resp.(*proto.Map)
 	assert.True(t, ok)
 	assert.Equal(t, 3, state.respVersion)
@@ -370,7 +445,12 @@ func TestExecuteCommand_ACL_NotSupported_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ACL", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ACL",
+		nil,
+		"127.0.0.1:12345",
+	)
 	// ACL with no args returns wrong number of arguments
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
@@ -383,7 +463,12 @@ func TestExecuteCommand_ACL_CAT_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ACL", [][]byte{[]byte("CAT")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ACL",
+		[][]byte{[]byte("CAT")},
+		"127.0.0.1:12345",
+	)
 	// ACL CAT returns an Array of command categories
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
@@ -396,7 +481,12 @@ func TestExecuteCommand_ACL_SETUSER_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ACL", [][]byte{[]byte("SETUSER"), []byte("test")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ACL",
+		[][]byte{[]byte("SETUSER"), []byte("test")},
+		"127.0.0.1:12345",
+	)
 	// ACL SETUSER is not implemented — returns unknown subcommand error
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
@@ -409,7 +499,12 @@ func TestExecuteCommand_RENAME_NonExistent_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "RENAME", [][]byte{[]byte("nonexistent"), []byte("newkey")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RENAME",
+		[][]byte{[]byte("nonexistent"), []byte("newkey")},
+		"127.0.0.1:12345",
+	)
 	_, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 }
@@ -420,7 +515,12 @@ func TestExecuteCommand_WrongArity_MSETNX_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "MSETNX", [][]byte{[]byte("key1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MSETNX",
+		[][]byte{[]byte("key1")},
+		"127.0.0.1:12345",
+	)
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -432,7 +532,12 @@ func TestExecuteCommand_CLIENT_UNBLOCK_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("UNBLOCK"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("UNBLOCK"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	_, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 }
@@ -455,7 +560,12 @@ func TestExecuteCommand_CLIENT_LIST_Multiple_Coverage(t *testing.T) {
 	callerState := &connState{}
 	handler.registerConnection(callerState, &mockConn{}, "127.0.0.1:12346")
 
-	resp := handler.executeCommand(callerState, "CLIENT", [][]byte{[]byte("LIST")}, "127.0.0.1:12346")
+	resp := handler.executeCommand(
+		callerState,
+		"CLIENT",
+		[][]byte{[]byte("LIST")},
+		"127.0.0.1:12346",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	body := string(*bs)
@@ -471,9 +581,12 @@ func TestExecuteCommand_CLIENT_KILL_ByAddr_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// KILL <addr> kills by matching remoteAddr
-	resp := handler.executeCommand(state1, "CLIENT",
+	resp := handler.executeCommand(
+		state1,
+		"CLIENT",
 		[][]byte{[]byte("KILL"), []byte("127.0.0.1:12345")},
-		"127.0.0.1:12345")
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -486,7 +599,12 @@ func TestExecuteCommand_CLIENT_KILL_NoMatch_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// KILL <nonexistent-addr> returns Integer(0) — no matching client
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("KILL"), []byte("1.2.3.4:5678")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("KILL"), []byte("1.2.3.4:5678")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -499,7 +617,12 @@ func TestExecuteCommand_CLIENT_KILL_InvalidFilter_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// No args returns Error
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("KILL")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("KILL")},
+		"127.0.0.1:12345",
+	)
 	_, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 }
@@ -510,7 +633,12 @@ func TestExecuteCommand_XGROUP_HELP_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "XGROUP", [][]byte{[]byte("HELP")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"XGROUP",
+		[][]byte{[]byte("HELP")},
+		"127.0.0.1:12345",
+	)
 	// XGROUP HELP is not a valid subcommand — returns syntax error
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
@@ -523,7 +651,12 @@ func TestExecuteCommand_LATENCY_HISTORY_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "LATENCY", [][]byte{[]byte("HISTORY"), []byte("command")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LATENCY",
+		[][]byte{[]byte("HISTORY"), []byte("command")},
+		"127.0.0.1:12345",
+	)
 	// LATENCY HISTORY — no samples recorded, returns empty array
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
@@ -536,7 +669,12 @@ func TestExecuteCommand_MEMORY_STATS_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "MEMORY", [][]byte{[]byte("STATS")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MEMORY",
+		[][]byte{[]byte("STATS")},
+		"127.0.0.1:12345",
+	)
 	// MEMORY STATS — flat key/value pairs (minimal shape)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)

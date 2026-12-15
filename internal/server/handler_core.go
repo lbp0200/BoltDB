@@ -478,45 +478,10 @@ func (h *Handler) handleConnection(conn net.Conn) {
 		}
 	}()
 
-	// 设置 TCP_NODELAY 以减少延迟
-	if tcpConn, ok := conn.(*net.TCPConn); ok {
-		if err := tcpConn.SetNoDelay(true); err != nil {
-			logger.Logger.Debug().Err(err).Msg("failed to set TCP_NODELAY")
-		}
-		if h.Ctx != nil {
-			if deadline, ok := h.Ctx.Deadline(); ok {
-				_ = tcpConn.SetDeadline(deadline)
-			}
-		}
-	}
-
-	parentCtx := h.Ctx
-	if parentCtx == nil {
-		parentCtx = context.Background()
-	}
-	ctx, cancel := context.WithCancel(parentCtx)
-	state := &connState{ctx: ctx, cancel: cancel}
-
-	// maxclients 检查：超限立即拒绝
-	if maxClients := h.GetMaxClients(); maxClients > 0 && h.ActiveClientCount() >= maxClients {
-		cancel()
-		logger.Logger.Warn().Str("remote_addr", remoteAddr).
-			Int("current", h.ActiveClientCount()).
-			Int("max", maxClients).
-			Msg("maxclients 超限，拒绝新连接")
-		_, _ = conn.Write([]byte("-ERR max number of clients reached\r\n"))
+	state, cancel, ok := h.initConnection(conn, limitReader, remoteAddr)
+	if !ok {
 		return
 	}
-
-	h.registerConnection(state, conn, remoteAddr)
-
-	// 记录 limitReader 引用，供 CLUSTER CALLS 统计该连接输入字节量
-	h.connsMu.Lock()
-	if m, ok := h.conns[state]; ok {
-		m.limitReader = limitReader
-	}
-	h.connsMu.Unlock()
-
 	defer func() {
 		state.mu.Lock()
 		sub := state.subscriber
@@ -550,140 +515,97 @@ func (h *Handler) handleConnection(conn net.Conn) {
 	if h.shuttingDown.Load() != 0 {
 		return
 	}
+	replicationOwned = h.runConnectionLoop(
+		conn,
+		reader,
+		writer,
+		state,
+		remoteAddr,
+	)
+}
 
+// initConnection configures the TCP socket, creates the connection state and
+// registers it. The bool result is false when maxclients is reached.
+func (h *Handler) initConnection(
+	conn net.Conn,
+	limitReader *CumulativeLimitReader,
+	remoteAddr string,
+) (*connState, context.CancelFunc, bool) {
+	// 设置 TCP_NODELAY 以减少延迟
+	if tcpConn, ok := conn.(*net.TCPConn); ok {
+		if err := tcpConn.SetNoDelay(true); err != nil {
+			logger.Logger.Debug().Err(err).Msg("failed to set TCP_NODELAY")
+		}
+		if h.Ctx != nil {
+			if deadline, ok := h.Ctx.Deadline(); ok {
+				_ = tcpConn.SetDeadline(deadline)
+			}
+		}
+	}
+
+	parentCtx := h.Ctx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parentCtx)
+	state := &connState{ctx: ctx, cancel: cancel}
+
+	// maxclients 检查：超限立即拒绝
+	if maxClients := h.GetMaxClients(); maxClients > 0 && h.ActiveClientCount() >= maxClients {
+		cancel()
+		logger.Logger.Warn().Str("remote_addr", remoteAddr).
+			Int("current", h.ActiveClientCount()).
+			Int("max", maxClients).
+			Msg("maxclients 超限，拒绝新连接")
+		_, _ = conn.Write([]byte("-ERR max number of clients reached\r\n"))
+		return nil, cancel, false
+	}
+
+	h.registerConnection(state, conn, remoteAddr)
+
+	// 记录 limitReader 引用，供 CLUSTER CALLS 统计该连接输入字节量
+	h.connsMu.Lock()
+	if m, ok := h.conns[state]; ok {
+		m.limitReader = limitReader
+	}
+	h.connsMu.Unlock()
+	return state, cancel, true
+}
+
+// runConnectionLoop serves the connection until read/write failure, shutdown
+// or replication takeover. It returns true when replication owns the socket.
+func (h *Handler) runConnectionLoop(
+	conn net.Conn,
+	reader *bufio.Reader,
+	writer *bufio.Writer,
+	state *connState,
+	remoteAddr string,
+) bool {
 	for {
-		// 空闲超时：在 ReadRESP 前设置读取 deadline
-		if h.Timeout > 0 {
-			_ = conn.SetReadDeadline(time.Now().Add(h.Timeout))
-		}
-
-		// 尝试读取所有可用的命令（支持 Pipeline）
-		// 先尝试读取第一个命令
-		req, err := proto.ReadRESP(reader)
-		if err != nil {
-			// 连接关闭或读取错误，直接返回
-			// 不发送错误响应，因为连接可能已关闭
-			// 这可能是正常的连接关闭（如 redis-benchmark 完成测试后关闭连接）
-			logger.Logger.Debug().Str("remote_addr", remoteAddr).Err(err).Msg("读取请求失败")
-			return
-		}
-
-		// 成功读取后清除 deadline，避免命令处理期间误断开
-		if h.Timeout > 0 {
-			_ = conn.SetReadDeadline(time.Time{})
-		}
-
-		h.connsMu.Lock()
-		if m, ok := h.conns[state]; ok {
-			m.lastRead = time.Now()
-		}
-		h.connsMu.Unlock()
-
-		// 收集所有响应
-		responses := []proto.RESP{}
-		commandsProcessed := 0
-
-		// 处理第一个命令
-		if resp := h.processRequest(processRequestOptions{
-			Req:        req,
-			Reader:     reader,
-			RemoteAddr: remoteAddr,
-			Writer:     writer,
-			Conn:       conn,
-			State:      state,
-		}); resp != nil {
-			// 检查是否是复制接管信号
-			if _, isTakeover := resp.(ReplicationTakeoverSignal); isTakeover {
-				replicationOwned = true
-				logger.Logger.Debug().
-					Str("remote_addr", remoteAddr).
-					Msg("复制接管连接")
-				return
-			}
-			responses = append(responses, resp)
-			commandsProcessed++
-		} else {
-			// 处理失败或连接已由复制接管，直接返回
-			return
-		}
-
-		// 尝试读取更多已缓冲的命令（Pipeline）
-		for reader.Buffered() > 0 {
-			req, err := proto.ReadRESP(reader)
-			if err != nil {
-				// 如果读取失败，可能是连接关闭
-				logger.Logger.Debug().Str("remote_addr", remoteAddr).Err(err).Msg("Pipeline 中读取请求失败")
-				break
-			}
-
-			if resp := h.processRequest(processRequestOptions{
-				Req:        req,
-				Reader:     reader,
-				RemoteAddr: remoteAddr,
-				Writer:     writer,
-				Conn:       conn,
-				State:      state,
-			}); resp != nil {
-				// 检查是否是复制接管信号
-				if _, isTakeover := resp.(ReplicationTakeoverSignal); isTakeover {
-					replicationOwned = true
-					logger.Logger.Debug().
-						Str("remote_addr", remoteAddr).
-						Msg("复制接管连接")
-					return
-				}
-				responses = append(responses, resp)
-				commandsProcessed++
-			} else {
-				// 处理失败或连接已由复制接管，直接返回
-				return
-			}
-		}
-
-		// 批量发送所有响应
-		for _, resp := range responses {
-			// CLIENT REPLY OFF/SKIP 语义（handleCLIENT_REPLY 设置）
-			if state.replySkip {
-				state.replySkip = false
-				continue
-			}
-			if state.replyOff {
-				continue
-			}
-			switch r := resp.(type) {
-			case *SkipReplySignal:
-				// SKIP 自身不写，且跳过下一条响应
-				state.replySkip = true
-				continue
-			case *MultiResponse:
-				for _, subResp := range r.Responses {
-					if err := proto.WriteRESP(writer, subResp); err != nil {
-						logger.Logger.Warn().
-							Str("remote_addr", remoteAddr).
-							Err(err).
-							Msg("写入响应失败")
-						return
-					}
-				}
-			default:
-				if err := proto.WriteRESP(writer, resp); err != nil {
-					logger.Logger.Warn().
-						Str("remote_addr", remoteAddr).
-						Err(err).
-						Msg("写入响应失败")
-					return
-				}
-			}
-		}
-
-		// 一次性刷新所有响应
-		flushBytes := writer.Buffered()
-		if err := writer.Flush(); err != nil {
-			logger.Logger.Warn().
+		responses, processed, takeover, ok := h.readCommandBatch(
+			conn,
+			reader,
+			writer,
+			state,
+			remoteAddr,
+		)
+		if takeover {
+			logger.Logger.Debug().
 				Str("remote_addr", remoteAddr).
-				Err(err).
-				Msg("刷新缓冲区失败")
-			return
+				Msg("复制接管连接")
+			return true
+		}
+		if !ok {
+			return false
+		}
+		flushBytes, ok := h.writeCommandResponses(
+			state,
+			writer,
+			remoteAddr,
+			responses,
+		)
+		if !ok {
+			return false
 		}
 		h.connsMu.Lock()
 		m, tracked := h.conns[state]
@@ -699,7 +621,7 @@ func (h *Handler) handleConnection(conn net.Conn) {
 				Int64("output_bytes", m.outputBytes).
 				Int64("limit", h.OutputBufferLimit).
 				Msg("客户端输出缓冲区超限，断开连接")
-			return
+			return false
 		}
 
 		// 进入 PubSub 模式后切换到推送循环
@@ -707,14 +629,14 @@ func (h *Handler) handleConnection(conn net.Conn) {
 		inPubSub := state.subscriber != nil
 		state.mu.Unlock()
 		if inPubSub {
-			h.runPubSubLoop(ctx, runPubSubLoopOptions{
+			h.runPubSubLoop(state.ctx, runPubSubLoopOptions{
 				Conn:       conn,
 				Reader:     reader,
 				Writer:     writer,
 				State:      state,
 				RemoteAddr: remoteAddr,
 			})
-			return
+			return false
 		}
 
 		// 进入 MONITOR 模式后切换到推送循环
@@ -722,15 +644,166 @@ func (h *Handler) handleConnection(conn net.Conn) {
 		inMonitor := state.monitoring
 		state.mu.Unlock()
 		if inMonitor {
-			h.runMonitorLoop(conn, writer, state, remoteAddr)
-			return
+			h.runMonitorLoop(
+				conn,
+				writer,
+				state,
+				remoteAddr,
+			)
+			return false
 		}
 
 		logger.Logger.Debug().
 			Str("remote_addr", remoteAddr).
-			Int("commands_processed", commandsProcessed).
+			Int("commands_processed", processed).
 			Msg("Pipeline 命令处理完成")
 	}
+}
+
+// readCommandBatch reads one command plus any pipelined buffered commands and
+// executes them. It reports whether replication took over the connection and
+// whether the connection should continue.
+func (h *Handler) readCommandBatch(
+	conn net.Conn,
+	reader *bufio.Reader,
+	writer *bufio.Writer,
+	state *connState,
+	remoteAddr string,
+) ([]proto.RESP, int, bool, bool) {
+	// 空闲超时：在 ReadRESP 前设置读取 deadline
+	if h.Timeout > 0 {
+		_ = conn.SetReadDeadline(time.Now().Add(h.Timeout))
+	}
+
+	// 尝试读取所有可用的命令（支持 Pipeline）
+	// 先尝试读取第一个命令
+	req, err := proto.ReadRESP(reader)
+	if err != nil {
+		// 连接关闭或读取错误，直接返回
+		// 不发送错误响应，因为连接可能已关闭
+		// 这可能是正常的连接关闭（如 redis-benchmark 完成测试后关闭连接）
+		logger.Logger.Debug().Str("remote_addr", remoteAddr).Err(err).Msg("读取请求失败")
+		return nil, 0, false, false
+	}
+
+	// 成功读取后清除 deadline，避免命令处理期间误断开
+	if h.Timeout > 0 {
+		_ = conn.SetReadDeadline(time.Time{})
+	}
+
+	h.connsMu.Lock()
+	if m, ok := h.conns[state]; ok {
+		m.lastRead = time.Now()
+	}
+	h.connsMu.Unlock()
+
+	// 收集所有响应
+	responses := []proto.RESP{}
+	commandsProcessed := 0
+	opts := processRequestOptions{
+		Req:        req,
+		Reader:     reader,
+		RemoteAddr: remoteAddr,
+		Writer:     writer,
+		Conn:       conn,
+		State:      state,
+	}
+	if resp := h.processRequest(opts); resp != nil {
+		// 检查是否是复制接管信号
+		if _, isTakeover := resp.(ReplicationTakeoverSignal); isTakeover {
+			return responses, commandsProcessed, true, true
+		}
+		responses = append(responses, resp)
+		commandsProcessed++
+	} else {
+		// 处理失败或连接已由复制接管，直接返回
+		return responses, commandsProcessed, false, false
+	}
+
+	// 尝试读取更多已缓冲的命令（Pipeline）
+	for reader.Buffered() > 0 {
+		req, err := proto.ReadRESP(reader)
+		if err != nil {
+			// 如果读取失败，可能是连接关闭
+			logger.Logger.Debug().Str("remote_addr", remoteAddr).Err(err).Msg("Pipeline 中读取请求失败")
+			break
+		}
+		opts := processRequestOptions{
+			Req:        req,
+			Reader:     reader,
+			RemoteAddr: remoteAddr,
+			Writer:     writer,
+			Conn:       conn,
+			State:      state,
+		}
+		if resp := h.processRequest(opts); resp != nil {
+			// 检查是否是复制接管信号
+			if _, isTakeover := resp.(ReplicationTakeoverSignal); isTakeover {
+				return responses, commandsProcessed, true, true
+			}
+			responses = append(responses, resp)
+			commandsProcessed++
+		} else {
+			// 处理失败或连接已由复制接管，直接返回
+			return responses, commandsProcessed, false, false
+		}
+	}
+	return responses, commandsProcessed, false, true
+}
+
+// writeCommandResponses writes and flushes a batch of responses, honoring
+// CLIENT REPLY OFF/SKIP and MultiResponse expansion.
+func (h *Handler) writeCommandResponses(
+	state *connState,
+	writer *bufio.Writer,
+	remoteAddr string,
+	responses []proto.RESP,
+) (int, bool) {
+	for _, resp := range responses {
+		// CLIENT REPLY OFF/SKIP 语义（handleCLIENT_REPLY 设置）
+		if state.replySkip {
+			state.replySkip = false
+			continue
+		}
+		if state.replyOff {
+			continue
+		}
+		switch r := resp.(type) {
+		case *SkipReplySignal:
+			// SKIP 自身不写，且跳过下一条响应
+			state.replySkip = true
+			continue
+		case *MultiResponse:
+			for _, subResp := range r.Responses {
+				if err := proto.WriteRESP(writer, subResp); err != nil {
+					logger.Logger.Warn().
+						Str("remote_addr", remoteAddr).
+						Err(err).
+						Msg("写入响应失败")
+					return 0, false
+				}
+			}
+		default:
+			if err := proto.WriteRESP(writer, resp); err != nil {
+				logger.Logger.Warn().
+					Str("remote_addr", remoteAddr).
+					Err(err).
+					Msg("写入响应失败")
+				return 0, false
+			}
+		}
+	}
+
+	// 一次性刷新所有响应
+	flushBytes := writer.Buffered()
+	if err := writer.Flush(); err != nil {
+		logger.Logger.Warn().
+			Str("remote_addr", remoteAddr).
+			Err(err).
+			Msg("刷新缓冲区失败")
+		return 0, false
+	}
+	return flushBytes, true
 }
 
 // processRequestOptions holds parameters for processRequest.
@@ -790,7 +863,12 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 		defer h.Db.SnapshotMuRUnlock()
 	}
 
-	resp := h.executeCommand(state, cmd, args[1:], remoteAddr)
+	resp := h.executeCommand(
+		state,
+		cmd,
+		args[1:],
+		remoteAddr,
+	)
 	if resp == nil {
 		logger.Logger.Error().
 			Str("remote_addr", remoteAddr).

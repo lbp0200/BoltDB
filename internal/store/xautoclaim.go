@@ -157,32 +157,54 @@ func (s *BotreonStore) XAutoClaim(
 			return err
 		}
 		return txn.Set(groupKey, data)
-	}, 30, func() []byte {
-		// D4 全重放：XAUTOCLAIM key group consumer <min-idle> start [COUNT n] [JUSTID]
-		// [IDLE ms] [TIME ms] [RETRYCOUNT n] [FORCE]
-		args := make([][]byte, 0, 7+4)
-		args = append(args, []byte("XAUTOCLAIM"), []byte(key), []byte(group), []byte(consumer),
-			[]byte(strconv.FormatInt(minIdleTime, 10)), []byte(start))
-		if opts.Count > 0 {
-			args = append(args, []byte("COUNT"), []byte(strconv.FormatInt(opts.Count, 10)))
-		}
-		if opts.JustID {
-			args = append(args, []byte("JUSTID"))
-		}
-		if opts.IdleMS > 0 {
-			args = append(args, []byte("IDLE"), []byte(strconv.FormatInt(opts.IdleMS, 10)))
-		}
-		if opts.TimeMS > 0 {
-			args = append(args, []byte("TIME"), []byte(strconv.FormatInt(opts.TimeMS, 10)))
-		}
-		if opts.RetryCount > 0 {
-			args = append(args, []byte("RETRYCOUNT"), []byte(strconv.FormatInt(opts.RetryCount, 10)))
-		}
-		if opts.Force {
-			args = append(args, []byte("FORCE"))
-		}
-		return encodePropagateCommand(args...)
-	}())
+	}, 30, xautoclaimPropagateArgs(
+		key,
+		group,
+		consumer,
+		minIdleTime,
+		start,
+		opts,
+	))
 
 	return &result, err
+}
+
+// xautoclaimPropagateArgs builds the D4 full-replay XAUTOCLAIM command.
+func xautoclaimPropagateArgs(
+	key,
+	group,
+	consumer string,
+	minIdleTime int64,
+	start string,
+	opts XAutoClaimOptions,
+) []byte {
+	args := make([][]byte, 0, 7+4)
+	args = append(
+		args,
+		[]byte("XAUTOCLAIM"),
+		[]byte(key),
+		[]byte(group),
+		[]byte(consumer),
+		[]byte(strconv.FormatInt(minIdleTime, 10)),
+		[]byte(start),
+	)
+	if opts.Count > 0 {
+		args = append(args, []byte("COUNT"), []byte(strconv.FormatInt(opts.Count, 10)))
+	}
+	if opts.JustID {
+		args = append(args, []byte("JUSTID"))
+	}
+	if opts.IdleMS > 0 {
+		args = append(args, []byte("IDLE"), []byte(strconv.FormatInt(opts.IdleMS, 10)))
+	}
+	if opts.TimeMS > 0 {
+		args = append(args, []byte("TIME"), []byte(strconv.FormatInt(opts.TimeMS, 10)))
+	}
+	if opts.RetryCount > 0 {
+		args = append(args, []byte("RETRYCOUNT"), []byte(strconv.FormatInt(opts.RetryCount, 10)))
+	}
+	if opts.Force {
+		args = append(args, []byte("FORCE"))
+	}
+	return encodePropagateCommand(args...)
 }

@@ -62,7 +62,12 @@ func TestXDel(t *testing.T) {
 	assert.NoError(t, err)
 
 	// XDEL - 删除消息
-	deleted, err := sharedClient.Do(ctx, "XDEL", "mydelstream", id1).Result()
+	deleted, err := sharedClient.Do(
+		ctx,
+		"XDEL",
+		"mydelstream",
+		id1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), deleted)
 
@@ -71,7 +76,12 @@ func TestXDel(t *testing.T) {
 	assert.Equal(t, int64(1), length)
 
 	// XDEL - 删除不存在的ID
-	deleted, err = sharedClient.Do(ctx, "XDEL", "mydelstream", "9999999999-0").Result()
+	deleted, err = sharedClient.Do(
+		ctx,
+		"XDEL",
+		"mydelstream",
+		"9999999999-0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), deleted)
 }
@@ -91,20 +101,48 @@ func TestXAck(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建消费组
-	err = sharedClient.XGroupCreate(ctx, "ackstream", "mygroup", "0").Err()
+	err = sharedClient.XGroupCreate(
+		ctx,
+		"ackstream",
+		"mygroup",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// 读取消息
-	_, err = sharedClient.Do(ctx, "XREADGROUP", "GROUP", "mygroup", "consumer1", "COUNT", "1", "STREAMS", "ackstream", "0").Result()
+	_, err = sharedClient.Do(
+		ctx,
+		"XREADGROUP",
+		"GROUP",
+		"mygroup",
+		"consumer1",
+		"COUNT",
+		"1",
+		"STREAMS",
+		"ackstream",
+		"0",
+	).Result()
 	assert.NoError(t, err)
 
 	// XACK - 确认消息
-	acked, err := sharedClient.Do(ctx, "XACK", "ackstream", "mygroup", id1).Result()
+	acked, err := sharedClient.Do(
+		ctx,
+		"XACK",
+		"ackstream",
+		"mygroup",
+		id1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), acked)
 
 	// XACK - 确认不存在的消息
-	acked, err = sharedClient.Do(ctx, "XACK", "ackstream", "mygroup", "9999999999-0").Result()
+	acked, err = sharedClient.Do(
+		ctx,
+		"XACK",
+		"ackstream",
+		"mygroup",
+		"9999999999-0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), acked)
 }
@@ -124,12 +162,27 @@ func TestXGroupCreate(t *testing.T) {
 	assert.NoError(t, err)
 
 	// XGROUP CREATE - 创建消费组
-	result, err := sharedClient.Do(ctx, "XGROUP", "CREATE", "groupstream", "mygroup", "0").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XGROUP",
+		"CREATE",
+		"groupstream",
+		"mygroup",
+		"0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// XGROUP CREATE - 创建带MKSTREAM选项的组
-	result, err = sharedClient.Do(ctx, "XGROUP", "CREATE", "newstream", "newgroup", "$", "MKSTREAM").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"XGROUP",
+		"CREATE",
+		"newstream",
+		"newgroup",
+		"$",
+		"MKSTREAM",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
@@ -152,16 +205,32 @@ func TestXGroupDestroy(t *testing.T) {
 	}).Result()
 	assert.NoError(t, err)
 
-	err = sharedClient.XGroupCreate(ctx, "dstream", "mygroup", "0").Err()
+	err = sharedClient.XGroupCreate(
+		ctx,
+		"dstream",
+		"mygroup",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// XGROUP DESTROY - 销毁消费组
-	result, err := sharedClient.Do(ctx, "XGROUP", "DESTROY", "dstream", "mygroup").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XGROUP",
+		"DESTROY",
+		"dstream",
+		"mygroup",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result)
 
 	// 验证消费组已销毁
-	result, _ = sharedClient.Do(ctx, "XINFO", "GROUPS", "dstream").Result()
+	result, _ = sharedClient.Do(
+		ctx,
+		"XINFO",
+		"GROUPS",
+		"dstream",
+	).Result()
 	arr, _ := result.([]any)
 	assert.Equal(t, 0, len(arr))
 }
@@ -181,11 +250,23 @@ func TestXGroupSetId(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建消费组
-	err = sharedClient.XGroupCreate(ctx, "sidstream", "mygroup", "0").Err()
+	err = sharedClient.XGroupCreate(
+		ctx,
+		"sidstream",
+		"mygroup",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// XGROUP SETID - 设置组ID
-	result, err := sharedClient.Do(ctx, "XGROUP", "SETID", "sidstream", "mygroup", "100").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XGROUP",
+		"SETID",
+		"sidstream",
+		"mygroup",
+		"100",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -204,11 +285,23 @@ func TestXGroupDelConsumer(t *testing.T) {
 	}).Result()
 	assert.NoError(t, err)
 
-	err = sharedClient.XGroupCreate(ctx, "cstream", "mygroup", "0").Err()
+	err = sharedClient.XGroupCreate(
+		ctx,
+		"cstream",
+		"mygroup",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// XGROUP DELCONSUMER - 删除消费者
-	result, err := sharedClient.Do(ctx, "XGROUP", "DELCONSUMER", "cstream", "mygroup", "consumer1").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XGROUP",
+		"DELCONSUMER",
+		"cstream",
+		"mygroup",
+		"consumer1",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), result) // 消费者不存在
 }
@@ -228,11 +321,27 @@ func TestXReadGroup(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建消费组
-	err = sharedClient.XGroupCreate(ctx, "readstream", "mygroup", "0").Err()
+	err = sharedClient.XGroupCreate(
+		ctx,
+		"readstream",
+		"mygroup",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// XREADGROUP - 从组读取（RESP3: Map）
-	result, err := sharedClient.Do(ctx, "XREADGROUP", "GROUP", "mygroup", "consumer1", "COUNT", "1", "STREAMS", "readstream", ">").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XREADGROUP",
+		"GROUP",
+		"mygroup",
+		"consumer1",
+		"COUNT",
+		"1",
+		"STREAMS",
+		"readstream",
+		">",
+	).Result()
 	assert.NoError(t, err)
 
 	m, ok := result.(map[any]any)
@@ -259,15 +368,37 @@ func TestXClaim(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建消费组
-	err = sharedClient.XGroupCreate(ctx, "claimstream", "mygroup", "0").Err()
+	err = sharedClient.XGroupCreate(
+		ctx,
+		"claimstream",
+		"mygroup",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// 读取消息
-	_, err = sharedClient.Do(ctx, "XREADGROUP", "GROUP", "mygroup", "consumer1", "STREAMS", "claimstream", ">").Result()
+	_, err = sharedClient.Do(
+		ctx,
+		"XREADGROUP",
+		"GROUP",
+		"mygroup",
+		"consumer1",
+		"STREAMS",
+		"claimstream",
+		">",
+	).Result()
 	assert.NoError(t, err)
 
 	// XCLAIM - 认领消息；Redis 默认形状 [[id, [field, value, ...]], ...]
-	result, err := sharedClient.Do(ctx, "XCLAIM", "claimstream", "mygroup", "consumer2", "0", id1).Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XCLAIM",
+		"claimstream",
+		"mygroup",
+		"consumer2",
+		"0",
+		id1,
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -308,15 +439,34 @@ func TestXPending(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建消费组
-	err = sharedClient.XGroupCreate(ctx, "pendingstream", "mygroup", "0").Err()
+	err = sharedClient.XGroupCreate(
+		ctx,
+		"pendingstream",
+		"mygroup",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// 读取消息
-	_, err = sharedClient.Do(ctx, "XREADGROUP", "GROUP", "mygroup", "consumer1", "STREAMS", "pendingstream", ">").Result()
+	_, err = sharedClient.Do(
+		ctx,
+		"XREADGROUP",
+		"GROUP",
+		"mygroup",
+		"consumer1",
+		"STREAMS",
+		"pendingstream",
+		">",
+	).Result()
 	assert.NoError(t, err)
 
 	// XPENDING summary: [count, minID, maxID, [[consumer, n], ...]]
-	result, err := sharedClient.Do(ctx, "XPENDING", "pendingstream", "mygroup").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XPENDING",
+		"pendingstream",
+		"mygroup",
+	).Result()
 	assert.NoError(t, err)
 	arr, ok := result.([]any)
 	assert.True(t, ok)
@@ -351,11 +501,21 @@ func TestXInfoGroups(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建消费组
-	err = sharedClient.XGroupCreate(ctx, "infostream", "mygroup", "0").Err()
+	err = sharedClient.XGroupCreate(
+		ctx,
+		"infostream",
+		"mygroup",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// XINFO GROUPS - 获取组信息（RESP3: array of Maps）
-	result, err := sharedClient.Do(ctx, "XINFO", "GROUPS", "infostream").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XINFO",
+		"GROUPS",
+		"infostream",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -384,11 +544,22 @@ func TestXInfoConsumers(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建消费组
-	err = sharedClient.XGroupCreate(ctx, "constream", "mygroup", "0").Err()
+	err = sharedClient.XGroupCreate(
+		ctx,
+		"constream",
+		"mygroup",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// XINFO CONSUMERS - 获取消费者信息
-	result, err := sharedClient.Do(ctx, "XINFO", "CONSUMERS", "constream", "mygroup").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XINFO",
+		"CONSUMERS",
+		"constream",
+		"mygroup",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -414,7 +585,13 @@ func TestXTrim(t *testing.T) {
 	}
 
 	// XTRIM - 修剪流，只保留最后5条
-	result, err := sharedClient.Do(ctx, "XTRIM", "trimstream", "~", "5").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XTRIM",
+		"trimstream",
+		"~",
+		"5",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(5), result) // 删除了5条
 
@@ -443,7 +620,13 @@ func TestXRange(t *testing.T) {
 	assert.NoError(t, err)
 
 	// XRANGE - 范围读取
-	result, err := sharedClient.Do(ctx, "XRANGE", "rangestream", "-", "+").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XRANGE",
+		"rangestream",
+		"-",
+		"+",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -451,7 +634,15 @@ func TestXRange(t *testing.T) {
 	assert.Equal(t, 2, len(arr))
 
 	// XRANGE - 限制数量
-	result, err = sharedClient.Do(ctx, "XRANGE", "rangestream", "-", "+", "COUNT", "1").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"XRANGE",
+		"rangestream",
+		"-",
+		"+",
+		"COUNT",
+		"1",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok = result.([]any)
@@ -479,7 +670,13 @@ func TestXRevRange(t *testing.T) {
 	assert.NoError(t, err)
 
 	// XREVRANGE - 逆序范围读取
-	result, err := sharedClient.Do(ctx, "XREVRANGE", "revstream", "+", "-").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XREVRANGE",
+		"revstream",
+		"+",
+		"-",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -503,7 +700,12 @@ func TestXInfoStream(t *testing.T) {
 	assert.NoError(t, err)
 
 	// XINFO STREAM - 获取流信息（RESP3: Map）
-	result, err := sharedClient.Do(ctx, "XINFO", "STREAM", "infostream").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XINFO",
+		"STREAM",
+		"infostream",
+	).Result()
 	assert.NoError(t, err)
 
 	m, ok := result.(map[any]any)

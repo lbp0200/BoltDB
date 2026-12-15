@@ -207,142 +207,6 @@ func (s *BotreonStore) Check() error {
 	// extractRawKey 从存储键中提取原始 Redis key
 	// TYPE_ 键格式为 TYPE_<type>:<keyname>，数据键格式为 <type>:<keyname>:<suffix>
 	// 两者应提取相同的 keyname
-	extractRawKey := func(k string) string {
-		switch {
-		case strings.HasPrefix(k, string(prefixKeyTypeBytes)):
-			// TYPE_<full_key_name> -> 提取 <full_key_name>
-			return strings.TrimPrefix(k, string(prefixKeyTypeBytes))
-		case strings.HasPrefix(k, KeyTypeString+":"):
-			// string:<keyname> -> <keyname>
-			return strings.TrimPrefix(k, KeyTypeString+":")
-		case strings.HasPrefix(k, KeyTypeList+":"):
-			// LIST:<keyname>:<rest>，keyname 可以包含冒号
-			// 已知后缀: :length, :start, :end
-			// UUID 节点: <uuid> 或 <uuid>:next/:prev
-			rest := strings.TrimPrefix(k, KeyTypeList+":")
-			// 先尝试匹配已知后缀
-			for _, suffix := range []string{":length", ":start", ":end"} {
-				if before, ok := strings.CutSuffix(rest, suffix); ok {
-					return before
-				}
-			}
-			// 检查是否以 :next 或 :prev 结尾（节点指针）
-			if strings.HasSuffix(rest, ":next") || strings.HasSuffix(rest, ":prev") {
-				// 提取 UUID 部分 (strip :next or :prev)
-				candidate := strings.TrimSuffix(rest, ":next")
-				candidate = strings.TrimSuffix(candidate, ":prev")
-				// candidate 现在是 keyname:UUID，提取 keyname
-				if before, _, ok := strings.CutLast(candidate, ":"); ok && before != "" {
-					return before
-				}
-				return candidate
-			}
-			// 检查最后一段是否是 UUID (36字符: 8-4-4-4-12)
-			if keyName, lastPart, ok := strings.CutLast(rest, ":"); ok && keyName != "" {
-				if len(lastPart) == 36 && isUUIDFormat(lastPart) {
-					// 提取 keyname (UUID 之前的部分)
-					return keyName
-				}
-			}
-			// 如果没找到后缀，返回原样
-			return rest
-		case strings.HasPrefix(k, KeyTypeHash+":"):
-			// HASH:<keyname>:<rest>，keyname 可以包含冒号
-			rest := strings.TrimPrefix(k, KeyTypeHash+":")
-			// 已知后缀: :__count__
-			if before, ok := strings.CutSuffix(rest, ":__count__"); ok {
-				return before
-			}
-			// 其他后缀格式为 :<field>，keyname 可以包含冒号
-			// 找最后一个冒号，它后面是 field 名称
-			if before, _, ok := strings.CutLast(rest, ":"); ok {
-				return before
-			}
-			return rest
-		case strings.HasPrefix(k, KeyTypeSet+":"):
-			// SET:<keyname>:<rest>，keyname 可以包含冒号
-			rest := strings.TrimPrefix(k, KeyTypeSet+":")
-			// 已知后缀: :count, :member:<member>
-			if before, ok := strings.CutSuffix(rest, ":count"); ok {
-				return before
-			}
-			if strings.Contains(rest, ":member:") {
-				// 格式: SET:keyname:member:membervalue
-				before, _, ok := strings.Cut(rest, ":member:")
-				if ok {
-					return before
-				}
-			}
-			// 其他后缀
-			if before, _, ok := strings.Cut(rest, ":"); ok {
-				return before
-			}
-			return rest
-		case strings.HasPrefix(k, "zset:"):
-			// zset:<keyname>:<rest>，keyname 可以包含冒号
-			// 格式: zset:<keyname>:meta, zset:<keyname>:data:<member>, zset:<keyname>:index:<encoded>
-			rest := strings.TrimPrefix(k, "zset:")
-			// 精确匹配 :meta 后缀
-			if before, ok := strings.CutSuffix(rest, ":meta"); ok {
-				return before
-			}
-			// 匹配 :data: 和 :index: 前缀（这些后面还有成员信息）
-			for _, prefix := range []string{":data:", ":index:"} {
-				if before, _, ok := strings.Cut(rest, prefix); ok {
-					return before
-				}
-			}
-			// 其他后缀
-			if before, _, ok := strings.Cut(rest, ":"); ok {
-				return before
-			}
-			return rest
-		case strings.HasPrefix(k, string(prefixKeyJSONBytes)):
-			// JSON:<keyname> -> <keyname>
-			return strings.TrimPrefix(k, string(prefixKeyJSONBytes))
-		case strings.HasPrefix(k, string(prefixKeyTimeSeriesBytes)):
-			// TS:<keyname>:<suffix>，keyname 可以包含冒号
-			// 已知后缀: :meta, :data:<timestamp>
-			// TS:rule:<src>:<dst> 是聚合规则元数据，不需要 TYPE_ 键
-			rest := strings.TrimPrefix(k, string(prefixKeyTimeSeriesBytes))
-			if strings.HasPrefix(rest, "rule:") {
-				return "" // 跳过规则键，不参与一致性检查
-			}
-			// 匹配 :meta 和 :data: 前缀
-			for _, suffix := range []string{":meta", ":data:"} {
-				if before, _, ok := strings.Cut(rest, suffix); ok {
-					return before
-				}
-			}
-			return rest
-		case strings.HasPrefix(k, "hll:"):
-			// hll:<keyname> -> <keyname>
-			return strings.TrimPrefix(k, "hll:")
-		case strings.HasPrefix(k, "geo:"):
-			// Format: geo:<keyname>:meta, geo:<keyname>:index:member, geo:<keyname>:members:, geo:<keyname>:hash:...
-			rest := strings.TrimPrefix(k, "geo:")
-			for _, suffix := range []string{":meta", ":index", ":members", ":hash"} {
-				if after, ok := strings.CutPrefix(rest, suffix); ok {
-					return after
-				}
-				if before, _, ok := strings.Cut(rest, suffix); ok {
-					return before
-				}
-			}
-			if before, _, ok := strings.Cut(rest, ":"); ok {
-				return before
-			}
-			return rest
-		case strings.HasPrefix(k, "stream:"):
-			// Format: stream:<keyname>:meta, stream:<keyname>:data:..., stream:<keyname>:groups:...
-			rest := strings.TrimPrefix(k, "stream:")
-			if before, _, ok := strings.Cut(rest, ":"); ok {
-				return before
-			}
-			return rest
-		}
-		return ""
-	}
 
 	err := s.db.View(func(txn *badger.Txn) error {
 		it := txn.NewIterator(badger.DefaultIteratorOptions)
@@ -390,7 +254,11 @@ func (s *BotreonStore) Check() error {
 			"consistency check failed: %d orphan type keys (TYPE_ exists but "+
 				"data missing: %v), %d orphan data keys (data exists but "+
 				"TYPE_ missing: %v)",
-			len(orphanType), orphanType, len(orphanData), orphanData)
+			len(orphanType),
+			orphanType,
+			len(orphanData),
+			orphanData,
+		)
 	}
 
 	// 执行 TTL 格式迁移（纳秒 → 秒）
@@ -988,3 +856,141 @@ func (s *BotreonStore) SnapshotMuUnlock() { s.snapshotMu.Unlock() }
 // 必须与 FULLRESYNC 的写锁配对；禁止在已持有读锁时再 RLock（写者排队会死锁）。
 func (s *BotreonStore) SnapshotMuRLock()   { s.snapshotMu.RLock() }
 func (s *BotreonStore) SnapshotMuRUnlock() { s.snapshotMu.RUnlock() }
+
+// extractRawKey extracts the original Redis key from a storage key.
+func extractRawKey(k string) string {
+	switch {
+	case strings.HasPrefix(k, string(prefixKeyTypeBytes)):
+		// TYPE_<full_key_name> -> 提取 <full_key_name>
+		return strings.TrimPrefix(k, string(prefixKeyTypeBytes))
+	case strings.HasPrefix(k, KeyTypeString+":"):
+		// string:<keyname> -> <keyname>
+		return strings.TrimPrefix(k, KeyTypeString+":")
+	case strings.HasPrefix(k, KeyTypeList+":"):
+		// LIST:<keyname>:<rest>，keyname 可以包含冒号
+		// 已知后缀: :length, :start, :end
+		// UUID 节点: <uuid> 或 <uuid>:next/:prev
+		rest := strings.TrimPrefix(k, KeyTypeList+":")
+		// 先尝试匹配已知后缀
+		for _, suffix := range []string{":length", ":start", ":end"} {
+			if before, ok := strings.CutSuffix(rest, suffix); ok {
+				return before
+			}
+		}
+		// 检查是否以 :next 或 :prev 结尾（节点指针）
+		if strings.HasSuffix(rest, ":next") || strings.HasSuffix(rest, ":prev") {
+			// 提取 UUID 部分 (strip :next or :prev)
+			candidate := strings.TrimSuffix(rest, ":next")
+			candidate = strings.TrimSuffix(candidate, ":prev")
+			// candidate 现在是 keyname:UUID，提取 keyname
+			if before, _, ok := strings.CutLast(candidate, ":"); ok && before != "" {
+				return before
+			}
+			return candidate
+		}
+		// 检查最后一段是否是 UUID (36字符: 8-4-4-4-12)
+		if keyName, lastPart, ok := strings.CutLast(rest, ":"); ok && keyName != "" {
+			if len(lastPart) == 36 && isUUIDFormat(lastPart) {
+				// 提取 keyname (UUID 之前的部分)
+				return keyName
+			}
+		}
+		// 如果没找到后缀，返回原样
+		return rest
+	case strings.HasPrefix(k, KeyTypeHash+":"):
+		// HASH:<keyname>:<rest>，keyname 可以包含冒号
+		rest := strings.TrimPrefix(k, KeyTypeHash+":")
+		// 已知后缀: :__count__
+		if before, ok := strings.CutSuffix(rest, ":__count__"); ok {
+			return before
+		}
+		// 其他后缀格式为 :<field>，keyname 可以包含冒号
+		// 找最后一个冒号，它后面是 field 名称
+		if before, _, ok := strings.CutLast(rest, ":"); ok {
+			return before
+		}
+		return rest
+	case strings.HasPrefix(k, KeyTypeSet+":"):
+		// SET:<keyname>:<rest>，keyname 可以包含冒号
+		rest := strings.TrimPrefix(k, KeyTypeSet+":")
+		// 已知后缀: :count, :member:<member>
+		if before, ok := strings.CutSuffix(rest, ":count"); ok {
+			return before
+		}
+		if strings.Contains(rest, ":member:") {
+			// 格式: SET:keyname:member:membervalue
+			before, _, ok := strings.Cut(rest, ":member:")
+			if ok {
+				return before
+			}
+		}
+		// 其他后缀
+		if before, _, ok := strings.Cut(rest, ":"); ok {
+			return before
+		}
+		return rest
+	case strings.HasPrefix(k, "zset:"):
+		// zset:<keyname>:<rest>，keyname 可以包含冒号
+		// 格式: zset:<keyname>:meta, zset:<keyname>:data:<member>, zset:<keyname>:index:<encoded>
+		rest := strings.TrimPrefix(k, "zset:")
+		// 精确匹配 :meta 后缀
+		if before, ok := strings.CutSuffix(rest, ":meta"); ok {
+			return before
+		}
+		// 匹配 :data: 和 :index: 前缀（这些后面还有成员信息）
+		for _, prefix := range []string{":data:", ":index:"} {
+			if before, _, ok := strings.Cut(rest, prefix); ok {
+				return before
+			}
+		}
+		// 其他后缀
+		if before, _, ok := strings.Cut(rest, ":"); ok {
+			return before
+		}
+		return rest
+	case strings.HasPrefix(k, string(prefixKeyJSONBytes)):
+		// JSON:<keyname> -> <keyname>
+		return strings.TrimPrefix(k, string(prefixKeyJSONBytes))
+	case strings.HasPrefix(k, string(prefixKeyTimeSeriesBytes)):
+		// TS:<keyname>:<suffix>，keyname 可以包含冒号
+		// 已知后缀: :meta, :data:<timestamp>
+		// TS:rule:<src>:<dst> 是聚合规则元数据，不需要 TYPE_ 键
+		rest := strings.TrimPrefix(k, string(prefixKeyTimeSeriesBytes))
+		if strings.HasPrefix(rest, "rule:") {
+			return "" // 跳过规则键，不参与一致性检查
+		}
+		// 匹配 :meta 和 :data: 前缀
+		for _, suffix := range []string{":meta", ":data:"} {
+			if before, _, ok := strings.Cut(rest, suffix); ok {
+				return before
+			}
+		}
+		return rest
+	case strings.HasPrefix(k, "hll:"):
+		// hll:<keyname> -> <keyname>
+		return strings.TrimPrefix(k, "hll:")
+	case strings.HasPrefix(k, "geo:"):
+		// Format: geo:<keyname>:meta, geo:<keyname>:index:member, geo:<keyname>:members:, geo:<keyname>:hash:...
+		rest := strings.TrimPrefix(k, "geo:")
+		for _, suffix := range []string{":meta", ":index", ":members", ":hash"} {
+			if after, ok := strings.CutPrefix(rest, suffix); ok {
+				return after
+			}
+			if before, _, ok := strings.Cut(rest, suffix); ok {
+				return before
+			}
+		}
+		if before, _, ok := strings.Cut(rest, ":"); ok {
+			return before
+		}
+		return rest
+	case strings.HasPrefix(k, "stream:"):
+		// Format: stream:<keyname>:meta, stream:<keyname>:data:..., stream:<keyname>:groups:...
+		rest := strings.TrimPrefix(k, "stream:")
+		if before, _, ok := strings.Cut(rest, ":"); ok {
+			return before
+		}
+		return rest
+	}
+	return ""
+}

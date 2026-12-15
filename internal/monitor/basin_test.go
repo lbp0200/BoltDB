@@ -107,7 +107,13 @@ func TestBasinDepth_Healthy(t *testing.T) {
 		s := PressureSample{LastL0Score: tc.l0, ActiveRetries: tc.retries}
 		d := computeBasinDepth(BasinHealthy, s)
 		if d < tc.wantMin || d > tc.wantMax {
-			t.Errorf("L0=%.1f: expected depth [%.2f,%.2f], got %.4f", tc.l0, tc.wantMin, tc.wantMax, d)
+			t.Errorf(
+				"L0=%.1f: expected depth [%.2f,%.2f], got %.4f",
+				tc.l0,
+				tc.wantMin,
+				tc.wantMax,
+				d,
+			)
 		}
 	}
 }
@@ -412,7 +418,11 @@ func TestPredictConvergence_DegradedWorsening(t *testing.T) {
 
 func TestPredictConvergence_Collapsed(t *testing.T) {
 	t.Parallel()
-	samples := makePressureSamplesTime(500*time.Millisecond, []float64{25, 26, 27, 28, 29}, []int64{100, 110, 120, 130, 140})
+	samples := makePressureSamplesTime(
+		500*time.Millisecond,
+		[]float64{25, 26, 27, 28, 29},
+		[]int64{100, 110, 120, 130, 140},
+	)
 	vel := computeL0Velocity(samples)
 	converging, target, _, _ := predictConvergence(samples, BasinCollapsed, vel)
 	if converging {
@@ -560,7 +570,11 @@ func TestAnalyzeBasin_InsufficientData(t *testing.T) {
 func TestAnalyzeBasin_HealthyConverged(t *testing.T) {
 	t.Parallel()
 	// Truly flat L0 near 2
-	samples := makePressureSamplesTime(500*time.Millisecond, []float64{2, 2, 2, 2, 2, 2, 2, 2}, []int64{0, 0, 0, 0, 0, 0, 0, 0})
+	samples := makePressureSamplesTime(
+		500*time.Millisecond,
+		[]float64{2, 2, 2, 2, 2, 2, 2, 2},
+		[]int64{0, 0, 0, 0, 0, 0, 0, 0},
+	)
 	result := AnalyzeBasin(samples)
 	if result.CurrentBasin != BasinHealthy {
 		t.Errorf("expected healthy basin, got %s", result.CurrentBasin)
@@ -620,7 +634,11 @@ func TestAnalyzeBasin_ApproachingDegradation(t *testing.T) {
 func TestAnalyzeBasin_DegradedStuck(t *testing.T) {
 	t.Parallel()
 	// L0 around 22 with no recovery sign
-	samples := makePressureSamplesTime(500*time.Millisecond, []float64{22, 22.5, 22.3, 22.8, 22.1}, []int64{40, 42, 41, 43, 40})
+	samples := makePressureSamplesTime(
+		500*time.Millisecond,
+		[]float64{22, 22.5, 22.3, 22.8, 22.1},
+		[]int64{40, 42, 41, 43, 40},
+	)
 	result := AnalyzeBasin(samples)
 	if result.CurrentBasin != BasinDegraded {
 		t.Errorf("expected degraded basin, got %s", result.CurrentBasin)
@@ -648,7 +666,11 @@ func TestAnalyzeBasin_EscapingDegradation(t *testing.T) {
 
 func TestAnalyzeBasin_Collapsed(t *testing.T) {
 	t.Parallel()
-	samples := makePressureSamplesTime(500*time.Millisecond, []float64{26, 27, 28, 29, 30}, []int64{110, 120, 130, 140, 150})
+	samples := makePressureSamplesTime(
+		500*time.Millisecond,
+		[]float64{26, 27, 28, 29, 30},
+		[]int64{110, 120, 130, 140, 150},
+	)
 	result := AnalyzeBasin(samples)
 	if result.CurrentBasin != BasinCollapsed {
 		t.Errorf("expected collapsed basin, got %s", result.CurrentBasin)
@@ -668,8 +690,13 @@ func TestAnalyzeBasin_AcceleratingCollapse(t *testing.T) {
 	samples := makePressureSamplesTime(500*time.Millisecond, l0s, []int64{30, 35, 45, 55, 65, 80})
 	result := AnalyzeBasin(samples)
 	if result.TrajectoryPhase != PhaseAcceleratingCollapse {
-		t.Errorf("expected accelerating_into_collapse, got %s (L0=%.1f vel=%.4f acc=%.4f)",
-			result.TrajectoryPhase, samples[len(samples)-1].LastL0Score, result.L0Velocity, result.L0Acceleration)
+		t.Errorf(
+			"expected accelerating_into_collapse, got %s (L0=%.1f vel=%.4f acc=%.4f)",
+			result.TrajectoryPhase,
+			samples[len(samples)-1].LastL0Score,
+			result.L0Velocity,
+			result.L0Acceleration,
+		)
 	}
 }
 
@@ -768,7 +795,12 @@ func TestBasinString(t *testing.T) {
 	}
 	for _, tc := range tests {
 		if s := tc.b.String(); s != tc.exp {
-			t.Errorf("BasinType(%d).String() = %q, want %q", tc.b, s, tc.exp)
+			t.Errorf(
+				"BasinType(%d).String() = %q, want %q",
+				tc.b,
+				s,
+				tc.exp,
+			)
 		}
 	}
 }

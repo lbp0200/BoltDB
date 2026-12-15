@@ -48,7 +48,12 @@ func NewSentinelConnection(addr string) (*SentinelConnection, error) {
 	var conn net.Conn
 	var err error
 	if sentinelTLSConfig != nil {
-		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", addr, sentinelTLSConfig)
+		conn, err = tls.DialWithDialer(
+			&net.Dialer{Timeout: 5 * time.Second},
+			"tcp",
+			addr,
+			sentinelTLSConfig,
+		)
 	} else {
 		conn, err = net.DialTimeout("tcp", addr, 5*time.Second)
 	}
@@ -182,8 +187,13 @@ func SendReplicaOf(slaveAddr, masterAddr string) error {
 	}
 
 	// 发送 REPLICAOF <host> <port> (REPLICAOF = 9 字节)
-	cmd := fmt.Sprintf("*4\r\n$9\r\nREPLICAOF\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
-		len(masterHost), masterHost, len(masterPort), masterPort)
+	cmd := fmt.Sprintf(
+		"*4\r\n$9\r\nREPLICAOF\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+		len(masterHost),
+		masterHost,
+		len(masterPort),
+		masterPort,
+	)
 
 	if err := sc.SendCommand(cmd); err != nil {
 		return fmt.Errorf("send REPLICAOF failed: %w", err)

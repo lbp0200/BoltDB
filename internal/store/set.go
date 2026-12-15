@@ -741,7 +741,12 @@ func (s *BotreonStore) SMove(source, destination, member string) (bool, error) {
 
 		moved = true
 		return nil
-	}, 30, encodePropagateCommand([]byte("SMOVE"), []byte(source), []byte(destination), []byte(member)))
+	}, 30, encodePropagateCommand(
+		[]byte("SMOVE"),
+		[]byte(source),
+		[]byte(destination),
+		[]byte(member),
+	))
 	return moved, err
 }
 

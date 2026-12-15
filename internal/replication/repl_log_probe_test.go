@@ -88,7 +88,12 @@ func TestReplLogShadowDualWriteConsistency(t *testing.T) {
 	}
 	for i := 1; i < len(entries); i++ {
 		if entries[i].TS <= entries[i-1].TS {
-			t.Fatalf("log ts not ascending at %d: %d <= %d", i, entries[i].TS, entries[i-1].TS)
+			t.Fatalf(
+				"log ts not ascending at %d: %d <= %d",
+				i,
+				entries[i].TS,
+				entries[i-1].TS,
+			)
 		}
 	}
 	var logValues []byte
@@ -101,7 +106,12 @@ func TestReplLogShadowDualWriteConsistency(t *testing.T) {
 	}
 	for i, ev := range logEvents {
 		if ev != expected[i] {
-			t.Fatalf("log event %d = %v, want %v", i, ev, expected[i])
+			t.Fatalf(
+				"log event %d = %v, want %v",
+				i,
+				ev,
+				expected[i],
+			)
 		}
 	}
 

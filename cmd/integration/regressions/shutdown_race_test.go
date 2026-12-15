@@ -65,7 +65,12 @@ func TestRegressionShutdownRace(t *testing.T) {
 			defer client.Close()
 			bg := t.Context()
 			for j := range 50 {
-				client.Set(bg, "shutdown:k", "v", 0)
+				client.Set(
+					bg,
+					"shutdown:k",
+					"v",
+					0,
+				)
 				client.Incr(bg, "shutdown:counter")
 				client.LPush(bg, "shutdown:list", j)
 			}
@@ -136,9 +141,19 @@ func TestRegressionShutdownRace(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	final := runtime.NumGoroutine()
 	leak := final - baseline
-	t.Logf("shutdown-race: goroutine delta=%d (baseline=%d, final=%d)", leak, baseline, final)
+	t.Logf(
+		"shutdown-race: goroutine delta=%d (baseline=%d, final=%d)",
+		leak,
+		baseline,
+		final,
+	)
 	if leak > 10 {
-		t.Errorf("shutdown-race: goroutine leak: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"shutdown-race: goroutine leak: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	if err := db.CloseWithTimeout(store.CloseTimeout); err != nil {

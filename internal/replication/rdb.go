@@ -307,7 +307,12 @@ func (enc *RDBEncoder) WriteHLLKeyValueWithTTL(key string, data []byte, expireTi
 // WriteStreamKeyValue 写入 stream 键值对（条目 + consumer groups/PEL）。
 // 使用 type 15 (rdbTypeStreamWithGroups)。旧 type 5 仅条目格式仍可由 loader 读取。
 func (enc *RDBEncoder) WriteStreamKeyValue(key string, entries []store.StreamEntry, groups []store.StreamGroup) error {
-	return enc.WriteStreamKeyValueWithTTL(key, entries, groups, 0)
+	return enc.WriteStreamKeyValueWithTTL(
+		key,
+		entries,
+		groups,
+		0,
+	)
 }
 
 // WriteStreamKeyValueWithTTL 写入 stream 键值对（附带 TTL）
@@ -481,18 +486,8 @@ func GenerateRDBWithSnapshotLock(s *store.BotreonStore) ([]byte, error) {
 //
 // offsetFn 如果为 nil，则不捕获偏移量（等效于 GenerateRDB）。
 func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte, int64, error) {
-	enc := NewRDBEncoder()
-	// RDB 是未压缩编码，按 LSM 活跃数据量预分配初始容量（不取 vlog，
-	// 避免被旧 value 垃圾高估），避免大快照时 bytes.Buffer 多次翻倍扩容拷贝。
-	if db := s.GetDB(); db != nil {
-		if lsm, _ := db.Size(); lsm > 0 && lsm <= math.MaxInt {
-			enc.buf.Grow(int(lsm))
-		}
-	}
+	enc := newRDBEncoderForStore(s)
 	var snapshotOffset int64
-
-	// 选择数据库0
-	enc.WriteDatabaseSelector(0)
 
 	// 遍历所有键，在同一个 View 事务中完成全部读取。
 	// snapshotOffset 在 View 内部、所有读完成后捕获。
@@ -573,7 +568,12 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 					logger.Logger.Warn().Str("key", key).Err(gErr).Msg("获取stream groups失败")
 					groups = nil
 				}
-				if err := enc.WriteStreamKeyValueWithTTL(key, entries, groups, ttl); err != nil {
+				if err := enc.WriteStreamKeyValueWithTTL(
+					key,
+					entries,
+					groups,
+					ttl,
+				); err != nil {
 					return fmt.Errorf("写入stream值到RDB失败 key=%s: %w", key, err)
 				}
 
@@ -627,10 +627,14 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 		return nil
 	})
 
+	return enc.finishRDB(snapshotOffset, err)
+}
+
+// finishRDB validates err, writes the RDB footer and returns the bytes.
+func (enc *RDBEncoder) finishRDB(snapshotOffset int64, err error) ([]byte, int64, error) {
 	if err != nil {
 		return nil, 0, fmt.Errorf("生成RDB失败: %w", err)
 	}
-
 	enc.WriteFooter()
 	return enc.Bytes(), snapshotOffset, nil
 }
@@ -973,4 +977,20 @@ func readStreamGroupsInTxn(txn *badger.Txn, key string) ([]store.StreamGroup, er
 		groups = append(groups, g)
 	}
 	return groups, nil
+}
+
+// newRDBEncoderForStore creates an encoder pre-sized from the store's LSM size
+// and writes the database selector.
+func newRDBEncoderForStore(s *store.BotreonStore) *RDBEncoder {
+	enc := NewRDBEncoder()
+	// RDB 是未压缩编码，按 LSM 活跃数据量预分配初始容量（不取 vlog，
+	// 避免被旧 value 垃圾高估），避免大快照时 bytes.Buffer 多次翻倍扩容拷贝。
+	if db := s.GetDB(); db != nil {
+		if lsm, _ := db.Size(); lsm > 0 && lsm <= math.MaxInt {
+			enc.buf.Grow(int(lsm))
+		}
+	}
+	// 选择数据库0
+	enc.WriteDatabaseSelector(0)
+	return enc
 }

@@ -143,6 +143,150 @@ func formatBytes(bytes int64) string {
 }
 
 func main() {
+	configureStartupFlags()
+
+	printStartupBanner()
+
+	db, err := store.NewBotreonStore(*dbPathFlag)
+	if err != nil {
+		logger.Logger.Fatal().Err(err).Msg("Failed to create store")
+	}
+	defer func() {
+		if err := db.CloseWithTimeout(store.CloseTimeout); err != nil {
+			logger.Logger.Error().Err(err).Msg("failed to close database")
+		}
+	}()
+
+	// 启动时恢复数据状态
+	if !*skipStartupCleanup {
+		if err := db.NextStartup(); err != nil {
+			logger.Logger.Error().Err(err).Msg("Failed to run nextStartup")
+		}
+	} else {
+		logger.Logger.Info().Msg("Skipping startup cleanup")
+	}
+
+	// Optional query budget for pathological O(n) scans (default unlimited).
+	if *queryBudgetMaxScanFlag > 0 {
+		db.SetQueryBudgetConfig(store.QueryBudgetConfig{
+			MaxScanIterations: *queryBudgetMaxScanFlag,
+		})
+		logger.Logger.Info().
+			Int64("max_scan_iterations", *queryBudgetMaxScanFlag).
+			Msg("Query budget enabled")
+	}
+
+	// 初始化复制管理器
+	replMgr := replication.NewReplicationManager(db)
+
+	// TLS 配置（提前创建，供 replication 和 listener 使用）
+	tlsCfg := &server.TLSConfig{
+		CertFile: *tlsCertFlag,
+		KeyFile:  *tlsKeyFlag,
+		CAFile:   *tlsCAFlag,
+		Require:  *tlsRequireFlag,
+	}
+	if tlsCfg.IsEnabled() {
+		logger.Logger.Info().Str("cert", *tlsCertFlag).Msg("TLS enabled")
+		if tlsCfg.CAFile != "" {
+			logger.Logger.Info().Str("ca", *tlsCAFlag).Msg("Client certificate verification enabled")
+		}
+	}
+
+	// 设置复制管理器的 TLS 配置
+	if tlsCfg.IsEnabled() {
+		tlsGoCfg, tlsErr := tlsCfg.BuildTLSConfig()
+		if tlsErr != nil {
+			logger.Logger.Fatal().Err(tlsErr).Msg("Failed to build TLS config for replication")
+		}
+		replMgr.SetTLSConfig(tlsGoCfg)
+	}
+
+	// 如果指定了 -replicaof 参数，启动从复制
+	if *replicaofFlag != "" {
+		logger.Logger.Info().Str("master", *replicaofFlag).Msg("Starting slave replication")
+		if err := replication.StartSlaveReplication(replMgr, db, *replicaofFlag); err != nil {
+			logger.Logger.Fatal().Err(err).Str("master", *replicaofFlag).Msg("Failed to start slave replication")
+		}
+	}
+
+	// 初始化备份管理器
+	backupDir := *dbPathFlag + "/backup"
+	backupMgr := backup.NewBackupManager(db, backupDir)
+
+	// 初始化Pub/Sub管理器
+	pubsubMgr := store.NewPubSubManager()
+
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	handler := &server.Handler{
+		Db:                db,
+		Replication:       replMgr,
+		Backup:            backupMgr,
+		PubSub:            pubsubMgr,
+		Ctx:               ctx,
+		OutputBufferLimit: *clientOutputBufferLimit,
+		MaxClients:        *maxClientsFlag,
+		MaxInputBytes:     *maxInputBytesFlag,
+		Timeout:           time.Duration(*idleTimeoutFlag) * time.Second,
+	}
+	handler.SetAuthPassword(os.Getenv("BOLTDB_PASSWORD"))
+	handler.EnsureSlowlog()
+	handler.EnsureStartTime()
+	handler.EnsureCmdCounters()
+	// SHUTDOWN 命令 → cancel() → ctx.Done() → ServeTCP 返回 → 走完整关闭序列
+	handler.OnShutdown = cancel
+	// CLUSTER CALLS 真实统计源：命令数 / 输入字节 / 输出字节
+	cluster.SetCallsStatsProvider(func() (int64, int64, int64) {
+		return handler.TotalCommandsProcessed(), handler.TotalInputBytes(), handler.TotalOutputBytes()
+	})
+
+	var metricsWg sync.WaitGroup
+	initMetrics(
+		ctx,
+		db,
+		replMgr,
+		handler,
+		pubsubMgr,
+		&metricsWg,
+	)
+
+	initClusterMode(
+		ctx,
+		db,
+		handler,
+		tlsCfg,
+		*addrFlag,
+		*gossipIntervalFlag,
+	)
+
+	ln := listenAndStartBus(handler, tlsCfg, *addrFlag)
+
+	logger.Warning("BoltDB 服务器启动，监听地址: %s", *addrFlag)
+	logger.Warning("当前日志级别: %s", logger.GetLevelString())
+
+	go func() {
+		<-ctx.Done()
+		logger.Logger.Info().Msg("收到关闭信号，正在关闭服务器...")
+		_ = ln.Close()
+	}()
+
+	if err := handler.ServeTCP(ln); err != nil {
+		logger.Logger.Info().Msg("服务器已停止")
+	}
+
+	shutdownServer(
+		replMgr,
+		handler,
+		cancel,
+		&metricsWg,
+		backupMgr,
+	)
+	logger.Logger.Info().Msg("关闭序列完成")
+}
+
+func configureStartupFlags() {
 	flag.Parse()
 
 	// 记录哪些 flag 被用户显式设置（用于后续 auto-config 判断：手动设置优先）
@@ -245,6 +389,9 @@ func main() {
 		}
 	}
 
+}
+
+func printStartupBanner() {
 	// 启动 banner：打印检测到的硬件信息和生效配置摘要
 	{
 		cpuCores := runtime.NumCPU()
@@ -266,7 +413,12 @@ func main() {
 		}
 		fmt.Fprintf(os.Stderr, "\n")
 		fmt.Fprintf(os.Stderr, "Active config:\n")
-		fmt.Fprintf(os.Stderr, "  GOMEMLIMIT=%s  max-input-bytes=%s\n", gomemlimit, formatBytes(*maxInputBytesFlag))
+		fmt.Fprintf(
+			os.Stderr,
+			"  GOMEMLIMIT=%s  max-input-bytes=%s\n",
+			gomemlimit,
+			formatBytes(*maxInputBytesFlag),
+		)
 		fmt.Fprintf(
 			os.Stderr,
 			"  client-output-buffer-limit=%s  max-clients=%d\n",
@@ -277,101 +429,16 @@ func main() {
 		fmt.Fprintf(os.Stderr, "============================\n\n")
 	}
 
-	db, err := store.NewBotreonStore(*dbPathFlag)
-	if err != nil {
-		logger.Logger.Fatal().Err(err).Msg("Failed to create store")
-	}
-	defer func() {
-		if err := db.CloseWithTimeout(store.CloseTimeout); err != nil {
-			logger.Logger.Error().Err(err).Msg("failed to close database")
-		}
-	}()
+}
 
-	// 启动时恢复数据状态
-	if !*skipStartupCleanup {
-		if err := db.NextStartup(); err != nil {
-			logger.Logger.Error().Err(err).Msg("Failed to run nextStartup")
-		}
-	} else {
-		logger.Logger.Info().Msg("Skipping startup cleanup")
-	}
-
-	// Optional query budget for pathological O(n) scans (default unlimited).
-	if *queryBudgetMaxScanFlag > 0 {
-		db.SetQueryBudgetConfig(store.QueryBudgetConfig{
-			MaxScanIterations: *queryBudgetMaxScanFlag,
-		})
-		logger.Logger.Info().
-			Int64("max_scan_iterations", *queryBudgetMaxScanFlag).
-			Msg("Query budget enabled")
-	}
-
-	// 初始化复制管理器
-	replMgr := replication.NewReplicationManager(db)
-
-	// TLS 配置（提前创建，供 replication 和 listener 使用）
-	tlsCfg := &server.TLSConfig{
-		CertFile: *tlsCertFlag,
-		KeyFile:  *tlsKeyFlag,
-		CAFile:   *tlsCAFlag,
-		Require:  *tlsRequireFlag,
-	}
-	if tlsCfg.IsEnabled() {
-		logger.Logger.Info().Str("cert", *tlsCertFlag).Msg("TLS enabled")
-		if tlsCfg.CAFile != "" {
-			logger.Logger.Info().Str("ca", *tlsCAFlag).Msg("Client certificate verification enabled")
-		}
-	}
-
-	// 设置复制管理器的 TLS 配置
-	if tlsCfg.IsEnabled() {
-		tlsGoCfg, tlsErr := tlsCfg.BuildTLSConfig()
-		if tlsErr != nil {
-			logger.Logger.Fatal().Err(tlsErr).Msg("Failed to build TLS config for replication")
-		}
-		replMgr.SetTLSConfig(tlsGoCfg)
-	}
-
-	// 如果指定了 -replicaof 参数，启动从复制
-	if *replicaofFlag != "" {
-		logger.Logger.Info().Str("master", *replicaofFlag).Msg("Starting slave replication")
-		if err := replication.StartSlaveReplication(replMgr, db, *replicaofFlag); err != nil {
-			logger.Logger.Fatal().Err(err).Str("master", *replicaofFlag).Msg("Failed to start slave replication")
-		}
-	}
-
-	// 初始化备份管理器
-	backupDir := *dbPathFlag + "/backup"
-	backupMgr := backup.NewBackupManager(db, backupDir)
-
-	// 初始化Pub/Sub管理器
-	pubsubMgr := store.NewPubSubManager()
-
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer cancel()
-
-	handler := &server.Handler{
-		Db:                db,
-		Replication:       replMgr,
-		Backup:            backupMgr,
-		PubSub:            pubsubMgr,
-		Ctx:               ctx,
-		OutputBufferLimit: *clientOutputBufferLimit,
-		MaxClients:        *maxClientsFlag,
-		MaxInputBytes:     *maxInputBytesFlag,
-		Timeout:           time.Duration(*idleTimeoutFlag) * time.Second,
-	}
-	handler.SetAuthPassword(os.Getenv("BOLTDB_PASSWORD"))
-	handler.EnsureSlowlog()
-	handler.EnsureStartTime()
-	handler.EnsureCmdCounters()
-	// SHUTDOWN 命令 → cancel() → ctx.Done() → ServeTCP 返回 → 走完整关闭序列
-	handler.OnShutdown = cancel
-	// CLUSTER CALLS 真实统计源：命令数 / 输入字节 / 输出字节
-	cluster.SetCallsStatsProvider(func() (int64, int64, int64) {
-		return handler.TotalCommandsProcessed(), handler.TotalInputBytes(), handler.TotalOutputBytes()
-	})
-
+func initMetrics(
+	ctx context.Context,
+	db *store.BotreonStore,
+	replMgr *replication.ReplicationManager,
+	handler *server.Handler,
+	pubsubMgr *store.PubSubManager,
+	metricsWg *sync.WaitGroup,
+) {
 	// 初始化 metrics 采集
 	metrics.BuildVersion = server.Version
 	collector := metrics.NewCollector()
@@ -412,18 +479,42 @@ func main() {
 			runtime.SetBlockProfileRate(1)
 		}
 		go func() {
-			if err := metrics.ServeMetrics(ctx, *metricsAddrFlag, collector, pprofCfg); err != nil {
+			if err := metrics.ServeMetrics(
+				ctx,
+				*metricsAddrFlag,
+				collector,
+				pprofCfg,
+			); err != nil {
 				logger.Logger.Warn().Err(err).Msg("metrics HTTP server exited")
 			}
 		}()
 		logger.Logger.Info().Str("addr", *metricsAddrFlag).Bool("pprof", pprofCfg.Enabled).Msg("metrics endpoint enabled")
 	}
-	var metricsWg sync.WaitGroup
-	metrics.StartPeriodicSnapshot(ctx, collector, 60*time.Second, &metricsWg)
+	metrics.StartPeriodicSnapshot(
+		ctx,
+		collector,
+		60*time.Second,
+		metricsWg,
+	)
 
+}
+
+func initClusterMode(
+	ctx context.Context,
+	db *store.BotreonStore,
+	handler *server.Handler,
+	tlsCfg *server.TLSConfig,
+	addrFlag string,
+	gossipInterval time.Duration,
+) {
 	// 初始化集群（如果启用了集群模式）
 	if *clusterEnabledFlag {
-		c, err := cluster.NewCluster(ctx, db, "", *addrFlag)
+		c, err := cluster.NewCluster(
+			ctx,
+			db,
+			"",
+			addrFlag,
+		)
 		if err != nil {
 			logger.Logger.Fatal().Err(err).Msg("Failed to create cluster")
 		}
@@ -445,9 +536,12 @@ func main() {
 		}
 		logger.Logger.Info().Msg("Cluster mode enabled")
 	}
-	ln, err := net.Listen("tcp", *addrFlag)
+}
+
+func listenAndStartBus(handler *server.Handler, tlsCfg *server.TLSConfig, addrFlag string) net.Listener {
+	ln, err := net.Listen("tcp", addrFlag)
 	if err != nil {
-		logger.Logger.Fatal().Err(err).Str("addr", *addrFlag).Msg("Failed to listen")
+		logger.Logger.Fatal().Err(err).Str("addr", addrFlag).Msg("Failed to listen")
 	}
 
 	// TLS 包装 listener（使用提前创建的 tlsCfg）
@@ -464,7 +558,7 @@ func main() {
 
 	// 启动集群总线（必须在数据端口确定之后）
 	if handler.Cluster != nil {
-		host, _, _ := net.SplitHostPort(*addrFlag)
+		host, _, _ := net.SplitHostPort(addrFlag)
 		if host == "" {
 			host = "0.0.0.0"
 		}
@@ -473,19 +567,16 @@ func main() {
 		}
 	}
 
-	logger.Warning("BoltDB 服务器启动，监听地址: %s", *addrFlag)
-	logger.Warning("当前日志级别: %s", logger.GetLevelString())
+	return ln
+}
 
-	go func() {
-		<-ctx.Done()
-		logger.Logger.Info().Msg("收到关闭信号，正在关闭服务器...")
-		_ = ln.Close()
-	}()
-
-	if err := handler.ServeTCP(ln); err != nil {
-		logger.Logger.Info().Msg("服务器已停止")
-	}
-
+func shutdownServer(
+	replMgr *replication.ReplicationManager,
+	handler *server.Handler,
+	cancel context.CancelFunc,
+	metricsWg *sync.WaitGroup,
+	backupMgr *backup.BackupManager,
+) {
 	logger.Logger.Info().Msg("开始执行关闭序列...")
 	replMgr.Stop()
 	if handler.Cluster != nil {
@@ -496,5 +587,4 @@ func main() {
 	metricsWg.Wait()
 	handler.Shutdown()
 	backupMgr.Wait()
-	logger.Logger.Info().Msg("关闭序列完成")
 }

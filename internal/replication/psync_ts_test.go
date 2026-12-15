@@ -38,11 +38,21 @@ func TestPSyncTSRange(t *testing.T) {
 
 	// 边界内（含两端）→ CONTINUE（增量同步）
 	for _, ts := range []uint64{firstTS, lastTS} {
-		res, err := HandlePSync(rm, replID, 0, ts)
+		res, err := HandlePSync(
+			rm,
+			replID,
+			0,
+			ts,
+		)
 		assert.NoError(t, err)
 		assert.NotNil(t, res)
 		if res.FullResync {
-			t.Fatalf("ts=%d in range [%d,%d] should CONTINUE, got FULLRESYNC", ts, firstTS, lastTS)
+			t.Fatalf(
+				"ts=%d in range [%d,%d] should CONTINUE, got FULLRESYNC",
+				ts,
+				firstTS,
+				lastTS,
+			)
 		}
 		if res.TS != ts {
 			t.Fatalf("continue result TS = %d, want %d", res.TS, ts)
@@ -50,7 +60,12 @@ func TestPSyncTSRange(t *testing.T) {
 	}
 
 	// 越界（ts < logStartTS）→ FULLRESYNC
-	res, err := HandlePSync(rm, replID, 0, firstTS-1)
+	res, err := HandlePSync(
+		rm,
+		replID,
+		0,
+		firstTS-1,
+	)
 	assert.NoError(t, err)
 	assert.NotNil(t, res)
 	if !res.FullResync {
@@ -61,7 +76,12 @@ func TestPSyncTSRange(t *testing.T) {
 	}
 
 	// ts=0（首次连接 / 无历史游标）→ FULLRESYNC（携带主侧 currentTS）
-	res0, err := HandlePSync(rm, replID, 0, 0)
+	res0, err := HandlePSync(
+		rm,
+		replID,
+		0,
+		0,
+	)
 	assert.NoError(t, err)
 	assert.NotNil(t, res0)
 	if !res0.FullResync {

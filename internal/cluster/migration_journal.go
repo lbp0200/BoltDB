@@ -289,7 +289,12 @@ func (c *Cluster) DelKeysInSlot(slot uint32) (int, error) {
 	for _, key := range keys {
 		n, dErr := c.Store.Del(key)
 		if dErr != nil {
-			return deleted, fmt.Errorf("del key %s in slot %d: %w", key, slot, dErr)
+			return deleted, fmt.Errorf(
+				"del key %s in slot %d: %w",
+				key,
+				slot,
+				dErr,
+			)
 		}
 		if n > 0 {
 			deleted++
@@ -439,54 +444,14 @@ func (c *Cluster) MigrateSlotCrashSafe(slot uint32, targetNodeID string, copyKey
 		return nil
 	}
 
-	// ---- Phase 2: COMMIT ----
-	journal.Phase = PhaseCommit
-	if err := c.saveJournal(journal); err != nil {
-		return fmt.Errorf("save COMMIT journal: %w", err)
+	if err := c.migrateSlotCommitPhase(
+		mc,
+		journal,
+		slot,
+		targetNodeID,
+	); err != nil {
+		return err
 	}
-
-	// 重新扫描 slot 的 key 并删除（而非依赖迁移开始时收集的列表）
-	// 这样做的好处是：避免在 journal 中存储全量 key 列表，且 Del 对不存在的 key 幂等返回 0
-	slotKeys, err := c.collectSlotKeys(slot)
-	if err != nil {
-		return fmt.Errorf("re-collect keys for slot %d during commit: %w", slot, err)
-	}
-	for _, key := range slotKeys {
-		if _, err := c.Store.Del(key); err != nil {
-			_ = c.saveJournal(journal)
-			return fmt.Errorf("delete key %s during slot %d migration: %w", key, slot, err)
-		}
-	}
-
-	// 原子切换 slot 归属
-	c.ClearSlotMigration(slot)
-	if err := c.AssignSlot(slot, targetNodeID); err != nil {
-		// AssignSlot 失败但 key 已删除——这是危险状态，记录日志
-		logger.Logger.Error().
-			Err(err).
-			Uint32("slot", slot).
-			Msg("CRITICAL: keys deleted but AssignSlot failed! Manual intervention required.")
-		_ = c.saveJournal(journal)
-		return fmt.Errorf("assign slot %d to %s after key deletion: %w", slot, targetNodeID, err)
-	}
-
-	// 持久化集群配置（包含 slot 变更）
-	if err := c.SaveConfig(); err != nil {
-		logger.Logger.Warn().Err(err).Uint32("slot", slot).Msg("failed to save config after slot migration")
-	}
-
-	// 通知目标节点清除 IMPORTING 状态
-	mc.sendStable(slot)
-
-	// 标记完成
-	journal.Phase = PhaseDone
-	if err := c.saveJournal(journal); err != nil {
-		return fmt.Errorf("save DONE journal: %w", err)
-	}
-
-	// 清理迁移日志（非关键，可在下次启动时清理）
-	_ = c.deleteJournal(slot)
-
 	logger.Logger.Info().
 		Uint32("slot", slot).
 		Str("target", targetNodeID).
@@ -607,7 +572,12 @@ func (c *Cluster) retryCommitPhase(journal *migrationJournal) error {
 		}
 		for _, key := range slotKeys {
 			if _, err := c.Store.Del(key); err != nil {
-				return fmt.Errorf("retry delete key %s for slot %d: %w", key, slot, err)
+				return fmt.Errorf(
+					"retry delete key %s for slot %d: %w",
+					key,
+					slot,
+					err,
+				)
 			}
 		}
 	}
@@ -615,7 +585,12 @@ func (c *Cluster) retryCommitPhase(journal *migrationJournal) error {
 	// AssignSlot 是幂等的
 	c.ClearSlotMigration(slot)
 	if err := c.AssignSlot(slot, journal.TargetID); err != nil {
-		return fmt.Errorf("retry assign slot %d to %s: %w", slot, journal.TargetID, err)
+		return fmt.Errorf(
+			"retry assign slot %d to %s: %w",
+			slot,
+			journal.TargetID,
+			err,
+		)
 	}
 
 	if err := c.SaveConfig(); err != nil {
@@ -624,6 +599,75 @@ func (c *Cluster) retryCommitPhase(journal *migrationJournal) error {
 
 	journal.Phase = PhaseDone
 	_ = c.saveJournal(journal)
+	_ = c.deleteJournal(slot)
+
+	return nil
+}
+
+// migrateSlotCommitPhase executes Phase 2: delete source keys, assign slot,
+// notify target, and persist DONE journal state.
+func (c *Cluster) migrateSlotCommitPhase(
+	mc *migrateConn,
+	journal *migrationJournal,
+	slot uint32,
+	targetNodeID string,
+) error {
+	// ---- Phase 2: COMMIT ----
+	journal.Phase = PhaseCommit
+	if err := c.saveJournal(journal); err != nil {
+		return fmt.Errorf("save COMMIT journal: %w", err)
+	}
+
+	// 重新扫描 slot 的 key 并删除（而非依赖迁移开始时收集的列表）
+	// 这样做的好处是：避免在 journal 中存储全量 key 列表，且 Del 对不存在的 key 幂等返回 0
+	slotKeys, err := c.collectSlotKeys(slot)
+	if err != nil {
+		return fmt.Errorf("re-collect keys for slot %d during commit: %w", slot, err)
+	}
+	for _, key := range slotKeys {
+		if _, err := c.Store.Del(key); err != nil {
+			_ = c.saveJournal(journal)
+			return fmt.Errorf(
+				"delete key %s during slot %d migration: %w",
+				key,
+				slot,
+				err,
+			)
+		}
+	}
+
+	// 原子切换 slot 归属
+	c.ClearSlotMigration(slot)
+	if err := c.AssignSlot(slot, targetNodeID); err != nil {
+		// AssignSlot 失败但 key 已删除——这是危险状态，记录日志
+		logger.Logger.Error().
+			Err(err).
+			Uint32("slot", slot).
+			Msg("CRITICAL: keys deleted but AssignSlot failed! Manual intervention required.")
+		_ = c.saveJournal(journal)
+		return fmt.Errorf(
+			"assign slot %d to %s after key deletion: %w",
+			slot,
+			targetNodeID,
+			err,
+		)
+	}
+
+	// 持久化集群配置（包含 slot 变更）
+	if err := c.SaveConfig(); err != nil {
+		logger.Logger.Warn().Err(err).Uint32("slot", slot).Msg("failed to save config after slot migration")
+	}
+
+	// 通知目标节点清除 IMPORTING 状态
+	mc.sendStable(slot)
+
+	// 标记完成
+	journal.Phase = PhaseDone
+	if err := c.saveJournal(journal); err != nil {
+		return fmt.Errorf("save DONE journal: %w", err)
+	}
+
+	// 清理迁移日志（非关键，可在下次启动时清理）
 	_ = c.deleteJournal(slot)
 
 	return nil

@@ -53,7 +53,12 @@ func TestFeedModeReconnectResume(t *testing.T) {
 
 	// 重连：PSYNC-ts（从侧带 lastAppliedTS=resumeTS）——ts 域判定 → CONTINUE
 	replID := rm.GetReplicationID()
-	res, err := HandlePSync(rm, replID, 0, resumeTS)
+	res, err := HandlePSync(
+		rm,
+		replID,
+		0,
+		resumeTS,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +90,22 @@ func TestFeedModeReconnectResume(t *testing.T) {
 		}
 		want := []string{"SET", fmt.Sprintf("recon:k:%d", n+i), "v"} // gap 从事件 n 起（末条已 apply）
 		if len(cmd) != len(want) {
-			t.Fatalf("gap entry %d cmd %v, want %v", i, cmd, want)
+			t.Fatalf(
+				"gap entry %d cmd %v, want %v",
+				i,
+				cmd,
+				want,
+			)
 		}
 		for j := range want {
 			if cmd[j] != want[j] {
-				t.Fatalf("gap entry %d arg %d: %q != %q (no-loss alignment)", i, j, cmd[j], want[j])
+				t.Fatalf(
+					"gap entry %d arg %d: %q != %q (no-loss alignment)",
+					i,
+					j,
+					cmd[j],
+					want[j],
+				)
 			}
 		}
 	}
@@ -137,7 +153,12 @@ func TestFeedModeReconnectTsCatchUp(t *testing.T) {
 
 	// 重连判定：ts 域 → CONTINUE（res.TS == resumeTS）
 	replID := rm.GetReplicationID()
-	res, err := HandlePSync(rm, replID, 0, resumeTS)
+	res, err := HandlePSync(
+		rm,
+		replID,
+		0,
+		resumeTS,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,19 +224,40 @@ func TestFeedModeReconnectTsCatchUp(t *testing.T) {
 		fr := <-frames
 		wantTS := resumeTS + uint64(i) + 1
 		if fr.ts != wantTS {
-			t.Fatalf("frame %d ts = %d, want %d", i, fr.ts, wantTS)
+			t.Fatalf(
+				"frame %d ts = %d, want %d",
+				i,
+				fr.ts,
+				wantTS,
+			)
 		}
 		if fr.ts <= lastTS {
-			t.Fatalf("frame %d ts %d not strictly ascending (prev %d)", i, fr.ts, lastTS)
+			t.Fatalf(
+				"frame %d ts %d not strictly ascending (prev %d)",
+				i,
+				fr.ts,
+				lastTS,
+			)
 		}
 		lastTS = fr.ts
 		want := []string{"SET", fmt.Sprintf("catchup:k:%d", n+i), "v"}
 		if len(fr.cmd) != len(want) {
-			t.Fatalf("frame %d cmd %v, want %v", i, fr.cmd, want)
+			t.Fatalf(
+				"frame %d cmd %v, want %v",
+				i,
+				fr.cmd,
+				want,
+			)
 		}
 		for j := range want {
 			if fr.cmd[j] != want[j] {
-				t.Fatalf("frame %d cmd[%d] %q, want %q", i, j, fr.cmd[j], want[j])
+				t.Fatalf(
+					"frame %d cmd[%d] %q, want %q",
+					i,
+					j,
+					fr.cmd[j],
+					want[j],
+				)
 			}
 		}
 	}

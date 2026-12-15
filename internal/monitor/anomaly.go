@@ -127,7 +127,13 @@ func (r AnomalyReport) FormatAnomalyReport() string {
 
 	b.WriteString("## Anomalies\n\n")
 	for i, a := range r.Anomalies {
-		fmt.Fprintf(&b, "### %d. %s [%s]\n", i+1, a.Type, strings.ToUpper(a.Severity))
+		fmt.Fprintf(
+			&b,
+			"### %d. %s [%s]\n",
+			i+1,
+			a.Type,
+			strings.ToUpper(a.Severity),
+		)
 		fmt.Fprintf(&b, "- **Message**: %s\n", a.Message)
 		if a.FirstSeen != "" {
 			fmt.Fprintf(&b, "- **First Seen**: %s\n", a.FirstSeen)
@@ -144,7 +150,12 @@ func (r AnomalyReport) FormatAnomalyReport() string {
 				extra += fmt.Sprintf(", threshold=%.4f", a.Threshold)
 			}
 			extra += ")"
-			fmt.Fprintf(&b, "- **Metric**: %s%s\n", a.Metric, extra)
+			fmt.Fprintf(
+				&b,
+				"- **Metric**: %s%s\n",
+				a.Metric,
+				extra,
+			)
 		}
 		b.WriteString("\n")
 	}
@@ -504,7 +515,9 @@ type CommitInfo struct {
 }
 
 func getCommitsInWindow(repoDir string, since, until time.Time) []CommitInfo {
-	cmd := exec.Command("git", "log",
+	cmd := exec.Command(
+		"git",
+		"log",
 		"--oneline",
 		"--format=%H %ct",
 		"--since="+since.Format(time.RFC3339),

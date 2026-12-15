@@ -261,21 +261,46 @@ func (pm *PressureMonitor) sample() {
 // FormatSnapshot 格式化单次采样为一行日志
 func FormatSnapshot(s PressureSample) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[pm] t=%s go=%d", s.Timestamp.Format("15:04:05"), s.Goroutines)
+	fmt.Fprintf(
+		&b,
+		"[pm] t=%s go=%d",
+		s.Timestamp.Format("15:04:05"),
+		s.Goroutines,
+	)
 	fmt.Fprintf(&b, " heap=%.1fM", float64(s.Mem.HeapInuse)/1024/1024)
 	fmt.Fprintf(&b, " alloc=%.1fM", float64(s.Mem.HeapAlloc)/1024/1024)
 	fmt.Fprintf(&b, " gc=%d", s.NumGC)
-	fmt.Fprintf(&b, " L0=%.1f ar=%d tr=%d wb=%d rj=%d dl=%d",
-		s.LastL0Score, s.ActiveRetries, s.TotalRetries, s.WritesBlocked, s.L0Rejected, s.L0Delayed)
+	fmt.Fprintf(
+		&b,
+		" L0=%.1f ar=%d tr=%d wb=%d rj=%d dl=%d",
+		s.LastL0Score,
+		s.ActiveRetries,
+		s.TotalRetries,
+		s.WritesBlocked,
+		s.L0Rejected,
+		s.L0Delayed,
+	)
 	extra := s.ActiveRetries + s.L0Rejected + s.L0Delayed
 	fmt.Fprintf(&b, " pressure=%d", extra)
 	if s.MasterOffset > 0 || s.SlaveOffset > 0 {
-		fmt.Fprintf(&b, " mo=%d so=%d recon=%d slaves=%d",
-			s.MasterOffset, s.SlaveOffset, s.ReconnectCount, s.ConnectedSlaves)
+		fmt.Fprintf(
+			&b,
+			" mo=%d so=%d recon=%d slaves=%d",
+			s.MasterOffset,
+			s.SlaveOffset,
+			s.ReconnectCount,
+			s.ConnectedSlaves,
+		)
 	}
 	if s.TotalSentinels > 0 {
-		fmt.Fprintf(&b, " sentinels=%d/%d lc=%d frag=%v",
-			s.AgreedSentinels, s.TotalSentinels, s.LeaderChanges, s.ClusterFragmented)
+		fmt.Fprintf(
+			&b,
+			" sentinels=%d/%d lc=%d frag=%v",
+			s.AgreedSentinels,
+			s.TotalSentinels,
+			s.LeaderChanges,
+			s.ClusterFragmented,
+		)
 	}
 	return b.String()
 }
@@ -316,8 +341,13 @@ func (pm *PressureMonitor) LogSummary(t TestingT) {
 		float64(samples[len(samples)-1].Mem.HeapInuse)/1024/1024,
 		float64(MaxHeap(samples))/1024/1024)
 	t.Logf("[pm]   L0 score: max=%d final=%.1f", maxL0Score, samples[len(samples)-1].LastL0Score)
-	t.Logf("[pm]   backpressure: activeRetries(max)=%d totalRetries=%d rejected=%d delayed=%d",
-		maxActiveRetries, totalRetries, totalRejected, totalDelayed)
+	t.Logf(
+		"[pm]   backpressure: activeRetries(max)=%d totalRetries=%d rejected=%d delayed=%d",
+		maxActiveRetries,
+		totalRetries,
+		totalRejected,
+		totalDelayed,
+	)
 }
 
 // HealthScore 基于所有采样计算系统健康评分。

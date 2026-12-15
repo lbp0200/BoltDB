@@ -19,7 +19,12 @@ func TestBitPosEmptyStringBit1(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("bp_e1", "")
-	pos, err := s.BitPos("bp_e1", 1, 0, -1)
+	pos, err := s.BitPos(
+		"bp_e1",
+		1,
+		0,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, -1, pos) // no 1-bits in empty string
 }
@@ -29,7 +34,12 @@ func TestBitPosEmptyStringBit0(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("bp_e0", "")
-	pos, err := s.BitPos("bp_e0", 0, 0, -1)
+	pos, err := s.BitPos(
+		"bp_e0",
+		0,
+		0,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, pos) // first 0-bit at position 0
 }
@@ -39,7 +49,12 @@ func TestBitPosAllZeros(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("bp_az", "\x00\x00\x00")
-	pos, err := s.BitPos("bp_az", 1, 0, -1)
+	pos, err := s.BitPos(
+		"bp_az",
+		1,
+		0,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, -1, pos) // no 1-bits found
 }
@@ -49,7 +64,12 @@ func TestBitPosAllOnes(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("bp_a1", "\xff\xff")
-	pos, err := s.BitPos("bp_a1", 0, 0, -1)
+	pos, err := s.BitPos(
+		"bp_a1",
+		0,
+		0,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, -1, pos) // no 0-bits found
 }
@@ -60,7 +80,12 @@ func TestBitPosNegativeStart(t *testing.T) {
 
 	s.Set("bp_ns", "\x80\x00") // byte 0: 10000000, byte 1: 00000000
 	// Negative start: -1 means last byte (byte 1)
-	pos, err := s.BitPos("bp_ns", 1, -1, -1)
+	pos, err := s.BitPos(
+		"bp_ns",
+		1,
+		-1,
+		-1,
+	)
 	assert.NoError(t, err)
 	// Byte 1 is all zeros, no 1-bit found in byte 1
 	assert.Equal(t, -1, pos)
@@ -71,7 +96,12 @@ func TestBitPosStartGreaterThanLen(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("bp_sg", "\x00")
-	pos, err := s.BitPos("bp_sg", 0, 100, 100)
+	pos, err := s.BitPos(
+		"bp_sg",
+		0,
+		100,
+		100,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, -1, pos)
 }
@@ -81,7 +111,12 @@ func TestBitPosEndExceedsLen(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("bp_ee", "\x80") // bit 0 is set
-	pos, err := s.BitPos("bp_ee", 1, 0, 100)
+	pos, err := s.BitPos(
+		"bp_ee",
+		1,
+		0,
+		100,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, pos)
 }
@@ -91,7 +126,12 @@ func TestBitPosStartGreaterThanEnd(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("bp_se", "\xff")
-	pos, err := s.BitPos("bp_se", 0, 5, 2) // start > end
+	pos, err := s.BitPos(
+		"bp_se",
+		0,
+		5,
+		2,
+	) // start > end
 	assert.NoError(t, err)
 	assert.Equal(t, -1, pos)
 }
@@ -233,7 +273,12 @@ func TestLMPopLeft(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lmp_l", "c", "b", "a")
+	s.LPush(
+		"lmp_l",
+		"c",
+		"b",
+		"a",
+	)
 
 	key, values, err := s.LMPop([]string{"lmp_l"}, "LEFT", 2)
 	assert.NoError(t, err)
@@ -246,7 +291,12 @@ func TestLMPopRight(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lmp_r", "c", "b", "a")
+	s.LPush(
+		"lmp_r",
+		"c",
+		"b",
+		"a",
+	)
 
 	key, values, err := s.LMPop([]string{"lmp_r"}, "RIGHT", 2)
 	assert.NoError(t, err)
@@ -282,7 +332,12 @@ func TestTSRangeEmptyKeyP7(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, err := s.TSRange("ts_ne", "0", "100", 0)
+	_, err := s.TSRange(
+		"ts_ne",
+		"0",
+		"100",
+		0,
+	)
 	assert.NoError(t, err) // returns empty on non-existent key
 }
 
@@ -290,7 +345,12 @@ func TestTSRevRangeEmptyKeyP7(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, err := s.TSRevRange("ts_ne_rev", "0", "100", 0)
+	_, err := s.TSRevRange(
+		"ts_ne_rev",
+		"0",
+		"100",
+		0,
+	)
 	assert.NoError(t, err) // returns empty on non-existent key
 }
 
@@ -307,7 +367,12 @@ func TestTSMGetMixed(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsmg_a", TSCreateOptions{})
-	s.TSAdd("tsmg_a", 1000, 1.0, TSAddOptions{})
+	s.TSAdd(
+		"tsmg_a",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 
 	points, err := s.TSMGet("", "tsmg_a", "tsmg_nonexist")
 	assert.NoError(t, err)
@@ -405,7 +470,12 @@ func TestDelStreamKeyP7(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.XAdd("del_stream", StreamXAddOptions{}, "*", map[string]string{"f": "v"})
+	s.XAdd(
+		"del_stream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v"},
+	)
 
 	exists, _ := s.Exists("del_stream")
 	assert.True(t, exists)
@@ -433,7 +503,12 @@ func TestTypeOfKeyGetStream(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.XAdd("tok_s", StreamXAddOptions{}, "*", map[string]string{"k": "v"})
+	s.XAdd(
+		"tok_s",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"k": "v"},
+	)
 	key := TypeOfKeyGet("tok_s")
 	assert.NotNil(t, key)
 }
@@ -468,7 +543,12 @@ func TestHScanCountZero(t *testing.T) {
 	s.HSet("hs_z", "f2", "v2")
 
 	// count <= 0 should default to 10
-	result, err := s.HScan("hs_z", 0, "f*", 0)
+	result, err := s.HScan(
+		"hs_z",
+		0,
+		"f*",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.True(t, len(result.Fields) > 0)
 }
@@ -478,7 +558,12 @@ func TestHScanWithNonMatchingPattern(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.HSet("hs_nm2", "f1", "v1")
-	result, err := s.HScan("hs_nm2", 0, "g*", 10)
+	result, err := s.HScan(
+		"hs_nm2",
+		0,
+		"g*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result.Fields))
 }

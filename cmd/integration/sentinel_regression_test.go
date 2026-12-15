@@ -149,9 +149,6 @@ func (p *partitionProxy) Isolate() {
 		}
 		return true
 	})
-	if p.listener != nil {
-		_ = p.listener.Close()
-	}
 }
 
 func (p *partitionProxy) Heal() {
@@ -257,8 +254,12 @@ func TestSentinelFailoverConvergence(t *testing.T) {
 
 	mAfter := s.GetMaster("mymaster")
 	if mAfter.GetAddr() != promotee.Addr {
-		t.Fatalf("failover did not update addr: got %q want %q (master was %q)",
-			mAfter.GetAddr(), promotee.Addr, master.Addr)
+		t.Fatalf(
+			"failover did not update addr: got %q want %q (master was %q)",
+			mAfter.GetAddr(),
+			promotee.Addr,
+			master.Addr,
+		)
 	}
 	if s.Metrics.GetSuccessfulFailovers() == 0 {
 		t.Fatal("failover not recorded in metrics")
@@ -274,7 +275,12 @@ func TestSentinelFailoverConvergence(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	assert.NoError(t, promotee.Client.Set(ctx, "convergence:key", "ok", 0).Err())
+	assert.NoError(t, promotee.Client.Set(
+		ctx,
+		"convergence:key",
+		"ok",
+		0,
+	).Err())
 	val, err := promotee.Client.Get(ctx, "convergence:key").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "ok", val)
@@ -359,8 +365,12 @@ func TestSentinelGossipStability(t *testing.T) {
 
 	time.Sleep(2 * time.Second)
 
-	t.Logf("Gossip peers: s1=%d s2=%d s3=%d",
-		gp1.GetPeersCount(), gp2.GetPeersCount(), gp3.GetPeersCount())
+	t.Logf(
+		"Gossip peers: s1=%d s2=%d s3=%d",
+		gp1.GetPeersCount(),
+		gp2.GetPeersCount(),
+		gp3.GetPeersCount(),
+	)
 	assert.True(t, gp1.GetPeersCount() >= 1)
 	assert.True(t, gp2.GetPeersCount() >= 2)
 	assert.True(t, gp3.GetPeersCount() >= 1)
@@ -372,8 +382,20 @@ func TestSentinelGossipStability(t *testing.T) {
 	broadcastTime := time.Now()
 	gp1.BroadcastSdown("mymaster", 1)
 
-	s2Arrival := waitForSdownIncrement(t, s2, "mymaster", s2Before, 8*time.Second)
-	s3Arrival := waitForSdownIncrement(t, s3, "mymaster", s3Before, 10*time.Second)
+	s2Arrival := waitForSdownIncrement(
+		t,
+		s2,
+		"mymaster",
+		s2Before,
+		8*time.Second,
+	)
+	s3Arrival := waitForSdownIncrement(
+		t,
+		s3,
+		"mymaster",
+		s3Before,
+		10*time.Second,
+	)
 
 	s2Propagation := s2Arrival.Sub(broadcastTime)
 	s3Propagation := s3Arrival.Sub(broadcastTime)
@@ -403,7 +425,13 @@ func TestSentinelGossipStability(t *testing.T) {
 	assert.True(t, s3Count > 0)
 }
 
-func waitForSdownIncrement(t *testing.T, s *sentinel.Sentinel, masterName string, beforeCount int, timeout time.Duration) time.Time {
+func waitForSdownIncrement(
+	t *testing.T,
+	s *sentinel.Sentinel,
+	masterName string,
+	beforeCount int,
+	timeout time.Duration,
+) time.Time {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {

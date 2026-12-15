@@ -33,7 +33,23 @@ var commandRegistry = []cmdInfo{}
 var commandMap = map[string]cmdInfo{}
 
 func init() {
-	commands := []cmdInfo{
+	commands := commandInfoPart1()
+	commands = append(commands, commandInfoPart2()...)
+	commands = append(commands, commandInfoPart3()...)
+
+	commandRegistry = commands
+	commandMap = make(map[string]cmdInfo, len(commands))
+	for _, c := range commands {
+		commandMap[c.name] = c
+	}
+	slices.SortFunc(commandRegistry, func(a, b cmdInfo) int {
+		return cmp.Compare(a.name, b.name)
+	})
+}
+
+// commandInfoPart1 returns a slice of command metadata entries.
+func commandInfoPart1() []cmdInfo {
+	return []cmdInfo{
 		{name: "ACL", arity: -2, flags: []commandFlag{flagAdmin, flagNoscript, flagReadonly}},
 		{name: "APPEND", arity: 3, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "ASKING", arity: 1, flags: []commandFlag{flagReadonly}},
@@ -144,6 +160,12 @@ func init() {
 		{name: "HINCRBYFLOAT", arity: 4, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "HKEYS", arity: 2, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "HLEN", arity: 2, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: 1, step: 1},
+	}
+}
+
+// commandInfoPart2 returns a slice of command metadata entries.
+func commandInfoPart2() []cmdInfo {
+	return []cmdInfo{
 		{name: "HMGET", arity: -3, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "HMSET", arity: -4, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "HRANDFIELD", arity: -2, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: 1, step: 1},
@@ -254,6 +276,12 @@ func init() {
 		{name: "SELECT", arity: 2, flags: []commandFlag{flagReadonly, flagNoscript}},
 		{name: "SET", arity: -3, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "SETBIT", arity: 4, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
+	}
+}
+
+// commandInfoPart3 returns a slice of command metadata entries.
+func commandInfoPart3() []cmdInfo {
+	return []cmdInfo{
 		{name: "SETEX", arity: 4, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "SETNX", arity: 3, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "SETRANGE", arity: 4, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
@@ -357,15 +385,6 @@ func init() {
 		{name: "ZUNION", arity: -3, flags: []commandFlag{flagReadonly}},
 		{name: "ZUNIONSTORE", arity: -4, flags: []commandFlag{flagWrite, flagDenyOOM}, firstKey: 1, lastKey: 1, step: 1},
 	}
-
-	commandRegistry = commands
-	commandMap = make(map[string]cmdInfo, len(commands))
-	for _, c := range commands {
-		commandMap[c.name] = c
-	}
-	slices.SortFunc(commandRegistry, func(a, b cmdInfo) int {
-		return cmp.Compare(a.name, b.name)
-	})
 }
 
 func buildCommandInfo(c cmdInfo) proto.RESP {

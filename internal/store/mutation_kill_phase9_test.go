@@ -219,7 +219,12 @@ func TestGeoDistKM(t *testing.T) {
 		{Member: "b", Lon: 13.368500, Lat: 38.111111},
 	})
 
-	dist, err := s.GeoDist("gd_km", "a", "b", "KM")
+	dist, err := s.GeoDist(
+		"gd_km",
+		"a",
+		"b",
+		"KM",
+	)
 	assert.NoError(t, err)
 	assert.True(t, dist > 0)
 }
@@ -233,7 +238,12 @@ func TestGeoDistMI(t *testing.T) {
 		{Member: "b", Lon: 13.368500, Lat: 38.111111},
 	})
 
-	dist, err := s.GeoDist("gd_mi", "a", "b", "MI")
+	dist, err := s.GeoDist(
+		"gd_mi",
+		"a",
+		"b",
+		"MI",
+	)
 	assert.NoError(t, err)
 	assert.True(t, dist > 0)
 }
@@ -247,7 +257,12 @@ func TestGeoDistFT(t *testing.T) {
 		{Member: "b", Lon: 13.368500, Lat: 38.111111},
 	})
 
-	dist, err := s.GeoDist("gd_ft", "a", "b", "FT")
+	dist, err := s.GeoDist(
+		"gd_ft",
+		"a",
+		"b",
+		"FT",
+	)
 	assert.NoError(t, err)
 	assert.True(t, dist > 0)
 }
@@ -261,7 +276,12 @@ func TestGeoDistUnsupportedUnit(t *testing.T) {
 		{Member: "b", Lon: 13.368500, Lat: 38.111111},
 	})
 
-	_, err := s.GeoDist("gd_un", "a", "b", "ZZ")
+	_, err := s.GeoDist(
+		"gd_un",
+		"a",
+		"b",
+		"ZZ",
+	)
 	assert.Error(t, err) // unsupported unit
 }
 
@@ -306,7 +326,12 @@ func TestHScanWithPattern(t *testing.T) {
 	s.HSet("hs_p1", "age", "30")
 	s.HSet("hs_p1", "city", "NYC")
 
-	result, err := s.HScan("hs_p1", 0, "n*", 10)
+	result, err := s.HScan(
+		"hs_p1",
+		0,
+		"n*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.True(t, len(result.Fields) > 0)
 }
@@ -345,7 +370,12 @@ func TestLIndexHead(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lih", "c", "b", "a")
+	s.LPush(
+		"lih",
+		"c",
+		"b",
+		"a",
+	)
 	val, err := s.LIndex("lih", 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", val)
@@ -355,7 +385,12 @@ func TestLIndexTail(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lit", "c", "b", "a")
+	s.LPush(
+		"lit",
+		"c",
+		"b",
+		"a",
+	)
 	val, err := s.LIndex("lit", 2)
 	assert.NoError(t, err)
 	assert.Equal(t, "c", val)
@@ -365,7 +400,12 @@ func TestLIndexMiddle(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lim", "c", "b", "a")
+	s.LPush(
+		"lim",
+		"c",
+		"b",
+		"a",
+	)
 	val, err := s.LIndex("lim", 1)
 	assert.NoError(t, err)
 	assert.Equal(t, "b", val)
@@ -375,7 +415,12 @@ func TestLLenP9(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("llen1", "c", "b", "a")
+	s.LPush(
+		"llen1",
+		"c",
+		"b",
+		"a",
+	)
 	length, err := s.LLen("llen1")
 	assert.NoError(t, err)
 	assert.Equal(t, uint64(3), length)
@@ -397,7 +442,12 @@ func TestSMembersP9(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("sm1", "a", "b", "c")
+	s.SAdd(
+		"sm1",
+		"a",
+		"b",
+		"c",
+	)
 	members, err := s.SMembers("sm1")
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
@@ -428,8 +478,18 @@ func TestTSGetWithData(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsgd", TSCreateOptions{})
-	s.TSAdd("tsgd", 1000, 1.5, TSAddOptions{})
-	s.TSAdd("tsgd", 2000, 2.5, TSAddOptions{})
+	s.TSAdd(
+		"tsgd",
+		1000,
+		1.5,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsgd",
+		2000,
+		2.5,
+		TSAddOptions{},
+	)
 
 	dp, err := s.TSGet("tsgd")
 	assert.NoError(t, err)
@@ -442,11 +502,31 @@ func TestTSRangeAllPoints(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsra", TSCreateOptions{})
-	s.TSAdd("tsra", 100, 1.0, TSAddOptions{})
-	s.TSAdd("tsra", 200, 2.0, TSAddOptions{})
-	s.TSAdd("tsra", 300, 3.0, TSAddOptions{})
+	s.TSAdd(
+		"tsra",
+		100,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsra",
+		200,
+		2.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsra",
+		300,
+		3.0,
+		TSAddOptions{},
+	)
 
-	result, err := s.TSRange("tsra", "100", "300", 0)
+	result, err := s.TSRange(
+		"tsra",
+		"100",
+		"300",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(result))
 }
@@ -456,7 +536,12 @@ func TestTSExists(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsex", TSCreateOptions{})
-	s.TSAdd("tsex", 1000, 1.0, TSAddOptions{})
+	s.TSAdd(
+		"tsex",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 
 	// TSExists doesn't exist; verify via TSGet
 	_, err := s.TSGet("tsex")

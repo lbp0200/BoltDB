@@ -151,7 +151,12 @@ func (s *BotreonStore) LMove(source, destination, sourceDirection, destinationDi
 			return nil
 		}
 		value = popped
-		return s.listPushInTxn(txn, destination, value, toLeft)
+		return s.listPushInTxn(
+			txn,
+			destination,
+			value,
+			toLeft,
+		)
 	}, 30, encodePropagateCommand(
 		[]byte("LMOVE"),
 		[]byte(source),
@@ -180,7 +185,12 @@ func (s *BotreonStore) BLMove(opts BLMoveOptions) (string, error) {
 	destination := opts.Destination
 	sourceDirection := opts.SourceDirection
 	destinationDirection := opts.DestinationDirection
-	return s.LMove(source, destination, sourceDirection, destinationDirection)
+	return s.LMove(
+		source,
+		destination,
+		sourceDirection,
+		destinationDirection,
+	)
 }
 
 // notifyBlockingPop notifies one waiting channel for a key
@@ -429,7 +439,12 @@ func (s *BotreonStore) BLMoveBlocking(ctx context.Context, opts BLMoveBlockingOp
 		ctx = context.Background()
 	}
 
-	value, err := s.LMove(source, destination, sourceDirection, destinationDirection)
+	value, err := s.LMove(
+		source,
+		destination,
+		sourceDirection,
+		destinationDirection,
+	)
 	if err == nil && value != "" {
 		return value, nil
 	}
@@ -441,7 +456,12 @@ func (s *BotreonStore) BLMoveBlocking(ctx context.Context, opts BLMoveBlockingOp
 	s.blockingPopChans[source] = append(s.blockingPopChans[source], resultCh)
 	s.blockingMu.Unlock()
 
-	value, err = s.LMove(source, destination, sourceDirection, destinationDirection)
+	value, err = s.LMove(
+		source,
+		destination,
+		sourceDirection,
+		destinationDirection,
+	)
 	if err == nil && value != "" {
 		s.unregisterBlockingPop(resultCh, keys)
 		return value, nil
@@ -464,7 +484,12 @@ func (s *BotreonStore) BLMoveBlocking(ctx context.Context, opts BLMoveBlockingOp
 	for {
 		select {
 		case <-resultCh:
-			value, err := s.LMove(source, destination, sourceDirection, destinationDirection)
+			value, err := s.LMove(
+				source,
+				destination,
+				sourceDirection,
+				destinationDirection,
+			)
 			if err == nil && value != "" {
 				return value, nil
 			}

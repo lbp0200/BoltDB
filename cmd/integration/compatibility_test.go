@@ -93,16 +93,41 @@ func TestCompatTxBasicMULTIEXEC(t *testing.T) {
 	rawCmd(t, conn, "MULTI")
 	rawOK(t, conn)
 
-	rawCmd(t, conn, "SET", "tx:string", "v1")
+	rawCmd(
+		t,
+		conn,
+		"SET",
+		"tx:string",
+		"v1",
+	)
 	rawQueued(t, conn)
 
-	rawCmd(t, conn, "LPUSH", "tx:list", "a")
+	rawCmd(
+		t,
+		conn,
+		"LPUSH",
+		"tx:list",
+		"a",
+	)
 	rawQueued(t, conn)
 
-	rawCmd(t, conn, "HSET", "tx:hash", "f1", "val1")
+	rawCmd(
+		t,
+		conn,
+		"HSET",
+		"tx:hash",
+		"f1",
+		"val1",
+	)
 	rawQueued(t, conn)
 
-	rawCmd(t, conn, "SADD", "tx:set", "m1")
+	rawCmd(
+		t,
+		conn,
+		"SADD",
+		"tx:set",
+		"m1",
+	)
 	rawQueued(t, conn)
 
 	rawCmd(t, conn, "EXEC")
@@ -135,7 +160,13 @@ func TestCompatTxDISCARD(t *testing.T) {
 	rawCmd(t, conn, "MULTI")
 	rawOK(t, conn)
 
-	rawCmd(t, conn, "SET", "tx:discard", "should_not_exist")
+	rawCmd(
+		t,
+		conn,
+		"SET",
+		"tx:discard",
+		"should_not_exist",
+	)
 	rawQueued(t, conn)
 
 	rawCmd(t, conn, "DISCARD")
@@ -190,14 +221,29 @@ func TestCompatTxWATCHOptimisticLocking(t *testing.T) {
 	defer teardownTest(t)
 
 	ctx := t.Context()
-	sharedClient.Set(ctx, "watch:key", "original", 0)
+	sharedClient.Set(
+		ctx,
+		"watch:key",
+		"original",
+		0,
+	)
 
 	var execResult error
 	err := sharedClient.Watch(ctx, func(tx *redis.Tx) error {
-		sharedClient.Set(ctx, "watch:key", "modified_by_other", 0)
+		sharedClient.Set(
+			ctx,
+			"watch:key",
+			"modified_by_other",
+			0,
+		)
 
 		_, err := tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-			pipe.Set(ctx, "watch:key", "my_value", 0)
+			pipe.Set(
+				ctx,
+				"watch:key",
+				"my_value",
+				0,
+			)
 			return nil
 		})
 		execResult = err
@@ -222,18 +268,34 @@ func TestCompatTxWATCHNoConflict(t *testing.T) {
 	defer teardownTest(t)
 
 	ctx := t.Context()
-	sharedClient.Set(ctx, "w:noconflict", "original", 0)
+	sharedClient.Set(
+		ctx,
+		"w:noconflict",
+		"original",
+		0,
+	)
 
 	conn := dialConn(t)
 	defer conn.Close()
 
-	rawCmd(t, conn, "WATCH", "w:noconflict")
+	rawCmd(
+		t,
+		conn,
+		"WATCH",
+		"w:noconflict",
+	)
 	rawWatchOK(t, conn)
 
 	rawCmd(t, conn, "MULTI")
 	rawOK(t, conn)
 
-	rawCmd(t, conn, "SET", "w:noconflict", "updated")
+	rawCmd(
+		t,
+		conn,
+		"SET",
+		"w:noconflict",
+		"updated",
+	)
 	rawQueued(t, conn)
 
 	rawCmd(t, conn, "EXEC")
@@ -251,12 +313,22 @@ func TestCompatTxUNWATCH(t *testing.T) {
 	defer teardownTest(t)
 
 	ctx := t.Context()
-	sharedClient.Set(ctx, "unwatch:key", "val", 0)
+	sharedClient.Set(
+		ctx,
+		"unwatch:key",
+		"val",
+		0,
+	)
 
 	conn := dialConn(t)
 	defer conn.Close()
 
-	rawCmd(t, conn, "WATCH", "unwatch:key")
+	rawCmd(
+		t,
+		conn,
+		"WATCH",
+		"unwatch:key",
+	)
 	rawWatchOK(t, conn)
 
 	rawCmd(t, conn, "UNWATCH")
@@ -265,7 +337,13 @@ func TestCompatTxUNWATCH(t *testing.T) {
 	rawCmd(t, conn, "MULTI")
 	rawOK(t, conn)
 
-	rawCmd(t, conn, "SET", "unwatch:key", "newval")
+	rawCmd(
+		t,
+		conn,
+		"SET",
+		"unwatch:key",
+		"newval",
+	)
 	rawQueued(t, conn)
 
 	rawCmd(t, conn, "EXEC")
@@ -288,7 +366,12 @@ func TestCompatPubSubMessageDeliveryOrder(t *testing.T) {
 	subConn, subReader := dialPubSub(t)
 	defer subConn.Close()
 
-	sendPubSubCmd(t, subConn, "SUBSCRIBE", "ps:order")
+	sendPubSubCmd(
+		t,
+		subConn,
+		"SUBSCRIBE",
+		"ps:order",
+	)
 	readPubSubResp(t, subReader)
 
 	pubClient := redis.NewClient(&redis.Options{
@@ -322,7 +405,12 @@ func TestCompatPubSubPatternMultiChannel(t *testing.T) {
 	subConn, subReader := dialPubSub(t)
 	defer subConn.Close()
 
-	sendPubSubCmd(t, subConn, "PSUBSCRIBE", "ps:*")
+	sendPubSubCmd(
+		t,
+		subConn,
+		"PSUBSCRIBE",
+		"ps:*",
+	)
 	readPubSubResp(t, subReader)
 
 	pubClient := redis.NewClient(&redis.Options{
@@ -356,7 +444,12 @@ func TestCompatPubSubPINGinPubSub(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "SUBSCRIBE", "ps:pingtest")
+	sendPubSubCmd(
+		t,
+		conn,
+		"SUBSCRIBE",
+		"ps:pingtest",
+	)
 	readPubSubResp(t, reader)
 
 	sendPubSubCmd(t, conn, "PING")
@@ -372,7 +465,12 @@ func TestCompatPubSubQUIT(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "SUBSCRIBE", "ps:quit")
+	sendPubSubCmd(
+		t,
+		conn,
+		"SUBSCRIBE",
+		"ps:quit",
+	)
 	readPubSubResp(t, reader)
 
 	sendPubSubCmd(t, conn, "QUIT")
@@ -388,10 +486,20 @@ func TestCompatPubSubNonPubSubCmd(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "SUBSCRIBE", "ps:nonpubsub")
+	sendPubSubCmd(
+		t,
+		conn,
+		"SUBSCRIBE",
+		"ps:nonpubsub",
+	)
 	readPubSubResp(t, reader)
 
-	sendPubSubCmd(t, conn, "GET", "somekey")
+	sendPubSubCmd(
+		t,
+		conn,
+		"GET",
+		"somekey",
+	)
 	line, err := reader.ReadString('\n')
 	assert.NoError(t, err)
 	assert.Equal(t, byte('-'), line[0])
@@ -407,7 +515,12 @@ func TestCompatTTLBasic(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "ttl:key", "value", 0)
+	sharedClient.Set(
+		ctx,
+		"ttl:key",
+		"value",
+		0,
+	)
 
 	d, err := sharedClient.TTL(ctx, "ttl:key").Result()
 	assert.NoError(t, err)
@@ -451,7 +564,12 @@ func TestCompatExpireAt(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "ttl:expireat", "val", 0)
+	sharedClient.Set(
+		ctx,
+		"ttl:expireat",
+		"val",
+		0,
+	)
 
 	future := time.Now().Add(1 * time.Hour)
 	result, err := sharedClient.ExpireAt(ctx, "ttl:expireat", future).Result()
@@ -465,7 +583,12 @@ func TestCompatPExpire(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "ttl:pexpire", "val", 0)
+	sharedClient.Set(
+		ctx,
+		"ttl:pexpire",
+		"val",
+		0,
+	)
 
 	result, err := sharedClient.PExpire(ctx, "ttl:pexpire", 5000*time.Millisecond).Result()
 	assert.NoError(t, err)
@@ -484,7 +607,12 @@ func TestCompatPersist(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "ttl:persist", "val", 0)
+	sharedClient.Set(
+		ctx,
+		"ttl:persist",
+		"val",
+		0,
+	)
 	sharedClient.Expire(ctx, "ttl:persist", 10*time.Second)
 
 	result, err := sharedClient.Persist(ctx, "ttl:persist").Result()
@@ -554,7 +682,12 @@ func TestCompatBlockingTimeoutWireFormat(t *testing.T) {
 			rawCmd(t, conn, tt.cmd...)
 			wire := rawReadWire(t, conn)
 			if string(wire) != "*-1\r\n" {
-				t.Errorf("%s timeout wire format: got %q, want %q", tt.name, string(wire), "*-1\r\n")
+				t.Errorf(
+					"%s timeout wire format: got %q, want %q",
+					tt.name,
+					string(wire),
+					"*-1\r\n",
+				)
 			}
 		})
 	}
@@ -566,7 +699,12 @@ func TestCompatKeyEvictionAfterEXPIRE(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "ttl:evict", "will_disappear", 0)
+	sharedClient.Set(
+		ctx,
+		"ttl:evict",
+		"will_disappear",
+		0,
+	)
 	sharedClient.Expire(ctx, "ttl:evict", 10*time.Second)
 
 	val, err := sharedClient.Get(ctx, "ttl:evict").Result()
@@ -594,8 +732,18 @@ func TestCompatPipelineBasic(t *testing.T) {
 
 	pipe := sharedClient.Pipeline()
 
-	pipe.Set(ctx, "pl:string", "value1", 0)
-	pipe.Set(ctx, "pl:string2", "value2", 0)
+	pipe.Set(
+		ctx,
+		"pl:string",
+		"value1",
+		0,
+	)
+	pipe.Set(
+		ctx,
+		"pl:string2",
+		"value2",
+		0,
+	)
 	pipe.Get(ctx, "pl:string")
 	pipe.LLen(ctx, "pl:list")
 	pipe.HGetAll(ctx, "pl:hash")
@@ -621,9 +769,24 @@ func TestCompatPipelineMixedTypes(t *testing.T) {
 
 	pipe := sharedClient.Pipeline()
 
-	pipe.Set(ctx, "pl:mix", "hello", 0)
-	pipe.LPush(ctx, "pl:mix_list", "a", "b")
-	pipe.HSet(ctx, "pl:mix_hash", "field", "val")
+	pipe.Set(
+		ctx,
+		"pl:mix",
+		"hello",
+		0,
+	)
+	pipe.LPush(
+		ctx,
+		"pl:mix_list",
+		"a",
+		"b",
+	)
+	pipe.HSet(
+		ctx,
+		"pl:mix_hash",
+		"field",
+		"val",
+	)
 	pipe.SAdd(ctx, "pl:mix_set", "member")
 	pipe.ZAdd(ctx, "pl:mix_zset", redis.Z{Score: 1, Member: "one"})
 
@@ -654,7 +817,12 @@ func TestCompatPipelineOrdering(t *testing.T) {
 
 	pipe := sharedClient.Pipeline()
 
-	pipe.Set(ctx, "pl:order", "step1", 0)
+	pipe.Set(
+		ctx,
+		"pl:order",
+		"step1",
+		0,
+	)
 	pipe.Append(ctx, "pl:order", "+step2")
 	pipe.Get(ctx, "pl:order")
 
@@ -678,7 +846,12 @@ func TestCompatPipelineErrorHandling(t *testing.T) {
 
 	pipe := sharedClient.Pipeline()
 
-	pipe.Set(ctx, "pl:errkey", "val", 0)
+	pipe.Set(
+		ctx,
+		"pl:errkey",
+		"val",
+		0,
+	)
 	pipe.LPush(ctx, "pl:errkey", "should_fail")
 
 	cmders, err := pipe.Exec(ctx)
@@ -703,7 +876,12 @@ func TestCompatWrongTypeStringOpOnHash(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.HSet(ctx, "wt:hash", "field", "value")
+	sharedClient.HSet(
+		ctx,
+		"wt:hash",
+		"field",
+		"value",
+	)
 
 	_, err := sharedClient.Get(ctx, "wt:hash").Result()
 	if err == nil {
@@ -731,7 +909,12 @@ func TestCompatWrongTypeHashOpOnString(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "wt:str", "val", 0)
+	sharedClient.Set(
+		ctx,
+		"wt:str",
+		"val",
+		0,
+	)
 
 	_, err := sharedClient.HGet(ctx, "wt:str", "field").Result()
 	if err == nil {
@@ -748,7 +931,12 @@ func TestCompatWrongTypeSetOpOnString(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "wt:str2", "val", 0)
+	sharedClient.Set(
+		ctx,
+		"wt:str2",
+		"val",
+		0,
+	)
 
 	_, err := sharedClient.SMembers(ctx, "wt:str2").Result()
 	if err == nil {
@@ -765,7 +953,12 @@ func TestCompatWrongTypeZSetOpOnString(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "wt:str3", "val", 0)
+	sharedClient.Set(
+		ctx,
+		"wt:str3",
+		"val",
+		0,
+	)
 
 	_, err := sharedClient.ZCard(ctx, "wt:str3").Result()
 	if err == nil {
@@ -782,7 +975,12 @@ func TestCompatWrongTypeZSetOpOnHash(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.HSet(ctx, "wt:hash3", "f", "v")
+	sharedClient.HSet(
+		ctx,
+		"wt:hash3",
+		"f",
+		"v",
+	)
 
 	_, err := sharedClient.ZCard(ctx, "wt:hash3").Result()
 	if err == nil {
@@ -813,7 +1011,12 @@ func TestCompatWrongTypeListOpOnString(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "wt:string", "value", 0)
+	sharedClient.Set(
+		ctx,
+		"wt:string",
+		"value",
+		0,
+	)
 
 	_, err := sharedClient.LLen(ctx, "wt:string").Result()
 	if err == nil {
@@ -843,7 +1046,12 @@ func TestCompatWrongTypeStreamOpOnString(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "wt:stream", "value", 0)
+	sharedClient.Set(
+		ctx,
+		"wt:stream",
+		"value",
+		0,
+	)
 
 	_, err := sharedClient.XAdd(ctx, &redis.XAddArgs{
 		Stream: "wt:stream",
@@ -863,7 +1071,12 @@ func TestCompatWrongTypeGeoOpOnString(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "wt:geo", "value", 0)
+	sharedClient.Set(
+		ctx,
+		"wt:geo",
+		"value",
+		0,
+	)
 
 	_, err := sharedClient.GeoAdd(ctx, "wt:geo", &redis.GeoLocation{
 		Name:      "member",
@@ -911,7 +1124,12 @@ func TestCompatNilHGET(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.HSet(ctx, "nil:hash", "f", "v")
+	sharedClient.HSet(
+		ctx,
+		"nil:hash",
+		"f",
+		"v",
+	)
 
 	val, err := sharedClient.HGet(ctx, "nil:hash", "nonexistent").Result()
 	assert.Error(t, err)
@@ -953,7 +1171,12 @@ func TestCompatNilMGET(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "nil:mget_exist", "present", 0)
+	sharedClient.Set(
+		ctx,
+		"nil:mget_exist",
+		"present",
+		0,
+	)
 
 	vals, err := sharedClient.MGet(ctx, "nil:mget_exist", "nil:mget_missing").Result()
 	assert.NoError(t, err)
@@ -970,9 +1193,19 @@ func TestCompatNilHMGET(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.HSet(ctx, "nil:hmhash", "exist_field", "val")
+	sharedClient.HSet(
+		ctx,
+		"nil:hmhash",
+		"exist_field",
+		"val",
+	)
 
-	vals, err := sharedClient.HMGet(ctx, "nil:hmhash", "exist_field", "missing_field").Result()
+	vals, err := sharedClient.HMGet(
+		ctx,
+		"nil:hmhash",
+		"exist_field",
+		"missing_field",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(vals))
 	assert.Equal(t, "val", vals[0])
@@ -1016,7 +1249,12 @@ func TestCompatDisconnectSubscriberCleanup(t *testing.T) {
 
 	subConn, subReader := dialPubSub(t)
 
-	sendPubSubCmd(t, subConn, "SUBSCRIBE", "disc:channel")
+	sendPubSubCmd(
+		t,
+		subConn,
+		"SUBSCRIBE",
+		"disc:channel",
+	)
 	readPubSubResp(t, subReader)
 
 	subConn.Close()
@@ -1038,25 +1276,46 @@ func TestCompatDisconnectWatchCleanup(t *testing.T) {
 
 	conn := dialConn(t)
 
-	rawCmd(t, conn, "WATCH", "disc:watchkey")
+	rawCmd(
+		t,
+		conn,
+		"WATCH",
+		"disc:watchkey",
+	)
 	rawWatchOK(t, conn)
 
 	conn.Close()
 
 	time.Sleep(100 * time.Millisecond)
 
-	sharedClient.Set(ctx, "disc:watchkey", "modified", 0)
+	sharedClient.Set(
+		ctx,
+		"disc:watchkey",
+		"modified",
+		0,
+	)
 
 	conn2 := dialConn(t)
 	defer conn2.Close()
 
-	rawCmd(t, conn2, "WATCH", "disc:watchkey")
+	rawCmd(
+		t,
+		conn2,
+		"WATCH",
+		"disc:watchkey",
+	)
 	rawWatchOK(t, conn2)
 
 	rawCmd(t, conn2, "MULTI")
 	rawOK(t, conn2)
 
-	rawCmd(t, conn2, "SET", "disc:watchkey", "newvalue")
+	rawCmd(
+		t,
+		conn2,
+		"SET",
+		"disc:watchkey",
+		"newvalue",
+	)
 	rawQueued(t, conn2)
 
 	rawCmd(t, conn2, "EXEC")
@@ -1077,7 +1336,13 @@ func TestCompatDisconnectStateCleanup(t *testing.T) {
 	rawCmd(t, conn, "MULTI")
 	rawOK(t, conn)
 
-	rawCmd(t, conn, "SET", "disc:state", "queued")
+	rawCmd(
+		t,
+		conn,
+		"SET",
+		"disc:state",
+		"queued",
+	)
 	rawQueued(t, conn)
 
 	conn.Close()
@@ -1098,7 +1363,12 @@ func TestCompatConcurrentWATCH(t *testing.T) {
 	defer teardownTest(t)
 
 	ctx := t.Context()
-	sharedClient.Set(ctx, "cc:watched", "init", 0)
+	sharedClient.Set(
+		ctx,
+		"cc:watched",
+		"init",
+		0,
+	)
 
 	var wg sync.WaitGroup
 	successCount := 0
@@ -1115,7 +1385,12 @@ func TestCompatConcurrentWATCH(t *testing.T) {
 
 			err := client.Watch(ctx, func(tx *redis.Tx) error {
 				_, err := tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-					pipe.Set(ctx, "cc:watched", string(rune('A'+id)), 0)
+					pipe.Set(
+						ctx,
+						"cc:watched",
+						string(rune('A'+id)),
+						0,
+					)
 					return nil
 				})
 				return err
@@ -1154,7 +1429,12 @@ func TestCompatConcurrentPubSub(t *testing.T) {
 		conn, reader := dialPubSub(t)
 		subConns[i] = conn
 		subReaders[i] = reader
-		sendPubSubCmd(t, conn, "SUBSCRIBE", "cc:broadcast")
+		sendPubSubCmd(
+			t,
+			conn,
+			"SUBSCRIBE",
+			"cc:broadcast",
+		)
 		readPubSubResp(t, reader)
 	}
 

@@ -50,7 +50,12 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("failed to start slave replication: %v", err)
 	}
-	if !master.WaitForReplicaSync(ctx, master, slave, 5*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		5*time.Second,
+	) {
 		t.Fatal("slave did not complete initial sync")
 	}
 	t.Logf("  initial sync ok (mo=%d so=%d)", master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
@@ -59,7 +64,12 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 
 	// Verify known data replicated
-	verifyBacklogData(t, ctx, slave.Client, "post-sync")
+	verifyBacklogData(
+		t,
+		ctx,
+		slave.Client,
+		"post-sync",
+	)
 	prePartitionOffset := master.GetMasterOffset()
 	// ts 域（ring 已删）：无字节 backlog 大小——以分区前 ts 水位作"参考窗口"，
 	// ratio = 断连窗口 ts 增量 / 既有水位（>1 表示写量远超既有 log——FULLRESYNC 分支）。
@@ -72,7 +82,13 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	t.Log("backlog-exhaust: phase 2 — partition + heavy writes to exceed backlog")
 
 	// Kill slave connection
-	if err := master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave").Err(); err != nil {
+	if err := master.Client.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"TYPE",
+		"slave",
+	).Err(); err != nil {
 		t.Logf("  CLIENT KILL: %v", err)
 	}
 
@@ -87,7 +103,12 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 		}
 		key := fmt.Sprintf("be:exhaust:%d", writesDuringPartition)
 		val := strings.Repeat("x", 1024)
-		if err := master.Client.Set(ctx, key, val, 0).Err(); err != nil {
+		if err := master.Client.Set(
+			ctx,
+			key,
+			val,
+			0,
+		).Err(); err != nil {
 			t.Logf("  write error during partition: %v", err)
 			break
 		}
@@ -97,9 +118,13 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 
 	postPartitionOffset := master.GetMasterOffset()
 	bytesWritten := postPartitionOffset - prePartitionOffset
-	t.Logf("  partition: wrote %d keys, %d bytes (backlog=%d bytes, ratio=%.1fx)",
-		writesDuringPartition, bytesWritten, backlogSize,
-		float64(bytesWritten)/float64(max(1, backlogSize)))
+	t.Logf(
+		"  partition: wrote %d keys, %d bytes (backlog=%d bytes, ratio=%.1fx)",
+		writesDuringPartition,
+		bytesWritten,
+		backlogSize,
+		float64(bytesWritten)/float64(max(1, backlogSize)),
+	)
 
 	// ========================================================================
 	// Phase 3: Wait for convergence — slave reconnects, should FULLRESYNC
@@ -128,21 +153,36 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 
 		if l.ConnectedSlaves > 0 && !fullresyncDetected {
 			syncDuration := time.Since(syncStart)
-			t.Logf("  slave reconnected at t=%.1fs (mo=%d so=%d lag=%d)",
-				syncDuration.Seconds(), moff, soff, lag)
+			t.Logf(
+				"  slave reconnected at t=%.1fs (mo=%d so=%d lag=%d)",
+				syncDuration.Seconds(),
+				moff,
+				soff,
+				lag,
+			)
 			fullresyncDetected = true
 		}
 
 		if l.ConnectedSlaves > 0 && lag < 10000 {
-			t.Logf("  converged at t=%.1fs: mo=%d so=%d lag=%d",
-				time.Since(syncStart).Seconds(), moff, soff, lag)
+			t.Logf(
+				"  converged at t=%.1fs: mo=%d so=%d lag=%d",
+				time.Since(syncStart).Seconds(),
+				moff,
+				soff,
+				lag,
+			)
 			convergenceOk = true
 			break
 		}
 
 		if i%10 == 9 {
-			t.Logf("  tracking: mo=%d so=%d lag=%d connected=%d",
-				moff, soff, lag, l.ConnectedSlaves)
+			t.Logf(
+				"  tracking: mo=%d so=%d lag=%d connected=%d",
+				moff,
+				soff,
+				lag,
+				l.ConnectedSlaves,
+			)
 		}
 	}
 
@@ -154,8 +194,13 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 
 	if !convergenceOk {
 		l := pm.Latest()
-		t.Fatalf("FAIL: convergence barrier timeout (mo=%d so=%d lag=%d slaves=%d)",
-			master.GetMasterOffset(), l.SlaveOffset, finalLag, l.ConnectedSlaves)
+		t.Fatalf(
+			"FAIL: convergence barrier timeout (mo=%d so=%d lag=%d slaves=%d)",
+			master.GetMasterOffset(),
+			l.SlaveOffset,
+			finalLag,
+			l.ConnectedSlaves,
+		)
 	}
 
 	// ========================================================================
@@ -164,8 +209,18 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 	t.Log("backlog-exhaust: phase 4 — data verification")
 
 	// Verify known data survived
-	verifyBacklogData(t, ctx, master.Client, "master")
-	verifyBacklogData(t, ctx, slave.Client, "slave")
+	verifyBacklogData(
+		t,
+		ctx,
+		master.Client,
+		"master",
+	)
+	verifyBacklogData(
+		t,
+		ctx,
+		slave.Client,
+		"slave",
+	)
 
 	// Verify exhaustion keys replicated
 	exhaustBacklogRatio := float64(bytesWritten) / float64(max(1, backlogSize))
@@ -239,19 +294,49 @@ func TestRegressionBacklogExhaustion(t *testing.T) {
 func seedBacklogData(t *testing.T, ctx context.Context, c *redis.Client) {
 	t.Helper()
 
-	if err := c.Set(ctx, "be:known:string", "hello-backlog", 0).Err(); err != nil {
+	if err := c.Set(
+		ctx,
+		"be:known:string",
+		"hello-backlog",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("seed string: %v", err)
 	}
-	if err := c.RPush(ctx, "be:known:list", "a", "b", "c", "d").Err(); err != nil {
+	if err := c.RPush(
+		ctx,
+		"be:known:list",
+		"a",
+		"b",
+		"c",
+		"d",
+	).Err(); err != nil {
 		t.Fatalf("seed list: %v", err)
 	}
-	if err := c.HSet(ctx, "be:known:hash", "f1", "v1", "f2", "v2").Err(); err != nil {
+	if err := c.HSet(
+		ctx,
+		"be:known:hash",
+		"f1",
+		"v1",
+		"f2",
+		"v2",
+	).Err(); err != nil {
 		t.Fatalf("seed hash: %v", err)
 	}
-	if err := c.SAdd(ctx, "be:known:set", "m1", "m2", "m3").Err(); err != nil {
+	if err := c.SAdd(
+		ctx,
+		"be:known:set",
+		"m1",
+		"m2",
+		"m3",
+	).Err(); err != nil {
 		t.Fatalf("seed set: %v", err)
 	}
-	if err := c.ZAdd(ctx, "be:known:zset", redis.Z{Score: 1, Member: "one"}, redis.Z{Score: 2, Member: "two"}).Err(); err != nil {
+	if err := c.ZAdd(
+		ctx,
+		"be:known:zset",
+		redis.Z{Score: 1, Member: "one"},
+		redis.Z{Score: 2, Member: "two"},
+	).Err(); err != nil {
 		t.Fatalf("seed zset: %v", err)
 	}
 }

@@ -80,9 +80,19 @@ func TestServerInfoCommand(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var resp proto.RESP
 			if tt.args == nil {
-				resp = handler.executeCommand(state, "INFO", nil, "127.0.0.1:12345")
+				resp = handler.executeCommand(
+					state,
+					"INFO",
+					nil,
+					"127.0.0.1:12345",
+				)
 			} else {
-				resp = handler.executeCommand(state, "INFO", tt.args, "127.0.0.1:12345")
+				resp = handler.executeCommand(
+					state,
+					"INFO",
+					tt.args,
+					"127.0.0.1:12345",
+				)
 			}
 			tt.check(t, resp)
 		})
@@ -97,7 +107,12 @@ func TestServerManagementCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Set up some data first
-	handler.executeCommand(state, "SET", [][]byte{[]byte("key1"), []byte("value1")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("key1"), []byte("value1")},
+		"127.0.0.1:12345",
+	)
 
 	tests := []struct {
 		name  string
@@ -142,9 +157,19 @@ func TestServerManagementCommands(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var resp proto.RESP
 			if tt.args == nil {
-				resp = handler.executeCommand(state, tt.cmd, nil, "127.0.0.1:12345")
+				resp = handler.executeCommand(
+					state,
+					tt.cmd,
+					nil,
+					"127.0.0.1:12345",
+				)
 			} else {
-				resp = handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
+				resp = handler.executeCommand(
+					state,
+					tt.cmd,
+					tt.args,
+					"127.0.0.1:12345",
+				)
 			}
 			tt.check(t, resp)
 		})
@@ -190,9 +215,19 @@ func TestServerConnectionCommands(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var resp proto.RESP
 			if tt.args == nil {
-				resp = handler.executeCommand(state, tt.cmd, nil, "127.0.0.1:12345")
+				resp = handler.executeCommand(
+					state,
+					tt.cmd,
+					nil,
+					"127.0.0.1:12345",
+				)
 			} else {
-				resp = handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
+				resp = handler.executeCommand(
+					state,
+					tt.cmd,
+					tt.args,
+					"127.0.0.1:12345",
+				)
 			}
 			tt.check(t, resp)
 		})
@@ -207,7 +242,12 @@ func TestServerSlowLogCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SLOWLOG LEN
-	resp := handler.executeCommand(state, "SLOWLOG", [][]byte{[]byte("LEN")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SLOWLOG",
+		[][]byte{[]byte("LEN")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))

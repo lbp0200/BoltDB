@@ -139,7 +139,12 @@ func saveSoakReport(opts saveSoakReportOptions) {
 
 	// Archive timestamped copy to history/ for cross-run evolution analysis
 	if len(summaryJSON) > 0 {
-		_ = monitor.SaveEvolutionHistory(filepath.Join(dir, "history"), name, summaryJSON, summary.Timestamp)
+		_ = monitor.SaveEvolutionHistory(
+			filepath.Join(dir, "history"),
+			name,
+			summaryJSON,
+			summary.Timestamp,
+		)
 	}
 
 	rpath := filepath.Join(dir, name+"-report.md")
@@ -159,7 +164,12 @@ func saveSoakReport(opts saveSoakReportOptions) {
 	fmt.Fprintf(rf, "| Overall Health | %.2f |\n", summary.HealthOverall)
 	fmt.Fprintf(rf, "| Degradation Level | %s |\n", summary.DegradationLevel)
 	fmt.Fprintf(rf, "| Trajectory | %s |\n", summary.Trajectory)
-	fmt.Fprintf(rf, "| Basin | %s (depth=%.2f) |\n", summary.Basin, summary.BasinDepth)
+	fmt.Fprintf(
+		rf,
+		"| Basin | %s (depth=%.2f) |\n",
+		summary.Basin,
+		summary.BasinDepth,
+	)
 	fmt.Fprintf(rf, "| L0 Final | %.1f |\n", summary.L0Final)
 	fmt.Fprintf(rf, "| L0 Peak | %.1f |\n", summary.L0Peak)
 	fmt.Fprintf(rf, "| L0 Velocity | %+.4f /s |\n", summary.L0Velocity)
@@ -171,7 +181,12 @@ func saveSoakReport(opts saveSoakReportOptions) {
 	fmt.Fprintf(rf, "| Limit Cycle | %v |\n", summary.LimitCycle)
 	fmt.Fprintf(rf, "| Converging | %v", summary.Converging)
 	if summary.Converging {
-		fmt.Fprintf(rf, " → %s (prob=%.2f)", summary.ConvergenceTarget, summary.ConvergenceProb)
+		fmt.Fprintf(
+			rf,
+			" → %s (prob=%.2f)",
+			summary.ConvergenceTarget,
+			summary.ConvergenceProb,
+		)
 	}
 	fmt.Fprintf(rf, " |\n")
 	fmt.Fprintf(rf, "| In Degradation | %v |\n", summary.InDegradation)

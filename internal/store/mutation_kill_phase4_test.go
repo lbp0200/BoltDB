@@ -18,12 +18,22 @@ func TestZMPopMultipleKeys(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zmpop_mk1", []ZSetMember{
-		{Member: "a", Score: 1},
-	})
-	mustZAdd(t, s, "zmpop_mk2", []ZSetMember{
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zmpop_mk1",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zmpop_mk2",
+		[]ZSetMember{
+			{Member: "b", Score: 2},
+		},
+	)
 
 	key, members, err := s.ZMPop([]string{"zmpop_mk1", "zmpop_mk2"}, "MIN", 1)
 	assert.NoError(t, err)
@@ -54,11 +64,16 @@ func TestZMPopMaxModifier(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zmpop_max", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zmpop_max",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 2},
+		},
+	)
 
 	key, members, err := s.ZMPop([]string{"zmpop_max"}, "MAX", 2)
 	assert.NoError(t, err)
@@ -73,16 +88,31 @@ func TestZUnionStoreBasic(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zus_a", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
-	mustZAdd(t, s, "zus_b", []ZSetMember{
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 4},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zus_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zus_b",
+		[]ZSetMember{
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 4},
+		},
+	)
 
-	count, err := s.ZUnionStore("zus_dst", []string{"zus_a", "zus_b"}, nil, "SUM")
+	count, err := s.ZUnionStore(
+		"zus_dst",
+		[]string{"zus_a", "zus_b"},
+		nil,
+		"SUM",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), count) // a, b, c
 }
@@ -91,14 +121,29 @@ func TestZUnionStoreWithWeights(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zusw_a", []ZSetMember{
-		{Member: "a", Score: 1},
-	})
-	mustZAdd(t, s, "zusw_b", []ZSetMember{
-		{Member: "a", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zusw_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zusw_b",
+		[]ZSetMember{
+			{Member: "a", Score: 2},
+		},
+	)
 
-	count, err := s.ZUnionStore("zusw_dst", []string{"zusw_a", "zusw_b"}, []float64{1, 2}, "SUM")
+	count, err := s.ZUnionStore(
+		"zusw_dst",
+		[]string{"zusw_a", "zusw_b"},
+		[]float64{1, 2},
+		"SUM",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 }
@@ -107,14 +152,29 @@ func TestZUnionStoreAggregateMax(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zusmax_a", []ZSetMember{
-		{Member: "a", Score: 1},
-	})
-	mustZAdd(t, s, "zusmax_b", []ZSetMember{
-		{Member: "a", Score: 5},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zusmax_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zusmax_b",
+		[]ZSetMember{
+			{Member: "a", Score: 5},
+		},
+	)
 
-	count, err := s.ZUnionStore("zusmax_dst", []string{"zusmax_a", "zusmax_b"}, nil, "MAX")
+	count, err := s.ZUnionStore(
+		"zusmax_dst",
+		[]string{"zusmax_a", "zusmax_b"},
+		nil,
+		"MAX",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 
@@ -126,14 +186,29 @@ func TestZUnionStoreAggregateMin(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zusmin_a", []ZSetMember{
-		{Member: "a", Score: 1},
-	})
-	mustZAdd(t, s, "zusmin_b", []ZSetMember{
-		{Member: "a", Score: 5},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zusmin_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zusmin_b",
+		[]ZSetMember{
+			{Member: "a", Score: 5},
+		},
+	)
 
-	count, err := s.ZUnionStore("zusmin_dst", []string{"zusmin_a", "zusmin_b"}, nil, "MIN")
+	count, err := s.ZUnionStore(
+		"zusmin_dst",
+		[]string{"zusmin_a", "zusmin_b"},
+		nil,
+		"MIN",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 
@@ -147,16 +222,31 @@ func TestZInterStoreBasicP4(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zis_a", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
-	mustZAdd(t, s, "zis_b", []ZSetMember{
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 4},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zis_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zis_b",
+		[]ZSetMember{
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 4},
+		},
+	)
 
-	count, err := s.ZInterStore("zis_dst", []string{"zis_a", "zis_b"}, nil, "SUM")
+	count, err := s.ZInterStore(
+		"zis_dst",
+		[]string{"zis_a", "zis_b"},
+		nil,
+		"SUM",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count) // only b
 }
@@ -167,14 +257,24 @@ func TestZDiffStoreBasic(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zds_a", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-	})
-	mustZAdd(t, s, "zds_b", []ZSetMember{
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zds_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zds_b",
+		[]ZSetMember{
+			{Member: "b", Score: 2},
+		},
+	)
 
 	count, err := s.ZDiffStore("zds_dst", []string{"zds_a", "zds_b"})
 	assert.NoError(t, err)
@@ -273,14 +373,24 @@ func TestZInterCardBasic(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zic_a", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
-	mustZAdd(t, s, "zic_b", []ZSetMember{
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 4},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zic_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zic_b",
+		[]ZSetMember{
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 4},
+		},
+	)
 
 	count, err := s.ZInterCard([]string{"zic_a", "zic_b"}, 0)
 	assert.NoError(t, err)
@@ -291,16 +401,26 @@ func TestZInterCardWithLimitP4(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zicl_a", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-	})
-	mustZAdd(t, s, "zicl_b", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zicl_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zicl_b",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+		},
+	)
 
 	count, err := s.ZInterCard([]string{"zicl_a", "zicl_b"}, 2)
 	assert.NoError(t, err)
@@ -313,10 +433,15 @@ func TestZSetDelP4(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zsd_ok", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zsd_ok",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
 
 	err := s.ZSetDel("zsd_ok")
 	assert.NoError(t, err)
@@ -331,7 +456,12 @@ func TestLPosP4(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lpos_ok", "c", "b", "a")
+	s.LPush(
+		"lpos_ok",
+		"c",
+		"b",
+		"a",
+	)
 
 	pos, err := s.LPos(LPosOptions{
 		Key:     "lpos_ok",
@@ -367,7 +497,12 @@ func TestLPosWithRankP4(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lpos_rk", "a", "b", "a")
+	s.LPush(
+		"lpos_rk",
+		"a",
+		"b",
+		"a",
+	)
 
 	// Find second occurrence of "a"
 	pos, err := s.LPos(LPosOptions{
@@ -392,7 +527,12 @@ func TestLMoveP4(t *testing.T) {
 	s.LPush("lmove_src", "b", "a")
 	s.LPush("lmove_dst", "d")
 
-	result, err := s.LMove("lmove_src", "lmove_dst", "LEFT", "RIGHT")
+	result, err := s.LMove(
+		"lmove_src",
+		"lmove_dst",
+		"LEFT",
+		"RIGHT",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", result)
 
@@ -409,7 +549,14 @@ func TestLRemP4(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lrem_ok", "a", "b", "a", "c", "a")
+	s.LPush(
+		"lrem_ok",
+		"a",
+		"b",
+		"a",
+		"c",
+		"a",
+	)
 
 	count, err := s.LRem("lrem_ok", 2, "a")
 	assert.NoError(t, err)
@@ -440,7 +587,14 @@ func TestLTrimP4(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("ltrim_ok", "e", "d", "c", "b", "a")
+	s.LPush(
+		"ltrim_ok",
+		"e",
+		"d",
+		"c",
+		"b",
+		"a",
+	)
 
 	err := s.LTrim("ltrim_ok", 1, 3)
 	assert.NoError(t, err)
@@ -457,7 +611,12 @@ func TestLInsertP4(t *testing.T) {
 
 	s.LPush("lins_ok", "c", "a")
 
-	count, err := s.LInsert("lins_ok", "AFTER", "a", "b")
+	count, err := s.LInsert(
+		"lins_ok",
+		"AFTER",
+		"a",
+		"b",
+	)
 	assert.NoError(t, err)
 	assert.True(t, count > 0)
 
@@ -516,7 +675,12 @@ func TestHScanStorePhase3(t *testing.T) {
 	s.HSet("hs_ok", "f2", "v2")
 	s.HSet("hs_ok", "g1", "w1")
 
-	result, err := s.HScan("hs_ok", 0, "f*", 10)
+	result, err := s.HScan(
+		"hs_ok",
+		0,
+		"f*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.True(t, len(result.Fields) > 0)
 }
@@ -542,9 +706,20 @@ func TestSScanStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("sscan_ok", "a", "b", "c", "d")
+	s.SAdd(
+		"sscan_ok",
+		"a",
+		"b",
+		"c",
+		"d",
+	)
 
-	result, err := s.SScan("sscan_ok", 0, "", 2)
+	result, err := s.SScan(
+		"sscan_ok",
+		0,
+		"",
+		2,
+	)
 	assert.NoError(t, err)
 	assert.True(t, len(result.Members) > 0)
 }
@@ -555,7 +730,12 @@ func TestSRandMemberStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("srm_ok", "a", "b", "c")
+	s.SAdd(
+		"srm_ok",
+		"a",
+		"b",
+		"c",
+	)
 
 	members, err := s.SRandMemberN("srm_ok", 2)
 	assert.NoError(t, err)
@@ -568,7 +748,12 @@ func TestSPopStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("spop_ok", "a", "b", "c")
+	s.SAdd(
+		"spop_ok",
+		"a",
+		"b",
+		"c",
+	)
 
 	members, err := s.SPopN("spop_ok", 2)
 	assert.NoError(t, err)
@@ -612,7 +797,12 @@ func TestSDiffStoreStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("sds_a", "a", "b", "c")
+	s.SAdd(
+		"sds_a",
+		"a",
+		"b",
+		"c",
+	)
 	s.SAdd("sds_b", "b")
 
 	count, err := s.SDiffStore("sds_dst", "sds_a", "sds_b")
@@ -659,7 +849,12 @@ func TestSDiffStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("sd_a", "a", "b", "c")
+	s.SAdd(
+		"sd_a",
+		"a",
+		"b",
+		"c",
+	)
 	s.SAdd("sd_b", "b")
 
 	members, err := s.SDiff("sd_a", "sd_b")
@@ -687,7 +882,12 @@ func TestPFAddStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	added, err := s.PFAdd("pfadd_ok", "a", "b", "c")
+	added, err := s.PFAdd(
+		"pfadd_ok",
+		"a",
+		"b",
+		"c",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), added)
 }
@@ -696,7 +896,12 @@ func TestPFCountStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.PFAdd("pfcount_ok", "a", "b", "c")
+	s.PFAdd(
+		"pfcount_ok",
+		"a",
+		"b",
+		"c",
+	)
 	count, err := s.PFCount("pfcount_ok")
 	assert.NoError(t, err)
 	assert.True(t, count >= 2) // approximate

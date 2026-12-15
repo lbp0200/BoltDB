@@ -37,7 +37,15 @@ func TestReplicatedCommandRoundTripsByteIdentically(t *testing.T) {
 		{"crlf-in-value", replCmd("SET", "k", "a\r\nb")},
 		{"spaces", replCmd("SET", "k", "  spaced  ")},
 		{"utf8", replCmd("SET", "键", "值\u00a0")},
-		{"many-args", replCmd("MSET", "k1", "v1", "k2", "v2", "k3", "v3")},
+		{"many-args", replCmd(
+			"MSET",
+			"k1",
+			"v1",
+			"k2",
+			"v2",
+			"k3",
+			"v3",
+		)},
 		{"expire-normalised", replCmd("PEXPIREAT", "k", "1725000000000")},
 		{"marker-shape", replCmd("SET", "dw:converge:1725000000000000000", "done")},
 		{"lowercase-cmd", replCmd("lpush", "k", "v")},
@@ -55,9 +63,15 @@ func TestReplicatedCommandRoundTripsByteIdentically(t *testing.T) {
 
 			back := serializeCommand(resp.Args)
 			if !bytes.Equal(onWire, back) {
-				t.Errorf("round-trip is not byte-identical: master wrote %d bytes, replica re-serialises %d bytes "+
-					"(delta %+d) — its lastOffset drifts by that much on every such command\n master: %q\n replica: %q",
-					len(onWire), len(back), len(back)-len(onWire), preview(onWire), preview(back))
+				t.Errorf(
+					"round-trip is not byte-identical: master wrote %d bytes, replica re-serialises %d bytes "+
+						"(delta %+d) — its lastOffset drifts by that much on every such command\n master: %q\n replica: %q",
+					len(onWire),
+					len(back),
+					len(back)-len(onWire),
+					preview(onWire),
+					preview(back),
+				)
 			}
 		})
 	}

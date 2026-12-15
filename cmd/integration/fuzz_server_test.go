@@ -258,7 +258,14 @@ func FuzzServerCommandSequence(f *testing.F) {
 			opType := op % opCount
 			// If subscribed and not a PubSub-allowed command, the server will error
 			// but should not crash
-			executed := executeFuzzOp(t, conn, reader, opType, &inTx, &subscribed)
+			executed := executeFuzzOp(
+				t,
+				conn,
+				reader,
+				opType,
+				&inTx,
+				&subscribed,
+			)
 			if !executed {
 				continue
 			}
@@ -281,8 +288,13 @@ func FuzzServerCommandSequence(f *testing.F) {
 
 		// Report but don't fail on goroutine increase — fuzzer uses it to find issues
 		if leak := finalGoroutines - baseline; leak > goroutineTolerance {
-			t.Errorf("goroutine leak after %d ops: %d (baseline=%d, final=%d)",
-				len(ops), leak, baseline, finalGoroutines)
+			t.Errorf(
+				"goroutine leak after %d ops: %d (baseline=%d, final=%d)",
+				len(ops),
+				leak,
+				baseline,
+				finalGoroutines,
+			)
 		}
 
 		// Verify server still alive
@@ -356,8 +368,12 @@ func FuzzServerRawBytes(f *testing.F) {
 		time.Sleep(goroutineSettleTime)
 		finalGoroutines := runtime.NumGoroutine()
 		if leak := finalGoroutines - baseline; leak > goroutineTolerance {
-			t.Errorf("goroutine leak: %d (baseline=%d, final=%d)",
-				leak, baseline, finalGoroutines)
+			t.Errorf(
+				"goroutine leak: %d (baseline=%d, final=%d)",
+				leak,
+				baseline,
+				finalGoroutines,
+			)
 		}
 
 		// Verify server still alive
@@ -379,7 +395,12 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 	case opSET:
 		key := randKey(rng)
 		val := randString(rng, 16)
-		sendRESP(conn, "SET", key, val)
+		sendRESP(
+			conn,
+			"SET",
+			key,
+			val,
+		)
 		return true
 	case opGET:
 		key := randKey(rng)
@@ -425,21 +446,50 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 	case opPUBLISH:
 		ch := randString(rng, 8)
 		val := randString(rng, 16)
-		sendRESP(conn, "PUBLISH", ch, val)
+		sendRESP(
+			conn,
+			"PUBLISH",
+			ch,
+			val,
+		)
 		return true
 	case opBLPOP:
 		key := randKey(rng)
-		sendRESP(conn, "BLPOP", key, "1")
+		sendRESP(
+			conn,
+			"BLPOP",
+			key,
+			"1",
+		)
 		return true
 	case opBZPOPMAX:
 		key := randKey(rng)
-		sendRESP(conn, "BZPOPMAX", key, "1")
+		sendRESP(
+			conn,
+			"BZPOPMAX",
+			key,
+			"1",
+		)
 		return true
 	case opXREAD:
-		sendRESP(conn, "XREAD", "BLOCK", "1000", "STREAMS", randKey(rng), "0")
+		sendRESP(
+			conn,
+			"XREAD",
+			"BLOCK",
+			"1000",
+			"STREAMS",
+			randKey(rng),
+			"0",
+		)
 		return true
 	case opCLIENTKILL:
-		sendRESP(conn, "CLIENT", "KILL", "TYPE", "normal")
+		sendRESP(
+			conn,
+			"CLIENT",
+			"KILL",
+			"TYPE",
+			"normal",
+		)
 		return true
 	case opQUIT:
 		sendRESP(conn, "QUIT")
@@ -451,29 +501,56 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 	case opLPUSH:
 		key := randKey(rng)
 		val := randString(rng, 16)
-		sendRESP(conn, "LPUSH", key, val)
+		sendRESP(
+			conn,
+			"LPUSH",
+			key,
+			val,
+		)
 		return true
 	case opSADD:
 		key := randKey(rng)
 		member := randString(rng, 8)
-		sendRESP(conn, "SADD", key, member)
+		sendRESP(
+			conn,
+			"SADD",
+			key,
+			member,
+		)
 		return true
 	case opZADD:
 		key := randKey(rng)
 		score := strconv.Itoa(rng.IntN(1000))
 		member := randString(rng, 8)
-		sendRESP(conn, "ZADD", key, score, member)
+		sendRESP(
+			conn,
+			"ZADD",
+			key,
+			score,
+			member,
+		)
 		return true
 	case opHSET:
 		key := randKey(rng)
 		field := randString(rng, 8)
 		val := randString(rng, 16)
-		sendRESP(conn, "HSET", key, field, val)
+		sendRESP(
+			conn,
+			"HSET",
+			key,
+			field,
+			val,
+		)
 		return true
 	case opHGET:
 		key := randKey(rng)
 		field := randString(rng, 8)
-		sendRESP(conn, "HGET", key, field)
+		sendRESP(
+			conn,
+			"HGET",
+			key,
+			field,
+		)
 		return true
 	case opINCR:
 		key := randKey(rng)
@@ -482,17 +559,32 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 	case opEXPIRE:
 		key := randKey(rng)
 		ttl := strconv.Itoa(rng.IntN(100) + 1)
-		sendRESP(conn, "EXPIRE", key, ttl)
+		sendRESP(
+			conn,
+			"EXPIRE",
+			key,
+			ttl,
+		)
 		return true
 	case opRPUSH:
 		key := randKey(rng)
 		val := randString(rng, 16)
-		sendRESP(conn, "RPUSH", key, val)
+		sendRESP(
+			conn,
+			"RPUSH",
+			key,
+			val,
+		)
 		return true
 	case opRENAME:
 		key := randKey(rng)
 		newKey := randKey(rng)
-		sendRESP(conn, "RENAME", key, newKey)
+		sendRESP(
+			conn,
+			"RENAME",
+			key,
+			newKey,
+		)
 		return true
 	case opSMEMBERS:
 		key := randKey(rng)
@@ -503,7 +595,14 @@ func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, i
 		lng := fmt.Sprintf("%f", (rng.Float64()*360 - 180))
 		lat := fmt.Sprintf("%f", (rng.Float64()*180 - 90))
 		member := randString(rng, 8)
-		sendRESP(conn, "GEOADD", key, lng, lat, member)
+		sendRESP(
+			conn,
+			"GEOADD",
+			key,
+			lng,
+			lat,
+			member,
+		)
 		return true
 	case opMONITOR:
 		sendRESP(conn, "MONITOR")
@@ -544,7 +643,9 @@ func FuzzServerPipeline(f *testing.F) {
 		[]byte("*1\r\n$4\r\nPING\r\n"),
 		[]byte("*1\r\n$4\r\nPING\r\n*1\r\n$4\r\nPING\r\n"),
 		[]byte("*2\r\n$3\r\nGET\r\n$3\r\nkey\r\n*2\r\n$3\r\nSET\r\n$3\r\nkey\r\n$1\r\na\r\n"),
-		[]byte("*3\r\n$3\r\nSET\r\n$3\r\na\r\n$1\r\nb\r\n*3\r\n$3\r\nSET\r\n$3\r\nc\r\n$1\r\nd\r\n*2\r\n$3\r\nGET\r\n$3\r\na\r\n"),
+		[]byte("*3\r\n$3\r\nSET\r\n$3\r\na\r\n$1\r\nb\r\n*3\r\n$3" +
+			"\r\nSET\r\n$3\r\nc\r\n$1\r\nd\r\n*2\r\n$3\r\nGET\r" +
+			"\n$3\r\na\r\n"),
 		[]byte("*1\r\n$5\r\nMULTI\r\n*3\r\n$3\r\nSET\r\n$2\r\nk\r\n$1\r\nv\r\n*1\r\n$4\r\nEXEC\r\n"),
 	}
 	for _, s := range seeds {
@@ -585,8 +686,12 @@ func FuzzServerPipeline(f *testing.F) {
 
 		finalGoroutines := runtime.NumGoroutine()
 		if leak := finalGoroutines - baseline; leak > goroutineTolerance {
-			t.Errorf("goroutine leak after pipeline: %d (baseline=%d, final=%d)",
-				leak, baseline, finalGoroutines)
+			t.Errorf(
+				"goroutine leak after pipeline: %d (baseline=%d, final=%d)",
+				leak,
+				baseline,
+				finalGoroutines,
+			)
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -653,7 +758,12 @@ func FuzzServerConcurrent(f *testing.F) {
 					op := rng.IntN(6)
 					switch op {
 					case 0: // SET + GET contention
-						sendRESP(conn, "SET", key, randString(rng, 8))
+						sendRESP(
+							conn,
+							"SET",
+							key,
+							randString(rng, 8),
+						)
 						_, _ = proto.ReadRESP(reader)
 						sendRESP(conn, "GET", key)
 						_, _ = proto.ReadRESP(reader)
@@ -661,7 +771,12 @@ func FuzzServerConcurrent(f *testing.F) {
 						sendRESP(conn, "INCR", key)
 						_, _ = proto.ReadRESP(reader)
 					case 2: // LPUSH + LPOP
-						sendRESP(conn, "LPUSH", key, randString(rng, 8))
+						sendRESP(
+							conn,
+							"LPUSH",
+							key,
+							randString(rng, 8),
+						)
 						_, _ = proto.ReadRESP(reader)
 					case 3: // DEL contention
 						sendRESP(conn, "DEL", key)
@@ -671,13 +786,24 @@ func FuzzServerConcurrent(f *testing.F) {
 						_, _ = proto.ReadRESP(reader)
 						sendRESP(conn, "MULTI")
 						_, _ = proto.ReadRESP(reader)
-						sendRESP(conn, "SET", key, randString(rng, 8))
+						sendRESP(
+							conn,
+							"SET",
+							key,
+							randString(rng, 8),
+						)
 						_, _ = proto.ReadRESP(reader)
 						sendRESP(conn, "EXEC")
 						_, _ = proto.ReadRESP(reader)
 					case 5: // HSET + HGET
 						field := randString(rng, 4)
-						sendRESP(conn, "HSET", key, field, randString(rng, 8))
+						sendRESP(
+							conn,
+							"HSET",
+							key,
+							field,
+							randString(rng, 8),
+						)
 						_, _ = proto.ReadRESP(reader)
 					}
 				}

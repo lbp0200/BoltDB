@@ -153,27 +153,13 @@ func (s *BotreonStore) XReadGroup(ctx context.Context, opts XReadGroupOptions) (
 		}
 		return nil
 	}, 30, func() []byte {
-		// D4 全重放：XREADGROUP [COUNT n] GROUP group consumer STREAMS key... >
-		// （stream 消费组状态复制——PEL/consumer/LastDeliveredID——WriteCommand
-		// XREADGROUP 分支按此格式解析——id 参数被忽略（store 用 LastDeliveredID
-		// 游标）——无新消息时不写 log 避免空帧膨胀）
-		if len(result) == 0 {
-			return nil
-		}
-		args := make([][]byte, 0, 5+2*len(keys))
-		args = append(args, []byte("XREADGROUP"))
-		if count > 0 {
-			args = append(args, []byte("COUNT"), []byte(strconv.FormatInt(count, 10)))
-		}
-		args = append(args, []byte("GROUP"), []byte(group), []byte(consumer))
-		args = append(args, []byte("STREAMS"))
-		for _, k := range keys {
-			args = append(args, []byte(k))
-		}
-		for range keys {
-			args = append(args, []byte(">"))
-		}
-		return encodePropagateCommand(args...)
+		return xreadGroupPropagateArgs(
+			group,
+			consumer,
+			count,
+			keys,
+			len(result) > 0,
+		)
 	})
 	unlock()
 
@@ -305,4 +291,30 @@ func (s *BotreonStore) xReadGroupBlocking(
 		s.unregisterStreamBlocking(resultCh, keys)
 		return nil, nil
 	}
+}
+
+// xreadGroupPropagateArgs builds the D4 full-replay XREADGROUP command.
+func xreadGroupPropagateArgs(group, consumer string, count int64, keys []string, hasResult bool) []byte {
+	if !hasResult {
+		return nil
+	}
+	args := make([][]byte, 0, 5+2*len(keys))
+	args = append(args, []byte("XREADGROUP"))
+	if count > 0 {
+		args = append(args, []byte("COUNT"), []byte(strconv.FormatInt(count, 10)))
+	}
+	args = append(
+		args,
+		[]byte("GROUP"),
+		[]byte(group),
+		[]byte(consumer),
+		[]byte("STREAMS"),
+	)
+	for _, k := range keys {
+		args = append(args, []byte(k))
+	}
+	for range keys {
+		args = append(args, []byte(">"))
+	}
+	return encodePropagateCommand(args...)
 }

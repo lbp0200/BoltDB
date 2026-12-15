@@ -62,12 +62,21 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("failed to start slave replication: %v", err)
 	}
-	if !master.WaitForReplicaSync(ctx, master, slave, 5*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		5*time.Second,
+	) {
 		t.Fatal("offset-fix: initial sync failed")
 	}
 	baseline := runtime.NumGoroutine()
-	t.Logf("offset-fix: initial sync ok (go=%d mo=%d so=%d)",
-		baseline, master.GetMasterOffset(), slave.GetSlaveOffset())
+	t.Logf(
+		"offset-fix: initial sync ok (go=%d mo=%d so=%d)",
+		baseline,
+		master.GetMasterOffset(),
+		slave.GetSlaveOffset(),
+	)
 
 	// Phase 2: start background writers (now that slave is synced)
 	t.Log("offset-fix: phase 2 — background writers + partition flood")
@@ -76,21 +85,77 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 
 	var writeWg sync.WaitGroup
 	writeWg.Add(8)
-	go writeIncr(ctx, &writeWg, stop, master.Client, errCh)
-	go writeList(ctx, &writeWg, stop, master.Client, errCh, 0)
-	go writeZSet(ctx, &writeWg, stop, master.Client, errCh)
-	go writeHash(ctx, &writeWg, stop, master.Client, errCh)
-	go writeIncr(ctx, &writeWg, stop, master.Client, errCh)
-	go writeList(ctx, &writeWg, stop, master.Client, errCh, 1)
-	go writeZSet(ctx, &writeWg, stop, master.Client, errCh)
-	go writeHash(ctx, &writeWg, stop, master.Client, errCh)
+	go writeIncr(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+	)
+	go writeList(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+		0,
+	)
+	go writeZSet(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+	)
+	go writeHash(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+	)
+	go writeIncr(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+	)
+	go writeList(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+		1,
+	)
+	go writeZSet(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+	)
+	go writeHash(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+	)
 
 	// Small delay to accumulate some writes
 	time.Sleep(1 * time.Second)
 
 	// Phase 3: partition — kill slave connection, flood backlog
 	t.Log("offset-fix: phase 3 — partition (kill slave, flood 1MB+ backlog)")
-	master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave")
+	master.Client.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"TYPE",
+		"slave",
+	)
 
 	// Flood: let 8 writers run for 20s to overflow 1MB backlog
 	time.Sleep(20 * time.Second)
@@ -128,7 +193,12 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 		sOff = slave.GetSlaveOffset()
 		lag := mOff - sOff
 		if lag <= 0 {
-			t.Logf("offset-fix: converged at iter %d (mo=%d so=%d)", i, mOff, sOff)
+			t.Logf(
+				"offset-fix: converged at iter %d (mo=%d so=%d)",
+				i,
+				mOff,
+				sOff,
+			)
 			converged = true
 			break
 		}
@@ -138,7 +208,13 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 			stuckSince = -1
 		}
 		if i%5 == 0 {
-			t.Logf("offset-fix: waiting %d/40 (mo=%d so=%d lag=%d)", i, mOff, sOff, lag)
+			t.Logf(
+				"offset-fix: waiting %d/40 (mo=%d so=%d lag=%d)",
+				i,
+				mOff,
+				sOff,
+				lag,
+			)
 		}
 		time.Sleep(1 * time.Second)
 	}
@@ -147,10 +223,17 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 		sOff = slave.GetSlaveOffset()
 		diag := "still draining"
 		if stuckSince >= 0 {
-			diag = fmt.Sprintf("slave offset frozen since iter %d — replica is not applying (reconnect backoff / mis-framed stream)", stuckSince)
+			diag = fmt.Sprintf("slave offset frozen since iter %d — replica is not applying "+
+				"(reconnect backoff / mis-framed stream)", stuckSince)
 		}
-		t.Fatalf("offset-fix: slave failed to converge after 40s: mo=%d so=%d lag=%d (%s); reconnects=%d",
-			mOff, sOff, mOff-sOff, diag, slave.GetReconnectCount())
+		t.Fatalf(
+			"offset-fix: slave failed to converge after 40s: mo=%d so=%d lag=%d (%s); reconnects=%d",
+			mOff,
+			sOff,
+			mOff-sOff,
+			diag,
+			slave.GetReconnectCount(),
+		)
 	}
 	recon := slave.GetReconnectCount()
 	t.Logf("offset-fix: convergence ok — reconnects=%d", recon)
@@ -164,10 +247,38 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 	defer sc.Close()
 
 	// Linearizable boundary (Issue #3): commit → offset is under snapshotMu.RLock.
-	t.Run("incr", func(t *testing.T) { verifyIncr(ctx, t, mc, sc) })
-	t.Run("list", func(t *testing.T) { verifyList(ctx, t, mc, sc) })
-	t.Run("zset", func(t *testing.T) { verifyZSet(ctx, t, mc, sc) })
-	t.Run("hash", func(t *testing.T) { verifyHash(ctx, t, mc, sc) })
+	t.Run("incr", func(t *testing.T) {
+		verifyIncr(
+			ctx,
+			t,
+			mc,
+			sc,
+		)
+	})
+	t.Run("list", func(t *testing.T) {
+		verifyList(
+			ctx,
+			t,
+			mc,
+			sc,
+		)
+	})
+	t.Run("zset", func(t *testing.T) {
+		verifyZSet(
+			ctx,
+			t,
+			mc,
+			sc,
+		)
+	})
+	t.Run("hash", func(t *testing.T) {
+		verifyHash(
+			ctx,
+			t,
+			mc,
+			sc,
+		)
+	})
 	t.Run("integrity", func(t *testing.T) {
 		if err := master.DB.Check(); err != nil {
 			// Note: Check() has a known issue with key names containing colons
@@ -191,7 +302,12 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 		sOff := slave.GetSlaveOffset()
 		lag := moff - sOff
 		if l.ConnectedSlaves > 0 && lag < 10000 {
-			t.Logf("offset-fix: monitor captured convergence (mo=%d so=%d lag=%d)", moff, sOff, lag)
+			t.Logf(
+				"offset-fix: monitor captured convergence (mo=%d so=%d lag=%d)",
+				moff,
+				sOff,
+				lag,
+			)
 			barrierOk = true
 			break
 		}
@@ -200,8 +316,12 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 	if !barrierOk {
 		l := pm.Latest()
 		sOff := slave.GetSlaveOffset()
-		t.Logf("offset-fix: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
-			master.GetMasterOffset(), sOff, l.ConnectedSlaves)
+		t.Logf(
+			"offset-fix: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
+			master.GetMasterOffset(),
+			sOff,
+			l.ConnectedSlaves,
+		)
 	}
 
 	pm.LogSummary(t)
@@ -225,13 +345,30 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 // seedKeys writes multi-type data before replication starts
 func seedKeys(ctx context.Context, t *testing.T, c *redis.Client) {
 	for i := range 50 {
-		c.Set(ctx, fmt.Sprintf("seed:str:%d", i), fmt.Sprintf("v%d", i), 0)
+		c.Set(
+			ctx,
+			fmt.Sprintf("seed:str:%d", i),
+			fmt.Sprintf("v%d", i),
+			0,
+		)
 	}
 	for i := range 10 {
-		c.RPush(ctx, fmt.Sprintf("seed:list:%d", i), "a", "b", "c")
+		c.RPush(
+			ctx,
+			fmt.Sprintf("seed:list:%d", i),
+			"a",
+			"b",
+			"c",
+		)
 	}
 	for i := range 10 {
-		c.SAdd(ctx, fmt.Sprintf("seed:set:%d", i), "x", "y", "z")
+		c.SAdd(
+			ctx,
+			fmt.Sprintf("seed:set:%d", i),
+			"x",
+			"y",
+			"z",
+		)
 	}
 }
 
@@ -264,7 +401,14 @@ func writeIncr(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 // the slave is unambiguously a double-apply (see verifyList). The `id` must
 // differ per goroutine: with a shared seed two writers emit the same value
 // sequence, which makes the master itself contain duplicates.
-func writeList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error, id int) {
+func writeList(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	stop <-chan struct{},
+	c *redis.Client,
+	errCh chan<- error,
+	id int,
+) {
 	defer wg.Done()
 	rng := rand.New(rand.NewPCG(uint64(int64(200+id)), 0x9e3779b97f4a7c15))
 	seq := 0
@@ -329,7 +473,12 @@ func writeHash(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 		}
 		key := fmt.Sprintf("t:hash:%d", rng.IntN(3))
 		field := fmt.Sprintf("f:%d", rng.IntN(100))
-		if err := c.HSet(ctx, key, field, fmt.Sprintf("v:%d", rng.IntN(10000))).Err(); err != nil {
+		if err := c.HSet(
+			ctx,
+			key,
+			field,
+			fmt.Sprintf("v:%d", rng.IntN(10000)),
+		).Err(); err != nil {
 			select {
 			case errCh <- err:
 			default:
@@ -358,7 +507,12 @@ func verifyIncr(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 			continue
 		}
 		if sv != mv {
-			t.Errorf("INCR %s mismatch: master=%d slave=%d (linearizable boundary requires exact equality)", key, mv, sv)
+			t.Errorf(
+				"INCR %s mismatch: master=%d slave=%d (linearizable boundary requires exact equality)",
+				key,
+				mv,
+				sv,
+			)
 		}
 	}
 }
@@ -379,8 +533,18 @@ func verifyList(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 		mLen, _ := mc.LLen(ctx, key).Result()
 		sLen, _ := sc.LLen(ctx, key).Result()
 
-		me, _ := mc.LRange(ctx, key, 0, -1).Result()
-		se, _ := sc.LRange(ctx, key, 0, -1).Result()
+		me, _ := mc.LRange(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
+		se, _ := sc.LRange(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
 
 		mcount := make(map[string]int, len(me))
 		for _, e := range me {
@@ -412,14 +576,23 @@ func verifyList(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 			}
 		}
 
-		t.Logf("LIST %s master_len=%d slave_len=%d extra=%d missing=%d values_only_one_side=%d",
-			key, mLen, sLen, extra, missing, lost)
+		t.Logf(
+			"LIST %s master_len=%d slave_len=%d extra=%d missing=%d values_only_one_side=%d",
+			key,
+			mLen,
+			sLen,
+			extra,
+			missing,
+			lost,
+		)
 
 		if extra > 0 {
-			t.Errorf("LIST %s: slave has %d extra element copies not on master (double-apply → duplicate window is non-zero)", key, extra)
+			t.Errorf("LIST %s: slave has %d extra element copies not on master "+
+				"(double-apply → duplicate window is non-zero)", key, extra)
 		}
 		if missing > 0 {
-			t.Errorf("LIST %s: slave is missing %d element copies present on master (lost write → snapshot/backlog boundary)", key, missing)
+			t.Errorf("LIST %s: slave is missing %d element copies present on master "+
+				"(lost write → snapshot/backlog boundary)", key, missing)
 		}
 	}
 }
@@ -430,12 +603,27 @@ func verifyZSet(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 		mcrd, _ := mc.ZCard(ctx, key).Result()
 		scrd, _ := sc.ZCard(ctx, key).Result()
 		if mcrd != scrd {
-			t.Errorf("ZSET %s cardinality: master=%d slave=%d", key, mcrd, scrd)
+			t.Errorf(
+				"ZSET %s cardinality: master=%d slave=%d",
+				key,
+				mcrd,
+				scrd,
+			)
 			continue
 		}
 		// Verify member sets match
-		mm, _ := mc.ZRange(ctx, key, 0, -1).Result()
-		sm, _ := sc.ZRange(ctx, key, 0, -1).Result()
+		mm, _ := mc.ZRange(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
+		sm, _ := sc.ZRange(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
 		mset := make(map[string]bool)
 		for _, m := range mm {
 			mset[m] = true
@@ -447,7 +635,12 @@ func verifyZSet(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 			}
 		}
 		if extraCount > int(float64(len(mm))*0.02) && extraCount > 2 {
-			t.Errorf("ZSET %s: slave has %d unexpected members (master=%d)", key, extraCount, len(mm))
+			t.Errorf(
+				"ZSET %s: slave has %d unexpected members (master=%d)",
+				key,
+				extraCount,
+				len(mm),
+			)
 		} else if extraCount > 0 {
 			t.Logf("ZSET %s: %d extra members (within known RDB View window)", key, extraCount)
 		}
@@ -460,12 +653,23 @@ func verifyHash(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 		mh, _ := mc.HGetAll(ctx, key).Result()
 		sh, _ := sc.HGetAll(ctx, key).Result()
 		if len(mh) != len(sh) {
-			t.Errorf("HASH %s field count: master=%d slave=%d", key, len(mh), len(sh))
+			t.Errorf(
+				"HASH %s field count: master=%d slave=%d",
+				key,
+				len(mh),
+				len(sh),
+			)
 			continue
 		}
 		for k, v := range mh {
 			if sh[k] != v {
-				t.Errorf("HASH %s field %q: master=%q slave=%q", key, k, v, sh[k])
+				t.Errorf(
+					"HASH %s field %q: master=%q slave=%q",
+					key,
+					k,
+					v,
+					sh[k],
+				)
 			}
 		}
 	}

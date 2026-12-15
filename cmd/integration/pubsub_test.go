@@ -64,7 +64,12 @@ func TestSubscribe(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "SUBSCRIBE", "channel1")
+	sendPubSubCmd(
+		t,
+		conn,
+		"SUBSCRIBE",
+		"channel1",
+	)
 	parts := readPubSubResp(t, reader)
 	assert.Equal(t, 3, len(parts))
 	assert.Equal(t, "subscribe", parts[0])
@@ -80,10 +85,20 @@ func TestUnsubscribe(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "SUBSCRIBE", "channel1")
+	sendPubSubCmd(
+		t,
+		conn,
+		"SUBSCRIBE",
+		"channel1",
+	)
 	readPubSubResp(t, reader)
 
-	sendPubSubCmd(t, conn, "UNSUBSCRIBE", "channel1")
+	sendPubSubCmd(
+		t,
+		conn,
+		"UNSUBSCRIBE",
+		"channel1",
+	)
 	parts := readPubSubResp(t, reader)
 	assert.Equal(t, "unsubscribe", parts[0])
 	assert.Equal(t, "channel1", parts[1])
@@ -97,7 +112,12 @@ func TestPSubscribe(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "PSUBSCRIBE", "news.*")
+	sendPubSubCmd(
+		t,
+		conn,
+		"PSUBSCRIBE",
+		"news.*",
+	)
 	parts := readPubSubResp(t, reader)
 	assert.Equal(t, 3, len(parts))
 	assert.Equal(t, "psubscribe", parts[0])
@@ -112,10 +132,20 @@ func TestPUnsubscribe(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "PSUBSCRIBE", "news.*")
+	sendPubSubCmd(
+		t,
+		conn,
+		"PSUBSCRIBE",
+		"news.*",
+	)
 	readPubSubResp(t, reader)
 
-	sendPubSubCmd(t, conn, "PUNSUBSCRIBE", "news.*")
+	sendPubSubCmd(
+		t,
+		conn,
+		"PUNSUBSCRIBE",
+		"news.*",
+	)
 	parts := readPubSubResp(t, reader)
 	assert.Equal(t, "punsubscribe", parts[0])
 	assert.Equal(t, "news.*", parts[1])
@@ -133,7 +163,12 @@ func TestPubSubChannels(t *testing.T) {
 	_, ok := result.([]any)
 	assert.True(t, ok)
 
-	result, err = sharedClient.Do(ctx, "PUBSUB", "CHANNELS", "news.*").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"PUBSUB",
+		"CHANNELS",
+		"news.*",
+	).Result()
 	assert.NoError(t, err)
 	_, ok = result.([]any)
 	assert.True(t, ok)
@@ -146,7 +181,13 @@ func TestPubSubNumSub(t *testing.T) {
 
 	ctx := t.Context()
 
-	result, err := sharedClient.Do(ctx, "PUBSUB", "NUMSUB", "channel1", "channel2").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"PUBSUB",
+		"NUMSUB",
+		"channel1",
+		"channel2",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -195,7 +236,12 @@ func TestPubSubMessageDelivery(t *testing.T) {
 	subConn, subReader := dialPubSub(t)
 	defer subConn.Close()
 
-	sendPubSubCmd(t, subConn, "SUBSCRIBE", "delivery_test")
+	sendPubSubCmd(
+		t,
+		subConn,
+		"SUBSCRIBE",
+		"delivery_test",
+	)
 	parts := readPubSubResp(t, subReader)
 	assert.Equal(t, "subscribe", parts[0])
 	assert.Equal(t, "delivery_test", parts[1])
@@ -229,7 +275,12 @@ func TestPubSubPatternDelivery(t *testing.T) {
 	subConn, subReader := dialPubSub(t)
 	defer subConn.Close()
 
-	sendPubSubCmd(t, subConn, "PSUBSCRIBE", "news.*")
+	sendPubSubCmd(
+		t,
+		subConn,
+		"PSUBSCRIBE",
+		"news.*",
+	)
 	parts := readPubSubResp(t, subReader)
 	assert.Equal(t, "psubscribe", parts[0])
 	assert.Equal(t, "news.*", parts[1])
@@ -264,10 +315,20 @@ func TestPubSubMultipleSubscribers(t *testing.T) {
 	sub2Conn, sub2Reader := dialPubSub(t)
 	defer sub2Conn.Close()
 
-	sendPubSubCmd(t, sub1Conn, "SUBSCRIBE", "multi_test")
+	sendPubSubCmd(
+		t,
+		sub1Conn,
+		"SUBSCRIBE",
+		"multi_test",
+	)
 	readPubSubResp(t, sub1Reader)
 
-	sendPubSubCmd(t, sub2Conn, "SUBSCRIBE", "multi_test")
+	sendPubSubCmd(
+		t,
+		sub2Conn,
+		"SUBSCRIBE",
+		"multi_test",
+	)
 	readPubSubResp(t, sub2Reader)
 
 	pubClient := redis.NewClient(&redis.Options{
@@ -297,7 +358,14 @@ func TestMultipleChannels(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "SUBSCRIBE", "channel1", "channel2", "channel3")
+	sendPubSubCmd(
+		t,
+		conn,
+		"SUBSCRIBE",
+		"channel1",
+		"channel2",
+		"channel3",
+	)
 
 	parts1 := readPubSubResp(t, reader)
 	assert.Equal(t, "subscribe", parts1[0])
@@ -321,7 +389,13 @@ func TestUnsubscribeAll(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "SUBSCRIBE", "channel1", "channel2")
+	sendPubSubCmd(
+		t,
+		conn,
+		"SUBSCRIBE",
+		"channel1",
+		"channel2",
+	)
 	readPubSubResp(t, reader)
 	readPubSubResp(t, reader)
 
@@ -342,10 +416,20 @@ func TestPubSubNonPubSubCommand(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "SUBSCRIBE", "ch")
+	sendPubSubCmd(
+		t,
+		conn,
+		"SUBSCRIBE",
+		"ch",
+	)
 	readPubSubResp(t, reader)
 
-	sendPubSubCmd(t, conn, "GET", "somekey")
+	sendPubSubCmd(
+		t,
+		conn,
+		"GET",
+		"somekey",
+	)
 	line, err := reader.ReadString('\n')
 	assert.NoError(t, err)
 	assert.True(t, len(line) > 5)
@@ -360,7 +444,12 @@ func TestPubSubQuit(t *testing.T) {
 	conn, reader := dialPubSub(t)
 	defer conn.Close()
 
-	sendPubSubCmd(t, conn, "SUBSCRIBE", "ch")
+	sendPubSubCmd(
+		t,
+		conn,
+		"SUBSCRIBE",
+		"ch",
+	)
 	readPubSubResp(t, reader)
 
 	sendPubSubCmd(t, conn, "QUIT")

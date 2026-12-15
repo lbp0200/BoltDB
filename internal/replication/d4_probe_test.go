@@ -54,11 +54,22 @@ func TestD4ZeroAlignmentProbe(t *testing.T) {
 		cmd := idArgs[0]
 		want := wantCommands[i]
 		if len(cmd) < len(want) {
-			t.Fatalf("entry %d cmd %v, want prefix %v (full replay value)", i, cmd, want)
+			t.Fatalf(
+				"entry %d cmd %v, want prefix %v (full replay value)",
+				i,
+				cmd,
+				want,
+			)
 		}
 		for j := range want {
 			if cmd[j] != want[j] {
-				t.Fatalf("entry %d arg %d: %q != %q (full replay value)", i, j, cmd[j], want[j])
+				t.Fatalf(
+					"entry %d arg %d: %q != %q (full replay value)",
+					i,
+					j,
+					cmd[j],
+					want[j],
+				)
 			}
 		}
 		// PXAT 条目：第 5 参 = 绝对 deadline（ms——正整数——数值校验）

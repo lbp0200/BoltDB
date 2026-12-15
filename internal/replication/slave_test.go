@@ -22,8 +22,18 @@ type mockConn struct {
 
 func newMockConn() *mockConn {
 	return &mockConn{
-		localAddr:  &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 6379},
-		remoteAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 6380},
+		localAddr: &net.TCPAddr{IP: net.IPv4(
+			127,
+			0,
+			0,
+			1,
+		), Port: 6379},
+		remoteAddr: &net.TCPAddr{IP: net.IPv4(
+			127,
+			0,
+			0,
+			1,
+		), Port: 6380},
 	}
 }
 

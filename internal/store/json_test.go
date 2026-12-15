@@ -173,7 +173,13 @@ func TestJSONArrAppend(t *testing.T) {
 	}
 
 	// Test JSON.ARRAPPEND
-	count, err := db.JSONArrAppend("arr", "$", `"1"`, `"2"`, `"3"`)
+	count, err := db.JSONArrAppend(
+		"arr",
+		"$",
+		`"1"`,
+		`"2"`,
+		`"3"`,
+	)
 	if err != nil {
 		t.Fatalf("JSON.ARRAPPEND failed: %v", err)
 	}

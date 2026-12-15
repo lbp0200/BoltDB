@@ -43,7 +43,12 @@ func FuzzHandlePSync(f *testing.F) {
 		rm.SetRole(RoleMaster)
 
 		// Just ensure it doesn't panic
-		HandlePSync(rm, replId, offset, 0)
+		HandlePSync(
+			rm,
+			replId,
+			offset,
+			0,
+		)
 	})
 }
 

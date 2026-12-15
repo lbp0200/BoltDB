@@ -215,7 +215,12 @@ func zRevRangeMembersByRankInTxn(txn *badger.Txn, zSetName string, revStart, rev
 
 	forwardStart := meta.Card - 1 - revStop
 	forwardStop := meta.Card - 1 - revStart
-	members, err := zRangeMembersByRankInTxn(txn, zSetName, forwardStart, forwardStop)
+	members, err := zRangeMembersByRankInTxn(
+		txn,
+		zSetName,
+		forwardStart,
+		forwardStop,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +238,12 @@ func (s *BotreonStore) ZRange(zSetName string, start, stop int64) ([]*ZSetMember
 			return err
 		}
 		var err error
-		members, err = zRangeMembersByRankInTxn(txn, zSetName, start, stop)
+		members, err = zRangeMembersByRankInTxn(
+			txn,
+			zSetName,
+			start,
+			stop,
+		)
 		if err != nil {
 			logger.Logger.Error().Err(err).Str("zset_name", zSetName).Msg("ZRange: Failed to read members")
 			return err
@@ -259,7 +269,12 @@ func (s *BotreonStore) ZRevRange(zSetName string, start, stop int64) ([]*ZSetMem
 			return err
 		}
 		var err error
-		members, err = zRevRangeMembersByRankInTxn(txn, zSetName, start, stop)
+		members, err = zRevRangeMembersByRankInTxn(
+			txn,
+			zSetName,
+			start,
+			stop,
+		)
 		return err
 	})
 	if err != nil {

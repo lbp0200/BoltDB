@@ -38,7 +38,12 @@ func TestRegressionRdbConcurrentConfigChange(t *testing.T) {
 	t.Log("rdb-config: phase 1 — seed data")
 	for i := range 200 {
 		key := "rdb:seed:" + string(rune('A'+i%26)) + string(rune('0'+i/26))
-		srv.Client.Set(ctx, key, "value", 0)
+		srv.Client.Set(
+			ctx,
+			key,
+			"value",
+			0,
+		)
 	}
 	t.Log("rdb-config: seeded 200 keys")
 
@@ -49,7 +54,12 @@ func TestRegressionRdbConcurrentConfigChange(t *testing.T) {
 	// Background writers
 	loadDone := make(chan struct{})
 	go func() {
-		srv.RunLoad(ctx, 6, 40*time.Second, errCh)
+		srv.RunLoad(
+			ctx,
+			6,
+			40*time.Second,
+			errCh,
+		)
 		close(loadDone)
 	}()
 
@@ -65,7 +75,13 @@ func TestRegressionRdbConcurrentConfigChange(t *testing.T) {
 
 		// CONFIG SET (no-op but shouldn't crash)
 		for _, param := range []string{"maxmemory", "appendonly", "save"} {
-			_, err := srv.Client.Do(ctx, "CONFIG", "SET", param, "1").Result()
+			_, err := srv.Client.Do(
+				ctx,
+				"CONFIG",
+				"SET",
+				param,
+				"1",
+			).Result()
 			if err != nil {
 				t.Logf("rdb-config: CONFIG SET %s error: %v", param, err)
 			}
@@ -110,7 +126,12 @@ func TestRegressionRdbConcurrentConfigChange(t *testing.T) {
 	t.Logf("rdb-config: degradation=%s errors=%d", level, errCount)
 
 	// Verify data integrity
-	srv.Client.Set(ctx, "rdb:final", "check", 0)
+	srv.Client.Set(
+		ctx,
+		"rdb:final",
+		"check",
+		0,
+	)
 	val, err := srv.Client.Get(ctx, "rdb:final").Result()
 	if err != nil || val != "check" {
 		t.Errorf("rdb-config: post-test read failed: %v", err)

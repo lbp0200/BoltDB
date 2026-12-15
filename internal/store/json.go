@@ -128,7 +128,13 @@ func (s *BotreonStore) JSONSet(opts JSONSetOptions) (string, bool, error) {
 	}, 30, func() []byte {
 		// D4 全重放：JSON.SET key path value [NX] [XX]
 		args := make([][]byte, 0, 5)
-		args = append(args, []byte("JSON.SET"), []byte(key), []byte(path), []byte(value))
+		args = append(
+			args,
+			[]byte("JSON.SET"),
+			[]byte(key),
+			[]byte(path),
+			[]byte(value),
+		)
 		if nx {
 			args = append(args, []byte("NX"))
 		}
@@ -556,7 +562,12 @@ func (s *BotreonStore) JSONNumIncrBy(key, path string, increment float64) (float
 		[]byte("JSON.NUMINCRBY"),
 		[]byte(key),
 		[]byte(path),
-		[]byte(strconv.FormatFloat(increment, 'f', -1, 64)),
+		[]byte(strconv.FormatFloat(
+			increment,
+			'f',
+			-1,
+			64,
+		)),
 	))
 	if err != nil {
 		if errors.Is(err, ErrKeyNotFound) {
@@ -632,7 +643,12 @@ func (s *BotreonStore) JSONNumMultBy(key, path string, multiplier float64) (floa
 		[]byte("JSON.NUMMULTBY"),
 		[]byte(key),
 		[]byte(path),
-		[]byte(strconv.FormatFloat(multiplier, 'f', -1, 64)),
+		[]byte(strconv.FormatFloat(
+			multiplier,
+			'f',
+			-1,
+			64,
+		)),
 	))
 	if err != nil {
 		if errors.Is(err, ErrKeyNotFound) {

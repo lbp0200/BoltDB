@@ -58,19 +58,38 @@ func TestRegressionSplitBrainConvergence(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second)
 
-	if !master.WaitForReplicaSync(ctx, master, slave1, 10*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave1,
+		10*time.Second,
+	) {
 		t.Fatal("split-brain: slave1 did not complete initial sync")
 	}
-	if !master.WaitForReplicaSync(ctx, master, slave2, 10*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave2,
+		10*time.Second,
+	) {
 		t.Fatal("split-brain: slave2 did not complete initial sync")
 	}
-	t.Logf("split-brain: initial sync ok (master_repl=%d slave1=%d slave2=%d)",
-		master.GetMasterOffset(), slave1.GetSlaveOffset(), slave2.GetSlaveOffset())
+	t.Logf(
+		"split-brain: initial sync ok (master_repl=%d slave1=%d slave2=%d)",
+		master.GetMasterOffset(),
+		slave1.GetSlaveOffset(),
+		slave2.GetSlaveOffset(),
+	)
 
 	// Seed data
 	for i := range 50 {
 		key := "split:pre:" + string(rune('A'+i%26))
-		master.Client.Set(ctx, key, "pre", 0)
+		master.Client.Set(
+			ctx,
+			key,
+			"pre",
+			0,
+		)
 	}
 
 	time.Sleep(1 * time.Second)
@@ -82,11 +101,22 @@ func TestRegressionSplitBrainConvergence(t *testing.T) {
 	errCh := make(chan error, 100)
 
 	// Start writers
-	go master.RunLoad(ctx, 6, 60*time.Second, errCh)
+	go master.RunLoad(
+		ctx,
+		6,
+		60*time.Second,
+		errCh,
+	)
 
 	// Kill slave2 — simulate partition
 	time.Sleep(3 * time.Second)
-	if err := master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave").Err(); err != nil {
+	if err := master.Client.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"TYPE",
+		"slave",
+	).Err(); err != nil {
 		t.Logf("split-brain: CLIENT KILL error (expected): %v", err)
 	}
 
@@ -110,8 +140,16 @@ func TestRegressionSplitBrainConvergence(t *testing.T) {
 	s2Off := int64(slave2.GetSlaveAppliedTS())
 	recon1 := slave1.GetReconnectCount()
 	recon2 := slave2.GetReconnectCount()
-	t.Logf("split-brain: post-drain — master=%d slave1=%d (lag=%d recon=%d) slave2=%d (lag=%d recon=%d)",
-		mOff, s1Off, mOff-s1Off, recon1, s2Off, mOff-s2Off, recon2)
+	t.Logf(
+		"split-brain: post-drain — master=%d slave1=%d (lag=%d recon=%d) slave2=%d (lag=%d recon=%d)",
+		mOff,
+		s1Off,
+		mOff-s1Off,
+		recon1,
+		s2Off,
+		mOff-s2Off,
+		recon2,
+	)
 
 	// Convergence barrier
 	t.Log("split-brain: convergence barrier — waiting for monitor sample...")
@@ -121,8 +159,13 @@ func TestRegressionSplitBrainConvergence(t *testing.T) {
 		moff := master.GetMasterOffset()
 		lag := moff - l.SlaveOffset
 		if l.ConnectedSlaves > 0 && lag < 10000 {
-			t.Logf("split-brain: monitor captured convergence (mo=%d so=%d lag=%d slaves=%d)",
-				moff, l.SlaveOffset, lag, l.ConnectedSlaves)
+			t.Logf(
+				"split-brain: monitor captured convergence (mo=%d so=%d lag=%d slaves=%d)",
+				moff,
+				l.SlaveOffset,
+				lag,
+				l.ConnectedSlaves,
+			)
 			barrierOk = true
 			break
 		}
@@ -130,8 +173,12 @@ func TestRegressionSplitBrainConvergence(t *testing.T) {
 	}
 	if !barrierOk {
 		l := pm.Latest()
-		t.Logf("split-brain: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
-			master.GetMasterOffset(), l.SlaveOffset, l.ConnectedSlaves)
+		t.Logf(
+			"split-brain: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
+			master.GetMasterOffset(),
+			l.SlaveOffset,
+			l.ConnectedSlaves,
+		)
 	}
 
 	pm.LogSummary(t)

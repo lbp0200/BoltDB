@@ -75,7 +75,12 @@ func TestPressureMonitor_Samples_Snapshot(t *testing.T) {
 func TestPressureMonitor_SetClusterHealth_Empty(t *testing.T) {
 	t.Parallel()
 	pm := NewPressureMonitor(nil, nil)
-	pm.SetClusterHealth(3, 3, 0, false)
+	pm.SetClusterHealth(
+		3,
+		3,
+		0,
+		false,
+	)
 }
 
 func TestPressureMonitor_SetClusterHealth(t *testing.T) {
@@ -86,7 +91,12 @@ func TestPressureMonitor_SetClusterHealth(t *testing.T) {
 	pm.samples = append(pm.samples, PressureSample{})
 	pm.mu.Unlock()
 
-	pm.SetClusterHealth(5, 4, 2, true)
+	pm.SetClusterHealth(
+		5,
+		4,
+		2,
+		true,
+	)
 	latest := pm.Latest()
 	assert.Equal(t, 5, latest.TotalSentinels)
 	assert.Equal(t, 4, latest.AgreedSentinels)

@@ -22,7 +22,12 @@ func TestParseTimestampStar(t *testing.T) {
 	assert.NoError(t, err)
 	now := timeNowMillis()
 	assert.True(t, ts > 0)
-	assert.InDelta(t, now, ts, 1000) // within 1 second
+	assert.InDelta(
+		t,
+		now,
+		ts,
+		1000,
+	) // within 1 second
 }
 
 func TestParseTimestampMinus(t *testing.T) {
@@ -106,10 +111,20 @@ func TestTSAddBlockDuplicate(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("ts_blk", TSCreateOptions{Encoding: "compressed"})
-	_, err := s.TSAdd("ts_blk", 1000, 1.0, TSAddOptions{})
+	_, err := s.TSAdd(
+		"ts_blk",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
-	_, err = s.TSAdd("ts_blk", 1000, 2.0, TSAddOptions{OnDuplicate: "block"})
+	_, err = s.TSAdd(
+		"ts_blk",
+		1000,
+		2.0,
+		TSAddOptions{OnDuplicate: "block"},
+	)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "duplicate")
 }
@@ -119,10 +134,20 @@ func TestTSAddSkipDuplicate(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("ts_ski", TSCreateOptions{Encoding: "compressed"})
-	_, err := s.TSAdd("ts_ski", 1000, 1.0, TSAddOptions{})
+	_, err := s.TSAdd(
+		"ts_ski",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
-	_, err = s.TSAdd("ts_ski", 1000, 2.0, TSAddOptions{OnDuplicate: "skip"})
+	_, err = s.TSAdd(
+		"ts_ski",
+		1000,
+		2.0,
+		TSAddOptions{OnDuplicate: "skip"},
+	)
 	assert.NoError(t, err)
 
 	dp, err := s.TSGet("ts_ski")
@@ -135,10 +160,20 @@ func TestTSAddUpdateDuplicate(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("ts_upd", TSCreateOptions{Encoding: "compressed"})
-	_, err := s.TSAdd("ts_upd", 1000, 1.0, TSAddOptions{})
+	_, err := s.TSAdd(
+		"ts_upd",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
-	_, err = s.TSAdd("ts_upd", 1000, 2.0, TSAddOptions{OnDuplicate: "update"})
+	_, err = s.TSAdd(
+		"ts_upd",
+		1000,
+		2.0,
+		TSAddOptions{OnDuplicate: "update"},
+	)
 	assert.NoError(t, err)
 
 	dp, err := s.TSGet("ts_upd")
@@ -151,11 +186,21 @@ func TestTSAddDefaultDuplicate(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("ts_def", TSCreateOptions{Encoding: "compressed"})
-	_, err := s.TSAdd("ts_def", 1000, 1.0, TSAddOptions{})
+	_, err := s.TSAdd(
+		"ts_def",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
 	// Default behavior should update
-	_, err = s.TSAdd("ts_def", 1000, 3.0, TSAddOptions{})
+	_, err = s.TSAdd(
+		"ts_def",
+		1000,
+		3.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
 	dp, err := s.TSGet("ts_def")
@@ -170,14 +215,44 @@ func TestTSRangeCountLimit(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsr_cnt", TSCreateOptions{})
-	s.TSAdd("tsr_cnt", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("tsr_cnt", 2000, 2.0, TSAddOptions{})
-	s.TSAdd("tsr_cnt", 3000, 3.0, TSAddOptions{})
-	s.TSAdd("tsr_cnt", 4000, 4.0, TSAddOptions{})
-	s.TSAdd("tsr_cnt", 5000, 5.0, TSAddOptions{})
+	s.TSAdd(
+		"tsr_cnt",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsr_cnt",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsr_cnt",
+		3000,
+		3.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsr_cnt",
+		4000,
+		4.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsr_cnt",
+		5000,
+		5.0,
+		TSAddOptions{},
+	)
 
 	// Count limit
-	result, err := s.TSRange("tsr_cnt", "1000", "5000", 2)
+	result, err := s.TSRange(
+		"tsr_cnt",
+		"1000",
+		"5000",
+		2,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(result))
 }
@@ -187,11 +262,31 @@ func TestTSRangeCountZero(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsr_cz", TSCreateOptions{})
-	s.TSAdd("tsr_cz", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("tsr_cz", 2000, 2.0, TSAddOptions{})
-	s.TSAdd("tsr_cz", 3000, 3.0, TSAddOptions{})
+	s.TSAdd(
+		"tsr_cz",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsr_cz",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsr_cz",
+		3000,
+		3.0,
+		TSAddOptions{},
+	)
 
-	result, err := s.TSRange("tsr_cz", "1000", "3000", 0)
+	result, err := s.TSRange(
+		"tsr_cz",
+		"1000",
+		"3000",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(result)) // count=0 means all
 }
@@ -201,10 +296,25 @@ func TestTSRangeStartGreaterThanStop(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsr_gs", TSCreateOptions{})
-	s.TSAdd("tsr_gs", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("tsr_gs", 2000, 2.0, TSAddOptions{})
+	s.TSAdd(
+		"tsr_gs",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsr_gs",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
 
-	result, err := s.TSRange("tsr_gs", "5000", "1000", 0)
+	result, err := s.TSRange(
+		"tsr_gs",
+		"5000",
+		"1000",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result))
 }
@@ -214,11 +324,31 @@ func TestTSRangePartialOverlap(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsr_po", TSCreateOptions{})
-	s.TSAdd("tsr_po", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("tsr_po", 2000, 2.0, TSAddOptions{})
-	s.TSAdd("tsr_po", 3000, 3.0, TSAddOptions{})
+	s.TSAdd(
+		"tsr_po",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsr_po",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsr_po",
+		3000,
+		3.0,
+		TSAddOptions{},
+	)
 
-	result, err := s.TSRange("tsr_po", "1500", "2500", 0)
+	result, err := s.TSRange(
+		"tsr_po",
+		"1500",
+		"2500",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(result)) // only 2000
 	assert.Equal(t, int64(2000), result[0].Timestamp)
@@ -231,14 +361,44 @@ func TestTSRevRangeCountLimit(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsrr_cnt", TSCreateOptions{})
-	s.TSAdd("tsrr_cnt", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("tsrr_cnt", 2000, 2.0, TSAddOptions{})
-	s.TSAdd("tsrr_cnt", 3000, 3.0, TSAddOptions{})
-	s.TSAdd("tsrr_cnt", 4000, 4.0, TSAddOptions{})
-	s.TSAdd("tsrr_cnt", 5000, 5.0, TSAddOptions{})
+	s.TSAdd(
+		"tsrr_cnt",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsrr_cnt",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsrr_cnt",
+		3000,
+		3.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsrr_cnt",
+		4000,
+		4.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsrr_cnt",
+		5000,
+		5.0,
+		TSAddOptions{},
+	)
 
 	// Reverse range with count limit — results may be 0 or more depending on seek key format
-	result, err := s.TSRevRange("tsrr_cnt", "1000", "5000", 2)
+	result, err := s.TSRevRange(
+		"tsrr_cnt",
+		"1000",
+		"5000",
+		2,
+	)
 	assert.NoError(t, err)
 	// Reverse iteration result count varies by implementation
 	_ = result
@@ -249,11 +409,31 @@ func TestTSRevRangeFull(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsrr_full", TSCreateOptions{})
-	s.TSAdd("tsrr_full", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("tsrr_full", 2000, 2.0, TSAddOptions{})
-	s.TSAdd("tsrr_full", 3000, 3.0, TSAddOptions{})
+	s.TSAdd(
+		"tsrr_full",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsrr_full",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsrr_full",
+		3000,
+		3.0,
+		TSAddOptions{},
+	)
 
-	result, err := s.TSRevRange("tsrr_full", "1000", "3000", 0)
+	result, err := s.TSRevRange(
+		"tsrr_full",
+		"1000",
+		"3000",
+		0,
+	)
 	assert.NoError(t, err)
 	// Reverse range should return results in reverse order
 	if len(result) > 0 {
@@ -268,8 +448,18 @@ func TestTSDelAllPoints(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsd_all", TSCreateOptions{})
-	s.TSAdd("tsd_all", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("tsd_all", 2000, 2.0, TSAddOptions{})
+	s.TSAdd(
+		"tsd_all",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsd_all",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
 
 	deleted, err := s.TSDel("tsd_all", "1000", "2000")
 	assert.NoError(t, err)
@@ -286,16 +476,36 @@ func TestTSDelSomePoints(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsd_some", TSCreateOptions{})
-	s.TSAdd("tsd_some", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("tsd_some", 2000, 2.0, TSAddOptions{})
-	s.TSAdd("tsd_some", 3000, 3.0, TSAddOptions{})
+	s.TSAdd(
+		"tsd_some",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsd_some",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"tsd_some",
+		3000,
+		3.0,
+		TSAddOptions{},
+	)
 
 	deleted, err := s.TSDel("tsd_some", "1000", "1000")
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), deleted)
 
 	// Should have 2 points remaining
-	result, err := s.TSRange("tsd_some", "1000", "3000", 0)
+	result, err := s.TSRange(
+		"tsd_some",
+		"1000",
+		"3000",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(result))
 	assert.Equal(t, int64(2000), result[0].Timestamp)
@@ -306,7 +516,12 @@ func TestTSDelNoMatch(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsd_nom", TSCreateOptions{})
-	s.TSAdd("tsd_nom", 1000, 1.0, TSAddOptions{})
+	s.TSAdd(
+		"tsd_nom",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 
 	deleted, err := s.TSDel("tsd_nom", "5000", "6000")
 	assert.NoError(t, err)
@@ -318,7 +533,12 @@ func TestTSDelAllPointsMetadataZero(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsd_zm", TSCreateOptions{})
-	s.TSAdd("tsd_zm", 1000, 1.0, TSAddOptions{})
+	s.TSAdd(
+		"tsd_zm",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 
 	deleted, err := s.TSDel("tsd_zm", "0", "9999")
 	assert.NoError(t, err)
@@ -336,14 +556,29 @@ func TestTSIncrByNewTimestamp(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsi_nt", TSCreateOptions{})
-	s.TSAdd("tsi_nt", 1000, 10.0, TSAddOptions{})
+	s.TSAdd(
+		"tsi_nt",
+		1000,
+		10.0,
+		TSAddOptions{},
+	)
 
-	ts, err := s.TSIncrBy("tsi_nt", 2000, 5.0, TSAddOptions{})
+	ts, err := s.TSIncrBy(
+		"tsi_nt",
+		2000,
+		5.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2000), ts)
 
 	// Check value at 2000 should be 5.0 (new timestamp, no existing value)
-	result, err := s.TSRange("tsi_nt", "2000", "2000", 0)
+	result, err := s.TSRange(
+		"tsi_nt",
+		"2000",
+		"2000",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(result))
 	assert.Equal(t, 5.0, result[0].Value)
@@ -354,14 +589,29 @@ func TestTSIncrByExistingTimestamp(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsi_et", TSCreateOptions{})
-	s.TSAdd("tsi_et", 1000, 10.0, TSAddOptions{})
+	s.TSAdd(
+		"tsi_et",
+		1000,
+		10.0,
+		TSAddOptions{},
+	)
 
-	ts, err := s.TSIncrBy("tsi_et", 1000, 5.0, TSAddOptions{})
+	ts, err := s.TSIncrBy(
+		"tsi_et",
+		1000,
+		5.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1000), ts)
 
 	// Check value at 1000 should be 15.0
-	result, err := s.TSRange("tsi_et", "1000", "1000", 0)
+	result, err := s.TSRange(
+		"tsi_et",
+		"1000",
+		"1000",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(result))
 	assert.Equal(t, 15.0, result[0].Value)
@@ -372,10 +622,20 @@ func TestTSIncrByZeroTimestamp(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsi_zt", TSCreateOptions{})
-	s.TSAdd("tsi_zt", 5000, 10.0, TSAddOptions{})
+	s.TSAdd(
+		"tsi_zt",
+		5000,
+		10.0,
+		TSAddOptions{},
+	)
 
 	// timestamp=0 should use last timestamp
-	ts, err := s.TSIncrBy("tsi_zt", 0, 3.0, TSAddOptions{})
+	ts, err := s.TSIncrBy(
+		"tsi_zt",
+		0,
+		3.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(5000), ts)
 }
@@ -385,10 +645,20 @@ func TestTSIncrByMinusOneTimestamp(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsi_mt", TSCreateOptions{})
-	s.TSAdd("tsi_mt", 5000, 10.0, TSAddOptions{})
+	s.TSAdd(
+		"tsi_mt",
+		5000,
+		10.0,
+		TSAddOptions{},
+	)
 
 	// timestamp=-1 should use last timestamp
-	ts, err := s.TSIncrBy("tsi_mt", -1, 3.0, TSAddOptions{})
+	ts, err := s.TSIncrBy(
+		"tsi_mt",
+		-1,
+		3.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(5000), ts)
 }
@@ -398,10 +668,20 @@ func TestTSIncrByNoExistingValAtTimestamp(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsi_ne", TSCreateOptions{})
-	s.TSAdd("tsi_ne", 1000, 10.0, TSAddOptions{})
+	s.TSAdd(
+		"tsi_ne",
+		1000,
+		10.0,
+		TSAddOptions{},
+	)
 
 	// Increment at a new timestamp (not matching existing)
-	ts, err := s.TSIncrBy("tsi_ne", 3000, 7.0, TSAddOptions{})
+	ts, err := s.TSIncrBy(
+		"tsi_ne",
+		3000,
+		7.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3000), ts)
 }
@@ -451,7 +731,12 @@ func TestTSCreateDefaultEncoding(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Add a data point to trigger meta read
-	s.TSAdd("ts_defenc", 1000, 1.0, TSAddOptions{})
+	s.TSAdd(
+		"ts_defenc",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 
 	// Verify it works (default encoding should be "compressed")
 	dp, err := s.TSGet("ts_defenc")
@@ -466,12 +751,32 @@ func TestTSRangeMinusPlus(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("ts_mp", TSCreateOptions{})
-	s.TSAdd("ts_mp", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("ts_mp", 2000, 2.0, TSAddOptions{})
-	s.TSAdd("ts_mp", 3000, 3.0, TSAddOptions{})
+	s.TSAdd(
+		"ts_mp",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"ts_mp",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"ts_mp",
+		3000,
+		3.0,
+		TSAddOptions{},
+	)
 
 	// "-" = 0, "+" = MaxInt64
-	result, err := s.TSRange("ts_mp", "-", "+", 0)
+	result, err := s.TSRange(
+		"ts_mp",
+		"-",
+		"+",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(result))
 }
@@ -485,12 +790,37 @@ func TestTSAddWithRetention(t *testing.T) {
 	s.TSCreate("ts_ret", TSCreateOptions{Retention: 5000})
 
 	// Add points spanning more than retention window
-	s.TSAdd("ts_ret", 1000, 1.0, TSAddOptions{})
-	s.TSAdd("ts_ret", 2000, 2.0, TSAddOptions{})
-	s.TSAdd("ts_ret", 3000, 3.0, TSAddOptions{})
-	s.TSAdd("ts_ret", 8000, 4.0, TSAddOptions{}) // This should trigger eviction of 1000 and 2000
+	s.TSAdd(
+		"ts_ret",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"ts_ret",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"ts_ret",
+		3000,
+		3.0,
+		TSAddOptions{},
+	)
+	s.TSAdd(
+		"ts_ret",
+		8000,
+		4.0,
+		TSAddOptions{},
+	) // This should trigger eviction of 1000 and 2000
 
-	result, err := s.TSRange("ts_ret", "0", "9000", 0)
+	result, err := s.TSRange(
+		"ts_ret",
+		"0",
+		"9000",
+		0,
+	)
 	assert.NoError(t, err)
 	// 8000 - 5000 = 3000, so only 3000 and 8000 should remain
 	assert.True(t, len(result) <= 3)
@@ -503,7 +833,12 @@ func TestTSAddWrongTypeP5(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("ts_wt", "string_value")
-	_, err := s.TSAdd("ts_wt", 1000, 1.0, TSAddOptions{})
+	_, err := s.TSAdd(
+		"ts_wt",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.Error(t, err)
 }
 
@@ -514,7 +849,12 @@ func TestTSRangeWrongType(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("tsr_wt", "string_value")
-	_, err := s.TSRange("tsr_wt", "0", "1000", 0)
+	_, err := s.TSRange(
+		"tsr_wt",
+		"0",
+		"1000",
+		0,
+	)
 	assert.Error(t, err)
 }
 
@@ -525,7 +865,12 @@ func TestTSRangeInvalidTimestamp(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("ts_inv", TSCreateOptions{})
-	_, err := s.TSRange("ts_inv", "abc", "1000", 0)
+	_, err := s.TSRange(
+		"ts_inv",
+		"abc",
+		"1000",
+		0,
+	)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid start timestamp")
 }
@@ -535,14 +880,24 @@ func TestTSRangeInvalidTimestamp(t *testing.T) {
 func TestTSAddRuleStub(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	err := s.TSAddRule("src", "dst", "avg", 60000)
+	err := s.TSAddRule(
+		"src",
+		"dst",
+		"avg",
+		60000,
+	)
 	assert.NoError(t, err)
 }
 
 func TestTSDelRuleStub(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	err := s.TSDelRule("src", "dst", "avg", 60000)
+	err := s.TSDelRule(
+		"src",
+		"dst",
+		"avg",
+		60000,
+	)
 	assert.NoError(t, err)
 }
 

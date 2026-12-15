@@ -73,7 +73,12 @@ parseOptions:
 	}
 
 	h.markDirtyKeys(state, key)
-	resultID, err := h.Db.XAdd(key, opts, id, fields)
+	resultID, err := h.Db.XAdd(
+		key,
+		opts,
+		id,
+		fields,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -156,7 +161,12 @@ func (h *Handler) handleXREAD(state *connState, args [][]byte, remoteAddr string
 	// Format: key1 id1 key2 id2 ...
 	remaining := len(args) - i
 	if remaining < 2 || remaining%2 != 0 {
-		return proto.NewError(fmt.Sprintf("ERR syntax error: remaining=%d, i=%d, len(args)=%d", remaining, i, len(args)))
+		return proto.NewError(fmt.Sprintf(
+			"ERR syntax error: remaining=%d, i=%d, len(args)=%d",
+			remaining,
+			i,
+			len(args),
+		))
 	}
 	numStreams := remaining / 2
 	streamKeys := make([]string, numStreams)
@@ -179,7 +189,12 @@ func (h *Handler) handleXREAD(state *connState, args [][]byte, remoteAddr string
 	if block >= 0 {
 		state.blocking.Store(true)
 	}
-	results, err := h.Db.XRead(state.ctx, count, block, allArgs...)
+	results, err := h.Db.XRead(
+		state.ctx,
+		count,
+		block,
+		allArgs...,
+	)
 	if block >= 0 {
 		state.blocking.Store(false)
 	}
@@ -272,7 +287,12 @@ func (h *Handler) handleXRANGE(state *connState, args [][]byte, remoteAddr strin
 		}
 	}
 
-	entries, err := h.Db.XRange(key, start, stop, count)
+	entries, err := h.Db.XRange(
+		key,
+		start,
+		stop,
+		count,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -343,7 +363,12 @@ func (h *Handler) handleXREVRANGE(state *connState, args [][]byte, remoteAddr st
 		}
 	}
 
-	entries, err := h.Db.XRevRange(key, start, stop, count)
+	entries, err := h.Db.XRevRange(
+		key,
+		start,
+		stop,
+		count,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -547,14 +572,20 @@ func (h *Handler) handleXGROUP(state *connState, args [][]byte, remoteAddr strin
 	}
 }
 
-// handleXREADGROUP 实现 XREADGROUP 命令
-func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	var count int64 = 0
-	var block int64 = -1
-	var group, consumer string
-	noAck := false
+// xReadGroupArgs holds parsed XREADGROUP options and stream IDs.
+type xReadGroupArgs struct {
+	group      string
+	consumer   string
+	count      int64
+	block      int64
+	noAck      bool
+	streamKeys []string
+	streamIDs  []string
+}
 
-	// Find GROUP keyword first
+// parseXReadGroupArgs parses XREADGROUP arguments.
+func parseXReadGroupArgs(args [][]byte) (xReadGroupArgs, proto.RESP) {
+	out := xReadGroupArgs{block: -1}
 	groupIdx := -1
 	for i := range args {
 		if strings.EqualFold(string(args[i]), "GROUP") {
@@ -563,48 +594,45 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 		}
 	}
 	if groupIdx < 0 {
-		return proto.NewError("ERR syntax error, missing GROUP keyword")
+		return out, proto.NewError("ERR syntax error, missing GROUP keyword")
 	}
 
-	// Parse options before GROUP
 	i := 0
 	for i < groupIdx {
 		opt := strings.ToUpper(string(args[i]))
 		switch opt {
 		case "COUNT":
 			if i+1 >= groupIdx {
-				return proto.NewError("ERR syntax error")
+				return out, proto.NewError("ERR syntax error")
 			}
 			c, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return out, proto.NewError("ERR value is not an integer")
 			}
-			count = c
+			out.count = c
 			i += 2
 		case "BLOCK":
 			if i+1 >= groupIdx {
-				return proto.NewError("ERR syntax error")
+				return out, proto.NewError("ERR syntax error")
 			}
 			b, bResp, bOk := parseXreadBlockMs(args[i+1])
 			if !bOk {
-				return bResp
+				return out, bResp
 			}
-			block = b
+			out.block = b
 			i += 2
 		default:
-			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+			return out, proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
 		}
 	}
 
-	// Parse group and consumer
 	if groupIdx+2 >= len(args) {
-		return proto.NewError("ERR syntax error")
+		return out, proto.NewError("ERR syntax error")
 	}
-	group = string(args[groupIdx+1])
-	consumer = string(args[groupIdx+2])
+	out.group = string(args[groupIdx+1])
+	out.consumer = string(args[groupIdx+2])
 	i = groupIdx + 3
 
-	// Parse options (COUNT, BLOCK) after group/consumer
 	for i < len(args) {
 		opt := strings.ToUpper(string(args[i]))
 		if opt == "STREAMS" {
@@ -613,112 +641,59 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 		switch opt {
 		case "COUNT":
 			if i+1 >= len(args) {
-				return proto.NewError("ERR syntax error")
+				return out, proto.NewError("ERR syntax error")
 			}
 			c, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return out, proto.NewError("ERR value is not an integer")
 			}
-			count = c
+			out.count = c
 			i += 2
 		case "BLOCK":
 			if i+1 >= len(args) {
-				return proto.NewError("ERR syntax error")
+				return out, proto.NewError("ERR syntax error")
 			}
 			b, bResp, bOk := parseXreadBlockMs(args[i+1])
 			if !bOk {
-				return bResp
+				return out, bResp
 			}
-			block = b
+			out.block = b
 			i += 2
 		case "NOACK":
 			// NOACK：读取后立即确认，消息不留在 PEL（Redis 语义）
-			noAck = true
+			out.noAck = true
 			i++
 		default:
-			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+			return out, proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
 		}
 	}
 
-	// Check for STREAMS
 	if i >= len(args) || !strings.EqualFold(string(args[i]), "STREAMS") {
-		return proto.NewError("ERR syntax error, missing STREAMS keyword")
+		return out, proto.NewError("ERR syntax error, missing STREAMS keyword")
 	}
 	i++
 
-	// Parse stream IDs
 	remaining := len(args) - i
 	if remaining < 2 || remaining%2 != 0 {
-		return proto.NewError(fmt.Sprintf("ERR syntax error: remaining=%d, i=%d, len(args)=%d", remaining, i, len(args)))
+		return out, proto.NewError(fmt.Sprintf(
+			"ERR syntax error: remaining=%d, i=%d, len(args)=%d",
+			remaining,
+			i,
+			len(args),
+		))
 	}
 	numStreams := remaining / 2
-	streamKeys := make([]string, numStreams)
-	streamIDs := make([]string, numStreams)
+	out.streamKeys = make([]string, numStreams)
+	out.streamIDs = make([]string, numStreams)
 	for j := range numStreams {
-		streamKeys[j] = string(args[i+j*2])
-		streamIDs[j] = string(args[i+j*2+1])
+		out.streamKeys[j] = string(args[i+j*2])
+		out.streamIDs[j] = string(args[i+j*2+1])
 	}
-	if resp := h.checkAndHandleMultiKeyRedirect(streamKeys); resp != nil {
-		return resp
-	}
+	return out, nil
+}
 
-	if block >= 0 {
-		state.blocking.Store(true)
-	}
-	results, err := h.Db.XReadGroup(h.Ctx, store.XReadGroupOptions{
-		Group:    group,
-		Consumer: consumer,
-		Count:    count,
-		Block:    block,
-		Keys:     streamKeys,
-	})
-	if block >= 0 {
-		state.blocking.Store(false)
-	}
-	if err != nil {
-		// Same single-lookup-on-error behavior as XREAD.
-		for _, k := range streamKeys {
-			h.recordKeyspaceLookup(k)
-		}
-		if noGroup, ok := errors.AsType[*store.ErrNOGroup](err); ok {
-			// redis appends a command-specific suffix on the XREADGROUP path
-			return proto.NewError(noGroup.Error() + " in XREADGROUP with GROUP option")
-		}
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
-	}
-	// Same double-lookup-per-key stats behavior as XREAD in redis-server 8.2.1.
-	for _, k := range streamKeys {
-		h.recordKeyspaceLookup(k)
-		h.recordKeyspaceLookup(k)
-	}
-
-	// PEL / LastDeliveredID mutations must reach replicas (live XCLAIM/XACK)
-	for _, k := range streamKeys {
-		h.markDirtyKeys(state, k)
-	}
-
-	// NOACK：读取后立即确认，消息不留在 PEL（Redis 语义）
-	if noAck {
-		for _, result := range results {
-			for streamKey, entries := range result {
-				if len(entries) == 0 {
-					continue
-				}
-				ids := make([]string, len(entries))
-				for i, e := range entries {
-					ids[i] = e.ID
-				}
-				if _, err := h.Db.XAck(streamKey, group, ids...); err != nil {
-					return wrapLogError(err)
-				}
-			}
-		}
-	}
-
-	// Format response - XREADGROUP returns [[stream, [[entry1], [entry2], ...]], ...]
+// formatXReadGroupResponse builds the XREADGROUP reply for RESP2/RESP3.
+func (h *Handler) formatXReadGroupResponse(state *connState, results []map[string][]store.StreamEntry) proto.RESP {
 	response := []proto.RESP{}
 	for _, streamMap := range results {
 		for streamKey, entries := range streamMap {
@@ -762,6 +737,74 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 		return &proto.Map{Elems: flat}
 	}
 	return &proto.NestedArray{Elems: response}
+}
+
+// handleXREADGROUP 实现 XREADGROUP 命令
+func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	parsed, errResp := parseXReadGroupArgs(args)
+	if errResp != nil {
+		return errResp
+	}
+	if resp := h.checkAndHandleMultiKeyRedirect(parsed.streamKeys); resp != nil {
+		return resp
+	}
+
+	if parsed.block >= 0 {
+		state.blocking.Store(true)
+	}
+	results, err := h.Db.XReadGroup(h.Ctx, store.XReadGroupOptions{
+		Group:    parsed.group,
+		Consumer: parsed.consumer,
+		Count:    parsed.count,
+		Block:    parsed.block,
+		Keys:     parsed.streamKeys,
+	})
+	if parsed.block >= 0 {
+		state.blocking.Store(false)
+	}
+	if err != nil {
+		// Same single-lookup-on-error behavior as XREAD.
+		for _, k := range parsed.streamKeys {
+			h.recordKeyspaceLookup(k)
+		}
+		if noGroup, ok := errors.AsType[*store.ErrNOGroup](err); ok {
+			// redis appends a command-specific suffix on the XREADGROUP path
+			return proto.NewError(noGroup.Error() + " in XREADGROUP with GROUP option")
+		}
+		if errors.Is(err, store.ErrWrongType) {
+			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+		}
+		return wrapLogError(err)
+	}
+	// Same double-lookup-per-key stats behavior as XREAD in redis-server 8.2.1.
+	for _, k := range parsed.streamKeys {
+		h.recordKeyspaceLookup(k)
+		h.recordKeyspaceLookup(k)
+	}
+
+	// PEL / LastDeliveredID mutations must reach replicas (live XCLAIM/XACK)
+	for _, k := range parsed.streamKeys {
+		h.markDirtyKeys(state, k)
+	}
+
+	// NOACK：读取后立即确认，消息不留在 PEL（Redis 语义）
+	if parsed.noAck {
+		for _, result := range results {
+			for streamKey, entries := range result {
+				if len(entries) == 0 {
+					continue
+				}
+				ids := make([]string, len(entries))
+				for i, e := range entries {
+					ids[i] = e.ID
+				}
+				if _, err := h.Db.XAck(streamKey, parsed.group, ids...); err != nil {
+					return wrapLogError(err)
+				}
+			}
+		}
+	}
+	return h.formatXReadGroupResponse(state, results)
 }
 
 // handleXCLAIM 实现 XCLAIM 命令。
@@ -837,7 +880,13 @@ func (h *Handler) handleXCLAIM(state *connState, args [][]byte, remoteAddr strin
 	}
 
 	h.markDirtyKeys(state, key)
-	claimed, err := h.Db.XClaim(key, group, consumer, opts, ids...)
+	claimed, err := h.Db.XClaim(
+		key,
+		group,
+		consumer,
+		opts,
+		ids...,
+	)
 	// The key lookup happens before group resolution in redis, so the NOGROUP
 	// error path still records a hit/miss for the key.
 	h.recordKeyspaceLookup(key)
@@ -968,7 +1017,14 @@ func (h *Handler) handleXAUTOCLAIM(state *connState, args [][]byte, remoteAddr s
 	}
 
 	h.markDirtyKeys(state, key)
-	result, err := h.Db.XAutoClaim(key, group, consumer, minIdleTime, start, opts)
+	result, err := h.Db.XAutoClaim(
+		key,
+		group,
+		consumer,
+		minIdleTime,
+		start,
+		opts,
+	)
 	if err != nil {
 		if noGroup, ok := errors.AsType[*store.ErrNOGroup](err); ok {
 			return proto.NewError(noGroup.Error())
@@ -1149,11 +1205,21 @@ func (h *Handler) streamFirstLastEntries(key string) (proto.RESP, proto.RESP) {
 			&proto.NestedArray{Elems: fields},
 		}}
 	}
-	first, err := h.Db.XRange(key, "-", "+", 1)
+	first, err := h.Db.XRange(
+		key,
+		"-",
+		"+",
+		1,
+	)
 	if err != nil {
 		return proto.NewBulkString(nil), proto.NewBulkString(nil)
 	}
-	last, err := h.Db.XRevRange(key, "+", "-", 1)
+	last, err := h.Db.XRevRange(
+		key,
+		"+",
+		"-",
+		1,
+	)
 	if err != nil {
 		return entryResp(first), proto.NewBulkString(nil)
 	}
@@ -1187,129 +1253,11 @@ func (h *Handler) handleXINFO(state *connState, args [][]byte, remoteAddr string
 		}
 		return &proto.Array{Args: response}
 	case "STREAM":
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'XINFO STREAM' command")
-		}
-		key := string(args[1])
-		if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-			return resp
-		}
-		info, err := h.Db.XInfo(key)
-		if err != nil {
-			if errors.Is(err, store.ErrWrongType) {
-				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-			}
-			return wrapLogError(err)
-		}
-		if err == nil {
-			h.recordKeyspaceHit()
-		}
-		groupsCount := int64(0)
-		if info.Groups != nil {
-			groupsCount = int64(len(info.Groups))
-		}
-		// first/last entry for the map reply (Redis includes both; redis-py 8
-		// reads data["last-entry"] unconditionally).
-		firstEntry, lastEntry := h.streamFirstLastEntries(key)
-		response := []proto.RESP{
-			proto.NewBulkString([]byte("length")),
-			proto.NewBulkString([]byte(strconv.FormatInt(info.Length, 10))),
-			proto.NewBulkString([]byte("radix-tree-keys")),
-			proto.NewBulkString([]byte(strconv.FormatInt(info.RadixTreeKeys, 10))),
-			proto.NewBulkString([]byte("radix-tree-nodes")),
-			proto.NewBulkString([]byte(strconv.FormatInt(info.RadixTreeNodes, 10))),
-			proto.NewBulkString([]byte("last-generated-id")),
-			proto.NewBulkString([]byte(info.LastID)),
-			proto.NewBulkString([]byte("max-deleted-entry-id")),
-			proto.NewBulkString([]byte(info.MaxDeletedID)),
-			proto.NewBulkString([]byte("entries-added")),
-			proto.NewBulkString([]byte(strconv.FormatInt(info.Length, 10))),
-			// recorded-first-entry-id：stream 中首个 entry 的 ID
-			// （Redis 标准字段；与 max-deleted-entry-id 对应）
-			proto.NewBulkString([]byte("recorded-first-entry-id")),
-			proto.NewBulkString([]byte(info.FirstID)),
-			proto.NewBulkString([]byte("groups")),
-			proto.NewBulkString([]byte(strconv.FormatInt(groupsCount, 10))),
-			proto.NewBulkString([]byte("first-entry")),
-			firstEntry,
-			proto.NewBulkString([]byte("last-entry")),
-			lastEntry,
-		}
-		// RESP3: XINFO STREAM must be a Map ('%'); RESP2 keeps the flat
-		// field/value array (redis-py 8 reads keys from the map reply).
-		if state.respVersion == 3 {
-			return &proto.Map{Elems: response}
-		}
-		return &proto.NestedArray{Elems: response}
+		return h.handleXInfoStream(subcommand, state, args)
 	case "GROUPS":
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'XINFO GROUPS' command")
-		}
-		key := string(args[1])
-		groups, err := h.Db.XInfoGroups(key)
-		if err != nil {
-			if errors.Is(err, store.ErrWrongType) {
-				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-			}
-			return wrapLogError(err)
-		}
-		if err == nil {
-			h.recordKeyspaceHit()
-		}
-		response := []proto.RESP{}
-		for _, g := range groups {
-			groupInfo := []proto.RESP{
-				proto.NewBulkString([]byte("name")),
-				proto.NewBulkString([]byte(g.Name)),
-				proto.NewBulkString([]byte("consumers")),
-				proto.NewBulkString([]byte(strconv.Itoa(len(g.Consumers)))),
-				proto.NewBulkString([]byte("pending")),
-				proto.NewBulkString([]byte(strconv.Itoa(len(g.Pending)))),
-				proto.NewBulkString([]byte("last-delivered-id")),
-				proto.NewBulkString([]byte(g.LastDeliveredID)),
-			}
-			// RESP3: each group is a Map; redis-py 8 calls .items() on it.
-			if state.respVersion == 3 {
-				response = append(response, &proto.Map{Elems: groupInfo})
-			} else {
-				response = append(response, &proto.NestedArray{Elems: groupInfo})
-			}
-		}
-		return &proto.NestedArray{Elems: response}
+		return h.handleXInfoGroups(subcommand, state, args)
 	case "CONSUMERS":
-		if len(args) < 3 {
-			return proto.NewError("ERR wrong number of arguments for 'XINFO CONSUMERS' command")
-		}
-		key := string(args[1])
-		group := string(args[2])
-		consumers, err := h.Db.XInfoConsumers(key, group)
-		if err != nil {
-			if errors.Is(err, store.ErrWrongType) {
-				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-			}
-			return wrapLogError(err)
-		}
-		if err == nil {
-			h.recordKeyspaceHit()
-		}
-		response := []proto.RESP{}
-		now := time.Now().UnixMilli()
-		for _, c := range consumers {
-			idle := max(now-c.LastSeen, 0)
-			consumerInfo := []proto.RESP{
-				proto.NewBulkString([]byte("name")),
-				proto.NewBulkString([]byte(c.Name)),
-				proto.NewBulkString([]byte("idle")),
-				proto.NewBulkString([]byte(strconv.FormatInt(idle, 10))),
-			}
-			// RESP3: each consumer is a Map; redis-py 8 calls .items() on it.
-			if state.respVersion == 3 {
-				response = append(response, &proto.Map{Elems: consumerInfo})
-			} else {
-				response = append(response, &proto.NestedArray{Elems: consumerInfo})
-			}
-		}
-		return &proto.NestedArray{Elems: response}
+		return h.handleXInfoConsumers(subcommand, state, args)
 	default:
 		return proto.NewError("ERR syntax error")
 	}
@@ -1590,7 +1538,12 @@ func (h *Handler) handleXNACK(state *connState, args [][]byte, remoteAddr string
 		ids[i-3] = string(args[i])
 	}
 	h.markDirtyKeys(state, key)
-	released, err := h.Db.XNack(key, group, consumer, ids...)
+	released, err := h.Db.XNack(
+		key,
+		group,
+		consumer,
+		ids...,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -1641,7 +1594,12 @@ func (h *Handler) handleXSETID(state *connState, args [][]byte, remoteAddr strin
 	}
 
 	h.markDirtyKeys(state, key)
-	err := h.Db.XSetID(key, lastID, entriesAdded, maxDeletedID)
+	err := h.Db.XSetID(
+		key,
+		lastID,
+		entriesAdded,
+		maxDeletedID,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -1658,4 +1616,152 @@ func (h *Handler) handleXCFGSET(state *connState, args [][]byte, remoteAddr stri
 		return proto.NewError("ERR wrong number of arguments for 'XCFGSET' command")
 	}
 	return proto.NewSimpleString("OK")
+}
+
+// handleXInfoStream handles a subcommand of XINFO.
+func (h *Handler) handleXInfoStream(subcommand string, state *connState, args [][]byte) proto.RESP {
+	return func() proto.RESP {
+		if subcommand == "STREAM" {
+			if len(args) < 2 {
+				return proto.NewError("ERR wrong number of arguments for 'XINFO STREAM' command")
+			}
+			key := string(args[1])
+			if resp := h.checkAndHandleRedirect(state, key); resp != nil {
+				return resp
+			}
+			info, err := h.Db.XInfo(key)
+			if err != nil {
+				if errors.Is(err, store.ErrWrongType) {
+					return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+				}
+				return wrapLogError(err)
+			}
+			if err == nil {
+				h.recordKeyspaceHit()
+			}
+			groupsCount := int64(0)
+			if info.Groups != nil {
+				groupsCount = int64(len(info.Groups))
+			}
+			// first/last entry for the map reply (Redis includes both; redis-py 8
+			// reads data["last-entry"] unconditionally).
+			firstEntry, lastEntry := h.streamFirstLastEntries(key)
+			response := []proto.RESP{
+				proto.NewBulkString([]byte("length")),
+				proto.NewBulkString([]byte(strconv.FormatInt(info.Length, 10))),
+				proto.NewBulkString([]byte("radix-tree-keys")),
+				proto.NewBulkString([]byte(strconv.FormatInt(info.RadixTreeKeys, 10))),
+				proto.NewBulkString([]byte("radix-tree-nodes")),
+				proto.NewBulkString([]byte(strconv.FormatInt(info.RadixTreeNodes, 10))),
+				proto.NewBulkString([]byte("last-generated-id")),
+				proto.NewBulkString([]byte(info.LastID)),
+				proto.NewBulkString([]byte("max-deleted-entry-id")),
+				proto.NewBulkString([]byte(info.MaxDeletedID)),
+				proto.NewBulkString([]byte("entries-added")),
+				proto.NewBulkString([]byte(strconv.FormatInt(info.Length, 10))),
+				// recorded-first-entry-id：stream 中首个 entry 的 ID
+				// （Redis 标准字段；与 max-deleted-entry-id 对应）
+				proto.NewBulkString([]byte("recorded-first-entry-id")),
+				proto.NewBulkString([]byte(info.FirstID)),
+				proto.NewBulkString([]byte("groups")),
+				proto.NewBulkString([]byte(strconv.FormatInt(groupsCount, 10))),
+				proto.NewBulkString([]byte("first-entry")),
+				firstEntry,
+				proto.NewBulkString([]byte("last-entry")),
+				lastEntry,
+			}
+			// RESP3: XINFO STREAM must be a Map ('%'); RESP2 keeps the flat
+			// field/value array (redis-py 8 reads keys from the map reply).
+			if state.respVersion == 3 {
+				return &proto.Map{Elems: response}
+			}
+			return &proto.NestedArray{Elems: response}
+		}
+		return nil
+	}()
+}
+
+// handleXInfoGroups handles a subcommand of XINFO.
+func (h *Handler) handleXInfoGroups(subcommand string, state *connState, args [][]byte) proto.RESP {
+	return func() proto.RESP {
+		if subcommand == "GROUPS" {
+			if len(args) < 2 {
+				return proto.NewError("ERR wrong number of arguments for 'XINFO GROUPS' command")
+			}
+			key := string(args[1])
+			groups, err := h.Db.XInfoGroups(key)
+			if err != nil {
+				if errors.Is(err, store.ErrWrongType) {
+					return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+				}
+				return wrapLogError(err)
+			}
+			if err == nil {
+				h.recordKeyspaceHit()
+			}
+			response := []proto.RESP{}
+			for _, g := range groups {
+				groupInfo := []proto.RESP{
+					proto.NewBulkString([]byte("name")),
+					proto.NewBulkString([]byte(g.Name)),
+					proto.NewBulkString([]byte("consumers")),
+					proto.NewBulkString([]byte(strconv.Itoa(len(g.Consumers)))),
+					proto.NewBulkString([]byte("pending")),
+					proto.NewBulkString([]byte(strconv.Itoa(len(g.Pending)))),
+					proto.NewBulkString([]byte("last-delivered-id")),
+					proto.NewBulkString([]byte(g.LastDeliveredID)),
+				}
+				// RESP3: each group is a Map; redis-py 8 calls .items() on it.
+				if state.respVersion == 3 {
+					response = append(response, &proto.Map{Elems: groupInfo})
+				} else {
+					response = append(response, &proto.NestedArray{Elems: groupInfo})
+				}
+			}
+			return &proto.NestedArray{Elems: response}
+		}
+		return nil
+	}()
+}
+
+// handleXInfoConsumers handles a subcommand of XINFO.
+func (h *Handler) handleXInfoConsumers(subcommand string, state *connState, args [][]byte) proto.RESP {
+	return func() proto.RESP {
+		if subcommand == "CONSUMERS" {
+			if len(args) < 3 {
+				return proto.NewError("ERR wrong number of arguments for 'XINFO CONSUMERS' command")
+			}
+			key := string(args[1])
+			group := string(args[2])
+			consumers, err := h.Db.XInfoConsumers(key, group)
+			if err != nil {
+				if errors.Is(err, store.ErrWrongType) {
+					return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+				}
+				return wrapLogError(err)
+			}
+			if err == nil {
+				h.recordKeyspaceHit()
+			}
+			response := []proto.RESP{}
+			now := time.Now().UnixMilli()
+			for _, c := range consumers {
+				idle := max(now-c.LastSeen, 0)
+				consumerInfo := []proto.RESP{
+					proto.NewBulkString([]byte("name")),
+					proto.NewBulkString([]byte(c.Name)),
+					proto.NewBulkString([]byte("idle")),
+					proto.NewBulkString([]byte(strconv.FormatInt(idle, 10))),
+				}
+				// RESP3: each consumer is a Map; redis-py 8 calls .items() on it.
+				if state.respVersion == 3 {
+					response = append(response, &proto.Map{Elems: consumerInfo})
+				} else {
+					response = append(response, &proto.NestedArray{Elems: consumerInfo})
+				}
+			}
+			return &proto.NestedArray{Elems: response}
+		}
+		return nil
+	}()
 }

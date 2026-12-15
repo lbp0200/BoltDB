@@ -190,7 +190,8 @@ func (cc *ClusterCommands) handleInfo(args []string) (string, error) {
 	}
 	cc.cluster.mu.RUnlock()
 
-	info := fmt.Sprintf(`cluster_state:%s
+	info := fmt.Sprintf(
+		`cluster_state:%s
 cluster_slots_assigned:%d
 cluster_slots_ok:%d
 cluster_slots_pfail:0
@@ -201,7 +202,14 @@ cluster_current_epoch:%d
 cluster_my_epoch:%d
 cluster_stats_messages_sent:0
 cluster_stats_messages_received:0`,
-		state, assignedSlots, okSlots, totalNodes, clusterSize, epoch, myself.Epoch)
+		state,
+		assignedSlots,
+		okSlots,
+		totalNodes,
+		clusterSize,
+		epoch,
+		myself.Epoch,
+	)
 
 	return info, nil
 }
@@ -419,8 +427,15 @@ func (cc *ClusterCommands) handleMeet(args []string) (string, error) {
 
 	// Send: CLUSTER MEET <myIP> <myPort> <myNodeID>
 	myNodeID := cc.cluster.Myself.ID
-	cmd := fmt.Sprintf("*5\r\n$7\r\nCLUSTER\r\n$4\r\nMEET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
-		len(myIP), myIP, len(myPort), myPort, len(myNodeID), myNodeID)
+	cmd := fmt.Sprintf(
+		"*5\r\n$7\r\nCLUSTER\r\n$4\r\nMEET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+		len(myIP),
+		myIP,
+		len(myPort),
+		myPort,
+		len(myNodeID),
+		myNodeID,
+	)
 	if _, err := conn.Write([]byte(cmd)); err != nil {
 		logger.Logger.Warn().Err(err).Str("target", addr).Msg("cluster MEET: handshake write failed")
 		return "OK", nil

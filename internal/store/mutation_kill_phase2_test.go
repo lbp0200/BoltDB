@@ -134,17 +134,32 @@ func TestBitPosNegativeOffsets(t *testing.T) {
 	s.Set("bp_neg", "A")
 
 	// BITPOS key 1 0 -1 → find set bit in all bytes
-	pos, err := s.BitPos("bp_neg", 1, 0, -1)
+	pos, err := s.BitPos(
+		"bp_neg",
+		1,
+		0,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), pos) // bit 1 of byte 0 (0x41 = 01000001, MSB first)
 
 	// BITPOS key 1 -1 -1 → last byte only (same as byte 0 for single byte)
-	pos, err = s.BitPos("bp_neg", 1, -1, -1)
+	pos, err = s.BitPos(
+		"bp_neg",
+		1,
+		-1,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), pos)
 
 	// BITPOS key 0 -1 -1 → find clear bit in last byte
-	pos, err = s.BitPos("bp_neg", 0, -1, -1)
+	pos, err = s.BitPos(
+		"bp_neg",
+		0,
+		-1,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), pos) // bit 0 is 0
 }
@@ -158,7 +173,12 @@ func TestBitPosNotFound(t *testing.T) {
 	s.Set("bp_notfound", "\x00\x00")
 
 	// BITPOS key 1 0 -1 → no set bit found → -1
-	pos, err := s.BitPos("bp_notfound", 1, 0, -1)
+	pos, err := s.BitPos(
+		"bp_notfound",
+		1,
+		0,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(-1), pos)
 }
@@ -171,7 +191,12 @@ func TestBitPosNegativeEndClamp(t *testing.T) {
 	s.Set("bp_clamp", "\xff")
 
 	// BITPOS key 1 0 -100 → end < 0, clamp to -1
-	pos, err := s.BitPos("bp_clamp", 1, 0, -100)
+	pos, err := s.BitPos(
+		"bp_clamp",
+		1,
+		0,
+		-100,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(-1), pos) // start > end after clamp
 }
@@ -184,7 +209,12 @@ func TestBitOpAllEmptySources(t *testing.T) {
 	s := setupTestStore(t)
 
 	// BITOP AND dest nonexistent1 nonexistent2 → all sources empty
-	count, err := s.BitOp("AND", "bo_empty_dest", "bo_nonexist1", "bo_nonexist2")
+	count, err := s.BitOp(
+		"AND",
+		"bo_empty_dest",
+		"bo_nonexist1",
+		"bo_nonexist2",
+	)
 	assert.NoError(t, err)
 	// Empty result stored as empty string
 	exists, _ := s.Exists("bo_empty_dest")
@@ -273,13 +303,18 @@ func TestZRangeNegativeRanks(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zr_neg", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-		{Member: "d", Score: 4},
-		{Member: "e", Score: 5},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zr_neg",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+			{Member: "d", Score: 4},
+			{Member: "e", Score: 5},
+		},
+	)
 
 	// ZRANGE -3 -1 → start = 5+(-3)=2, stop = 5+(-1)=4 → c,d,e
 	results, err := s.ZRange("zr_neg", -3, -1)
@@ -294,10 +329,15 @@ func TestZRangeNegativeStartClamp(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zr_nsc", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zr_nsc",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
 
 	// ZRANGE -100 0 → start clamped to 0
 	results, err := s.ZRange("zr_nsc", -100, 0)
@@ -311,10 +351,15 @@ func TestZRangeStopClamp(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zr_sc", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zr_sc",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
 
 	// ZRANGE 0 100 → stop clamped to 1
 	results, err := s.ZRange("zr_sc", 0, 100)
@@ -327,10 +372,15 @@ func TestZRangeStartGreaterThanStop(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zr_gts", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zr_gts",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
 
 	// ZRANGE 2 1 → start > stop → empty
 	results, err := s.ZRange("zr_gts", 2, 1)
@@ -347,8 +397,12 @@ func TestXAddMaxLenTrimming(t *testing.T) {
 
 	// Add 10 entries with MAXLEN 3
 	for i := range 10 {
-		_, err := s.XAdd("xadd_ml", StreamXAddOptions{MaxLen: 3}, "*",
-			map[string]string{"f": fmt.Sprintf("v%d", i)})
+		_, err := s.XAdd(
+			"xadd_ml",
+			StreamXAddOptions{MaxLen: 3},
+			"*",
+			map[string]string{"f": fmt.Sprintf("v%d", i)},
+		)
 		assert.NoError(t, err)
 	}
 
@@ -364,8 +418,12 @@ func TestXAddMaxLenExact(t *testing.T) {
 
 	// Add exactly MAXLEN entries
 	for i := range 5 {
-		_, err := s.XAdd("xadd_me", StreamXAddOptions{MaxLen: 5}, "*",
-			map[string]string{"f": fmt.Sprintf("v%d", i)})
+		_, err := s.XAdd(
+			"xadd_me",
+			StreamXAddOptions{MaxLen: 5},
+			"*",
+			map[string]string{"f": fmt.Sprintf("v%d", i)},
+		)
 		assert.NoError(t, err)
 	}
 
@@ -381,12 +439,20 @@ func TestXAddMaxLenTrimMultiple(t *testing.T) {
 
 	// Start with 5 entries, then add 5 more with MAXLEN 3
 	for i := range 5 {
-		_, _ = s.XAdd("xadd_mt", StreamXAddOptions{}, "*",
-			map[string]string{"f": fmt.Sprintf("v%d", i)})
+		_, _ = s.XAdd(
+			"xadd_mt",
+			StreamXAddOptions{},
+			"*",
+			map[string]string{"f": fmt.Sprintf("v%d", i)},
+		)
 	}
 	for i := range 5 {
-		_, _ = s.XAdd("xadd_mt", StreamXAddOptions{MaxLen: 3}, "*",
-			map[string]string{"f": fmt.Sprintf("v%d", i+5)})
+		_, _ = s.XAdd(
+			"xadd_mt",
+			StreamXAddOptions{MaxLen: 3},
+			"*",
+			map[string]string{"f": fmt.Sprintf("v%d", i+5)},
+		)
 	}
 
 	length, err := s.XLen("xadd_mt")
@@ -402,11 +468,21 @@ func TestXReadDollarID(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add some entries
-	_, _ = s.XAdd("xread_dollar", StreamXAddOptions{}, "*",
-		map[string]string{"f": "v1"})
+	_, _ = s.XAdd(
+		"xread_dollar",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v1"},
+	)
 
 	// XREAD with "$" should return empty (no new entries)
-	results, err := s.XRead(t.Context(), 0, -1, "xread_dollar", "$")
+	results, err := s.XRead(
+		t.Context(),
+		0,
+		-1,
+		"xread_dollar",
+		"$",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(results))
 }
@@ -417,23 +493,49 @@ func TestXReadDollarIDAfterNewEntry(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add first entry
-	_, _ = s.XAdd("xread_dollar2", StreamXAddOptions{}, "*",
-		map[string]string{"f": "v1"})
+	_, _ = s.XAdd(
+		"xread_dollar2",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v1"},
+	)
 
 	// XREAD with "$" → empty
-	results, _ := s.XRead(t.Context(), 0, -1, "xread_dollar2", "$")
+	results, _ := s.XRead(
+		t.Context(),
+		0,
+		-1,
+		"xread_dollar2",
+		"$",
+	)
 	assert.Equal(t, 0, len(results))
 
 	// Add second entry
-	_, _ = s.XAdd("xread_dollar2", StreamXAddOptions{}, "*",
-		map[string]string{"f": "v2"})
+	_, _ = s.XAdd(
+		"xread_dollar2",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v2"},
+	)
 
 	// XREAD with "$" → still empty (only new entries since last read)
-	results, _ = s.XRead(t.Context(), 0, -1, "xread_dollar2", "$")
+	results, _ = s.XRead(
+		t.Context(),
+		0,
+		-1,
+		"xread_dollar2",
+		"$",
+	)
 	assert.Equal(t, 0, len(results))
 
 	// XREAD with "0" → all entries
-	results, _ = s.XRead(t.Context(), 0, -1, "xread_dollar2", "0")
+	results, _ = s.XRead(
+		t.Context(),
+		0,
+		-1,
+		"xread_dollar2",
+		"0",
+	)
 	assert.True(t, len(results) > 0)
 }
 
@@ -446,12 +548,22 @@ func TestXReadCountLimit(t *testing.T) {
 
 	// Add 5 entries
 	for i := range 5 {
-		_, _ = s.XAdd("xread_cnt", StreamXAddOptions{}, "*",
-			map[string]string{"f": fmt.Sprintf("v%d", i)})
+		_, _ = s.XAdd(
+			"xread_cnt",
+			StreamXAddOptions{},
+			"*",
+			map[string]string{"f": fmt.Sprintf("v%d", i)},
+		)
 	}
 
 	// XREAD with COUNT 2 → should return at most 2 entries
-	results, err := s.XRead(t.Context(), 2, -1, "xread_cnt", "0")
+	results, err := s.XRead(
+		t.Context(),
+		2,
+		-1,
+		"xread_cnt",
+		"0",
+	)
 	assert.NoError(t, err)
 	// Should have 1 stream with at most 2 entries
 	if len(results) > 0 {
@@ -488,12 +600,17 @@ func TestZRangeByScoreExclusiveMax(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zrbs_em", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 5},
-		{Member: "d", Score: 7},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zrbs_em",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 5},
+			{Member: "d", Score: 7},
+		},
+	)
 
 	// (3 exclusive upper bound → only score 5 and 7 are > 3... wait
 	// Actually (3 means exclusive, so score > 3 → d only
@@ -543,10 +660,15 @@ func TestZRankNonExistentMember(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zrank_ne", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zrank_ne",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
 
 	rank, err := s.ZRank("zrank_ne", "nonexistent")
 	assert.NoError(t, err)
@@ -568,10 +690,15 @@ func TestZRevRankNonExistentMember(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zrevrank_ne", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zrevrank_ne",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+		},
+	)
 
 	rank, err := s.ZRevRank("zrevrank_ne", "nonexistent")
 	assert.NoError(t, err)
@@ -619,7 +746,12 @@ func TestBitOpXor(t *testing.T) {
 
 	s.Set("bo_xor_a", "\xff")
 	s.Set("bo_xor_b", "\x0f")
-	count, err := s.BitOp("XOR", "bo_xor_dst", "bo_xor_a", "bo_xor_b")
+	count, err := s.BitOp(
+		"XOR",
+		"bo_xor_dst",
+		"bo_xor_a",
+		"bo_xor_b",
+	)
 	assert.NoError(t, err)
 	assert.True(t, count > 0)
 
@@ -635,9 +767,14 @@ func TestZScoreExisting(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zscore_ex", []ZSetMember{
-		{Member: "a", Score: 3.14},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zscore_ex",
+		[]ZSetMember{
+			{Member: "a", Score: 3.14},
+		},
+	)
 
 	score, exists, err := s.ZScore("zscore_ex", "a")
 	assert.NoError(t, err)
@@ -652,11 +789,16 @@ func TestZCardExisting(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zcard_ex", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zcard_ex",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+		},
+	)
 
 	card, err := s.ZCard("zcard_ex")
 	assert.NoError(t, err)
@@ -670,12 +812,17 @@ func TestZRemRangeByScoreExclusive(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zrrbs_exc", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 5},
-		{Member: "d", Score: 7},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zrrbs_exc",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 5},
+			{Member: "d", Score: 7},
+		},
+	)
 
 	// Remove scores > 3 and < 7 (exclusive bounds)
 	removed, err := s.ZRemRangeByScore(ZRemRangeByScoreOptions{
@@ -699,13 +846,18 @@ func TestZRemRangeByRankNegative(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zrrbr_neg", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-		{Member: "d", Score: 4},
-		{Member: "e", Score: 5},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zrrbr_neg",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+			{Member: "d", Score: 4},
+			{Member: "e", Score: 5},
+		},
+	)
 
 	// Remove last 2 members (ranks -2 to -1 → ranks 3 to 4)
 	removed, err := s.ZRemRangeByRank("zrrbr_neg", -2, -1)
@@ -723,9 +875,14 @@ func TestZIncrByStore(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zincr_ex", []ZSetMember{
-		{Member: "a", Score: 1.0},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zincr_ex",
+		[]ZSetMember{
+			{Member: "a", Score: 1.0},
+		},
+	)
 
 	newScore, err := s.ZIncrBy("zincr_ex", "a", 2.5)
 	assert.NoError(t, err)
@@ -749,12 +906,17 @@ func TestZCountRange(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zcount_r", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 3},
-		{Member: "c", Score: 5},
-		{Member: "d", Score: 7},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zcount_r",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 3},
+			{Member: "c", Score: 5},
+			{Member: "d", Score: 7},
+		},
+	)
 
 	count, err := s.ZCount(ZCountOptions{
 		ZSetName:     "zcount_r",
@@ -774,12 +936,17 @@ func TestZLexCountMutation(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zlexcount_r", []ZSetMember{
-		{Member: "a", Score: 0},
-		{Member: "b", Score: 0},
-		{Member: "c", Score: 0},
-		{Member: "d", Score: 0},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zlexcount_r",
+		[]ZSetMember{
+			{Member: "a", Score: 0},
+			{Member: "b", Score: 0},
+			{Member: "c", Score: 0},
+			{Member: "d", Score: 0},
+		},
+	)
 
 	count, err := s.ZLexCount("zlexcount_r", "[b", "[c")
 	assert.NoError(t, err)
@@ -793,14 +960,24 @@ func TestZDiff(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zdiff_a", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-	})
-	mustZAdd(t, s, "zdiff_b", []ZSetMember{
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zdiff_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zdiff_b",
+		[]ZSetMember{
+			{Member: "b", Score: 2},
+		},
+	)
 
 	results, err := s.ZDiff([]string{"zdiff_a", "zdiff_b"})
 	assert.NoError(t, err)
@@ -814,14 +991,24 @@ func TestZDiffStoreMutation(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "zdiffs_a", []ZSetMember{
-		{Member: "a", Score: 1},
-		{Member: "b", Score: 2},
-		{Member: "c", Score: 3},
-	})
-	mustZAdd(t, s, "zdiffs_b", []ZSetMember{
-		{Member: "b", Score: 2},
-	})
+	mustZAdd(
+		t,
+		s,
+		"zdiffs_a",
+		[]ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+		},
+	)
+	mustZAdd(
+		t,
+		s,
+		"zdiffs_b",
+		[]ZSetMember{
+			{Member: "b", Score: 2},
+		},
+	)
 
 	count, err := s.ZDiffStore("zdiffs_dst", []string{"zdiffs_a", "zdiffs_b"})
 	assert.NoError(t, err)

@@ -39,23 +39,53 @@ func TestComputeLCS(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			gotLCS, gotLen := computeLCS(tt.a, tt.b)
 			if gotLen != tt.wantLen {
-				t.Errorf("computeLCS(%q, %q) len = %d, want %d", tt.a, tt.b, gotLen, tt.wantLen)
+				t.Errorf(
+					"computeLCS(%q, %q) len = %d, want %d",
+					tt.a,
+					tt.b,
+					gotLen,
+					tt.wantLen,
+				)
 			}
 			if len(gotLCS) != gotLen {
-				t.Errorf("computeLCS(%q, %q) returned string len %d != reported len %d", tt.a, tt.b, len(gotLCS), gotLen)
+				t.Errorf(
+					"computeLCS(%q, %q) returned string len %d != reported len %d",
+					tt.a,
+					tt.b,
+					len(gotLCS),
+					gotLen,
+				)
 			}
 			if gotLen > 0 {
 				// Verify the result is actually a subsequence of both strings
 				if !isSubsequence(gotLCS, tt.a) {
-					t.Errorf("computeLCS(%q, %q) = %q is not a subsequence of %q", tt.a, tt.b, gotLCS, tt.a)
+					t.Errorf(
+						"computeLCS(%q, %q) = %q is not a subsequence of %q",
+						tt.a,
+						tt.b,
+						gotLCS,
+						tt.a,
+					)
 				}
 				if !isSubsequence(gotLCS, tt.b) {
-					t.Errorf("computeLCS(%q, %q) = %q is not a subsequence of %q", tt.a, tt.b, gotLCS, tt.b)
+					t.Errorf(
+						"computeLCS(%q, %q) = %q is not a subsequence of %q",
+						tt.a,
+						tt.b,
+						gotLCS,
+						tt.b,
+					)
 				}
 			}
 			// Verify length matches computeLCSLength
 			if len := computeLCSLength(tt.a, tt.b); len != tt.wantLen {
-				t.Errorf("computeLCSLength(%q, %q) = %d, want %d", tt.a, tt.b, len, tt.wantLen)
+				t.Errorf(
+					"computeLCSLength(%q, %q) = %d, want %d",
+					tt.a,
+					tt.b,
+					len,
+					tt.wantLen,
+				)
 			}
 		})
 	}
@@ -78,10 +108,23 @@ func TestComputeLCS_LengthConsistency(t *testing.T) {
 		lcs, lcsLen := computeLCS(p.a, p.b)
 		lenOnly := computeLCSLength(p.a, p.b)
 		if lcsLen != lenOnly {
-			t.Errorf("computeLCS(%q, %q).len=%d but computeLCSLength=%d", p.a, p.b, lcsLen, lenOnly)
+			t.Errorf(
+				"computeLCS(%q, %q).len=%d but computeLCSLength=%d",
+				p.a,
+				p.b,
+				lcsLen,
+				lenOnly,
+			)
 		}
 		if len(lcs) != lcsLen {
-			t.Errorf("computeLCS(%q, %q).string=%q (len %d) doesn't match reported len %d", p.a, p.b, lcs, len(lcs), lcsLen)
+			t.Errorf(
+				"computeLCS(%q, %q).string=%q (len %d) doesn't match reported len %d",
+				p.a,
+				p.b,
+				lcs,
+				len(lcs),
+				lcsLen,
+			)
 		}
 	}
 }
@@ -105,7 +148,13 @@ func TestComputeLCSLength(t *testing.T) {
 	for _, tt := range tests {
 		got := computeLCSLength(tt.a, tt.b)
 		if got != tt.want {
-			t.Errorf("computeLCSLength(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
+			t.Errorf(
+				"computeLCSLength(%q, %q) = %d, want %d",
+				tt.a,
+				tt.b,
+				got,
+				tt.want,
+			)
 		}
 	}
 }
@@ -242,7 +291,14 @@ func TestComputeLCSMatches(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			matches := ComputeLCSMatches(tt.a, tt.b, tt.minMatchLen)
 			if tt.wantCount > 0 && len(matches) != tt.wantCount {
-				t.Errorf("ComputeLCSMatches(%q, %q, %d) got %d matches, want %d", tt.a, tt.b, tt.minMatchLen, len(matches), tt.wantCount)
+				t.Errorf(
+					"ComputeLCSMatches(%q, %q, %d) got %d matches, want %d",
+					tt.a,
+					tt.b,
+					tt.minMatchLen,
+					len(matches),
+					tt.wantCount,
+				)
 			}
 			if tt.check != nil {
 				tt.check(t, matches)
@@ -251,23 +307,49 @@ func TestComputeLCSMatches(t *testing.T) {
 			for _, m := range matches {
 				// Verify positions are in range
 				if m.StartA < 0 || m.EndA >= len(tt.a) || m.StartB < 0 || m.EndB >= len(tt.b) {
-					t.Errorf("match positions out of range: [%d,%d] in %q (len %d), [%d,%d] in %q (len %d)",
-						m.StartA, m.EndA, tt.a, len(tt.a), m.StartB, m.EndB, tt.b, len(tt.b))
+					t.Errorf(
+						"match positions out of range: [%d,%d] in %q (len %d), [%d,%d] in %q (len %d)",
+						m.StartA,
+						m.EndA,
+						tt.a,
+						len(tt.a),
+						m.StartB,
+						m.EndB,
+						tt.b,
+						len(tt.b),
+					)
 				}
 				// Verify value matches the substring in A
 				if m.StartA <= m.EndA && m.StartA+m.MatchLen-1 != m.EndA {
-					t.Errorf("match EndA %d inconsistent with StartA %d + MatchLen %d", m.EndA, m.StartA, m.MatchLen)
+					t.Errorf(
+						"match EndA %d inconsistent with StartA %d + MatchLen %d",
+						m.EndA,
+						m.StartA,
+						m.MatchLen,
+					)
 				}
 				// Verify value matches substring in A
 				expectedVal := tt.a[m.StartA : m.EndA+1]
 				if m.Value != expectedVal {
-					t.Errorf("match.Value %q doesn't match A[%d:%d+1] = %q", m.Value, m.StartA, m.EndA, expectedVal)
+					t.Errorf(
+						"match.Value %q doesn't match A[%d:%d+1] = %q",
+						m.Value,
+						m.StartA,
+						m.EndA,
+						expectedVal,
+					)
 				}
 			}
 			// Verify sorting by StartA
 			for i := 1; i < len(matches); i++ {
 				if matches[i].StartA < matches[i-1].StartA {
-					t.Errorf("matches not sorted by StartA: [%d]%d < [%d]%d", i, matches[i].StartA, i-1, matches[i-1].StartA)
+					t.Errorf(
+						"matches not sorted by StartA: [%d]%d < [%d]%d",
+						i,
+						matches[i].StartA,
+						i-1,
+						matches[i-1].StartA,
+					)
 				}
 			}
 		})
@@ -284,7 +366,15 @@ func TestComputeLCSMatches_AGGTAB_GXTXAYB(t *testing.T) {
 	}
 	t.Logf("AGGTAB vs GXTXAYB matches:")
 	for _, m := range matches {
-		t.Logf("  %q at A[%d:%d] B[%d:%d] (len %d)", m.Value, m.StartA, m.EndA, m.StartB, m.EndB, m.MatchLen)
+		t.Logf(
+			"  %q at A[%d:%d] B[%d:%d] (len %d)",
+			m.Value,
+			m.StartA,
+			m.EndA,
+			m.StartB,
+			m.EndB,
+			m.MatchLen,
+		)
 	}
 }
 

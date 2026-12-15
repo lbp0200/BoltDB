@@ -101,7 +101,12 @@ func BenchmarkZAdd_100K(b *testing.B) {
 
 func benchmarkZAddSized(b *testing.B, size int) {
 	store := setupTestStoreBenchmark(b)
-	preloadZSet(b, store, "zset", size)
+	preloadZSet(
+		b,
+		store,
+		"zset",
+		size,
+	)
 	member := ZSetMember{Member: "new-member", Score: float64(size) + 1}
 
 	b.ResetTimer()
@@ -135,7 +140,12 @@ func BenchmarkZRange_100K(b *testing.B) {
 
 func benchmarkZRangeSized(b *testing.B, size int) {
 	store := setupTestStoreBenchmark(b)
-	preloadZSet(b, store, "zset", size)
+	preloadZSet(
+		b,
+		store,
+		"zset",
+		size,
+	)
 
 	b.ResetTimer()
 	for b.Loop() {
@@ -168,7 +178,12 @@ func BenchmarkZRank_100K(b *testing.B) {
 
 func benchmarkZRankSized(b *testing.B, size int) {
 	store := setupTestStoreBenchmark(b)
-	preloadZSet(b, store, "zset", size)
+	preloadZSet(
+		b,
+		store,
+		"zset",
+		size,
+	)
 	// Rank the last member (worst case — full scan)
 	target := fmt.Sprintf("member-%d", size-1)
 
@@ -350,14 +365,24 @@ func BenchmarkXRange_Sized(b *testing.B) {
 		b.Run(fmt.Sprintf("entries=%d", size), func(b *testing.B) {
 			store := setupTestStoreBenchmark(b)
 			for range size {
-				if _, err := store.XAdd("stream-bench", StreamXAddOptions{}, "*", map[string]string{"field": "value"}); err != nil {
+				if _, err := store.XAdd(
+					"stream-bench",
+					StreamXAddOptions{},
+					"*",
+					map[string]string{"field": "value"},
+				); err != nil {
 					b.Fatalf("XAdd: %v", err)
 				}
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				if _, err := store.XRange("stream-bench", "-", "+", 10); err != nil {
+				if _, err := store.XRange(
+					"stream-bench",
+					"-",
+					"+",
+					10,
+				); err != nil {
 					b.Fatalf("XRange: %v", err)
 				}
 			}

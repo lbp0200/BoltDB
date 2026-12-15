@@ -30,7 +30,12 @@ func TestExecuteCommand_DUMP_NonExistent_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// DUMP on non-existent key returns nil BulkString
-	resp := handler.executeCommand(state, "DUMP", [][]byte{[]byte("nonexistent")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"DUMP",
+		[][]byte{[]byte("nonexistent")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, *bs == nil)
@@ -44,10 +49,20 @@ func TestExecuteCommand_OBJECT_REFCOUNT_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Set a key
-	handler.executeCommand(state, "SET", [][]byte{[]byte("testkey"), []byte("testvalue")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("testkey"), []byte("testvalue")},
+		"127.0.0.1:12345",
+	)
 
 	// OBJECT REFCOUNT returns the number of references (always 1 for a normal key)
-	resp := handler.executeCommand(state, "OBJECT", [][]byte{[]byte("REFCOUNT"), []byte("testkey")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"OBJECT",
+		[][]byte{[]byte("REFCOUNT"), []byte("testkey")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -63,15 +78,30 @@ func TestExecuteCommand_OBJECT_FREQ_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Non-existent key → nil (RESP2 empty bulk, RESP3 null)
-	resp := handler.executeCommand(state, "OBJECT", [][]byte{[]byte("FREQ"), []byte("freq_nonexist")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"OBJECT",
+		[][]byte{[]byte("FREQ"), []byte("freq_nonexist")},
+		"127.0.0.1:12345",
+	)
 	bulk, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	// NewBulkString(nil) 返回非 nil 指针、值为 nil
 	assert.Equal(t, proto.BulkString(nil), *bulk)
 
 	// Existing key → 0 (no LFU support)
-	handler.executeCommand(state, "SET", [][]byte{[]byte("freq_key"), []byte("v")}, "127.0.0.1:12345")
-	resp = handler.executeCommand(state, "OBJECT", [][]byte{[]byte("FREQ"), []byte("freq_key")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("freq_key"), []byte("v")},
+		"127.0.0.1:12345",
+	)
+	resp = handler.executeCommand(
+		state,
+		"OBJECT",
+		[][]byte{[]byte("FREQ"), []byte("freq_key")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -87,15 +117,30 @@ func TestExecuteCommand_OBJECT_IDLETIME_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Non-existent key → nil (RESP2 empty bulk, RESP3 null)
-	resp := handler.executeCommand(state, "OBJECT", [][]byte{[]byte("IDLETIME"), []byte("idle_nonexist")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"OBJECT",
+		[][]byte{[]byte("IDLETIME"), []byte("idle_nonexist")},
+		"127.0.0.1:12345",
+	)
 	bulk, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	// NewBulkString(nil) 返回非 nil 指针、值为 nil
 	assert.Equal(t, proto.BulkString(nil), *bulk)
 
 	// Existing key → 0 (no access-time tracking)
-	handler.executeCommand(state, "SET", [][]byte{[]byte("idle_key"), []byte("v")}, "127.0.0.1:12345")
-	resp = handler.executeCommand(state, "OBJECT", [][]byte{[]byte("IDLETIME"), []byte("idle_key")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("idle_key"), []byte("v")},
+		"127.0.0.1:12345",
+	)
+	resp = handler.executeCommand(
+		state,
+		"OBJECT",
+		[][]byte{[]byte("IDLETIME"), []byte("idle_key")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -112,12 +157,22 @@ func TestExecuteCommand_CLIENT_NOEVICT2_Coverage(t *testing.T) {
 	assert.False(t, state.noEvict.Load())
 
 	// CLIENT NOEVICT ON — must set the noEvict flag
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("NOEVICT"), []byte("ON")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("NOEVICT"), []byte("ON")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.True(t, state.noEvict.Load())
 
 	// CLIENT NOEVICT OFF — must clear the flag
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("NOEVICT"), []byte("OFF")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("NOEVICT"), []byte("OFF")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.False(t, state.noEvict.Load())
 }
@@ -130,7 +185,12 @@ func TestExecuteCommand_CLIENT_NOEVICT_Error_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// CLIENT NOEVICT with invalid arg
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("NOEVICT")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("NOEVICT")},
+		"127.0.0.1:12345",
+	)
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -144,11 +204,21 @@ func TestExecuteCommand_CLIENT_TRACKING_Coverage2(t *testing.T) {
 	defer handler.Db.Close()
 
 	// CLIENT TRACKING on
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("TRACKING"), []byte("ON")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("TRACKING"), []byte("ON")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// CLIENT TRACKING off
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("TRACKING"), []byte("OFF")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("TRACKING"), []byte("OFF")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -160,7 +230,12 @@ func TestExecuteCommand_CLIENT_TRACKING_Error_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// CLIENT TRACKING with invalid arg
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("TRACKING"), []byte("INVALID")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("TRACKING"), []byte("INVALID")},
+		"127.0.0.1:12345",
+	)
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*err), "ERR"))
@@ -174,10 +249,20 @@ func TestExecuteCommand_PFINFO_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// PFADD first
-	handler.executeCommand(state, "PFADD", [][]byte{[]byte("myhyperloglog"), []byte("a"), []byte("b"), []byte("c")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"PFADD",
+		[][]byte{[]byte("myhyperloglog"), []byte("a"), []byte("b"), []byte("c")},
+		"127.0.0.1:12345",
+	)
 
 	// PFINFO
-	resp := handler.executeCommand(state, "PFINFO", [][]byte{[]byte("myhyperloglog")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PFINFO",
+		[][]byte{[]byte("myhyperloglog")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.True(t, len(arr.Args) >= 2)
@@ -191,14 +276,34 @@ func TestExecuteCommand_SWAPDB_Coverage2(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Set a key in database 0
-	handler.executeCommand(state, "SET", [][]byte{[]byte("key0"), []byte("value0")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("key0"), []byte("value0")},
+		"127.0.0.1:12345",
+	)
 
 	// Select database 1 and set a key
-	handler.executeCommand(state, "SELECT", [][]byte{[]byte("1")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "SET", [][]byte{[]byte("key1"), []byte("value1")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SELECT",
+		[][]byte{[]byte("1")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("key1"), []byte("value1")},
+		"127.0.0.1:12345",
+	)
 
 	// SWAPDB 0 1
-	resp := handler.executeCommand(state, "SWAPDB", [][]byte{[]byte("0"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SWAPDB",
+		[][]byte{[]byte("0"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -210,11 +315,26 @@ func TestExecuteCommand_RANDOMKEY_Coverage2(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Set some keys
-	handler.executeCommand(state, "SET", [][]byte{[]byte("key1"), []byte("value1")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "SET", [][]byte{[]byte("key2"), []byte("value2")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("key1"), []byte("value1")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("key2"), []byte("value2")},
+		"127.0.0.1:12345",
+	)
 
 	// RANDOMKEY
-	resp := handler.executeCommand(state, "RANDOMKEY", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RANDOMKEY",
+		nil,
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, string(*bs) == "key1" || string(*bs) == "key2")
@@ -230,23 +350,43 @@ func TestExecuteCommand_CLIENT_SETINFO_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Invalid option rejected
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("SETINFO"), []byte("BOGUS"), []byte("x")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("SETINFO"), []byte("BOGUS"), []byte("x")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 
 	// LIB-NAME stored
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("SETINFO"), []byte("LIB-NAME"), []byte("go-redis")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("SETINFO"), []byte("LIB-NAME"), []byte("go-redis")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.Equal(t, "go-redis", state.clientInfo.LibName)
 
 	// LIB-VER stored
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("SETINFO"), []byte("LIB-VER"), []byte("9.17.2")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("SETINFO"), []byte("LIB-VER"), []byte("9.17.2")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.Equal(t, "9.17.2", state.clientInfo.LibVer)
 
 	// CLIENT INFO shows both values
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("INFO")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("INFO")},
+		"127.0.0.1:12345",
+	)
 	info, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*info), "lib-name=go-redis"))
@@ -262,17 +402,32 @@ func TestExecuteCommand_BITFIELD_RO_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SET a bit value first via BITFIELD
-	resp := handler.executeCommand(state, "BITFIELD", [][]byte{[]byte("bfro"), []byte("SET"), []byte("u8"), []byte("0"), []byte("65")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BITFIELD",
+		[][]byte{[]byte("bfro"), []byte("SET"), []byte("u8"), []byte("0"), []byte("65")},
+		"127.0.0.1:12345",
+	)
 	assert.NotNil(t, resp)
 
 	// BITFIELD_RO GET returns the stored value (single op → Integer)
-	resp = handler.executeCommand(state, "BITFIELD_RO", [][]byte{[]byte("bfro"), []byte("GET"), []byte("u8"), []byte("0")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BITFIELD_RO",
+		[][]byte{[]byte("bfro"), []byte("GET"), []byte("u8"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(65), int64(*integer))
 
 	// Non-GET operation must be rejected
-	resp = handler.executeCommand(state, "BITFIELD_RO", [][]byte{[]byte("bfro"), []byte("SET"), []byte("u8"), []byte("0"), []byte("1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BITFIELD_RO",
+		[][]byte{[]byte("bfro"), []byte("SET"), []byte("u8"), []byte("0"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "only supports the GET"))
@@ -287,12 +442,32 @@ func TestExecuteCommand_TS_REVRANGE_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Add three points at increasing timestamps
-	handler.executeCommand(state, "TS.ADD", [][]byte{[]byte("tsrev"), []byte("100"), []byte("1.0")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "TS.ADD", [][]byte{[]byte("tsrev"), []byte("200"), []byte("2.0")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "TS.ADD", [][]byte{[]byte("tsrev"), []byte("300"), []byte("3.0")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"TS.ADD",
+		[][]byte{[]byte("tsrev"), []byte("100"), []byte("1.0")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"TS.ADD",
+		[][]byte{[]byte("tsrev"), []byte("200"), []byte("2.0")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"TS.ADD",
+		[][]byte{[]byte("tsrev"), []byte("300"), []byte("3.0")},
+		"127.0.0.1:12345",
+	)
 
 	// Full reverse range: [300, 200, 100]
-	resp := handler.executeCommand(state, "TS.REVRANGE", [][]byte{[]byte("tsrev"), []byte("-"), []byte("+")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"TS.REVRANGE",
+		[][]byte{[]byte("tsrev"), []byte("-"), []byte("+")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 6, len(arr.Args)) // 3 points × (timestamp, value)
@@ -301,7 +476,12 @@ func TestExecuteCommand_TS_REVRANGE_Coverage(t *testing.T) {
 	assert.Equal(t, "100", string(arr.Args[4]))
 
 	// COUNT 1 caps the result to one point
-	resp = handler.executeCommand(state, "TS.REVRANGE", [][]byte{[]byte("tsrev"), []byte("-"), []byte("+"), []byte("COUNT"), []byte("1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"TS.REVRANGE",
+		[][]byte{[]byte("tsrev"), []byte("-"), []byte("+"), []byte("COUNT"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -321,12 +501,22 @@ func TestCLIENT_SETNAME_LengthLimit(t *testing.T) {
 
 	// 128 bytes: should succeed
 	name128 := strings.Repeat("a", 128)
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("SETNAME"), []byte(name128)}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("SETNAME"), []byte(name128)},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// 129 bytes: must error
 	name129 := strings.Repeat("b", 129)
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("SETNAME"), []byte(name129)}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("SETNAME"), []byte(name129)},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR CLIENT NAME must not be longer than 128"))
@@ -340,13 +530,30 @@ func TestCONFIG_SET_UnknownParam(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Known no-op params must be accepted silently
-	for _, param := range []string{"save", "appendonly", "maxmemory", "maxmemory-policy", "slowlog-log-slower-than", "slowlog-max-len"} {
-		resp := handler.executeCommand(state, "CONFIG", [][]byte{[]byte("SET"), []byte(param), []byte("0")}, "127.0.0.1:12345")
+	for _, param := range []string{
+		"save",
+		"appendonly",
+		"maxmemory",
+		"maxmemory-policy",
+		"slowlog-log-slower-than",
+		"slowlog-max-len",
+	} {
+		resp := handler.executeCommand(
+			state,
+			"CONFIG",
+			[][]byte{[]byte("SET"), []byte(param), []byte("0")},
+			"127.0.0.1:12345",
+		)
 		assert.Equal(t, proto.OK, resp)
 	}
 
 	// Unknown param must error
-	resp := handler.executeCommand(state, "CONFIG", [][]byte{[]byte("SET"), []byte("unknown-param-xyz"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CONFIG",
+		[][]byte{[]byte("SET"), []byte("unknown-param-xyz"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR unsupported config parameter"))
@@ -360,22 +567,42 @@ func TestCOPY_PreservesTTL(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SETEX key 120 value → key has TTL ≈ 120s
-	handler.executeCommand(state, "SETEX", [][]byte{[]byte("copy_src"), []byte("120"), []byte("hello")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SETEX",
+		[][]byte{[]byte("copy_src"), []byte("120"), []byte("hello")},
+		"127.0.0.1:12345",
+	)
 
 	// COPY copy_src → copy_dst
-	resp := handler.executeCommand(state, "COPY", [][]byte{[]byte("copy_src"), []byte("copy_dst")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"COPY",
+		[][]byte{[]byte("copy_src"), []byte("copy_dst")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// Verify value copied
-	getResp := handler.executeCommand(state, "GET", [][]byte{[]byte("copy_dst")}, "127.0.0.1:12345")
+	getResp := handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("copy_dst")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := getResp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "hello", string(*bs))
 
 	// Verify TTL propagated (should be ≈ 120, allow 2s tolerance for test runtime)
-	ttlResp := handler.executeCommand(state, "TTL", [][]byte{[]byte("copy_dst")}, "127.0.0.1:12345")
+	ttlResp := handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("copy_dst")},
+		"127.0.0.1:12345",
+	)
 	ttlInt, ok := ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	ttl := int64(*ttlInt)
@@ -389,14 +616,29 @@ func TestCOPY_NoTTLKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("notTL_src"), []byte("val")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("notTL_src"), []byte("val")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "COPY", [][]byte{[]byte("notTL_src"), []byte("notTL_dst")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"COPY",
+		[][]byte{[]byte("notTL_src"), []byte("notTL_dst")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
-	ttlResp := handler.executeCommand(state, "TTL", [][]byte{[]byte("notTL_dst")}, "127.0.0.1:12345")
+	ttlResp := handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("notTL_dst")},
+		"127.0.0.1:12345",
+	)
 	ttlInt, ok := ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(-1), int64(*ttlInt)) // -1 = no expiry
@@ -411,16 +653,36 @@ func TestXINFO_CONSUMERS_IdleField(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Add an entry, create group and consumer
-	handler.executeCommand(state, "XADD", [][]byte{[]byte("xinf_stream"), []byte("1"), []byte("f"), []byte("v")}, "127.0.0.1:12345")
-	resp := handler.executeCommand(state, "XGROUP", [][]byte{[]byte("CREATE"), []byte("xinf_stream"), []byte("xinf_grp"), []byte("0")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"XADD",
+		[][]byte{[]byte("xinf_stream"), []byte("1"), []byte("f"), []byte("v")},
+		"127.0.0.1:12345",
+	)
+	resp := handler.executeCommand(
+		state,
+		"XGROUP",
+		[][]byte{[]byte("CREATE"), []byte("xinf_stream"), []byte("xinf_grp"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
-	resp = handler.executeCommand(state, "XGROUP", [][]byte{[]byte("CREATECONSUMER"), []byte("xinf_stream"), []byte("xinf_grp"), []byte("xinf_cons")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"XGROUP",
+		[][]byte{[]byte("CREATECONSUMER"), []byte("xinf_stream"), []byte("xinf_grp"), []byte("xinf_cons")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// XINFO CONSUMERS must list the consumer with name/idle field pairs
-	infoResp := handler.executeCommand(state, "XINFO", [][]byte{[]byte("CONSUMERS"), []byte("xinf_stream"), []byte("xinf_grp")}, "127.0.0.1:12345")
+	infoResp := handler.executeCommand(
+		state,
+		"XINFO",
+		[][]byte{[]byte("CONSUMERS"), []byte("xinf_stream"), []byte("xinf_grp")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := infoResp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Elems))
@@ -446,13 +708,28 @@ func TestXINFO_GROUPS_LastDeliveredID(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Add an entry, then create a group with an explicit delivery cursor "5"
-	handler.executeCommand(state, "XADD", [][]byte{[]byte("xinfg_stream"), []byte("1"), []byte("f"), []byte("v")}, "127.0.0.1:12345")
-	resp := handler.executeCommand(state, "XGROUP", [][]byte{[]byte("CREATE"), []byte("xinfg_stream"), []byte("xinfg_grp"), []byte("5")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"XADD",
+		[][]byte{[]byte("xinfg_stream"), []byte("1"), []byte("f"), []byte("v")},
+		"127.0.0.1:12345",
+	)
+	resp := handler.executeCommand(
+		state,
+		"XGROUP",
+		[][]byte{[]byte("CREATE"), []byte("xinfg_stream"), []byte("xinfg_grp"), []byte("5")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// XINFO GROUPS must return the exact field/value pairs:
 	// [name, <group>, consumers, <n>, pending, <n>, last-delivered-id, <id>]
-	infoResp := handler.executeCommand(state, "XINFO", [][]byte{[]byte("GROUPS"), []byte("xinfg_stream")}, "127.0.0.1:12345")
+	infoResp := handler.executeCommand(
+		state,
+		"XINFO",
+		[][]byte{[]byte("GROUPS"), []byte("xinfg_stream")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := infoResp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Elems))
@@ -484,16 +761,31 @@ func TestSUBSTR_IsGetrangeAlias(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("sub_key"), []byte("hello world")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("sub_key"), []byte("hello world")},
+		"127.0.0.1:12345",
+	)
 
 	// SUBSTR key 0 4 == GETRANGE key 0 4 == "hello"
-	resp := handler.executeCommand(state, "SUBSTR", [][]byte{[]byte("sub_key"), []byte("0"), []byte("4")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SUBSTR",
+		[][]byte{[]byte("sub_key"), []byte("0"), []byte("4")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "hello", string(*bs))
 
 	// Negative indexes like GETRANGE
-	resp = handler.executeCommand(state, "SUBSTR", [][]byte{[]byte("sub_key"), []byte("-5"), []byte("-1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SUBSTR",
+		[][]byte{[]byte("sub_key"), []byte("-5"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	bs, ok = resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "world", string(*bs))
@@ -507,32 +799,65 @@ func TestGEORADIUSBYMEMBER(t *testing.T) {
 	defer handler.Db.Close()
 
 	// GEOADD sf_member -122.4194 37.7749 SF, la_member -118.2437 34.0522 LA
-	resp := handler.executeCommand(state, "GEOADD", [][]byte{[]byte("geo_rm"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"), []byte("-118.2437"), []byte("34.0522"), []byte("LA")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_rm"),
+			[]byte("-122.4194"),
+			[]byte("37.7749"),
+			[]byte("SF"),
+			[]byte("-118.2437"),
+			[]byte("34.0522"),
+			[]byte("LA"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
 	// 100km from SF member: only SF
-	resp = handler.executeCommand(state, "GEORADIUSBYMEMBER", [][]byte{[]byte("geo_rm"), []byte("SF"), []byte("100"), []byte("km")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUSBYMEMBER",
+		[][]byte{[]byte("geo_rm"), []byte("SF"), []byte("100"), []byte("km")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
 	assert.Equal(t, "SF", string(arr.Args[0]))
 
 	// 700km from SF member: SF + LA
-	resp = handler.executeCommand(state, "GEORADIUSBYMEMBER", [][]byte{[]byte("geo_rm"), []byte("SF"), []byte("700"), []byte("km")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUSBYMEMBER",
+		[][]byte{[]byte("geo_rm"), []byte("SF"), []byte("700"), []byte("km")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
 
 	// WITHCOORD: verify SF's own coordinates round-trip
-	resp = handler.executeCommand(state, "GEORADIUSBYMEMBER", [][]byte{[]byte("geo_rm"), []byte("SF"), []byte("1"), []byte("km"), []byte("WITHCOORD")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUSBYMEMBER",
+		[][]byte{[]byte("geo_rm"), []byte("SF"), []byte("1"), []byte("km"), []byte("WITHCOORD")},
+		"127.0.0.1:12345",
+	)
 	withCoord, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(withCoord.Elems))
 
 	// Non-existent member: could not decode error
-	resp = handler.executeCommand(state, "GEORADIUSBYMEMBER", [][]byte{[]byte("geo_rm"), []byte("NOPE"), []byte("100"), []byte("km")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUSBYMEMBER",
+		[][]byte{[]byte("geo_rm"), []byte("NOPE"), []byte("100"), []byte("km")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "could not decode query zset member"))
@@ -545,49 +870,102 @@ func TestGeoReadOnlyVariants(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "GEOADD", [][]byte{[]byte("geo_ro"), []byte("-122.4194"), []byte("37.7749"), []byte("SF")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{[]byte("geo_ro"), []byte("-122.4194"), []byte("37.7749"), []byte("SF")},
+		"127.0.0.1:12345",
+	)
 
 	// GEORADIUS_RO: normal query works
-	resp := handler.executeCommand(state, "GEORADIUS_RO", [][]byte{[]byte("geo_ro"), []byte("-122.4194"), []byte("37.7749"), []byte("100"), []byte("km")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEORADIUS_RO",
+		[][]byte{[]byte("geo_ro"), []byte("-122.4194"), []byte("37.7749"), []byte("100"), []byte("km")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
 	assert.Equal(t, "SF", string(arr.Args[0]))
 
 	// GEORADIUS_RO with STORE: syntax error
-	resp = handler.executeCommand(state, "GEORADIUS_RO", [][]byte{[]byte("geo_ro"), []byte("-122.4194"), []byte("37.7749"), []byte("100"), []byte("km"), []byte("STORE"), []byte("dst")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUS_RO",
+		[][]byte{
+			[]byte("geo_ro"),
+			[]byte("-122.4194"),
+			[]byte("37.7749"),
+			[]byte("100"),
+			[]byte("km"),
+			[]byte("STORE"),
+			[]byte("dst"),
+		},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 
 	// GEORADIUSBYMEMBER_RO: normal query works
-	resp = handler.executeCommand(state, "GEORADIUSBYMEMBER_RO", [][]byte{[]byte("geo_ro"), []byte("SF"), []byte("100"), []byte("km")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUSBYMEMBER_RO",
+		[][]byte{[]byte("geo_ro"), []byte("SF"), []byte("100"), []byte("km")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
 
 	// GEORADIUSBYMEMBER_RO with STOREDIST: syntax error
-	resp = handler.executeCommand(state, "GEORADIUSBYMEMBER_RO", [][]byte{[]byte("geo_ro"), []byte("SF"), []byte("100"), []byte("km"), []byte("STOREDIST"), []byte("dst")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUSBYMEMBER_RO",
+		[][]byte{[]byte("geo_ro"), []byte("SF"), []byte("100"), []byte("km"), []byte("STOREDIST"), []byte("dst")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 
 	// SORT_RO: normal sort works
-	handler.executeCommand(state, "RPUSH", [][]byte{[]byte("sort_ro_list"), []byte("3"), []byte("1"), []byte("2")}, "127.0.0.1:12345")
-	resp = handler.executeCommand(state, "SORT_RO", [][]byte{[]byte("sort_ro_list")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"RPUSH",
+		[][]byte{[]byte("sort_ro_list"), []byte("3"), []byte("1"), []byte("2")},
+		"127.0.0.1:12345",
+	)
+	resp = handler.executeCommand(
+		state,
+		"SORT_RO",
+		[][]byte{[]byte("sort_ro_list")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
 	assert.Equal(t, "1", string(arr.Args[0]))
 
 	// SORT_RO with STORE: syntax error
-	resp = handler.executeCommand(state, "SORT_RO", [][]byte{[]byte("sort_ro_list"), []byte("STORE"), []byte("dst")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SORT_RO",
+		[][]byte{[]byte("sort_ro_list"), []byte("STORE"), []byte("dst")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 
 	// SORT_RO must not write: destination key stays absent
-	checkResp := handler.executeCommand(state, "EXISTS", [][]byte{[]byte("dst")}, "127.0.0.1:12345")
+	checkResp := handler.executeCommand(
+		state,
+		"EXISTS",
+		[][]byte{[]byte("dst")},
+		"127.0.0.1:12345",
+	)
 	checkInt, ok := checkResp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*checkInt))
@@ -603,39 +981,111 @@ func TestGEORADIUS_StoreOptions(t *testing.T) {
 
 	// Palermo (13.36, 38.12), Catania (15.09, 37.50) — both within 200km
 	// of (15, 37).
-	handler.executeCommand(state, "GEOADD", [][]byte{[]byte("geo_st"), []byte("13.361389"), []byte("38.115556"), []byte("Palermo"), []byte("15.087269"), []byte("37.502669"), []byte("Catania")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_st"),
+			[]byte("13.361389"),
+			[]byte("38.115556"),
+			[]byte("Palermo"),
+			[]byte("15.087269"),
+			[]byte("37.502669"),
+			[]byte("Catania"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	// STORE: returns count, dst holds member → geohash score
-	resp := handler.executeCommand(state, "GEORADIUS", [][]byte{[]byte("geo_st"), []byte("15"), []byte("37"), []byte("200"), []byte("km"), []byte("STORE"), []byte("geo_dst")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEORADIUS",
+		[][]byte{
+			[]byte("geo_st"),
+			[]byte("15"),
+			[]byte("37"),
+			[]byte("200"),
+			[]byte("km"),
+			[]byte("STORE"),
+			[]byte("geo_dst"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
-	zcard := handler.executeCommand(state, "ZCARD", [][]byte{[]byte("geo_dst")}, "127.0.0.1:12345")
+	zcard := handler.executeCommand(
+		state,
+		"ZCARD",
+		[][]byte{[]byte("geo_dst")},
+		"127.0.0.1:12345",
+	)
 	zcardInt, ok := zcard.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*zcardInt))
 
 	// STOREDIST: dst holds member → distance score (km)
-	resp = handler.executeCommand(state, "GEORADIUSBYMEMBER", [][]byte{[]byte("geo_st"), []byte("Palermo"), []byte("400"), []byte("km"), []byte("STOREDIST"), []byte("geo_dst2")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUSBYMEMBER",
+		[][]byte{[]byte("geo_st"), []byte("Palermo"), []byte("400"), []byte("km"), []byte("STOREDIST"), []byte("geo_dst2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
-	zscore := handler.executeCommand(state, "ZSCORE", [][]byte{[]byte("geo_dst2"), []byte("Palermo")}, "127.0.0.1:12345")
+	zscore := handler.executeCommand(
+		state,
+		"ZSCORE",
+		[][]byte{[]byte("geo_dst2"), []byte("Palermo")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := zscore.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "0", string(*bs)) // distance from Palermo to itself = 0
 
 	// No results → empty zset, count 0
-	resp = handler.executeCommand(state, "GEORADIUS", [][]byte{[]byte("geo_st"), []byte("15"), []byte("37"), []byte("1"), []byte("km"), []byte("STORE"), []byte("geo_dst3")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUS",
+		[][]byte{
+			[]byte("geo_st"),
+			[]byte("15"),
+			[]byte("37"),
+			[]byte("1"),
+			[]byte("km"),
+			[]byte("STORE"),
+			[]byte("geo_dst3"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
 
 	// Wrong type source → WRONGTYPE
-	handler.executeCommand(state, "SET", [][]byte{[]byte("geo_str"), []byte("v")}, "127.0.0.1:12345")
-	resp = handler.executeCommand(state, "GEORADIUS", [][]byte{[]byte("geo_str"), []byte("15"), []byte("37"), []byte("10"), []byte("km"), []byte("STORE"), []byte("geo_bad")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("geo_str"), []byte("v")},
+		"127.0.0.1:12345",
+	)
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUS",
+		[][]byte{
+			[]byte("geo_str"),
+			[]byte("15"),
+			[]byte("37"),
+			[]byte("10"),
+			[]byte("km"),
+			[]byte("STORE"),
+			[]byte("geo_bad"),
+		},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
@@ -653,10 +1103,36 @@ func TestGEORADIUSStore_PropagatesToBacklog(t *testing.T) {
 	handler.Replication = replication.NewReplicationManager(handler.Db)
 	defer handler.Replication.Stop()
 
-	handler.executeCommand(state, "GEOADD", [][]byte{[]byte("gprop"), []byte("13.361389"), []byte("38.115556"), []byte("Palermo"), []byte("15.087269"), []byte("37.502669"), []byte("Catania")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("gprop"),
+			[]byte("13.361389"),
+			[]byte("38.115556"),
+			[]byte("Palermo"),
+			[]byte("15.087269"),
+			[]byte("37.502669"),
+			[]byte("Catania"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	before := replLogCount(handler.Db)
-	resp := handler.executeCommand(state, "GEORADIUS", [][]byte{[]byte("gprop"), []byte("15"), []byte("37"), []byte("200"), []byte("km"), []byte("STORE"), []byte("gprop_dst")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEORADIUS",
+		[][]byte{
+			[]byte("gprop"),
+			[]byte("15"),
+			[]byte("37"),
+			[]byte("200"),
+			[]byte("km"),
+			[]byte("STORE"),
+			[]byte("gprop_dst"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -671,7 +1147,12 @@ func TestGEORADIUSStore_PropagatesToBacklog(t *testing.T) {
 
 	// Read-only GEORADIUS must NOT be propagated
 	before = replLogCount(handler.Db)
-	handler.executeCommand(state, "GEORADIUS", [][]byte{[]byte("gprop"), []byte("15"), []byte("37"), []byte("200"), []byte("km")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEORADIUS",
+		[][]byte{[]byte("gprop"), []byte("15"), []byte("37"), []byte("200"), []byte("km")},
+		"127.0.0.1:12345",
+	)
 	after := replLogCount(handler.Db)
 	assert.Equal(t, before, after)
 }
@@ -686,10 +1167,23 @@ func TestBLMPOP_PropagatesToBacklog(t *testing.T) {
 	handler.Replication = replication.NewReplicationManager(handler.Db)
 	defer handler.Replication.Stop()
 
-	handler.executeCommand(state, "RPUSH", [][]byte{[]byte("bprop"), []byte("a"), []byte("b"), []byte("c")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"RPUSH",
+		[][]byte{[]byte("bprop"), []byte("a"), []byte("b"), []byte("c")},
+		"127.0.0.1:12345",
+	)
 
 	before := replLogCount(handler.Db)
-	req := &proto.Array{Args: [][]byte{[]byte("BLMPOP"), []byte("1"), []byte("1"), []byte("bprop"), []byte("LEFT"), []byte("COUNT"), []byte("2")}}
+	req := &proto.Array{Args: [][]byte{
+		[]byte("BLMPOP"),
+		[]byte("1"),
+		[]byte("1"),
+		[]byte("bprop"),
+		[]byte("LEFT"),
+		[]byte("COUNT"),
+		[]byte("2"),
+	}}
 	resp := handler.processRequest(processRequestOptions{
 		Req:        req,
 		Reader:     nil,
@@ -723,7 +1217,12 @@ func TestSORT_Store_PropagatesToBacklog(t *testing.T) {
 	handler.Replication = replication.NewReplicationManager(handler.Db)
 	defer handler.Replication.Stop()
 
-	handler.executeCommand(state, "RPUSH", [][]byte{[]byte("sortsrc"), []byte("3"), []byte("1"), []byte("2")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"RPUSH",
+		[][]byte{[]byte("sortsrc"), []byte("3"), []byte("1"), []byte("2")},
+		"127.0.0.1:12345",
+	)
 
 	before := replLogCount(handler.Db)
 	req := &proto.Array{Args: [][]byte{[]byte("SORT"), []byte("sortsrc"), []byte("STORE"), []byte("sortdst")}}
@@ -772,8 +1271,18 @@ func TestEXPIRE_PropagatesAsPEXPIREAT(t *testing.T) {
 	handler.Replication = replication.NewReplicationManager(handler.Db)
 	defer handler.Replication.Stop()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("expkey"), []byte("v")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "SET", [][]byte{[]byte("pexpkey"), []byte("v")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("expkey"), []byte("v")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("pexpkey"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 
 	// EXPIRE → store.Expire 写 repl log 键（logValue = EXPIRE key seconds）
 	before := replLogCount(handler.Db)
@@ -820,13 +1329,33 @@ func TestRESET_ClearsTransactionState(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "WATCH", [][]byte{[]byte("rwatch")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "MULTI", nil, "127.0.0.1:12345")
-	handler.executeCommand(state, "SET", [][]byte{[]byte("rkey"), []byte("v")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"WATCH",
+		[][]byte{[]byte("rwatch")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"MULTI",
+		nil,
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("rkey"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	assert.True(t, state.inTransaction)
 	assert.NotNil(t, state.watchedKeys)
 
-	resp := handler.executeCommand(state, "RESET", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RESET",
+		nil,
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "RESET", string(*ss))
@@ -835,7 +1364,12 @@ func TestRESET_ClearsTransactionState(t *testing.T) {
 	assert.Equal(t, 0, len(state.watchedKeys))
 
 	// MULTI after RESET is gone: EXEC errors like Redis ("EXEC without MULTI")
-	execResp := handler.executeCommand(state, "EXEC", nil, "127.0.0.1:12345")
+	execResp := handler.executeCommand(
+		state,
+		"EXEC",
+		nil,
+		"127.0.0.1:12345",
+	)
 	_, ok = execResp.(*proto.Error)
 	assert.True(t, ok)
 }
@@ -847,12 +1381,32 @@ func TestRESET_UnsubscribesAll(t *testing.T) {
 	handler, state := setupTestHandlerWithPubSub(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SUBSCRIBE", [][]byte{[]byte("rch")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "PSUBSCRIBE", [][]byte{[]byte("r*")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "SSUBSCRIBE", [][]byte{[]byte("rsch")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SUBSCRIBE",
+		[][]byte{[]byte("rch")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"PSUBSCRIBE",
+		[][]byte{[]byte("r*")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SSUBSCRIBE",
+		[][]byte{[]byte("rsch")},
+		"127.0.0.1:12345",
+	)
 	assert.NotNil(t, state.subscriber)
 
-	resp := handler.executeCommand(state, "RESET", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RESET",
+		nil,
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "RESET", string(*ss))
@@ -873,7 +1427,12 @@ func TestWAITAOF_Reply(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "WAITAOF", [][]byte{[]byte("0"), []byte("1"), []byte("1000")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"WAITAOF",
+		[][]byte{[]byte("0"), []byte("1"), []byte("1000")},
+		"127.0.0.1:12345",
+	)
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(na.Elems))
@@ -891,7 +1450,12 @@ func TestBGREWRITEAOF_Disabled(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "BGREWRITEAOF", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BGREWRITEAOF",
+		nil,
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "rewriting disabled"))
@@ -903,12 +1467,22 @@ func TestPSYNC_NotEnabled(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "PSYNC", [][]byte{[]byte("?"), []byte("-1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PSYNC",
+		[][]byte{[]byte("?"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "replication not enabled"))
 
-	resp = handler.executeCommand(state, "SYNC", nil, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SYNC",
+		nil,
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "replication not enabled"))
@@ -921,25 +1495,45 @@ func TestLatencySubcommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// GRAPH with no samples errors like Redis
-	resp := handler.executeCommand(state, "LATENCY", [][]byte{[]byte("GRAPH"), []byte("command")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LATENCY",
+		[][]byte{[]byte("GRAPH"), []byte("command")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "No samples available"))
 
 	// HISTORY: empty array (RESP2)
-	resp = handler.executeCommand(state, "LATENCY", [][]byte{[]byte("HISTORY"), []byte("command")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"LATENCY",
+		[][]byte{[]byte("HISTORY"), []byte("command")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
 
 	// HISTOGRAM: empty array (RESP2) / empty map (RESP3)
-	resp = handler.executeCommand(state, "LATENCY", [][]byte{[]byte("HISTOGRAM")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"LATENCY",
+		[][]byte{[]byte("HISTOGRAM")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
 
 	state.respVersion = 3
-	resp = handler.executeCommand(state, "LATENCY", [][]byte{[]byte("HISTOGRAM")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"LATENCY",
+		[][]byte{[]byte("HISTOGRAM")},
+		"127.0.0.1:12345",
+	)
 	m, ok := resp.(*proto.Map)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(m.Elems))
@@ -951,17 +1545,32 @@ func TestMemorySubcommands(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "MEMORY", [][]byte{[]byte("STATS")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MEMORY",
+		[][]byte{[]byte("STATS")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.True(t, len(arr.Args) >= 4)
 
-	resp = handler.executeCommand(state, "MEMORY", [][]byte{[]byte("MALLOC-STATS")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"MEMORY",
+		[][]byte{[]byte("MALLOC-STATS")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "", string(*bs))
 
-	resp = handler.executeCommand(state, "MEMORY", [][]byte{[]byte("PURGE")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"MEMORY",
+		[][]byte{[]byte("PURGE")},
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "OK", string(*ss))
@@ -974,17 +1583,32 @@ func TestCLIENT_REPLY_Skip(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("REPLY"), []byte("SKIP")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("REPLY"), []byte("SKIP")},
+		"127.0.0.1:12345",
+	)
 	_, ok := resp.(*SkipReplySignal)
 	assert.True(t, ok)
 
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("REPLY"), []byte("OFF")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("REPLY"), []byte("OFF")},
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "OK", string(*ss))
 	assert.True(t, state.replyOff)
 
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("REPLY"), []byte("ON")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("REPLY"), []byte("ON")},
+		"127.0.0.1:12345",
+	)
 	ss, ok = resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "OK", string(*ss))
@@ -998,7 +1622,12 @@ func TestCLIENT_TRACKINGINFO(t *testing.T) {
 	defer handler.Db.Close()
 	state.respVersion = 3
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("TRACKINGINFO")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("TRACKINGINFO")},
+		"127.0.0.1:12345",
+	)
 	m, ok := resp.(*proto.Map)
 	assert.True(t, ok)
 	assert.Equal(t, 6, len(m.Elems)) // flags / redirect / prefixes
@@ -1010,7 +1639,12 @@ func TestCLIENT_HELP(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("HELP")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("HELP")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.True(t, len(arr.Args) >= 10)
@@ -1037,7 +1671,12 @@ func TestCLIENT_UNBLOCK_WakesBlockedClient(t *testing.T) {
 	// 阻塞者在 goroutine 里执行 BLPOP（空 list，timeout 5s）
 	done := make(chan proto.RESP, 1)
 	go func() {
-		done <- handler.executeCommand(blocked, "BLPOP", [][]byte{[]byte("unblock_key"), []byte("5")}, "127.0.0.1:12345")
+		done <- handler.executeCommand(
+			blocked,
+			"BLPOP",
+			[][]byte{[]byte("unblock_key"), []byte("5")},
+			"127.0.0.1:12345",
+		)
 	}()
 	// 等阻塞真正开始
 	deadline := time.Now().Add(2 * time.Second)
@@ -1050,7 +1689,12 @@ func TestCLIENT_UNBLOCK_WakesBlockedClient(t *testing.T) {
 	assert.True(t, blocked.blocking.Load())
 
 	// UNBLOCK
-	resp := handler.executeCommand(unblocker, "CLIENT", [][]byte{[]byte("UNBLOCK"), []byte("100")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		unblocker,
+		"CLIENT",
+		[][]byte{[]byte("UNBLOCK"), []byte("100")},
+		"127.0.0.1:12345",
+	)
 	ii, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*ii))
@@ -1065,7 +1709,12 @@ func TestCLIENT_UNBLOCK_WakesBlockedClient(t *testing.T) {
 	}
 
 	// 连接仍可用：同一个 connState 再执行命令成功
-	resp = handler.executeCommand(blocked, "PING", nil, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		blocked,
+		"PING",
+		nil,
+		"127.0.0.1:12345",
+	)
 	_, ok = resp.(*proto.SimpleString)
 	assert.True(t, ok)
 }
@@ -1076,17 +1725,32 @@ func TestMODULE_Subcommands(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "MODULE", [][]byte{[]byte("LIST")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MODULE",
+		[][]byte{[]byte("LIST")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
 
-	resp = handler.executeCommand(state, "MODULE", [][]byte{[]byte("LOAD"), []byte("/tmp/x.so")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"MODULE",
+		[][]byte{[]byte("LOAD"), []byte("/tmp/x.so")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "Error loading the extension"))
 
-	resp = handler.executeCommand(state, "MODULE", [][]byte{[]byte("UNLOAD"), []byte("nope")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"MODULE",
+		[][]byte{[]byte("UNLOAD"), []byte("nope")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "no such module"))
@@ -1098,18 +1762,38 @@ func TestRESTORE_ASKING(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("ra_key"), []byte("hello")}, "127.0.0.1:12345")
-	dumpResp := handler.executeCommand(state, "DUMP", [][]byte{[]byte("ra_key")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("ra_key"), []byte("hello")},
+		"127.0.0.1:12345",
+	)
+	dumpResp := handler.executeCommand(
+		state,
+		"DUMP",
+		[][]byte{[]byte("ra_key")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := dumpResp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, len(*bs) > 0)
 
-	resp := handler.executeCommand(state, "RESTORE-ASKING", [][]byte{[]byte("ra_dst"), []byte("0"), *bs}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RESTORE-ASKING",
+		[][]byte{[]byte("ra_dst"), []byte("0"), *bs},
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "OK", string(*ss))
 
-	getResp := handler.executeCommand(state, "GET", [][]byte{[]byte("ra_dst")}, "127.0.0.1:12345")
+	getResp := handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("ra_dst")},
+		"127.0.0.1:12345",
+	)
 	bs2, ok := getResp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "hello", string(*bs2))
@@ -1122,7 +1806,12 @@ func TestFAILOVER_Errors(t *testing.T) {
 	defer handler.Db.Close()
 
 	// 无复制：报 replication not enabled
-	resp := handler.executeCommand(state, "FAILOVER", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"FAILOVER",
+		nil,
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "replication not enabled"))
@@ -1131,17 +1820,32 @@ func TestFAILOVER_Errors(t *testing.T) {
 	handler.Replication = replication.NewReplicationManager(handler.Db)
 	defer handler.Replication.Stop()
 
-	resp = handler.executeCommand(state, "FAILOVER", [][]byte{[]byte("ABORT")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"FAILOVER",
+		[][]byte{[]byte("ABORT")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "No failover in progress"))
 
-	resp = handler.executeCommand(state, "FAILOVER", nil, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"FAILOVER",
+		nil,
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "FAILOVER without TO"))
 
-	resp = handler.executeCommand(state, "FAILOVER", [][]byte{[]byte("TO")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"FAILOVER",
+		[][]byte{[]byte("TO")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
@@ -1154,11 +1858,21 @@ func TestINFO_KeyCompleteness(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("info_k"), []byte("v")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("info_k"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 
 	// RESP3 下 INFO 仍为 bulk string（与 Redis 8.2 一致）
 	state.respVersion = 3
-	resp := handler.executeCommand(state, "INFO", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INFO",
+		nil,
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	text := string(*bs)

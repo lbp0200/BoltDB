@@ -218,11 +218,11 @@ func AnalyzeEvolution(runs []EvolutionRun) EvolutionReport {
 		*t.slope = linearSlope(t.values)
 	}
 
-	fixTrendDirection(&r.HealthTrend, r.HealthSlope, true)
-	fixTrendDirection(&r.StorageTrend, r.StorageSlope, true)
-	fixTrendDirection(&r.ReplicationTrend, r.ReplicationSlope, true)
-	fixTrendDirection(&r.ClusterTrend, r.ClusterSlope, true)
-	fixTrendDirection(&r.BasinDepthTrend, r.BasinDepthSlope, false)
+	r.HealthTrend = fixTrendDirection(r.HealthSlope, true)
+	r.StorageTrend = fixTrendDirection(r.StorageSlope, true)
+	r.ReplicationTrend = fixTrendDirection(r.ReplicationSlope, true)
+	r.ClusterTrend = fixTrendDirection(r.ClusterSlope, true)
+	r.BasinDepthTrend = fixTrendDirection(r.BasinDepthSlope, false)
 
 	r.OscillationTrend = detectOscillationTrend(runs)
 
@@ -250,28 +250,23 @@ func AnalyzeEvolution(runs []EvolutionRun) EvolutionReport {
 	return r
 }
 
-// fixTrendDirection corrects the slope-to-trend mapping.
+// fixTrendDirection maps a metric slope to its trend label.
 // For health metrics: positive slope = improving
 // For non-health metrics (basin depth, L0, persistence, recovery time): positive slope = degrading.
-// trend 为输出参数（*string 有意为之）。
-func fixTrendDirection(trend *string, slope float64, isHealth bool) {
+func fixTrendDirection(slope float64, isHealth bool) string {
 	if math.Abs(slope) < 0.005 {
-		*trend = trendStable
-		return
+		return trendStable
 	}
 	if isHealth {
 		if slope > 0 {
-			*trend = trendImproving
-		} else {
-			*trend = trendDegrading
+			return trendImproving
 		}
-	} else {
-		if slope > 0 {
-			*trend = trendDegrading
-		} else {
-			*trend = trendImproving
-		}
+		return trendDegrading
 	}
+	if slope > 0 {
+		return trendDegrading
+	}
+	return trendImproving
 }
 
 func extractFloat(runs []EvolutionRun, fn func(EvolutionRun) float64) []float64 {
@@ -389,8 +384,12 @@ func detectRegimeShift(runs []EvolutionRun) (bool, string) {
 	// Find the first transition that sticks for >= 2 consecutive runs
 	for i := 1; i < len(basins)-1; i++ {
 		if basins[i] != basins[i-1] && basins[i] == basins[i+1] {
-			return true, fmt.Sprintf("basin regime shift at run #%d: %s → %s (persistent)",
-				i+1, basins[i-1], basins[i])
+			return true, fmt.Sprintf(
+				"basin regime shift at run #%d: %s → %s (persistent)",
+				i+1,
+				basins[i-1],
+				basins[i],
+			)
 		}
 	}
 	return false, ""
@@ -597,9 +596,12 @@ func (r EvolutionReport) FormatReport() string {
 	fmt.Fprintf(&b, "- **Analysis Time**: %s\n", r.AnalysisTime.Format(time.RFC3339))
 	fmt.Fprintf(&b, "- **Runs Analyzed**: %d\n", r.RunCount)
 	fmt.Fprintf(&b, "- **Time Span**: %.1f days\n", r.SpanDays)
-	fmt.Fprintf(&b, "- **Date Range**: %s → %s\n\n",
+	fmt.Fprintf(
+		&b,
+		"- **Date Range**: %s → %s\n\n",
 		r.Runs[0].Timestamp.Format("2006-01-02"),
-		r.Runs[len(r.Runs)-1].Timestamp.Format("2006-01-02"))
+		r.Runs[len(r.Runs)-1].Timestamp.Format("2006-01-02"),
+	)
 
 	if r.RunCount < 2 {
 		b.WriteString("_Insufficient data for trend analysis (need ≥2 runs)._")
@@ -613,12 +615,42 @@ func (r EvolutionReport) FormatReport() string {
 	b.WriteString("## Trend Summary\n\n")
 	b.WriteString("| Metric | Slope (per run) | Direction |\n")
 	b.WriteString("|--------|----------------|----------|\n")
-	writeTrendRow(&b, "Health (Overall)", r.HealthSlope, r.HealthTrend)
-	writeTrendRow(&b, "Health (Storage)", r.StorageSlope, r.StorageTrend)
-	writeTrendRow(&b, "Health (Replication)", r.ReplicationSlope, r.ReplicationTrend)
-	writeTrendRow(&b, "Health (Cluster)", r.ClusterSlope, r.ClusterTrend)
-	writeTrendRow(&b, "Basin Depth", r.BasinDepthSlope, r.BasinDepthTrend)
-	writeTrendRow(&b, "L0 Peak", r.L0PeakSlope, "")
+	writeTrendRow(
+		&b,
+		"Health (Overall)",
+		r.HealthSlope,
+		r.HealthTrend,
+	)
+	writeTrendRow(
+		&b,
+		"Health (Storage)",
+		r.StorageSlope,
+		r.StorageTrend,
+	)
+	writeTrendRow(
+		&b,
+		"Health (Replication)",
+		r.ReplicationSlope,
+		r.ReplicationTrend,
+	)
+	writeTrendRow(
+		&b,
+		"Health (Cluster)",
+		r.ClusterSlope,
+		r.ClusterTrend,
+	)
+	writeTrendRow(
+		&b,
+		"Basin Depth",
+		r.BasinDepthSlope,
+		r.BasinDepthTrend,
+	)
+	writeTrendRow(
+		&b,
+		"L0 Peak",
+		r.L0PeakSlope,
+		"",
+	)
 	fmt.Fprintf(&b, "| Oscillation | — | %s |\n", r.OscillationTrend)
 	b.WriteString("\n")
 
@@ -665,85 +697,8 @@ func (r EvolutionReport) FormatReport() string {
 		b.WriteString("\n")
 	}
 
-	b.WriteString("## Run History\n\n")
-	b.WriteString("| # | Date | Health | Storage | Repl | Cluster | Basin | Depth | " +
-		"L0 Peak | Osc | Deg? | Conv | Recov(s) | Persist(s) |\n")
-	b.WriteString("|---|------|--------|---------|------|---------|-------|-------|" +
-		"---------|-----|------|------|----------|------------|\n")
-	for i, run := range r.Runs {
-		osc := ""
-		if run.OscillationDetected {
-			osc = "OSC"
-		} else if run.LimitCycle {
-			osc = "CYC"
-		}
-		deg := ""
-		if run.InDegradation {
-			deg = "DEG"
-		} else if run.DegradationLevel == "FAIL" {
-			deg = "FAIL"
-		}
-		recStr := "-"
-		if run.RecoveryDurationSec > 0 {
-			recStr = fmt.Sprintf("%.0f", run.RecoveryDurationSec)
-		}
-		persStr := "-"
-		if run.PersistenceDurationSec > 0 {
-			persStr = fmt.Sprintf("%.0f", run.PersistenceDurationSec)
-		}
-		convStr := "-"
-		if run.Converging && run.ConvergenceProb > 0 {
-			convStr = fmt.Sprintf("%.0f%%", run.ConvergenceProb*100)
-		}
-		fmt.Fprintf(&b, "| %d | %s | %.2f | %.2f | %.2f | %.2f | %s | %.2f | %.1f | %s | %s | %s | %s | %s |\n",
-			i+1,
-			run.Timestamp.Format("01-02"),
-			run.HealthOverall,
-			run.HealthStorage,
-			run.HealthRepl,
-			run.HealthCluster,
-			run.Basin,
-			run.BasinDepth,
-			run.L0Peak,
-			osc,
-			deg,
-			convStr,
-			recStr,
-			persStr,
-		)
-	}
-	b.WriteString("\n")
-
-	// === Drift Analysis section ===
-	if r.RunCount >= 3 {
-		drift := r.ComputeDrift(3)
-		b.WriteString("## Drift Analysis\n\n")
-		b.WriteString("Compares the **most recent run** against the **trailing 3-run average** (excl. latest).\n\n")
-		b.WriteString("| Metric | Last Run | Avg (prev 3) | Delta | Signal |\n")
-		b.WriteString("|--------|----------|-------------|-------|--------|\n")
-		for _, m := range drift.Metrics {
-			sig := m.Signal
-			if sig == "WARN" {
-				sig = "⚠️ " + sig
-			}
-			fmt.Fprintf(&b, "| %s | %.3f | %.3f | %+.3f | %s |\n", m.Name, m.LastValue, m.AvgValue, m.Delta, sig)
-		}
-		if drift.BasinDrift != "" {
-			basinSig := ""
-			if drift.BasinWorsening {
-				basinSig = " ⚠️ worsening"
-			}
-			fmt.Fprintf(&b, "| Basin Trajectory | %s | | |%s |\n", drift.BasinDrift, basinSig)
-		}
-		if drift.Escalation {
-			fmt.Fprintf(&b, "| Escalation | detected | | | ⚠️ WARN |\n")
-		}
-		if drift.RegimeShift {
-			fmt.Fprintf(&b, "| Regime Shift | detected | | | ⚠️ WARN |\n")
-		}
-		b.WriteString("\n")
-	}
-
+	r.writeRunHistorySection(&b)
+	r.writeDriftSection(&b)
 	return b.String()
 }
 
@@ -875,7 +830,13 @@ func writeTrendRow(b *strings.Builder, label string, slope float64, direction st
 	if direction == "" {
 		direction = classifySlope(slope, label)
 	}
-	fmt.Fprintf(b, "| %s | %+.4f | %s |\n", label, slope, direction)
+	fmt.Fprintf(
+		b,
+		"| %s | %+.4f | %s |\n",
+		label,
+		slope,
+		direction,
+	)
 }
 
 func classifySlope(slope float64, metric string) string {
@@ -905,4 +866,105 @@ func SaveEvolutionHistory(historyDir, name string, summaryJSON []byte, timestamp
 	filename := fmt.Sprintf("%s-%s.json", name, timestamp.Format("20060102-150405"))
 	path := filepath.Join(historyDir, filename)
 	return os.WriteFile(path, summaryJSON, 0644)
+}
+
+// writeDriftSection appends the Drift Analysis markdown table.
+func (r *EvolutionReport) writeDriftSection(b *strings.Builder) {
+	// === Drift Analysis section ===
+	if r.RunCount >= 3 {
+		drift := r.ComputeDrift(3)
+		b.WriteString("## Drift Analysis\n\n")
+		b.WriteString("Compares the **most recent run** against the **trailing 3-run average** (excl. latest).\n\n")
+		b.WriteString("| Metric | Last Run | Avg (prev 3) | Delta | Signal |\n")
+		b.WriteString("|--------|----------|-------------|-------|--------|\n")
+		for _, m := range drift.Metrics {
+			sig := m.Signal
+			if sig == "WARN" {
+				sig = "⚠️ " + sig
+			}
+			fmt.Fprintf(
+				b,
+				"| %s | %.3f | %.3f | %+.3f | %s |\n",
+				m.Name,
+				m.LastValue,
+				m.AvgValue,
+				m.Delta,
+				sig,
+			)
+		}
+		if drift.BasinDrift != "" {
+			basinSig := ""
+			if drift.BasinWorsening {
+				basinSig = " ⚠️ worsening"
+			}
+			fmt.Fprintf(
+				b,
+				"| Basin Trajectory | %s | | |%s |\n",
+				drift.BasinDrift,
+				basinSig,
+			)
+		}
+		if drift.Escalation {
+			fmt.Fprintf(b, "| Escalation | detected | | | ⚠️ WARN |\n")
+		}
+		if drift.RegimeShift {
+			fmt.Fprintf(b, "| Regime Shift | detected | | | ⚠️ WARN |\n")
+		}
+		b.WriteString("\n")
+	}
+
+}
+
+// writeRunHistorySection appends the run history markdown table.
+func (r EvolutionReport) writeRunHistorySection(b *strings.Builder) {
+	b.WriteString("## Run History\n\n")
+	b.WriteString("| # | Date | Health | Storage | Repl | Cluster | Basin | Depth | " +
+		"L0 Peak | Osc | Deg? | Conv | Recov(s) | Persist(s) |\n")
+	b.WriteString("|---|------|--------|---------|------|---------|-------|-------|" +
+		"---------|-----|------|------|----------|------------|\n")
+	for i, run := range r.Runs {
+		osc := ""
+		if run.OscillationDetected {
+			osc = "OSC"
+		} else if run.LimitCycle {
+			osc = "CYC"
+		}
+		deg := ""
+		if run.InDegradation {
+			deg = "DEG"
+		} else if run.DegradationLevel == "FAIL" {
+			deg = "FAIL"
+		}
+		recStr := "-"
+		if run.RecoveryDurationSec > 0 {
+			recStr = fmt.Sprintf("%.0f", run.RecoveryDurationSec)
+		}
+		persStr := "-"
+		if run.PersistenceDurationSec > 0 {
+			persStr = fmt.Sprintf("%.0f", run.PersistenceDurationSec)
+		}
+		convStr := "-"
+		if run.Converging && run.ConvergenceProb > 0 {
+			convStr = fmt.Sprintf("%.0f%%", run.ConvergenceProb*100)
+		}
+		fmt.Fprintf(
+			b,
+			"| %d | %s | %.2f | %.2f | %.2f | %.2f | %s | %.2f | %.1f | %s | %s | %s | %s | %s |\n",
+			i+1,
+			run.Timestamp.Format("01-02"),
+			run.HealthOverall,
+			run.HealthStorage,
+			run.HealthRepl,
+			run.HealthCluster,
+			run.Basin,
+			run.BasinDepth,
+			run.L0Peak,
+			osc,
+			deg,
+			convStr,
+			recStr,
+			persStr,
+		)
+	}
+	b.WriteString("\n")
 }

@@ -29,7 +29,12 @@ func BenchmarkSET(b *testing.B) {
 	b.ReportAllocs()
 
 	for i := 0; b.Loop(); i++ {
-		err := sharedClient.Set(ctx, fmt.Sprintf("bench:set:%d", i), "value", 0).Err()
+		err := sharedClient.Set(
+			ctx,
+			fmt.Sprintf("bench:set:%d", i),
+			"value",
+			0,
+		).Err()
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -40,7 +45,12 @@ func BenchmarkGET(b *testing.B) {
 	setupBenchmark(b)
 	ctx := b.Context()
 
-	err := sharedClient.Set(ctx, "bench:get", "value", 0).Err()
+	err := sharedClient.Set(
+		ctx,
+		"bench:get",
+		"value",
+		0,
+	).Err()
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -64,7 +74,12 @@ func BenchmarkPipeline_10(b *testing.B) {
 	for i := 0; b.Loop(); i++ {
 		pipe := sharedClient.Pipeline()
 		for j := range 10 {
-			pipe.Set(ctx, fmt.Sprintf("bench:pipe:%d:%d", i, j), "value", 0)
+			pipe.Set(
+				ctx,
+				fmt.Sprintf("bench:pipe:%d:%d", i, j),
+				"value",
+				0,
+			)
 		}
 		_, err := pipe.Exec(ctx)
 		if err != nil {
@@ -82,7 +97,12 @@ func BenchmarkPipeline_100(b *testing.B) {
 	for i := 0; b.Loop(); i++ {
 		pipe := sharedClient.Pipeline()
 		for j := range 100 {
-			pipe.Set(ctx, fmt.Sprintf("bench:pipe100:%d:%d", i, j), "value", 0)
+			pipe.Set(
+				ctx,
+				fmt.Sprintf("bench:pipe100:%d:%d", i, j),
+				"value",
+				0,
+			)
 		}
 		_, err := pipe.Exec(ctx)
 		if err != nil {
@@ -98,7 +118,12 @@ func BenchmarkMGET_100(b *testing.B) {
 	keys := make([]string, 100)
 	for i := range 100 {
 		key := fmt.Sprintf("bench:mget:%d", i)
-		err := sharedClient.Set(ctx, key, "value", 0).Err()
+		err := sharedClient.Set(
+			ctx,
+			key,
+			"value",
+			0,
+		).Err()
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -129,7 +154,12 @@ func BenchmarkLRANGE_1000(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for b.Loop() {
-		_, err := sharedClient.LRange(ctx, "bench:lrange", 0, -1).Result()
+		_, err := sharedClient.LRange(
+			ctx,
+			"bench:lrange",
+			0,
+			-1,
+		).Result()
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -181,8 +211,18 @@ func BenchmarkTransaction_5(b *testing.B) {
 
 	for i := 0; b.Loop(); i++ {
 		pipe := sharedClient.TxPipeline()
-		pipe.Set(ctx, fmt.Sprintf("bench:tx:%d:a", i), "value1", 0)
-		pipe.Set(ctx, fmt.Sprintf("bench:tx:%d:b", i), "value2", 0)
+		pipe.Set(
+			ctx,
+			fmt.Sprintf("bench:tx:%d:a", i),
+			"value1",
+			0,
+		)
+		pipe.Set(
+			ctx,
+			fmt.Sprintf("bench:tx:%d:b", i),
+			"value2",
+			0,
+		)
 		pipe.Get(ctx, fmt.Sprintf("bench:tx:%d:a", i))
 		pipe.Get(ctx, fmt.Sprintf("bench:tx:%d:b", i))
 		pipe.Del(ctx, fmt.Sprintf("bench:tx:%d:a", i), fmt.Sprintf("bench:tx:%d:b", i))
@@ -251,7 +291,12 @@ func BenchmarkConcurrentSET(b *testing.B) {
 		id := rand.Int64()
 		var i int64
 		for pb.Next() {
-			err := sharedClient.Set(ctx, fmt.Sprintf("bench:con:set:%d:%d", id, i), "value", 0).Err()
+			err := sharedClient.Set(
+				ctx,
+				fmt.Sprintf("bench:con:set:%d:%d", id, i),
+				"value",
+				0,
+			).Err()
 			if err != nil {
 				b.Error(err)
 				return
@@ -265,7 +310,12 @@ func BenchmarkConcurrentGET(b *testing.B) {
 	setupBenchmark(b)
 	ctx := b.Context()
 
-	err := sharedClient.Set(ctx, "bench:con:get", "value", 0).Err()
+	err := sharedClient.Set(
+		ctx,
+		"bench:con:get",
+		"value",
+		0,
+	).Err()
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -320,7 +370,12 @@ func BenchmarkDEL(b *testing.B) {
 	ctx := b.Context()
 
 	for i := range 1000 {
-		err := sharedClient.Set(ctx, fmt.Sprintf("bench:del:%d", i), "value", 0).Err()
+		err := sharedClient.Set(
+			ctx,
+			fmt.Sprintf("bench:del:%d", i),
+			"value",
+			0,
+		).Err()
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -344,7 +399,12 @@ func BenchmarkHSET_HGET(b *testing.B) {
 
 	for i := 0; b.Loop(); i++ {
 		key := fmt.Sprintf("bench:hash:%d", i)
-		err := sharedClient.HSet(ctx, key, "field", "value").Err()
+		err := sharedClient.HSet(
+			ctx,
+			key,
+			"field",
+			"value",
+		).Err()
 		if err != nil {
 			b.Fatal(err)
 		}

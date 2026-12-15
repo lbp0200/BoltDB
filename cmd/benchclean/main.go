@@ -39,8 +39,14 @@ func main() {
 		if currentName != "" && isDigitRow {
 			fields := strings.Fields(trimmed)
 			if len(fields) >= 3 {
-				fmt.Printf("%s\t%s\t%s\t%s\t%s\n",
-					currentName, fields[0], fields[1], fields[2], strings.Join(fields[3:], " "))
+				fmt.Printf(
+					"%s\t%s\t%s\t%s\t%s\n",
+					currentName,
+					fields[0],
+					fields[1],
+					fields[2],
+					strings.Join(fields[3:], " "),
+				)
 				currentName = ""
 			}
 		}

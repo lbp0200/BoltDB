@@ -19,7 +19,12 @@ func TestExecuteCommand_CLIENT_ID_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("ID")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("ID")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.True(t, int64(*integer) > 0)
@@ -32,7 +37,12 @@ func TestExecuteCommand_CLIENT_KILL_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("KILL"), []byte("127.0.0.1:12345")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("KILL"), []byte("127.0.0.1:12345")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.True(t, int64(*integer) >= 0)
@@ -58,7 +68,12 @@ func TestCLIENT_KILL_Blocking_NoDeadlock(t *testing.T) {
 	// CLIENT KILL TYPE BLOCKING should not deadlock (previous bug held mu while cancel)
 	done := make(chan struct{})
 	go func() {
-		resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("KILL"), []byte("TYPE"), []byte("BLOCKING")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"CLIENT",
+			[][]byte{[]byte("KILL"), []byte("TYPE"), []byte("BLOCKING")},
+			"127.0.0.1:12345",
+		)
 		_, ok := resp.(*proto.Integer)
 		assert.True(t, ok)
 		close(done)
@@ -78,7 +93,12 @@ func TestExecuteCommand_CLIENT_PAUSE_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("1000")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("PAUSE"), []byte("1000")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -89,7 +109,12 @@ func TestExecuteCommand_CLIENT_UNPAUSE_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("UNPAUSE")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("UNPAUSE")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -100,7 +125,12 @@ func TestExecuteCommand_CLIENT_INFO_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("INFO")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("INFO")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, len(*bs) > 0)
@@ -113,10 +143,20 @@ func TestExecuteCommand_CLIENT_NOEVICT_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("NOEVICT"), []byte("ON")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("NOEVICT"), []byte("ON")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("NOEVICT"), []byte("OFF")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("NOEVICT"), []byte("OFF")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -132,30 +172,55 @@ func TestExecuteCommand_CLIENT_TRACKING_Coverage(t *testing.T) {
 	assert.Equal(t, int64(0), state.trackingRedirect.Load())
 
 	// ON with REDIRECT 42 — sets both the flag and the redirect target
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("TRACKING"), []byte("ON"), []byte("REDIRECT"), []byte("42")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("TRACKING"), []byte("ON"), []byte("REDIRECT"), []byte("42")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.True(t, state.tracking.Load())
 	assert.Equal(t, int64(42), state.trackingRedirect.Load())
 
 	// GETREDIR reflects the redirect target
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("GETREDIR")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("GETREDIR")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(42), int64(*integer))
 
 	// OFF clears tracking (redirect retained, matching Redis behavior)
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("TRACKING"), []byte("OFF")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("TRACKING"), []byte("OFF")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.False(t, state.tracking.Load())
 
 	// Invalid mode rejected
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("TRACKING"), []byte("MAYBE")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("TRACKING"), []byte("MAYBE")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 
 	// Invalid REDIRECT value rejected
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("TRACKING"), []byte("ON"), []byte("REDIRECT"), []byte("abc")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("TRACKING"), []byte("ON"), []byte("REDIRECT"), []byte("abc")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
@@ -171,7 +236,12 @@ func TestExecuteCommand_BITFIELD_Coverage(t *testing.T) {
 	handler.Db.Set("bitfieldkey", "A") // 0x41 = 01000001
 
 	// GET i8 offset 0 - should return 65
-	resp := handler.executeCommand(state, "BITFIELD", [][]byte{[]byte("bitfieldkey"), []byte("GET"), []byte("i8"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BITFIELD",
+		[][]byte{[]byte("bitfieldkey"), []byte("GET"), []byte("i8"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(65), int64(*integer))
@@ -186,7 +256,12 @@ func TestExecuteCommand_BITPOS_Coverage(t *testing.T) {
 
 	handler.Db.Set("bitposkey", string([]byte{0xFF}))
 
-	resp := handler.executeCommand(state, "BITPOS", [][]byte{[]byte("bitposkey"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BITPOS",
+		[][]byte{[]byte("bitposkey"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	// 0xFF = all bits are 1, so looking for bit 0 (first 0) returns -1 (not found)
@@ -194,7 +269,12 @@ func TestExecuteCommand_BITPOS_Coverage(t *testing.T) {
 
 	// Test finding a bit that exists
 	handler.Db.Set("bitposkey2", string([]byte{0x00}))
-	resp2 := handler.executeCommand(state, "BITPOS", [][]byte{[]byte("bitposkey2"), []byte("1")}, "127.0.0.1:12345")
+	resp2 := handler.executeCommand(
+		state,
+		"BITPOS",
+		[][]byte{[]byte("bitposkey2"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	integer2, ok := resp2.(*proto.Integer)
 	assert.True(t, ok)
 	// 0x00 = all bits are 0, looking for bit 1 returns -1 (not found)
@@ -202,7 +282,12 @@ func TestExecuteCommand_BITPOS_Coverage(t *testing.T) {
 
 	// Test with mixed value
 	handler.Db.Set("bitposkey3", string([]byte{0x80})) // 10000000
-	resp3 := handler.executeCommand(state, "BITPOS", [][]byte{[]byte("bitposkey3"), []byte("1")}, "127.0.0.1:12345")
+	resp3 := handler.executeCommand(
+		state,
+		"BITPOS",
+		[][]byte{[]byte("bitposkey3"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	integer3, ok := resp3.(*proto.Integer)
 	assert.True(t, ok)
 	// Bit 0 of 0x80 is 1, so first 1 bit is at position 0
@@ -219,7 +304,12 @@ func TestExecuteCommand_BITOP_Coverage(t *testing.T) {
 	handler.Db.Set("bitopkey1", "A") // 0x41 = 01000001
 	handler.Db.Set("bitopkey2", "B") // 0x42 = 01000010
 
-	resp := handler.executeCommand(state, "BITOP", [][]byte{[]byte("AND"), []byte("bitopresult"), []byte("bitopkey1"), []byte("bitopkey2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BITOP",
+		[][]byte{[]byte("AND"), []byte("bitopresult"), []byte("bitopkey1"), []byte("bitopkey2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -239,7 +329,12 @@ func TestExecuteCommand_SCAN_Coverage(t *testing.T) {
 	handler.Db.Set("scankey1", "value1")
 	handler.Db.Set("scankey2", "value2")
 
-	resp := handler.executeCommand(state, "SCAN", [][]byte{[]byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SCAN",
+		[][]byte{[]byte("0")},
+		"127.0.0.1:12345",
+	)
 	// SCAN returns a RawString with pre-serialized RESP array [cursor, [keys...]]
 	assert.NotNil(t, resp)
 	s := resp.String()
@@ -266,7 +361,12 @@ func TestExecuteCommand_SORT_Coverage(t *testing.T) {
 	handler.Db.LPush("sortlist", "1")
 	handler.Db.LPush("sortlist", "2")
 
-	resp := handler.executeCommand(state, "SORT", [][]byte{[]byte("sortlist")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{[]byte("sortlist")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	// SORT without modifiers returns items in ascending numeric order: 1, 2, 3
@@ -289,7 +389,12 @@ func TestExecuteCommand_SORT_ASC_Coverage(t *testing.T) {
 	handler.Db.LPush("sortlist2", "1")
 	handler.Db.LPush("sortlist2", "2")
 
-	resp := handler.executeCommand(state, "SORT", [][]byte{[]byte("sortlist2"), []byte("ASC")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{[]byte("sortlist2"), []byte("ASC")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -311,7 +416,12 @@ func TestExecuteCommand_SORT_DESC_Coverage(t *testing.T) {
 	handler.Db.LPush("sortlist3", "1")
 	handler.Db.LPush("sortlist3", "2")
 
-	resp := handler.executeCommand(state, "SORT", [][]byte{[]byte("sortlist3"), []byte("DESC")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{[]byte("sortlist3"), []byte("DESC")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -335,7 +445,12 @@ func TestExecuteCommand_SORT_LIMIT_Coverage(t *testing.T) {
 	handler.Db.LPush("sortlist4", "4")
 	handler.Db.LPush("sortlist4", "2")
 
-	resp := handler.executeCommand(state, "SORT", [][]byte{[]byte("sortlist4"), []byte("LIMIT"), []byte("1"), []byte("3")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{[]byte("sortlist4"), []byte("LIMIT"), []byte("1"), []byte("3")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	// LIMIT 1 3 should return items at offset 1, count 3: [2, 3, 4]
@@ -358,7 +473,12 @@ func TestExecuteCommand_SORT_ALPHA_Coverage(t *testing.T) {
 	handler.Db.LPush("sortlist5", "a")
 	handler.Db.LPush("sortlist5", "b")
 
-	resp := handler.executeCommand(state, "SORT", [][]byte{[]byte("sortlist5"), []byte("ALPHA")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{[]byte("sortlist5"), []byte("ALPHA")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	// ALPHA sorts lexicographically: a, b, c
@@ -381,7 +501,12 @@ func TestExecuteCommand_SORT_STORE_Coverage(t *testing.T) {
 	handler.Db.LPush("sortlist6", "1")
 	handler.Db.LPush("sortlist6", "2")
 
-	resp := handler.executeCommand(state, "SORT", [][]byte{[]byte("sortlist6"), []byte("STORE"), []byte("sortedlist")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{[]byte("sortlist6"), []byte("STORE"), []byte("sortedlist")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
@@ -403,7 +528,12 @@ func TestExecuteCommand_SORT_BY_Coverage(t *testing.T) {
 	handler.Db.Set("weight_1", "3")
 	handler.Db.Set("weight_2", "1")
 
-	resp := handler.executeCommand(state, "SORT", [][]byte{[]byte("sortlist7"), []byte("BY"), []byte("weight_*")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{[]byte("sortlist7"), []byte("BY"), []byte("weight_*")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	// BY weight_*: weight_1=3, weight_2=1. Ascending order: 2 (weight 1), 1 (weight 3)
@@ -421,7 +551,12 @@ func TestExecuteCommand_CONFIG_GET_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CONFIG", [][]byte{[]byte("GET"), []byte("maxmemory")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CONFIG",
+		[][]byte{[]byte("GET"), []byte("maxmemory")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	// CONFIG GET returns [name, value]
@@ -438,7 +573,12 @@ func TestExecuteCommand_CONFIG_SET_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "CONFIG", [][]byte{[]byte("SET"), []byte("maxmemory"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CONFIG",
+		[][]byte{[]byte("SET"), []byte("maxmemory"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -449,7 +589,12 @@ func TestExecuteCommand_SLOWLOG_RESET_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SLOWLOG", [][]byte{[]byte("RESET")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SLOWLOG",
+		[][]byte{[]byte("RESET")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -462,7 +607,12 @@ func TestExecuteCommand_MEMORY_USAGE_Coverage(t *testing.T) {
 
 	handler.Db.Set("memkey", "somevalue")
 
-	resp := handler.executeCommand(state, "MEMORY", [][]byte{[]byte("USAGE"), []byte("memkey")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MEMORY",
+		[][]byte{[]byte("USAGE"), []byte("memkey")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	memUsage := int64(*integer)
@@ -471,23 +621,43 @@ func TestExecuteCommand_MEMORY_USAGE_Coverage(t *testing.T) {
 	assert.True(t, memUsage >= int64(len("memkey")+len("somevalue")))
 
 	// Optional SAMPLES count is accepted (no behavior change, exact estimate)
-	resp = handler.executeCommand(state, "MEMORY", [][]byte{[]byte("USAGE"), []byte("memkey"), []byte("SAMPLES"), []byte("5")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"MEMORY",
+		[][]byte{[]byte("USAGE"), []byte("memkey"), []byte("SAMPLES"), []byte("5")},
+		"127.0.0.1:12345",
+	)
 	integer2, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, memUsage, int64(*integer2))
 
 	// Invalid SAMPLES forms are rejected
-	resp = handler.executeCommand(state, "MEMORY", [][]byte{[]byte("USAGE"), []byte("memkey"), []byte("SAMPLES")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"MEMORY",
+		[][]byte{[]byte("USAGE"), []byte("memkey"), []byte("SAMPLES")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 
-	resp = handler.executeCommand(state, "MEMORY", [][]byte{[]byte("USAGE"), []byte("memkey"), []byte("SAMPLES"), []byte("abc")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"MEMORY",
+		[][]byte{[]byte("USAGE"), []byte("memkey"), []byte("SAMPLES"), []byte("abc")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
 
-	resp = handler.executeCommand(state, "MEMORY", [][]byte{[]byte("USAGE"), []byte("memkey"), []byte("BOGUS")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"MEMORY",
+		[][]byte{[]byte("USAGE"), []byte("memkey"), []byte("BOGUS")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
@@ -500,10 +670,18 @@ func TestExecuteCommand_ZRANGESTORE_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrangestore1", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}})
+	handler.Db.ZAdd(
+		"zrangestore1",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}},
+	)
 
 	// ZRANGESTORE dst src 0 1 stores indices 0 and 1 (a and b) -> returns 2
-	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("zrangestore_result"), []byte("zrangestore1"), []byte("0"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANGESTORE",
+		[][]byte{[]byte("zrangestore_result"), []byte("zrangestore1"), []byte("0"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -525,9 +703,17 @@ func TestExecuteCommand_ZRANGESTORE_BYSCORE_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrangestore2", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 5}, {Member: "c", Score: 10}})
+	handler.Db.ZAdd(
+		"zrangestore2",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 5}, {Member: "c", Score: 10}},
+	)
 
-	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("zrangestore_result2"), []byte("zrangestore2"), []byte("0"), []byte("5"), []byte("BYSCORE")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANGESTORE",
+		[][]byte{[]byte("zrangestore_result2"), []byte("zrangestore2"), []byte("0"), []byte("5"), []byte("BYSCORE")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -549,9 +735,17 @@ func TestExecuteCommand_ZRANGESTORE_BYLEX_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrangestore3", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}})
+	handler.Db.ZAdd(
+		"zrangestore3",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}},
+	)
 
-	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("zrangestore_result3"), []byte("zrangestore3"), []byte("-"), []byte("+"), []byte("BYLEX")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANGESTORE",
+		[][]byte{[]byte("zrangestore_result3"), []byte("zrangestore3"), []byte("-"), []byte("+"), []byte("BYLEX")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
@@ -573,9 +767,17 @@ func TestExecuteCommand_ZRANGESTORE_REV_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrangestore4", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}})
+	handler.Db.ZAdd(
+		"zrangestore4",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}},
+	)
 
-	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("zrangestore_result4"), []byte("zrangestore4"), []byte("2"), []byte("0"), []byte("REV")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANGESTORE",
+		[][]byte{[]byte("zrangestore_result4"), []byte("zrangestore4"), []byte("2"), []byte("0"), []byte("REV")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
@@ -601,9 +803,32 @@ func TestExecuteCommand_ZRANGESTORE_LIMIT_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrangestore5", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}, {Member: "d", Score: 4}, {Member: "e", Score: 5}})
+	handler.Db.ZAdd(
+		"zrangestore5",
+		[]store.ZSetMember{
+			{Member: "a", Score: 1},
+			{Member: "b", Score: 2},
+			{Member: "c", Score: 3},
+			{Member: "d", Score: 4},
+			{Member: "e", Score: 5},
+		},
+	)
 
-	resp := handler.executeCommand(state, "ZRANGESTORE", [][]byte{[]byte("zrangestore_result5"), []byte("zrangestore5"), []byte("0"), []byte("+inf"), []byte("BYSCORE"), []byte("LIMIT"), []byte("0"), []byte("2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANGESTORE",
+		[][]byte{
+			[]byte("zrangestore_result5"),
+			[]byte("zrangestore5"),
+			[]byte("0"),
+			[]byte("+inf"),
+			[]byte("BYSCORE"),
+			[]byte("LIMIT"),
+			[]byte("0"),
+			[]byte("2"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -625,7 +850,12 @@ func TestExecuteCommand_LATENCY_RESET_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "LATENCY", [][]byte{[]byte("RESET")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LATENCY",
+		[][]byte{[]byte("RESET")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -638,7 +868,12 @@ func TestExecuteCommand_LATENCY_HELP_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "LATENCY", [][]byte{[]byte("HELP")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LATENCY",
+		[][]byte{[]byte("HELP")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.True(t, len(arr.Args) > 0) // HELP returns array of help strings
@@ -653,7 +888,12 @@ func TestExecuteCommand_BLMOVE_Coverage(t *testing.T) {
 
 	handler.Db.RPush("blmovetest", "value")
 
-	resp := handler.executeCommand(state, "BLMOVE", [][]byte{[]byte("blmovetest"), []byte("blmovetest2"), []byte("RIGHT"), []byte("LEFT"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BLMOVE",
+		[][]byte{[]byte("blmovetest"), []byte("blmovetest2"), []byte("RIGHT"), []byte("LEFT"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "value", string(*bs))
@@ -676,7 +916,12 @@ func TestExecuteCommand_BLPOP_Coverage(t *testing.T) {
 
 	handler.Db.RPush("blpoptest", "value")
 
-	resp := handler.executeCommand(state, "BLPOP", [][]byte{[]byte("blpoptest"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BLPOP",
+		[][]byte{[]byte("blpoptest"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -693,8 +938,18 @@ func TestExecuteCommand_BLMPOP_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Non-blocking immediate pop (keys have data)
-	handler.Db.RPush("blmpop_l1", "a", "b", "c")
-	resp := handler.executeCommand(state, "BLMPOP", [][]byte{[]byte("1"), []byte("1"), []byte("blmpop_l1"), []byte("LEFT"), []byte("COUNT"), []byte("2")}, "127.0.0.1:12345")
+	handler.Db.RPush(
+		"blmpop_l1",
+		"a",
+		"b",
+		"c",
+	)
+	resp := handler.executeCommand(
+		state,
+		"BLMPOP",
+		[][]byte{[]byte("1"), []byte("1"), []byte("blmpop_l1"), []byte("LEFT"), []byte("COUNT"), []byte("2")},
+		"127.0.0.1:12345",
+	)
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(na.Elems))
@@ -706,7 +961,12 @@ func TestExecuteCommand_BLMPOP_Coverage(t *testing.T) {
 	assert.Equal(t, "b", string(elems.Args[1]))
 
 	// RIGHT pops from the tail
-	resp = handler.executeCommand(state, "BLMPOP", [][]byte{[]byte("1"), []byte("1"), []byte("blmpop_l1"), []byte("RIGHT"), []byte("COUNT"), []byte("1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BLMPOP",
+		[][]byte{[]byte("1"), []byte("1"), []byte("blmpop_l1"), []byte("RIGHT"), []byte("COUNT"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	na, ok = resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	elems, ok = na.Elems[1].(*proto.Array)
@@ -715,19 +975,34 @@ func TestExecuteCommand_BLMPOP_Coverage(t *testing.T) {
 
 	// Second key used when the first is empty
 	handler.Db.RPush("blmpop_l2", "x")
-	resp = handler.executeCommand(state, "BLMPOP", [][]byte{[]byte("1"), []byte("2"), []byte("blmpop_l1"), []byte("blmpop_l2"), []byte("LEFT")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BLMPOP",
+		[][]byte{[]byte("1"), []byte("2"), []byte("blmpop_l1"), []byte("blmpop_l2"), []byte("LEFT")},
+		"127.0.0.1:12345",
+	)
 	na, ok = resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, "blmpop_l2", string(*na.Elems[0].(*proto.BulkString)))
 
 	// Timeout on empty keys: nil array
-	resp = handler.executeCommand(state, "BLMPOP", [][]byte{[]byte("1"), []byte("1"), []byte("blmpop_empty"), []byte("LEFT")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BLMPOP",
+		[][]byte{[]byte("1"), []byte("1"), []byte("blmpop_empty"), []byte("LEFT")},
+		"127.0.0.1:12345",
+	)
 	_, isNil := resp.(proto.NilArray)
 	assert.True(t, isNil)
 
 	// WRONGTYPE on a string key
 	handler.Db.Set("blmpop_str", "v")
-	resp = handler.executeCommand(state, "BLMPOP", [][]byte{[]byte("1"), []byte("1"), []byte("blmpop_str"), []byte("LEFT")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BLMPOP",
+		[][]byte{[]byte("1"), []byte("1"), []byte("blmpop_str"), []byte("LEFT")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
@@ -739,7 +1014,12 @@ func TestExecuteCommand_BLMPOP_Coverage(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		handler.Db.RPush("blmpop_wait", "woke")
 	}()
-	resp = handler.executeCommand(state, "BLMPOP", [][]byte{[]byte("5"), []byte("1"), []byte("blmpop_wait"), []byte("LEFT")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BLMPOP",
+		[][]byte{[]byte("5"), []byte("1"), []byte("blmpop_wait"), []byte("LEFT")},
+		"127.0.0.1:12345",
+	)
 	<-done
 	na, ok = resp.(*proto.NestedArray)
 	assert.True(t, ok)
@@ -758,7 +1038,12 @@ func TestExecuteCommand_BRPOP_Coverage(t *testing.T) {
 
 	handler.Db.RPush("brpoptest", "value")
 
-	resp := handler.executeCommand(state, "BRPOP", [][]byte{[]byte("brpoptest"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BRPOP",
+		[][]byte{[]byte("brpoptest"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -775,7 +1060,12 @@ func TestExecuteCommand_BRPOPLPUSH_Coverage(t *testing.T) {
 
 	handler.Db.RPush("brpoplpushsource", "value")
 
-	resp := handler.executeCommand(state, "BRPOPLPUSH", [][]byte{[]byte("brpoplpushsource"), []byte("brpoplpushdest"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BRPOPLPUSH",
+		[][]byte{[]byte("brpoplpushsource"), []byte("brpoplpushdest"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "value", string(*bs))
@@ -796,7 +1086,12 @@ func TestExecuteCommand_BZPOPMAX_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("bzpopmaxtest", []store.ZSetMember{{Member: "member", Score: 1}})
 
-	resp := handler.executeCommand(state, "BZPOPMAX", [][]byte{[]byte("bzpopmaxtest"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BZPOPMAX",
+		[][]byte{[]byte("bzpopmaxtest"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -814,7 +1109,12 @@ func TestExecuteCommand_BZPOPMIN_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("bzpopmintest", []store.ZSetMember{{Member: "member", Score: 1}})
 
-	resp := handler.executeCommand(state, "BZPOPMIN", [][]byte{[]byte("bzpopmintest"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BZPOPMIN",
+		[][]byte{[]byte("bzpopmintest"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -832,7 +1132,12 @@ func TestExecuteCommand_LPUSHX_Coverage(t *testing.T) {
 
 	handler.Db.RPush("lpushxtest", "existing")
 
-	resp := handler.executeCommand(state, "LPUSHX", [][]byte{[]byte("lpushxtest"), []byte("newvalue")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LPUSHX",
+		[][]byte{[]byte("lpushxtest"), []byte("newvalue")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -849,7 +1154,12 @@ func TestExecuteCommand_LPUSHX_NotExists_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "LPUSHX", [][]byte{[]byte("nonexistent"), []byte("value")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LPUSHX",
+		[][]byte{[]byte("nonexistent"), []byte("value")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -864,7 +1174,12 @@ func TestExecuteCommand_RPUSHX_Coverage(t *testing.T) {
 
 	handler.Db.RPush("rpushxtest", "existing")
 
-	resp := handler.executeCommand(state, "RPUSHX", [][]byte{[]byte("rpushxtest"), []byte("newvalue")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RPUSHX",
+		[][]byte{[]byte("rpushxtest"), []byte("newvalue")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -881,7 +1196,12 @@ func TestExecuteCommand_RPUSHX_NotExists_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "RPUSHX", [][]byte{[]byte("nonexistent"), []byte("value")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RPUSHX",
+		[][]byte{[]byte("nonexistent"), []byte("value")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -896,13 +1216,23 @@ func TestExecuteCommand_PEXPIRE_Coverage(t *testing.T) {
 
 	handler.Db.Set("pexpirekey", "value")
 
-	resp := handler.executeCommand(state, "PEXPIRE", [][]byte{[]byte("pexpirekey"), []byte("1000")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PEXPIRE",
+		[][]byte{[]byte("pexpirekey"), []byte("1000")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// Verify TTL is set (PTTL should return positive value)
-	pttlResp := handler.executeCommand(state, "PTTL", [][]byte{[]byte("pexpirekey")}, "127.0.0.1:12345")
+	pttlResp := handler.executeCommand(
+		state,
+		"PTTL",
+		[][]byte{[]byte("pexpirekey")},
+		"127.0.0.1:12345",
+	)
 	pttlInt, _ := pttlResp.(*proto.Integer)
 	assert.True(t, int64(*pttlInt) > 0 && int64(*pttlInt) <= 1000)
 }
@@ -916,13 +1246,23 @@ func TestExecuteCommand_PEXPIREAT_Coverage(t *testing.T) {
 
 	handler.Db.Set("pexpireatkey", "value")
 
-	resp := handler.executeCommand(state, "PEXPIREAT", [][]byte{[]byte("pexpireatkey"), []byte("9999999999999")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PEXPIREAT",
+		[][]byte{[]byte("pexpireatkey"), []byte("9999999999999")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// Verify TTL is set
-	pttlResp := handler.executeCommand(state, "PTTL", [][]byte{[]byte("pexpireatkey")}, "127.0.0.1:12345")
+	pttlResp := handler.executeCommand(
+		state,
+		"PTTL",
+		[][]byte{[]byte("pexpireatkey")},
+		"127.0.0.1:12345",
+	)
 	pttlInt, _ := pttlResp.(*proto.Integer)
 	assert.True(t, int64(*pttlInt) > 0)
 }
@@ -936,13 +1276,23 @@ func TestExecuteCommand_EXPIREAT_Coverage(t *testing.T) {
 
 	handler.Db.Set("expireatkey", "value")
 
-	resp := handler.executeCommand(state, "EXPIREAT", [][]byte{[]byte("expireatkey"), []byte("9999999999")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXPIREAT",
+		[][]byte{[]byte("expireatkey"), []byte("9999999999")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// Verify TTL is set
-	ttlResp := handler.executeCommand(state, "TTL", [][]byte{[]byte("expireatkey")}, "127.0.0.1:12345")
+	ttlResp := handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("expireatkey")},
+		"127.0.0.1:12345",
+	)
 	ttlInt, _ := ttlResp.(*proto.Integer)
 	assert.True(t, int64(*ttlInt) > 0)
 }
@@ -954,9 +1304,19 @@ func TestExecuteCommand_XREAD_BLOCK_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "XADD", [][]byte{[]byte("blockstream"), []byte("1"), []byte("field"), []byte("value")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"XADD",
+		[][]byte{[]byte("blockstream"), []byte("1"), []byte("field"), []byte("value")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "XREAD", [][]byte{[]byte("BLOCK"), []byte("1000"), []byte("STREAMS"), []byte("blockstream"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"XREAD",
+		[][]byte{[]byte("BLOCK"), []byte("1000"), []byte("STREAMS"), []byte("blockstream"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	narr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(narr.Elems))
@@ -996,7 +1356,12 @@ func TestExecuteCommand_LINSERT_BEFORE_Coverage(t *testing.T) {
 	handler.Db.RPush("linserttest", "a")
 	handler.Db.RPush("linserttest", "c")
 
-	resp := handler.executeCommand(state, "LINSERT", [][]byte{[]byte("linserttest"), []byte("BEFORE"), []byte("c"), []byte("b")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LINSERT",
+		[][]byte{[]byte("linserttest"), []byte("BEFORE"), []byte("c"), []byte("b")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
@@ -1016,7 +1381,12 @@ func TestExecuteCommand_LINSERT_AFTER_Coverage(t *testing.T) {
 	handler.Db.RPush("linserttest2", "a")
 	handler.Db.RPush("linserttest2", "c")
 
-	resp := handler.executeCommand(state, "LINSERT", [][]byte{[]byte("linserttest2"), []byte("AFTER"), []byte("a"), []byte("b")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LINSERT",
+		[][]byte{[]byte("linserttest2"), []byte("AFTER"), []byte("a"), []byte("b")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
@@ -1036,7 +1406,12 @@ func TestExecuteCommand_LSET_Coverage(t *testing.T) {
 	handler.Db.RPush("lsettest", "b")
 	handler.Db.RPush("lsettest", "c")
 
-	resp := handler.executeCommand(state, "LSET", [][]byte{[]byte("lsettest"), []byte("1"), []byte("newvalue")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LSET",
+		[][]byte{[]byte("lsettest"), []byte("1"), []byte("newvalue")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// Verify element was changed
@@ -1055,7 +1430,12 @@ func TestExecuteCommand_LREM_Coverage(t *testing.T) {
 	handler.Db.RPush("lremtest", "b")
 	handler.Db.RPush("lremtest", "a")
 
-	resp := handler.executeCommand(state, "LREM", [][]byte{[]byte("lremtest"), []byte("1"), []byte("a")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LREM",
+		[][]byte{[]byte("lremtest"), []byte("1"), []byte("a")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -1070,7 +1450,12 @@ func TestExecuteCommand_RPOPLPUSH_Coverage(t *testing.T) {
 
 	handler.Db.RPush("rpoplpushtest", "value")
 
-	resp := handler.executeCommand(state, "RPOPLPUSH", [][]byte{[]byte("rpoplpushtest"), []byte("destlist")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RPOPLPUSH",
+		[][]byte{[]byte("rpoplpushtest"), []byte("destlist")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "value", string(*bs))
@@ -1085,7 +1470,12 @@ func TestExecuteCommand_GETBIT_Coverage(t *testing.T) {
 
 	handler.Db.Set("getbittest", "A")
 
-	resp := handler.executeCommand(state, "GETBIT", [][]byte{[]byte("getbittest"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GETBIT",
+		[][]byte{[]byte("getbittest"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -1098,7 +1488,12 @@ func TestExecuteCommand_SETBIT_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SETBIT", [][]byte{[]byte("setbittest"), []byte("7"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SETBIT",
+		[][]byte{[]byte("setbittest"), []byte("7"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.True(t, int64(*integer) >= 0)
@@ -1113,7 +1508,12 @@ func TestExecuteCommand_BITLEN_Coverage(t *testing.T) {
 
 	handler.Db.Set("bitlentest", "A")
 
-	resp := handler.executeCommand(state, "BITLEN", [][]byte{[]byte("bitlentest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BITLEN",
+		[][]byte{[]byte("bitlentest")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(8), int64(*integer))
@@ -1128,7 +1528,12 @@ func TestExecuteCommand_ZMSCORE_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("zmscoretest", []store.ZSetMember{{Member: "member", Score: 1.5}})
 
-	resp := handler.executeCommand(state, "ZMSCORE", [][]byte{[]byte("zmscoretest"), []byte("member")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZMSCORE",
+		[][]byte{[]byte("zmscoretest"), []byte("member")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
@@ -1147,7 +1552,12 @@ func TestExecuteCommand_ZRANK_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("zranktest", []store.ZSetMember{{Member: "member1", Score: 1}, {Member: "member2", Score: 2}})
 
-	resp := handler.executeCommand(state, "ZRANK", [][]byte{[]byte("zranktest"), []byte("member1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANK",
+		[][]byte{[]byte("zranktest"), []byte("member1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -1162,7 +1572,12 @@ func TestExecuteCommand_ZREVRANK_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("zrevranktest", []store.ZSetMember{{Member: "member1", Score: 1}, {Member: "member2", Score: 2}})
 
-	resp := handler.executeCommand(state, "ZREVRANK", [][]byte{[]byte("zrevranktest"), []byte("member1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZREVRANK",
+		[][]byte{[]byte("zrevranktest"), []byte("member1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -1177,7 +1592,12 @@ func TestExecuteCommand_ZPOPMAX_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("zpopmaxtest", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}})
 
-	resp := handler.executeCommand(state, "ZPOPMAX", [][]byte{[]byte("zpopmaxtest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZPOPMAX",
+		[][]byte{[]byte("zpopmaxtest")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -1198,7 +1618,12 @@ func TestExecuteCommand_ZPOPMIN_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("zpopmintest", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}})
 
-	resp := handler.executeCommand(state, "ZPOPMIN", [][]byte{[]byte("zpopmintest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZPOPMIN",
+		[][]byte{[]byte("zpopmintest")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -1220,7 +1645,12 @@ func TestExecuteCommand_ZUNIONSTORE_Coverage(t *testing.T) {
 	handler.Db.ZAdd("zunion1", []store.ZSetMember{{Member: "a", Score: 1}})
 	handler.Db.ZAdd("zunion2", []store.ZSetMember{{Member: "b", Score: 2}})
 
-	resp := handler.executeCommand(state, "ZUNIONSTORE", [][]byte{[]byte("zunionresult"), []byte("2"), []byte("zunion1"), []byte("zunion2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZUNIONSTORE",
+		[][]byte{[]byte("zunionresult"), []byte("2"), []byte("zunion1"), []byte("zunion2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1251,7 +1681,20 @@ func TestExecuteCommand_ZUNIONSTORE_WEIGHTS_Coverage(t *testing.T) {
 	handler.Db.ZAdd("zunion3", []store.ZSetMember{{Member: "a", Score: 1}})
 	handler.Db.ZAdd("zunion4", []store.ZSetMember{{Member: "b", Score: 1}})
 
-	resp := handler.executeCommand(state, "ZUNIONSTORE", [][]byte{[]byte("zunionresult2"), []byte("2"), []byte("zunion3"), []byte("zunion4"), []byte("WEIGHTS"), []byte("2"), []byte("3")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZUNIONSTORE",
+		[][]byte{
+			[]byte("zunionresult2"),
+			[]byte("2"),
+			[]byte("zunion3"),
+			[]byte("zunion4"),
+			[]byte("WEIGHTS"),
+			[]byte("2"),
+			[]byte("3"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1267,7 +1710,19 @@ func TestExecuteCommand_ZUNIONSTORE_AGGREGATE_Coverage(t *testing.T) {
 	handler.Db.ZAdd("zunion5", []store.ZSetMember{{Member: "a", Score: 1}})
 	handler.Db.ZAdd("zunion6", []store.ZSetMember{{Member: "b", Score: 1}})
 
-	resp := handler.executeCommand(state, "ZUNIONSTORE", [][]byte{[]byte("zunionresult3"), []byte("2"), []byte("zunion5"), []byte("zunion6"), []byte("AGGREGATE"), []byte("MIN")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZUNIONSTORE",
+		[][]byte{
+			[]byte("zunionresult3"),
+			[]byte("2"),
+			[]byte("zunion5"),
+			[]byte("zunion6"),
+			[]byte("AGGREGATE"),
+			[]byte("MIN"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1283,7 +1738,12 @@ func TestExecuteCommand_ZINTERSTORE_Coverage(t *testing.T) {
 	handler.Db.ZAdd("zinter1", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}})
 	handler.Db.ZAdd("zinter2", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "c", Score: 3}})
 
-	resp := handler.executeCommand(state, "ZINTERSTORE", [][]byte{[]byte("zinterresult"), []byte("2"), []byte("zinter1"), []byte("zinter2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZINTERSTORE",
+		[][]byte{[]byte("zinterresult"), []byte("2"), []byte("zinter1"), []byte("zinter2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -1295,10 +1755,18 @@ func TestExecuteCommand_ZDIFFSTORE_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zdiff1", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}})
+	handler.Db.ZAdd(
+		"zdiff1",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}},
+	)
 	handler.Db.ZAdd("zdiff2", []store.ZSetMember{{Member: "b", Score: 2}})
 
-	resp := handler.executeCommand(state, "ZDIFFSTORE", [][]byte{[]byte("zdifffresult"), []byte("2"), []byte("zdiff1"), []byte("zdiff2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZDIFFSTORE",
+		[][]byte{[]byte("zdifffresult"), []byte("2"), []byte("zdiff1"), []byte("zdiff2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1311,20 +1779,38 @@ func TestExecuteCommand_ZDIFF_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zdiff1", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}})
+	handler.Db.ZAdd(
+		"zdiff1",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}},
+	)
 	handler.Db.ZAdd("zdiff2", []store.ZSetMember{{Member: "b", Score: 2}})
 
-	resp := handler.executeCommand(state, "ZDIFF", [][]byte{[]byte("2"), []byte("zdiff1"), []byte("zdiff2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZDIFF",
+		[][]byte{[]byte("2"), []byte("zdiff1"), []byte("zdiff2")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
 
-	resp = handler.executeCommand(state, "ZDIFF", [][]byte{[]byte("2"), []byte("zdiff1"), []byte("zdiff2"), []byte("WITHSCORES")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZDIFF",
+		[][]byte{[]byte("2"), []byte("zdiff1"), []byte("zdiff2"), []byte("WITHSCORES")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 4, len(arr.Args))
 
-	resp = handler.executeCommand(state, "ZDIFF", [][]byte{[]byte("2"), []byte("empty"), []byte("zdiff1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZDIFF",
+		[][]byte{[]byte("2"), []byte("empty"), []byte("zdiff1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -1337,37 +1823,72 @@ func TestExecuteCommand_ZINTER_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "ZADD", [][]byte{[]byte("zinter1"), []byte("1"), []byte("a"), []byte("2"), []byte("b")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "ZADD", [][]byte{[]byte("zinter2"), []byte("1"), []byte("a"), []byte("3"), []byte("c")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{[]byte("zinter1"), []byte("1"), []byte("a"), []byte("2"), []byte("b")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{[]byte("zinter2"), []byte("1"), []byte("a"), []byte("3"), []byte("c")},
+		"127.0.0.1:12345",
+	)
 
 	// Basic ZINTER
-	resp := handler.executeCommand(state, "ZINTER", [][]byte{[]byte("2"), []byte("zinter1"), []byte("zinter2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZINTER",
+		[][]byte{[]byte("2"), []byte("zinter1"), []byte("zinter2")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args)) // only 'a' is in both
 	assert.Equal(t, "a", string(arr.Args[0]))
 
 	// ZINTER WITHSCORES
-	resp = handler.executeCommand(state, "ZINTER", [][]byte{[]byte("2"), []byte("zinter1"), []byte("zinter2"), []byte("WITHSCORES")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZINTER",
+		[][]byte{[]byte("2"), []byte("zinter1"), []byte("zinter2"), []byte("WITHSCORES")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args)) // member + score
 	assert.Equal(t, "a", string(arr.Args[0]))
 
 	// ZINTER with WEIGHTS
-	resp = handler.executeCommand(state, "ZINTER", [][]byte{[]byte("2"), []byte("zinter1"), []byte("zinter2"), []byte("WEIGHTS"), []byte("2"), []byte("1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZINTER",
+		[][]byte{[]byte("2"), []byte("zinter1"), []byte("zinter2"), []byte("WEIGHTS"), []byte("2"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
 
 	// ZINTER with AGGREGATE
-	resp = handler.executeCommand(state, "ZINTER", [][]byte{[]byte("2"), []byte("zinter1"), []byte("zinter2"), []byte("AGGREGATE"), []byte("MAX")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZINTER",
+		[][]byte{[]byte("2"), []byte("zinter1"), []byte("zinter2"), []byte("AGGREGATE"), []byte("MAX")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
 
 	// ZINTER empty intersection
-	resp = handler.executeCommand(state, "ZINTER", [][]byte{[]byte("2"), []byte("zinter1"), []byte("empty")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZINTER",
+		[][]byte{[]byte("2"), []byte("zinter1"), []byte("empty")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -1380,28 +1901,58 @@ func TestExecuteCommand_ZUNION_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "ZADD", [][]byte{[]byte("zun1"), []byte("1"), []byte("a"), []byte("2"), []byte("b")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "ZADD", [][]byte{[]byte("zun2"), []byte("1"), []byte("a"), []byte("3"), []byte("c")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{[]byte("zun1"), []byte("1"), []byte("a"), []byte("2"), []byte("b")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{[]byte("zun2"), []byte("1"), []byte("a"), []byte("3"), []byte("c")},
+		"127.0.0.1:12345",
+	)
 
 	// Basic ZUNION
-	resp := handler.executeCommand(state, "ZUNION", [][]byte{[]byte("2"), []byte("zun1"), []byte("zun2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZUNION",
+		[][]byte{[]byte("2"), []byte("zun1"), []byte("zun2")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args)) // a, b, c
 
 	// ZUNION WITHSCORES
-	resp = handler.executeCommand(state, "ZUNION", [][]byte{[]byte("2"), []byte("zun1"), []byte("zun2"), []byte("WITHSCORES")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZUNION",
+		[][]byte{[]byte("2"), []byte("zun1"), []byte("zun2"), []byte("WITHSCORES")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 6, len(arr.Args)) // 3 * (member + score)
 
 	// ZUNION with WEIGHTS
-	resp = handler.executeCommand(state, "ZUNION", [][]byte{[]byte("2"), []byte("zun1"), []byte("zun2"), []byte("WEIGHTS"), []byte("2"), []byte("1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZUNION",
+		[][]byte{[]byte("2"), []byte("zun1"), []byte("zun2"), []byte("WEIGHTS"), []byte("2"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 
 	// ZUNION empty
-	resp = handler.executeCommand(state, "ZUNION", [][]byte{[]byte("1"), []byte("empty")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZUNION",
+		[][]byte{[]byte("1"), []byte("empty")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -1414,9 +1965,17 @@ func TestExecuteCommand_ZLEXCOUNT_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zlexcounttest", []store.ZSetMember{{Member: "a", Score: 0}, {Member: "b", Score: 0}, {Member: "c", Score: 0}})
+	handler.Db.ZAdd(
+		"zlexcounttest",
+		[]store.ZSetMember{{Member: "a", Score: 0}, {Member: "b", Score: 0}, {Member: "c", Score: 0}},
+	)
 
-	resp := handler.executeCommand(state, "ZLEXCOUNT", [][]byte{[]byte("zlexcounttest"), []byte("-"), []byte("+")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZLEXCOUNT",
+		[][]byte{[]byte("zlexcounttest"), []byte("-"), []byte("+")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
@@ -1429,9 +1988,17 @@ func TestExecuteCommand_ZREMRANGEBYLEX_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrembylextest", []store.ZSetMember{{Member: "a", Score: 0}, {Member: "b", Score: 0}, {Member: "c", Score: 0}})
+	handler.Db.ZAdd(
+		"zrembylextest",
+		[]store.ZSetMember{{Member: "a", Score: 0}, {Member: "b", Score: 0}, {Member: "c", Score: 0}},
+	)
 
-	resp := handler.executeCommand(state, "ZREMRANGEBYLEX", [][]byte{[]byte("zrembylextest"), []byte("-"), []byte("b")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZREMRANGEBYLEX",
+		[][]byte{[]byte("zrembylextest"), []byte("-"), []byte("b")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1446,7 +2013,12 @@ func TestExecuteCommand_ZSCAN_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("zscantest", []store.ZSetMember{{Member: "member", Score: 1}})
 
-	resp := handler.executeCommand(state, "ZSCAN", [][]byte{[]byte("zscantest"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZSCAN",
+		[][]byte{[]byte("zscantest"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	_, isError := resp.(*proto.Error)
 	assert.False(t, isError)
 }
@@ -1460,7 +2032,12 @@ func TestExecuteCommand_SSCAN_Coverage(t *testing.T) {
 
 	handler.Db.SAdd("sscantest", "member")
 
-	resp := handler.executeCommand(state, "SSCAN", [][]byte{[]byte("sscantest"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SSCAN",
+		[][]byte{[]byte("sscantest"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	_, isError := resp.(*proto.Error)
 	assert.False(t, isError)
 }
@@ -1474,7 +2051,12 @@ func TestExecuteCommand_HSTRLEN_Coverage(t *testing.T) {
 
 	handler.Db.HSet("hstrlentest", "field", "value")
 
-	resp := handler.executeCommand(state, "HSTRLEN", [][]byte{[]byte("hstrlentest"), []byte("field")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HSTRLEN",
+		[][]byte{[]byte("hstrlentest"), []byte("field")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(5), int64(*integer))
@@ -1489,7 +2071,12 @@ func TestExecuteCommand_HINCRBY_Coverage(t *testing.T) {
 
 	handler.Db.HSet("hincrbytest", "field", "5")
 
-	resp := handler.executeCommand(state, "HINCRBY", [][]byte{[]byte("hincrbytest"), []byte("field"), []byte("3")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HINCRBY",
+		[][]byte{[]byte("hincrbytest"), []byte("field"), []byte("3")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(8), int64(*integer))
@@ -1504,7 +2091,12 @@ func TestExecuteCommand_HINCRBYFLOAT_Coverage(t *testing.T) {
 
 	handler.Db.HSet("hincrbyfloattest", "field", "5.5")
 
-	resp := handler.executeCommand(state, "HINCRBYFLOAT", [][]byte{[]byte("hincrbyfloattest"), []byte("field"), []byte("1.5")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HINCRBYFLOAT",
+		[][]byte{[]byte("hincrbyfloattest"), []byte("field"), []byte("1.5")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	// Should return "7" or "7.0"
@@ -1525,7 +2117,12 @@ func TestExecuteCommand_SMISMEMBER_Coverage(t *testing.T) {
 	handler.Db.SAdd("smismembertest", "member1")
 	handler.Db.SAdd("smismembertest", "member2")
 
-	resp := handler.executeCommand(state, "SMISMEMBER", [][]byte{[]byte("smismembertest"), []byte("member1"), []byte("member2"), []byte("member3")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SMISMEMBER",
+		[][]byte{[]byte("smismembertest"), []byte("member1"), []byte("member2"), []byte("member3")},
+		"127.0.0.1:12345",
+	)
 	nestedArr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(nestedArr.Elems))
@@ -1544,7 +2141,12 @@ func TestExecuteCommand_SINTERSTORE_Coverage(t *testing.T) {
 	handler.Db.SAdd("sinter2", "c")
 
 	// SINTERSTORE dest key1 key2 [key3 ...]
-	resp := handler.executeCommand(state, "SINTERSTORE", [][]byte{[]byte("sinterresult"), []byte("sinter1"), []byte("sinter2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SINTERSTORE",
+		[][]byte{[]byte("sinterresult"), []byte("sinter1"), []byte("sinter2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -1565,7 +2167,12 @@ func TestExecuteCommand_SUNIONSTORE_Coverage(t *testing.T) {
 	handler.Db.SAdd("sunion2", "b")
 
 	// SUNIONSTORE dest key1 key2 [key3 ...]
-	resp := handler.executeCommand(state, "SUNIONSTORE", [][]byte{[]byte("sunionresult"), []byte("sunion1"), []byte("sunion2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SUNIONSTORE",
+		[][]byte{[]byte("sunionresult"), []byte("sunion1"), []byte("sunion2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1573,7 +2180,8 @@ func TestExecuteCommand_SUNIONSTORE_Coverage(t *testing.T) {
 	// Verify union contains both a and b
 	destVals, _ := handler.Db.SMembers("sunionresult")
 	assert.Equal(t, 2, len(destVals))
-	assert.True(t, len(destVals) == 2 && ((destVals[0] == "a" && destVals[1] == "b") || (destVals[0] == "b" && destVals[1] == "a")))
+	assert.True(t, len(destVals) == 2 && ((destVals[0] == "a" && destVals[1] == "b") ||
+		(destVals[0] == "b" && destVals[1] == "a")))
 }
 
 // TestExecuteCommand_SDIFFSTORE2_Coverage tests SDIFFSTORE (variant)
@@ -1588,7 +2196,12 @@ func TestExecuteCommand_SDIFFSTORE2_Coverage(t *testing.T) {
 	handler.Db.SAdd("sdiff2", "b")
 
 	// SDIFFSTORE dest key1 key2 [key3 ...]
-	resp := handler.executeCommand(state, "SDIFFSTORE", [][]byte{[]byte("sdifffresult"), []byte("sdiff1"), []byte("sdiff2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SDIFFSTORE",
+		[][]byte{[]byte("sdifffresult"), []byte("sdiff1"), []byte("sdiff2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -1610,7 +2223,12 @@ func TestExecuteCommand_SINTER_Coverage(t *testing.T) {
 	handler.Db.SAdd("sintercmd2", "b")
 	handler.Db.SAdd("sintercmd2", "c")
 
-	resp := handler.executeCommand(state, "SINTER", [][]byte{[]byte("sintercmd1"), []byte("sintercmd2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SINTER",
+		[][]byte{[]byte("sintercmd1"), []byte("sintercmd2")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
@@ -1630,7 +2248,12 @@ func TestExecuteCommand_SUNION_Coverage(t *testing.T) {
 	handler.Db.SAdd("sunioncmd1", "a")
 	handler.Db.SAdd("sunioncmd2", "b")
 
-	resp := handler.executeCommand(state, "SUNION", [][]byte{[]byte("sunioncmd1"), []byte("sunioncmd2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SUNION",
+		[][]byte{[]byte("sunioncmd1"), []byte("sunioncmd2")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -1654,7 +2277,12 @@ func TestExecuteCommand_SDIFF_Coverage(t *testing.T) {
 	handler.Db.SAdd("sdiffcmd1", "b")
 	handler.Db.SAdd("sdiffcmd2", "b")
 
-	resp := handler.executeCommand(state, "SDIFF", [][]byte{[]byte("sdiffcmd1"), []byte("sdiffcmd2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SDIFF",
+		[][]byte{[]byte("sdiffcmd1"), []byte("sdiffcmd2")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
@@ -1674,7 +2302,12 @@ func TestExecuteCommand_SPOP_Coverage(t *testing.T) {
 	handler.Db.SAdd("spoptest", "member1")
 	handler.Db.SAdd("spoptest", "member2")
 
-	resp := handler.executeCommand(state, "SPOP", [][]byte{[]byte("spoptest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SPOP",
+		[][]byte{[]byte("spoptest")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, len(*bs) > 0)
@@ -1682,7 +2315,12 @@ func TestExecuteCommand_SPOP_Coverage(t *testing.T) {
 	assert.True(t, popped == "member1" || popped == "member2")
 
 	// Verify set size decreased by 1
-	cardResp := handler.executeCommand(state, "SCARD", [][]byte{[]byte("spoptest")}, "127.0.0.1:12345")
+	cardResp := handler.executeCommand(
+		state,
+		"SCARD",
+		[][]byte{[]byte("spoptest")},
+		"127.0.0.1:12345",
+	)
 	cardInt, _ := cardResp.(*proto.Integer)
 	assert.Equal(t, int64(1), int64(*cardInt))
 
@@ -1703,7 +2341,12 @@ func TestExecuteCommand_SRANDMEMBER_Count_Coverage(t *testing.T) {
 	handler.Db.SAdd("srandmembercount", "b")
 	handler.Db.SAdd("srandmembercount", "c")
 
-	resp := handler.executeCommand(state, "SRANDMEMBER", [][]byte{[]byte("srandmembercount"), []byte("2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SRANDMEMBER",
+		[][]byte{[]byte("srandmembercount"), []byte("2")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -1732,7 +2375,12 @@ func TestSRandMemberRandomnessDistribution(t *testing.T) {
 
 	seen := make(map[string]int, members)
 	for range draws {
-		resp := handler.executeCommand(state, "SRANDMEMBER", [][]byte{[]byte("sranddist")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"SRANDMEMBER",
+			[][]byte{[]byte("sranddist")},
+			"127.0.0.1:12345",
+		)
 		bs, ok := resp.(*proto.BulkString)
 		assert.True(t, ok)
 		seen[string(*bs)]++
@@ -1766,11 +2414,21 @@ func TestHRandFieldRandomnessDistribution(t *testing.T) {
 	for i := range fields {
 		args = append(args, []byte(fmt.Sprintf("f%d", i)), []byte(fmt.Sprintf("v%d", i)))
 	}
-	handler.executeCommand(state, "HSET", args, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"HSET",
+		args,
+		"127.0.0.1:12345",
+	)
 
 	seen := make(map[string]int, fields)
 	for range draws {
-		resp := handler.executeCommand(state, "HRANDFIELD", [][]byte{[]byte("hranddist")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"HRANDFIELD",
+			[][]byte{[]byte("hranddist")},
+			"127.0.0.1:12345",
+		)
 		arr, ok := resp.(*proto.Array)
 		assert.True(t, ok)
 		assert.Equal(t, 1, len(arr.Args))
@@ -1794,7 +2452,12 @@ func TestExecuteCommand_SMOVE_Coverage(t *testing.T) {
 
 	handler.Db.SAdd("smovetest", "member")
 
-	resp := handler.executeCommand(state, "SMOVE", [][]byte{[]byte("smovetest"), []byte("smovedest"), []byte("member")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SMOVE",
+		[][]byte{[]byte("smovetest"), []byte("smovedest"), []byte("member")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -1813,9 +2476,17 @@ func TestExecuteCommand_ZREMRANGEBYRANK_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrembyranktest", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}})
+	handler.Db.ZAdd(
+		"zrembyranktest",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}},
+	)
 
-	resp := handler.executeCommand(state, "ZREMRANGEBYRANK", [][]byte{[]byte("zrembyranktest"), []byte("0"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZREMRANGEBYRANK",
+		[][]byte{[]byte("zrembyranktest"), []byte("0"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1833,9 +2504,17 @@ func TestExecuteCommand_ZREMRANGEBYSCORE_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrembyscoretest", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}})
+	handler.Db.ZAdd(
+		"zrembyscoretest",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}},
+	)
 
-	resp := handler.executeCommand(state, "ZREMRANGEBYSCORE", [][]byte{[]byte("zrembyscoretest"), []byte("-inf"), []byte("2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZREMRANGEBYSCORE",
+		[][]byte{[]byte("zrembyscoretest"), []byte("-inf"), []byte("2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1855,7 +2534,12 @@ func TestExecuteCommand_ZINCRBY_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("zincrbytest", []store.ZSetMember{{Member: "member", Score: 1}})
 
-	resp := handler.executeCommand(state, "ZINCRBY", [][]byte{[]byte("zincrbytest"), []byte("2"), []byte("member")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZINCRBY",
+		[][]byte{[]byte("zincrbytest"), []byte("2"), []byte("member")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "3", string(*bs))
@@ -1871,9 +2555,17 @@ func TestExecuteCommand_ZREVRANGEBYSCORE_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrevrangebyscore", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}})
+	handler.Db.ZAdd(
+		"zrevrangebyscore",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}},
+	)
 
-	resp := handler.executeCommand(state, "ZREVRANGEBYSCORE", [][]byte{[]byte("zrevrangebyscore"), []byte("+inf"), []byte("-inf")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZREVRANGEBYSCORE",
+		[][]byte{[]byte("zrevrangebyscore"), []byte("+inf"), []byte("-inf")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.True(t, len(arr.Args) >= 1)
@@ -1893,9 +2585,17 @@ func TestExecuteCommand_ZRANGEBYLEX_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrangebylex", []store.ZSetMember{{Member: "a", Score: 0}, {Member: "b", Score: 0}, {Member: "c", Score: 0}})
+	handler.Db.ZAdd(
+		"zrangebylex",
+		[]store.ZSetMember{{Member: "a", Score: 0}, {Member: "b", Score: 0}, {Member: "c", Score: 0}},
+	)
 
-	resp := handler.executeCommand(state, "ZRANGEBYLEX", [][]byte{[]byte("zrangebylex"), []byte("-"), []byte("+")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANGEBYLEX",
+		[][]byte{[]byte("zrangebylex"), []byte("-"), []byte("+")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -1912,9 +2612,17 @@ func TestExecuteCommand_ZREVRANGEBYLEX_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zrevrangebylex", []store.ZSetMember{{Member: "a", Score: 0}, {Member: "b", Score: 0}, {Member: "c", Score: 0}})
+	handler.Db.ZAdd(
+		"zrevrangebylex",
+		[]store.ZSetMember{{Member: "a", Score: 0}, {Member: "b", Score: 0}, {Member: "c", Score: 0}},
+	)
 
-	resp := handler.executeCommand(state, "ZREVRANGEBYLEX", [][]byte{[]byte("zrevrangebylex"), []byte("+"), []byte("-")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZREVRANGEBYLEX",
+		[][]byte{[]byte("zrevrangebylex"), []byte("+"), []byte("-")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -1933,7 +2641,12 @@ func TestExecuteCommand_ZCARD_Coverage(t *testing.T) {
 
 	handler.Db.ZAdd("zcardtest", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}})
 
-	resp := handler.executeCommand(state, "ZCARD", [][]byte{[]byte("zcardtest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZCARD",
+		[][]byte{[]byte("zcardtest")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1946,9 +2659,17 @@ func TestExecuteCommand_ZCOUNT2_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.Db.ZAdd("zcounttest", []store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 5}, {Member: "c", Score: 10}})
+	handler.Db.ZAdd(
+		"zcounttest",
+		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 5}, {Member: "c", Score: 10}},
+	)
 
-	resp := handler.executeCommand(state, "ZCOUNT", [][]byte{[]byte("zcounttest"), []byte("1"), []byte("5")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZCOUNT",
+		[][]byte{[]byte("zcounttest"), []byte("1"), []byte("5")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1963,7 +2684,12 @@ func TestExecuteCommand_SISMEMBER_Coverage(t *testing.T) {
 
 	handler.Db.SAdd("sismembertest", "member")
 
-	resp := handler.executeCommand(state, "SISMEMBER", [][]byte{[]byte("sismembertest"), []byte("member")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SISMEMBER",
+		[][]byte{[]byte("sismembertest"), []byte("member")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -1979,7 +2705,12 @@ func TestExecuteCommand_SCARD_Coverage(t *testing.T) {
 	handler.Db.SAdd("scardtest", "a")
 	handler.Db.SAdd("scardtest", "b")
 
-	resp := handler.executeCommand(state, "SCARD", [][]byte{[]byte("scardtest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SCARD",
+		[][]byte{[]byte("scardtest")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -1995,7 +2726,12 @@ func TestExecuteCommand_SREM2_Coverage(t *testing.T) {
 	handler.Db.SAdd("sremtest", "member1")
 	handler.Db.SAdd("sremtest", "member2")
 
-	resp := handler.executeCommand(state, "SREM", [][]byte{[]byte("sremtest"), []byte("member1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SREM",
+		[][]byte{[]byte("sremtest"), []byte("member1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -2015,7 +2751,12 @@ func TestExecuteCommand_HKEYS_Coverage(t *testing.T) {
 	handler.Db.HSet("hkeystest", "field1", "value1")
 	handler.Db.HSet("hkeystest", "field2", "value2")
 
-	resp := handler.executeCommand(state, "HKEYS", [][]byte{[]byte("hkeystest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HKEYS",
+		[][]byte{[]byte("hkeystest")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -2038,7 +2779,12 @@ func TestExecuteCommand_HVALS_Coverage(t *testing.T) {
 	handler.Db.HSet("hvalstest", "field1", "value1")
 	handler.Db.HSet("hvalstest", "field2", "value2")
 
-	resp := handler.executeCommand(state, "HVALS", [][]byte{[]byte("hvalstest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HVALS",
+		[][]byte{[]byte("hvalstest")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -2060,7 +2806,12 @@ func TestExecuteCommand_HEXISTS_Coverage(t *testing.T) {
 
 	handler.Db.HSet("hexiststest", "field", "value")
 
-	resp := handler.executeCommand(state, "HEXISTS", [][]byte{[]byte("hexiststest"), []byte("field")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HEXISTS",
+		[][]byte{[]byte("hexiststest"), []byte("field")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -2076,7 +2827,12 @@ func TestExecuteCommand_HLEN_Coverage(t *testing.T) {
 	handler.Db.HSet("hlentest", "field1", "value1")
 	handler.Db.HSet("hlentest", "field2", "value2")
 
-	resp := handler.executeCommand(state, "HLEN", [][]byte{[]byte("hlentest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HLEN",
+		[][]byte{[]byte("hlentest")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -2092,7 +2848,12 @@ func TestExecuteCommand_HMGET_Coverage(t *testing.T) {
 	handler.Db.HSet("hmgettest", "field1", "value1")
 	handler.Db.HSet("hmgettest", "field2", "value2")
 
-	resp := handler.executeCommand(state, "HMGET", [][]byte{[]byte("hmgettest"), []byte("field1"), []byte("field2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HMGET",
+		[][]byte{[]byte("hmgettest"), []byte("field1"), []byte("field2")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -2108,7 +2869,12 @@ func TestExecuteCommand_HMSET_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "HMSET", [][]byte{[]byte("hmsettest"), []byte("field1"), []byte("value1"), []byte("field2"), []byte("value2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HMSET",
+		[][]byte{[]byte("hmsettest"), []byte("field1"), []byte("value1"), []byte("field2"), []byte("value2")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// Verify fields were stored
@@ -2127,7 +2893,12 @@ func TestExecuteCommand_HSETNX_Coverage(t *testing.T) {
 
 	handler.Db.HSet("hsetnextest", "field", "value")
 
-	resp := handler.executeCommand(state, "HSETNX", [][]byte{[]byte("hsetnextest"), []byte("field"), []byte("newvalue")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HSETNX",
+		[][]byte{[]byte("hsetnextest"), []byte("field"), []byte("newvalue")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -2144,7 +2915,12 @@ func TestExecuteCommand_LRANGE_Negative_Coverage(t *testing.T) {
 	handler.Db.RPush("lrangeneg", "b")
 	handler.Db.RPush("lrangeneg", "c")
 
-	resp := handler.executeCommand(state, "LRANGE", [][]byte{[]byte("lrangeneg"), []byte("-2"), []byte("-1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LRANGE",
+		[][]byte{[]byte("lrangeneg"), []byte("-2"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -2160,7 +2936,12 @@ func TestExecuteCommand_LINDEX_Coverage(t *testing.T) {
 	handler.Db.RPush("lindextest", "a")
 	handler.Db.RPush("lindextest", "b")
 
-	resp := handler.executeCommand(state, "LINDEX", [][]byte{[]byte("lindextest"), []byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LINDEX",
+		[][]byte{[]byte("lindextest"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "a", string(*bs))
@@ -2177,7 +2958,12 @@ func TestExecuteCommand_LTRIM_Coverage(t *testing.T) {
 	handler.Db.RPush("ltrimtest", "b")
 	handler.Db.RPush("ltrimtest", "c")
 
-	resp := handler.executeCommand(state, "LTRIM", [][]byte{[]byte("ltrimtest"), []byte("0"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LTRIM",
+		[][]byte{[]byte("ltrimtest"), []byte("0"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// Verify only first two elements remain
@@ -2195,7 +2981,12 @@ func TestExecuteCommand_LLEN_Coverage(t *testing.T) {
 	handler.Db.RPush("llentest", "a")
 	handler.Db.RPush("llentest", "b")
 
-	resp := handler.executeCommand(state, "LLEN", [][]byte{[]byte("llentest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LLEN",
+		[][]byte{[]byte("llentest")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -2211,7 +3002,12 @@ func TestExecuteCommand_LPOP_Coverage(t *testing.T) {
 	handler.Db.RPush("lpoptest", "a")
 	handler.Db.RPush("lpoptest", "b")
 
-	resp := handler.executeCommand(state, "LPOP", [][]byte{[]byte("lpoptest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LPOP",
+		[][]byte{[]byte("lpoptest")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "a", string(*bs))
@@ -2227,7 +3023,12 @@ func TestExecuteCommand_RPOP_Coverage(t *testing.T) {
 	handler.Db.RPush("rpoptest", "a")
 	handler.Db.RPush("rpoptest", "b")
 
-	resp := handler.executeCommand(state, "RPOP", [][]byte{[]byte("rpoptest")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RPOP",
+		[][]byte{[]byte("rpoptest")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "b", string(*bs))
@@ -2240,7 +3041,12 @@ func TestExecuteCommand_LPUSH_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "LPUSH", [][]byte{[]byte("lpushtest"), []byte("value")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LPUSH",
+		[][]byte{[]byte("lpushtest"), []byte("value")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -2257,7 +3063,12 @@ func TestExecuteCommand_RPUSH_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "RPUSH", [][]byte{[]byte("rpushtest"), []byte("value")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RPUSH",
+		[][]byte{[]byte("rpushtest"), []byte("value")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -2274,7 +3085,12 @@ func TestExecuteCommand_MSET_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "MSET", [][]byte{[]byte("key1"), []byte("value1"), []byte("key2"), []byte("value2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MSET",
+		[][]byte{[]byte("key1"), []byte("value1"), []byte("key2"), []byte("value2")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// Verify both keys were set
@@ -2294,7 +3110,12 @@ func TestExecuteCommand_MGET_Coverage(t *testing.T) {
 	handler.Db.Set("mgetkey1", "value1")
 	handler.Db.Set("mgetkey2", "value2")
 
-	resp := handler.executeCommand(state, "MGET", [][]byte{[]byte("mgetkey1"), []byte("mgetkey2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MGET",
+		[][]byte{[]byte("mgetkey1"), []byte("mgetkey2")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -2312,7 +3133,12 @@ func TestExecuteCommand_INCR_Coverage(t *testing.T) {
 
 	handler.Db.Set("incrkey", "10")
 
-	resp := handler.executeCommand(state, "INCR", [][]byte{[]byte("incrkey")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INCR",
+		[][]byte{[]byte("incrkey")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(11), int64(*integer))
@@ -2327,7 +3153,12 @@ func TestExecuteCommand_INCRBY_Coverage(t *testing.T) {
 
 	handler.Db.Set("incrbykey", "10")
 
-	resp := handler.executeCommand(state, "INCRBY", [][]byte{[]byte("incrbykey"), []byte("5")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INCRBY",
+		[][]byte{[]byte("incrbykey"), []byte("5")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(15), int64(*integer))
@@ -2342,7 +3173,12 @@ func TestExecuteCommand_DECR_Coverage(t *testing.T) {
 
 	handler.Db.Set("decrkey", "10")
 
-	resp := handler.executeCommand(state, "DECR", [][]byte{[]byte("decrkey")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"DECR",
+		[][]byte{[]byte("decrkey")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(9), int64(*integer))
@@ -2357,7 +3193,12 @@ func TestExecuteCommand_DECRBY_Coverage(t *testing.T) {
 
 	handler.Db.Set("decrbykey", "10")
 
-	resp := handler.executeCommand(state, "DECRBY", [][]byte{[]byte("decrbykey"), []byte("3")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"DECRBY",
+		[][]byte{[]byte("decrbykey"), []byte("3")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(7), int64(*integer))
@@ -2372,7 +3213,12 @@ func TestExecuteCommand_INCRBYFLOAT_Coverage(t *testing.T) {
 
 	handler.Db.Set("incrbyfloatkey", "10.5")
 
-	resp := handler.executeCommand(state, "INCRBYFLOAT", [][]byte{[]byte("incrbyfloatkey"), []byte("2.5")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INCRBYFLOAT",
+		[][]byte{[]byte("incrbyfloatkey"), []byte("2.5")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "13", string(*bs))
@@ -2387,7 +3233,12 @@ func TestExecuteCommand_GETSET2_Coverage(t *testing.T) {
 
 	handler.Db.Set("getsetskey", "oldvalue")
 
-	resp := handler.executeCommand(state, "GETSET", [][]byte{[]byte("getsetskey"), []byte("newvalue")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GETSET",
+		[][]byte{[]byte("getsetskey"), []byte("newvalue")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "oldvalue", string(*bs))
@@ -2402,7 +3253,12 @@ func TestExecuteCommand_STRLEN2_Coverage(t *testing.T) {
 
 	handler.Db.Set("strlenkey", "hello")
 
-	resp := handler.executeCommand(state, "STRLEN", [][]byte{[]byte("strlenkey")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"STRLEN",
+		[][]byte{[]byte("strlenkey")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(5), int64(*integer))
@@ -2417,7 +3273,12 @@ func TestExecuteCommand_EXISTS_Coverage(t *testing.T) {
 
 	handler.Db.Set("existskey", "value")
 
-	resp := handler.executeCommand(state, "EXISTS", [][]byte{[]byte("existskey")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXISTS",
+		[][]byte{[]byte("existskey")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -2432,7 +3293,12 @@ func TestExecuteCommand_DEL_Coverage(t *testing.T) {
 
 	handler.Db.Set("delkey", "value")
 
-	resp := handler.executeCommand(state, "DEL", [][]byte{[]byte("delkey")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"DEL",
+		[][]byte{[]byte("delkey")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -2447,7 +3313,12 @@ func TestExecuteCommand_RANDOMKEY_Coverage(t *testing.T) {
 
 	handler.Db.Set("randomkey1", "value1")
 
-	resp := handler.executeCommand(state, "RANDOMKEY", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RANDOMKEY",
+		nil,
+		"127.0.0.1:12345",
+	)
 	_, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 }
@@ -2461,7 +3332,12 @@ func TestExecuteCommand_KEYS_Coverage(t *testing.T) {
 
 	handler.Db.Set("key1", "value1")
 
-	resp := handler.executeCommand(state, "KEYS", [][]byte{[]byte("key*")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"KEYS",
+		[][]byte{[]byte("key*")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
@@ -2474,7 +3350,12 @@ func TestExecuteCommand_SWAPDB_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SWAPDB", [][]byte{[]byte("0"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SWAPDB",
+		[][]byte{[]byte("0"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -2485,7 +3366,12 @@ func TestExecuteCommand_SELECT_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SELECT", [][]byte{[]byte("0")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SELECT",
+		[][]byte{[]byte("0")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -2496,7 +3382,12 @@ func TestExecuteCommand_TIME_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "TIME", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"TIME",
+		nil,
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -2509,7 +3400,12 @@ func TestExecuteCommand_AUTH_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "AUTH", [][]byte{[]byte("password")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"AUTH",
+		[][]byte{[]byte("password")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -2520,7 +3416,12 @@ func TestExecuteCommand_MULTI_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "MULTI", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MULTI",
+		nil,
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -2531,9 +3432,19 @@ func TestExecuteCommand_DISCARD_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "MULTI", nil, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"MULTI",
+		nil,
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "DISCARD", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"DISCARD",
+		nil,
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -2544,7 +3455,12 @@ func TestExecuteCommand_UNWATCH_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "UNWATCH", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"UNWATCH",
+		nil,
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }
 
@@ -2557,16 +3473,31 @@ func TestExecuteCommand_EXEC_UnsupportedQueued(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "MULTI", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MULTI",
+		nil,
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// Unknown commands are queued inside MULTI (handler_dispatch default branch)
-	queued := handler.executeCommand(state, "FOOBAR", [][]byte{[]byte("x")}, "127.0.0.1:12345")
+	queued := handler.executeCommand(
+		state,
+		"FOOBAR",
+		[][]byte{[]byte("x")},
+		"127.0.0.1:12345",
+	)
 	queuedStr, ok := queued.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "QUEUED", string(*queuedStr))
 
-	execResp := handler.executeCommand(state, "EXEC", nil, "127.0.0.1:12345")
+	execResp := handler.executeCommand(
+		state,
+		"EXEC",
+		nil,
+		"127.0.0.1:12345",
+	)
 	arr, ok := execResp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Elems))
@@ -2584,23 +3515,43 @@ func TestClientPause_PauseUnpause(t *testing.T) {
 	defer handler.Db.Close()
 	state.ctx = t.Context()
 
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("500")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("PAUSE"), []byte("500")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	if handler.pauseUntil.Load() <= 0 {
 		t.Errorf("pauseUntil should be set after PAUSE")
 	}
 
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("UNPAUSE")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("UNPAUSE")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.Equal(t, int64(0), handler.pauseUntil.Load())
 
 	// Argument validation: missing timeout and non-integer timeout
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("PAUSE")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
 
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("abc")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("PAUSE"), []byte("abc")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
@@ -2617,12 +3568,22 @@ func TestClientPause_BlocksCommands(t *testing.T) {
 	state.ctx = t.Context()
 
 	// Pause for 400ms
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("400")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("PAUSE"), []byte("400")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// Exempt command (PING) must NOT block during pause
 	start := time.Now()
-	resp = handler.executeCommand(state, "PING", nil, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"PING",
+		nil,
+		"127.0.0.1:12345",
+	)
 	elapsedPing := time.Since(start)
 	assert.Equal(t, proto.NewSimpleString("PONG"), resp)
 	if elapsedPing >= 200*time.Millisecond {
@@ -2631,7 +3592,12 @@ func TestClientPause_BlocksCommands(t *testing.T) {
 
 	// Non-exempt command (SET) must block until the pause expires
 	start = time.Now()
-	resp = handler.executeCommand(state, "SET", [][]byte{[]byte("k"), []byte("v")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	elapsedSet := time.Since(start)
 	assert.Equal(t, proto.OK, resp)
 	if elapsedSet < 350*time.Millisecond {
@@ -2650,7 +3616,12 @@ func TestClientPause_ShutdownExempt(t *testing.T) {
 	state.ctx = t.Context()
 
 	// Pause for a long window (5s)
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("5000")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("PAUSE"), []byte("5000")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	triggered := false
@@ -2658,7 +3629,12 @@ func TestClientPause_ShutdownExempt(t *testing.T) {
 
 	// SHUTDOWN must NOT block during the pause window
 	start := time.Now()
-	resp = handler.executeCommand(state, "SHUTDOWN", nil, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SHUTDOWN",
+		nil,
+		"127.0.0.1:12345",
+	)
 	elapsed := time.Since(start)
 	assert.Equal(t, proto.OK, resp)
 	assert.True(t, triggered)
@@ -2677,19 +3653,34 @@ func TestClientPause_UnpauseReleases(t *testing.T) {
 	state.ctx = t.Context()
 
 	// Pause for 5s (long window)
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("PAUSE"), []byte("5000")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("PAUSE"), []byte("5000")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		handler.executeCommand(state, "GET", [][]byte{[]byte("k")}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"GET",
+			[][]byte{[]byte("k")},
+			"127.0.0.1:12345",
+		)
 	}()
 
 	// Let the GET goroutine enter the pause wait, then unpause
 	time.Sleep(50 * time.Millisecond)
 	start := time.Now()
-	resp = handler.executeCommand(state, "CLIENT", [][]byte{[]byte("UNPAUSE")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("UNPAUSE")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	select {
@@ -2717,24 +3708,44 @@ func TestShutdown_TriggersOnShutdown(t *testing.T) {
 	handler.OnShutdown = func() { triggered = true }
 
 	// Plain SHUTDOWN triggers the hook
-	resp := handler.executeCommand(state, "SHUTDOWN", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SHUTDOWN",
+		nil,
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.True(t, triggered)
 
 	// Valid options are accepted
 	triggered = false
-	resp = handler.executeCommand(state, "SHUTDOWN", [][]byte{[]byte("NOSAVE")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SHUTDOWN",
+		[][]byte{[]byte("NOSAVE")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.True(t, triggered)
 
 	triggered = false
-	resp = handler.executeCommand(state, "SHUTDOWN", [][]byte{[]byte("SAVE"), []byte("NOW")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SHUTDOWN",
+		[][]byte{[]byte("SAVE"), []byte("NOW")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 	assert.True(t, triggered)
 
 	// Unknown option is rejected and does NOT trigger the hook
 	triggered = false
-	resp = handler.executeCommand(state, "SHUTDOWN", [][]byte{[]byte("BOGUS")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SHUTDOWN",
+		[][]byte{[]byte("BOGUS")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "Unknown option"))
@@ -2750,6 +3761,11 @@ func TestShutdown_NilHookIsSafe(t *testing.T) {
 	defer handler.Db.Close()
 	state.ctx = t.Context()
 
-	resp := handler.executeCommand(state, "SHUTDOWN", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SHUTDOWN",
+		nil,
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 }

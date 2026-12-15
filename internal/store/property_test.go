@@ -22,7 +22,12 @@ func TestProperty_SetGetRoundtrip(t *testing.T) {
 		val := rapid.StringN(0, 100, 1000).Draw(rt, "val")
 
 		if err := s.Set(key, val); err != nil {
-			rt.Fatalf("Set(%q, %q): %v", key, val, err)
+			rt.Fatalf(
+				"Set(%q, %q): %v",
+				key,
+				val,
+				err,
+			)
 		}
 
 		got, err := s.Get(key)
@@ -30,7 +35,12 @@ func TestProperty_SetGetRoundtrip(t *testing.T) {
 			rt.Fatalf("Get(%q): %v", key, err)
 		}
 		if got != val {
-			rt.Fatalf("Get(%q) = %q, want %q", key, got, val)
+			rt.Fatalf(
+				"Get(%q) = %q, want %q",
+				key,
+				got,
+				val,
+			)
 		}
 	})
 }
@@ -116,7 +126,12 @@ func TestProperty_LPushLPop(t *testing.T) {
 				rt.Fatalf("LPop: %v", err)
 			}
 			if got != val {
-				rt.Fatalf("LPop: got %q, want %q (index %d)", got, val, i)
+				rt.Fatalf(
+					"LPop: got %q, want %q (index %d)",
+					got,
+					val,
+					i,
+				)
 			}
 		}
 
@@ -143,7 +158,8 @@ func TestProperty_SAddSIsMember(t *testing.T) {
 		key := prefix + rapid.StringN(1, 10, 50).Draw(rt, "key")
 		members := rapid.SliceOfNDistinct(
 			rapid.StringN(1, 10, 50),
-			1, 10,
+			1,
+			10,
 			func(v string) string { return v },
 		).Draw(rt, "members")
 
@@ -191,7 +207,12 @@ func TestProperty_INCR_Monotonic(t *testing.T) {
 				rt.Fatalf("INCR attempt %d: %v", i, err)
 			}
 			if val != prev+1 {
-				rt.Fatalf("INCR attempt %d: got %d, want %d", i, val, prev+1)
+				rt.Fatalf(
+					"INCR attempt %d: got %d, want %d",
+					i,
+					val,
+					prev+1,
+				)
 			}
 			prev = val
 		}

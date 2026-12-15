@@ -35,7 +35,12 @@ func TestParseStreamID(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ts, seq, err := parseStreamID(tt.id)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("parseStreamID(%q) error = %v, wantErr %v", tt.id, err, tt.wantErr)
+				t.Errorf(
+					"parseStreamID(%q) error = %v, wantErr %v",
+					tt.id,
+					err,
+					tt.wantErr,
+				)
 				return
 			}
 			if tt.id == "*" {
@@ -45,8 +50,14 @@ func TestParseStreamID(t *testing.T) {
 				}
 			} else if !tt.wantErr {
 				if ts != tt.wantTs || seq != tt.wantSeq {
-					t.Errorf("parseStreamID(%q) = (%d, %d), want (%d, %d)",
-						tt.id, ts, seq, tt.wantTs, tt.wantSeq)
+					t.Errorf(
+						"parseStreamID(%q) = (%d, %d), want (%d, %d)",
+						tt.id,
+						ts,
+						seq,
+						tt.wantTs,
+						tt.wantSeq,
+					)
 				}
 			}
 		})
@@ -75,7 +86,13 @@ func TestCompareStreamID(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result := compareStreamID(tt.id1, tt.id2)
 			if result != tt.expected {
-				t.Errorf("compareStreamID(%q, %q) = %d, want %d", tt.id1, tt.id2, result, tt.expected)
+				t.Errorf(
+					"compareStreamID(%q, %q) = %d, want %d",
+					tt.id1,
+					tt.id2,
+					result,
+					tt.expected,
+				)
 			}
 		})
 	}
@@ -87,7 +104,12 @@ func TestStreamKey(t *testing.T) {
 	key := streamKey("mystream")
 	expected := "stream:mystream:meta"
 	if string(key) != expected {
-		t.Errorf("streamKey(%q) = %q, want %q", "mystream", string(key), expected)
+		t.Errorf(
+			"streamKey(%q) = %q, want %q",
+			"mystream",
+			string(key),
+			expected,
+		)
 	}
 }
 
@@ -97,7 +119,13 @@ func TestStreamDataKey(t *testing.T) {
 	key := streamDataKey("mystream", "123-0")
 	expected := "stream:mystream:data:123-0"
 	if string(key) != expected {
-		t.Errorf("streamDataKey(%q, %q) = %q, want %q", "mystream", "123-0", string(key), expected)
+		t.Errorf(
+			"streamDataKey(%q, %q) = %q, want %q",
+			"mystream",
+			"123-0",
+			string(key),
+			expected,
+		)
 	}
 }
 
@@ -107,7 +135,12 @@ func TestStreamDataPrefix(t *testing.T) {
 	prefix := streamDataPrefix("mystream")
 	expected := "stream:mystream:data:"
 	if string(prefix) != expected {
-		t.Errorf("streamDataPrefix(%q) = %q, want %q", "mystream", string(prefix), expected)
+		t.Errorf(
+			"streamDataPrefix(%q) = %q, want %q",
+			"mystream",
+			string(prefix),
+			expected,
+		)
 	}
 }
 
@@ -117,7 +150,12 @@ func TestStreamGroupKey(t *testing.T) {
 	key := streamGroupKey("mystream")
 	expected := "stream:mystream:groups"
 	if string(key) != expected {
-		t.Errorf("streamGroupKey(%q) = %q, want %q", "mystream", string(key), expected)
+		t.Errorf(
+			"streamGroupKey(%q) = %q, want %q",
+			"mystream",
+			string(key),
+			expected,
+		)
 	}
 }
 
@@ -127,7 +165,13 @@ func TestStreamGroupDataKey(t *testing.T) {
 	key := streamGroupDataKey("mystream", "mygroup")
 	expected := "stream:mystream:groups:mygroup"
 	if string(key) != expected {
-		t.Errorf("streamGroupDataKey(%q, %q) = %q, want %q", "mystream", "mygroup", string(key), expected)
+		t.Errorf(
+			"streamGroupDataKey(%q, %q) = %q, want %q",
+			"mystream",
+			"mygroup",
+			string(key),
+			expected,
+		)
 	}
 }
 
@@ -137,7 +181,13 @@ func TestStreamPendingKey(t *testing.T) {
 	key := streamPendingKey("mystream", "mygroup")
 	expected := "stream:mystream:pending:mygroup"
 	if string(key) != expected {
-		t.Errorf("streamPendingKey(%q, %q) = %q, want %q", "mystream", "mygroup", string(key), expected)
+		t.Errorf(
+			"streamPendingKey(%q, %q) = %q, want %q",
+			"mystream",
+			"mygroup",
+			string(key),
+			expected,
+		)
 	}
 }
 
@@ -258,8 +308,13 @@ func TestFormatStreamID(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result := formatStreamID(tt.timestamp, tt.sequence)
 			if result != tt.expected {
-				t.Errorf("formatStreamID(%d, %d) = %q, want %q",
-					tt.timestamp, tt.sequence, result, tt.expected)
+				t.Errorf(
+					"formatStreamID(%d, %d) = %q, want %q",
+					tt.timestamp,
+					tt.sequence,
+					result,
+					tt.expected,
+				)
 			}
 		})
 	}
@@ -292,7 +347,13 @@ func TestStreamPendingKeyNilGroup(t *testing.T) {
 	key := streamPendingKey("", "")
 	expected := "stream::pending:"
 	if string(key) != expected {
-		t.Errorf("streamPendingKey(%q, %q) = %q, want %q", "", "", string(key), expected)
+		t.Errorf(
+			"streamPendingKey(%q, %q) = %q, want %q",
+			"",
+			"",
+			string(key),
+			expected,
+		)
 	}
 }
 

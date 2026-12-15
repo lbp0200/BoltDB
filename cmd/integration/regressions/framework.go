@@ -208,9 +208,19 @@ func (s *RegressionServer) RunLoad(ctx context.Context, writers int, duration ti
 			for loadCtx.Err() == nil {
 				key := fmt.Sprintf("regress:key:%d", rng.IntN(500))
 				val := fmt.Sprintf("v:%d", rng.IntN(100000))
-				if err := s.Client.Set(loadCtx, key, val, 0).Err(); err != nil {
+				if err := s.Client.Set(
+					loadCtx,
+					key,
+					val,
+					0,
+				).Err(); err != nil {
 					select {
-					case errCh <- fmt.Errorf("writer %d SET %s: %w", id, key, err):
+					case errCh <- fmt.Errorf(
+						"writer %d SET %s: %w",
+						id,
+						key,
+						err,
+					):
 					default:
 					}
 					return

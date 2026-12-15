@@ -153,15 +153,25 @@ drained:
 		switch {
 		case cw < g.scanStart:
 			counts["BEFORE_START"]++
-			t.Logf("forensic: gap ts=%d key=%q committed %.1fms BEFORE scan start (iterator skip)",
-				g.missingTS, k, float64(g.scanStart-cw)/1e6)
+			t.Logf(
+				"forensic: gap ts=%d key=%q committed %.1fms BEFORE scan start (iterator skip)",
+				g.missingTS,
+				k,
+				float64(g.scanStart-cw)/1e6,
+			)
 		case cw <= g.scanEnd:
 			counts["DURING"]++
 		default:
 			counts["AFTER_END"]++
 		}
 	}
-	t.Logf("forensic: gaps=%d class=%v finalSince=%d maxTS=%d", len(gaps), counts, since, maxTS)
+	t.Logf(
+		"forensic: gaps=%d class=%v finalSince=%d maxTS=%d",
+		len(gaps),
+		counts,
+		since,
+		maxTS,
+	)
 	if since != maxTS+1 {
 		t.Fatalf("forensic: cursor did not converge: since=%d maxTS=%d (self-heal broken)", since, maxTS)
 	}

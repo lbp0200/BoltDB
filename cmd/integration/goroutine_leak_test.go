@@ -27,7 +27,12 @@ func assertNoLeak(t *testing.T, baseline int, final int) {
 	t.Helper()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"goroutine leak: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 }
 
@@ -39,9 +44,19 @@ func TestGoroutineLeak_PubSubSubscribeUnsubscribe(t *testing.T) {
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
-		sendPubSubCmd(t, conn, "SUBSCRIBE", "leak:ch")
+		sendPubSubCmd(
+			t,
+			conn,
+			"SUBSCRIBE",
+			"leak:ch",
+		)
 		readPubSubResp(t, reader)
-		sendPubSubCmd(t, conn, "UNSUBSCRIBE", "leak:ch")
+		sendPubSubCmd(
+			t,
+			conn,
+			"UNSUBSCRIBE",
+			"leak:ch",
+		)
 		readPubSubResp(t, reader)
 		conn.Close()
 	}
@@ -58,7 +73,12 @@ func TestGoroutineLeak_PubSubSubscribeDisconnect(t *testing.T) {
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
-		sendPubSubCmd(t, conn, "SUBSCRIBE", "leak:disc")
+		sendPubSubCmd(
+			t,
+			conn,
+			"SUBSCRIBE",
+			"leak:disc",
+		)
 		readPubSubResp(t, reader)
 		conn.Close()
 		time.Sleep(100 * time.Millisecond)
@@ -76,9 +96,19 @@ func TestGoroutineLeak_PubSubPattern(t *testing.T) {
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
-		sendPubSubCmd(t, conn, "PSUBSCRIBE", "leak:*")
+		sendPubSubCmd(
+			t,
+			conn,
+			"PSUBSCRIBE",
+			"leak:*",
+		)
 		readPubSubResp(t, reader)
-		sendPubSubCmd(t, conn, "PUNSUBSCRIBE", "leak:*")
+		sendPubSubCmd(
+			t,
+			conn,
+			"PUNSUBSCRIBE",
+			"leak:*",
+		)
 		readPubSubResp(t, reader)
 		conn.Close()
 	}
@@ -95,7 +125,14 @@ func TestGoroutineLeak_PubSubMultipleChannels(t *testing.T) {
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
-		sendPubSubCmd(t, conn, "SUBSCRIBE", "leak:a", "leak:b", "leak:c")
+		sendPubSubCmd(
+			t,
+			conn,
+			"SUBSCRIBE",
+			"leak:a",
+			"leak:b",
+			"leak:c",
+		)
 		readPubSubResp(t, reader)
 		readPubSubResp(t, reader)
 		readPubSubResp(t, reader)
@@ -119,13 +156,23 @@ func TestGoroutineLeak_PubSubWithPublish(t *testing.T) {
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
-		sendPubSubCmd(t, conn, "SUBSCRIBE", "leak:pub")
+		sendPubSubCmd(
+			t,
+			conn,
+			"SUBSCRIBE",
+			"leak:pub",
+		)
 		readPubSubResp(t, reader)
 
 		sharedClient.Publish(ctx, "leak:pub", "data")
 		readPubSubResp(t, reader)
 
-		sendPubSubCmd(t, conn, "UNSUBSCRIBE", "leak:pub")
+		sendPubSubCmd(
+			t,
+			conn,
+			"UNSUBSCRIBE",
+			"leak:pub",
+		)
 		readPubSubResp(t, reader)
 		conn.Close()
 	}
@@ -187,7 +234,13 @@ func TestGoroutineLeak_TransactionFullCycle(t *testing.T) {
 		conn := dialConn(t)
 		rawCmd(t, conn, "MULTI")
 		rawOK(t, conn)
-		rawCmd(t, conn, "SET", "leak:tx", "val")
+		rawCmd(
+			t,
+			conn,
+			"SET",
+			"leak:tx",
+			"val",
+		)
 		rawQueued(t, conn)
 		rawCmd(t, conn, "EXEC")
 		rawRead(t, conn)
@@ -208,7 +261,13 @@ func TestGoroutineLeak_TransactionDiscard(t *testing.T) {
 		conn := dialConn(t)
 		rawCmd(t, conn, "MULTI")
 		rawOK(t, conn)
-		rawCmd(t, conn, "SET", "leak:disc", "val")
+		rawCmd(
+			t,
+			conn,
+			"SET",
+			"leak:disc",
+			"val",
+		)
 		rawQueued(t, conn)
 		rawCmd(t, conn, "DISCARD")
 		rawOK(t, conn)
@@ -227,7 +286,12 @@ func TestGoroutineLeak_WatchUnwatch(t *testing.T) {
 
 	for range 10 {
 		conn := dialConn(t)
-		rawCmd(t, conn, "WATCH", "leak:watch")
+		rawCmd(
+			t,
+			conn,
+			"WATCH",
+			"leak:watch",
+		)
 		rawWatchOK(t, conn)
 		rawCmd(t, conn, "UNWATCH")
 		rawOK(t, conn)
@@ -246,7 +310,12 @@ func TestGoroutineLeak_WatchDisconnect(t *testing.T) {
 
 	for range 10 {
 		conn := dialConn(t)
-		rawCmd(t, conn, "WATCH", "leak:wdisc")
+		rawCmd(
+			t,
+			conn,
+			"WATCH",
+			"leak:wdisc",
+		)
 		rawWatchOK(t, conn)
 		conn.Close()
 		time.Sleep(50 * time.Millisecond)
@@ -284,7 +353,13 @@ func TestGoroutineLeak_ClientKill(t *testing.T) {
 		rawCmd(t, conn, "PING")
 		rawRead(t, conn)
 
-		sharedClient.Do(ctx, "CLIENT", "KILL", "ADDR", conn.RemoteAddr().String())
+		sharedClient.Do(
+			ctx,
+			"CLIENT",
+			"KILL",
+			"ADDR",
+			conn.RemoteAddr().String(),
+		)
 		time.Sleep(100 * time.Millisecond)
 	}
 
@@ -303,7 +378,14 @@ func TestGoroutineLeak_XReadBlocking(t *testing.T) {
 		assert.NoError(t, err)
 
 		proto.WriteRESP(conn, &proto.Array{
-			Args: [][]byte{[]byte("XREAD"), []byte("BLOCK"), []byte("1000"), []byte("STREAMS"), []byte("leak:stream"), []byte("$")},
+			Args: [][]byte{
+				[]byte("XREAD"),
+				[]byte("BLOCK"),
+				[]byte("1000"),
+				[]byte("STREAMS"),
+				[]byte("leak:stream"),
+				[]byte("$"),
+			},
 		})
 
 		reader := bufio.NewReader(conn)
@@ -331,7 +413,12 @@ func TestGoroutineLeak_MixedPubSubBlockingTx(t *testing.T) {
 			conn, reader := dialPubSub(t)
 			defer conn.Close()
 
-			sendPubSubCmd(t, conn, "SUBSCRIBE", "leak:mixed")
+			sendPubSubCmd(
+				t,
+				conn,
+				"SUBSCRIBE",
+				"leak:mixed",
+			)
 			readPubSubResp(t, reader)
 
 			sharedClient.Publish(ctx, "leak:mixed", "hello")
@@ -348,7 +435,13 @@ func TestGoroutineLeak_MixedPubSubBlockingTx(t *testing.T) {
 
 			rawCmd(t, conn, "MULTI")
 			rawOK(t, conn)
-			rawCmd(t, conn, "SET", "leak:mix", "v")
+			rawCmd(
+				t,
+				conn,
+				"SET",
+				"leak:mix",
+				"v",
+			)
 			rawQueued(t, conn)
 			rawCmd(t, conn, "EXEC")
 			rawRead(t, conn)
@@ -376,7 +469,12 @@ func TestGoroutineLeak_BRPopLPUSHBlocking(t *testing.T) {
 	for range 5 {
 		ctx := t.Context()
 		sharedClient.RPush(ctx, "leak:brsrc", "val")
-		_, err := sharedClient.BRPopLPush(ctx, "leak:brsrc", "leak:brdst", 0).Result()
+		_, err := sharedClient.BRPopLPush(
+			ctx,
+			"leak:brsrc",
+			"leak:brdst",
+			0,
+		).Result()
 		assert.NoError(t, err)
 	}
 
@@ -400,7 +498,13 @@ func TestGoroutineLeak_BlockingWithClientKill(t *testing.T) {
 		})
 
 		time.Sleep(50 * time.Millisecond)
-		sharedClient.Do(ctx, "CLIENT", "KILL", "ADDR", conn.RemoteAddr().String())
+		sharedClient.Do(
+			ctx,
+			"CLIENT",
+			"KILL",
+			"ADDR",
+			conn.RemoteAddr().String(),
+		)
 		conn.Close()
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -417,7 +521,12 @@ func TestGoroutineLeak_ReplconfRace(t *testing.T) {
 	ctx := t.Context()
 
 	for range 10 {
-		sharedClient.Do(ctx, "REPLCONF", "LISTENING-PORT", "6379")
+		sharedClient.Do(
+			ctx,
+			"REPLCONF",
+			"LISTENING-PORT",
+			"6379",
+		)
 	}
 
 	time.Sleep(goroutineSettleTime)
@@ -441,8 +550,13 @@ func TestGoroutineLeak_ServerGoroutineStability(t *testing.T) {
 	for i, n := range measurements {
 		leak := n - baseline
 		if leak > goroutineTolerance {
-			t.Errorf("measurement %d: goroutine count drifted: baseline=%d, now=%d, leak=%d",
-				i, baseline, n, leak)
+			t.Errorf(
+				"measurement %d: goroutine count drifted: baseline=%d, now=%d, leak=%d",
+				i,
+				baseline,
+				n,
+				leak,
+			)
 		}
 	}
 }
@@ -485,7 +599,12 @@ func TestGoroutineLeak_PubSubGoRedisClient(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("go-redis PubSub goroutine leak: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"go-redis PubSub goroutine leak: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 }
 
@@ -526,7 +645,13 @@ func TestGoroutineLeak_TransactionDisconnectMidway(t *testing.T) {
 		conn := dialConn(t)
 		rawCmd(t, conn, "MULTI")
 		rawOK(t, conn)
-		rawCmd(t, conn, "SET", "leak:mid", "val")
+		rawCmd(
+			t,
+			conn,
+			"SET",
+			"leak:mid",
+			"val",
+		)
 		rawQueued(t, conn)
 		conn.Close()
 		time.Sleep(100 * time.Millisecond)
@@ -568,7 +693,14 @@ func TestGoroutineLeak_BRPopLPUSHBlockingTimeout(t *testing.T) {
 	for range 5 {
 		conn := dialConn(t)
 		r := bufio.NewReader(conn)
-		rawCmd(t, conn, "BRPOPLPUSH", "leak:brlempty", "leak:brldst", "1")
+		rawCmd(
+			t,
+			conn,
+			"BRPOPLPUSH",
+			"leak:brlempty",
+			"leak:brldst",
+			"1",
+		)
 		line, err := r.ReadString('\n')
 		assert.NoError(t, err)
 		// Expect $-1\r\n (nil bulk string) after timeout
@@ -595,7 +727,12 @@ func TestGoroutineLeak_ConcurrentPublishSubscribe(t *testing.T) {
 			defer conn.Close()
 
 			ch := "leak:conc"
-			sendPubSubCmd(t, conn, "SUBSCRIBE", ch)
+			sendPubSubCmd(
+				t,
+				conn,
+				"SUBSCRIBE",
+				ch,
+			)
 			readPubSubResp(t, reader)
 
 			for range 3 {
@@ -603,7 +740,12 @@ func TestGoroutineLeak_ConcurrentPublishSubscribe(t *testing.T) {
 				readPubSubResp(t, reader)
 			}
 
-			sendPubSubCmd(t, conn, "UNSUBSCRIBE", ch)
+			sendPubSubCmd(
+				t,
+				conn,
+				"UNSUBSCRIBE",
+				ch,
+			)
 			readPubSubResp(t, reader)
 		})
 	}
@@ -624,7 +766,12 @@ func TestGoroutineLeak_MultiTypeChaos(t *testing.T) {
 		wg.Go(func() {
 			for range 5 {
 				conn, reader := dialPubSub(t)
-				sendPubSubCmd(t, conn, "SUBSCRIBE", "leak:chaos")
+				sendPubSubCmd(
+					t,
+					conn,
+					"SUBSCRIBE",
+					"leak:chaos",
+				)
 				readPubSubResp(t, reader)
 				time.Sleep(20 * time.Millisecond)
 				conn.Close()
@@ -638,7 +785,13 @@ func TestGoroutineLeak_MultiTypeChaos(t *testing.T) {
 				conn := dialConn(t)
 				rawCmd(t, conn, "MULTI")
 				rawOK(t, conn)
-				rawCmd(t, conn, "SET", "leak:chaos", "v")
+				rawCmd(
+					t,
+					conn,
+					"SET",
+					"leak:chaos",
+					"v",
+				)
 				rawQueued(t, conn)
 				rawCmd(t, conn, "EXEC")
 				rawRead(t, conn)
@@ -651,7 +804,12 @@ func TestGoroutineLeak_MultiTypeChaos(t *testing.T) {
 		wg.Go(func() {
 			for range 5 {
 				conn := dialConn(t)
-				rawCmd(t, conn, "WATCH", "leak:chaos")
+				rawCmd(
+					t,
+					conn,
+					"WATCH",
+					"leak:chaos",
+				)
 				rawWatchOK(t, conn)
 				conn.Close()
 				time.Sleep(20 * time.Millisecond)
@@ -666,7 +824,12 @@ func TestGoroutineLeak_MultiTypeChaos(t *testing.T) {
 	leak := final - baseline
 	maxAllowed := goroutineTolerance + int(math.Round(float64(goroutineTolerance)*0.5))
 	if leak > maxAllowed {
-		t.Errorf("multi-type chaos goroutine leak: %d (baseline=%d, final=%d, max_allowed=%d)",
-			leak, baseline, final, maxAllowed)
+		t.Errorf(
+			"multi-type chaos goroutine leak: %d (baseline=%d, final=%d, max_allowed=%d)",
+			leak,
+			baseline,
+			final,
+			maxAllowed,
+		)
 	}
 }

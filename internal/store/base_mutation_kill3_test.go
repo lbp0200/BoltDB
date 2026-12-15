@@ -93,7 +93,12 @@ func TestDelTimeSeriesKey(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	_, err := s.TSAdd("del_ts_key", 1000, 1.0, TSAddOptions{})
+	_, err := s.TSAdd(
+		"del_ts_key",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
 	deleted, err := s.Del("del_ts_key")
@@ -122,11 +127,21 @@ func TestDelMultipleKeyTypesInOneCall(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "del_multi_str", "val1")
+	mustSet(
+		t,
+		s,
+		"del_multi_str",
+		"val1",
+	)
 	s.LPush("del_multi_list", "a")
 	s.HSet("del_multi_hash", "f", "v")
 	s.SAdd("del_multi_set", "m")
-	mustZAdd(t, s, "del_multi_zset", []ZSetMember{{Member: "m1", Score: 1.0}})
+	mustZAdd(
+		t,
+		s,
+		"del_multi_zset",
+		[]ZSetMember{{Member: "m1", Score: 1.0}},
+	)
 	_, _, _ = s.JSONSet(JSONSetOptions{
 		Key:   "del_multi_json",
 		Path:  "$",
@@ -134,7 +149,12 @@ func TestDelMultipleKeyTypesInOneCall(t *testing.T) {
 		NX:    false,
 		XX:    false,
 	})
-	_, _ = s.TSAdd("del_multi_ts", 1000, 2.0, TSAddOptions{})
+	_, _ = s.TSAdd(
+		"del_multi_ts",
+		1000,
+		2.0,
+		TSAddOptions{},
+	)
 
 	// Del one at a time since Del() only takes a single key
 	keys := []string{"del_multi_str", "del_multi_list", "del_multi_hash",
@@ -156,8 +176,12 @@ func TestDelStreamKeyWithMultipleEntries(t *testing.T) {
 	s := setupTestStore(t)
 
 	for i := range 5 {
-		_, _ = s.XAdd("del_stream_multi", StreamXAddOptions{}, "*",
-			map[string]string{"f": fmt.Sprintf("v%d", i)})
+		_, _ = s.XAdd(
+			"del_stream_multi",
+			StreamXAddOptions{},
+			"*",
+			map[string]string{"f": fmt.Sprintf("v%d", i)},
+		)
 	}
 
 	meta, _ := s.XLen("del_stream_multi")
@@ -176,7 +200,12 @@ func TestDelHLLKey(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	_, err := s.PFAdd("del_hll_key", "a", "b", "c")
+	_, err := s.PFAdd(
+		"del_hll_key",
+		"a",
+		"b",
+		"c",
+	)
 	assert.NoError(t, err)
 
 	deleted, err := s.Del("del_hll_key")
@@ -210,8 +239,18 @@ func TestRenameOverwriteString(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "rn_str_src", "old")
-	mustSet(t, s, "rn_str_dst", "existing")
+	mustSet(
+		t,
+		s,
+		"rn_str_src",
+		"old",
+	)
+	mustSet(
+		t,
+		s,
+		"rn_str_dst",
+		"existing",
+	)
 
 	err := s.Rename("rn_str_src", "rn_str_dst")
 	assert.NoError(t, err)
@@ -284,8 +323,18 @@ func TestRenameOverwriteSortedSet(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "rn_zset_src", []ZSetMember{{Member: "m1", Score: 1.0}})
-	mustZAdd(t, s, "rn_zset_dst", []ZSetMember{{Member: "m2", Score: 2.0}})
+	mustZAdd(
+		t,
+		s,
+		"rn_zset_src",
+		[]ZSetMember{{Member: "m1", Score: 1.0}},
+	)
+	mustZAdd(
+		t,
+		s,
+		"rn_zset_dst",
+		[]ZSetMember{{Member: "m2", Score: 2.0}},
+	)
 
 	err := s.Rename("rn_zset_src", "rn_zset_dst")
 	assert.NoError(t, err)
@@ -374,7 +423,12 @@ func TestRenameSortedSetWithTTL(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "rn_zset_ttl_src", []ZSetMember{{Member: "m1", Score: 1.0}})
+	mustZAdd(
+		t,
+		s,
+		"rn_zset_ttl_src",
+		[]ZSetMember{{Member: "m1", Score: 1.0}},
+	)
 	s.Expire("rn_zset_ttl_src", 60)
 
 	err := s.Rename("rn_zset_ttl_src", "rn_zset_ttl_dst")
@@ -402,7 +456,12 @@ func TestTTLKeyNoExpiry(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "ttl_noexpire", "val")
+	mustSet(
+		t,
+		s,
+		"ttl_noexpire",
+		"val",
+	)
 	ttl, err := s.TTL("ttl_noexpire")
 	assert.NoError(t, err)
 	assert.Equal(t, int64(-1), ttl)
@@ -426,7 +485,12 @@ func TestTTLKeyWithExpiredSecondFormat(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "ttl_expired_sec", "val")
+	mustSet(
+		t,
+		s,
+		"ttl_expired_sec",
+		"val",
+	)
 	// Expire with 0 sets TTL to 0 - the key may or may not be immediately removed
 	// depending on BadgerDB GC. Just test that the TTL is <= 0.
 	s.Expire("ttl_expired_sec", 0)
@@ -446,7 +510,12 @@ func TestTTLKeyCorruptedValueDeleted(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "ttl_corrupt", "val")
+	mustSet(
+		t,
+		s,
+		"ttl_corrupt",
+		"val",
+	)
 	// Set expiry so value key has TTL
 	s.Expire("ttl_corrupt", 60)
 
@@ -479,7 +548,12 @@ func TestPTTLKeyNoExpiry(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "pttl_noexpire", "val")
+	mustSet(
+		t,
+		s,
+		"pttl_noexpire",
+		"val",
+	)
 	pttl, err := s.PTTL("pttl_noexpire")
 	assert.NoError(t, err)
 	assert.Equal(t, int64(-1), pttl)
@@ -505,7 +579,12 @@ func TestExpireAtInPast(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "ea_past", "val")
+	mustSet(
+		t,
+		s,
+		"ea_past",
+		"val",
+	)
 	result, err := s.ExpireAt("ea_past", time.Now().Unix()-10)
 	assert.NoError(t, err)
 	assert.Equal(t, true, result)
@@ -519,7 +598,12 @@ func TestPExpireAtInPast(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "pea_past", "val")
+	mustSet(
+		t,
+		s,
+		"pea_past",
+		"val",
+	)
 	result, err := s.PExpireAt("pea_past", time.Now().UnixMilli()-10000)
 	assert.NoError(t, err)
 	assert.Equal(t, true, result)
@@ -532,11 +616,21 @@ func TestObjectEncodingAllTypes(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "obj_str", "val")
+	mustSet(
+		t,
+		s,
+		"obj_str",
+		"val",
+	)
 	s.LPush("obj_list", "a")
 	s.HSet("obj_hash", "f", "v")
 	s.SAdd("obj_set", "m")
-	mustZAdd(t, s, "obj_zset", []ZSetMember{{Member: "m1", Score: 1.0}})
+	mustZAdd(
+		t,
+		s,
+		"obj_zset",
+		[]ZSetMember{{Member: "m1", Score: 1.0}},
+	)
 
 	tests := []struct {
 		key string
@@ -573,7 +667,12 @@ func TestObjectRefCountExistingKey(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "refcount_key", "val")
+	mustSet(
+		t,
+		s,
+		"refcount_key",
+		"val",
+	)
 	rc, err := s.ObjectRefCount("refcount_key")
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), rc)
@@ -596,7 +695,12 @@ func TestObjectIdleTime(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "idletime_key", "val")
+	mustSet(
+		t,
+		s,
+		"idletime_key",
+		"val",
+	)
 	idle, err := s.ObjectIdleTime("idletime_key")
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), idle)
@@ -609,9 +713,24 @@ func TestScanWithPattern(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "scan:abc", "1")
-	mustSet(t, s, "scan:def", "2")
-	mustSet(t, s, "other:key", "3")
+	mustSet(
+		t,
+		s,
+		"scan:abc",
+		"1",
+	)
+	mustSet(
+		t,
+		s,
+		"scan:def",
+		"2",
+	)
+	mustSet(
+		t,
+		s,
+		"other:key",
+		"3",
+	)
 
 	result, err := s.Scan(0, "scan:*", 10)
 	assert.NoError(t, err)
@@ -625,7 +744,12 @@ func TestScanWithCount(t *testing.T) {
 	s := setupTestStore(t)
 
 	for i := range 10 {
-		mustSet(t, s, fmt.Sprintf("scan_cnt:%d", i), "val")
+		mustSet(
+			t,
+			s,
+			fmt.Sprintf("scan_cnt:%d", i),
+			"val",
+		)
 	}
 
 	result, err := s.Scan(0, "scan_cnt:*", 3)
@@ -642,7 +766,12 @@ func TestScanZeroCount(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "scan_zc", "val")
+	mustSet(
+		t,
+		s,
+		"scan_zc",
+		"val",
+	)
 	result, err := s.Scan(0, "*", 0)
 	assert.NoError(t, err)
 	// Count 0 should default to 10
@@ -656,8 +785,18 @@ func TestKeysPatternStar(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "kpat_a", "1")
-	mustSet(t, s, "kpat_b", "2")
+	mustSet(
+		t,
+		s,
+		"kpat_a",
+		"1",
+	)
+	mustSet(
+		t,
+		s,
+		"kpat_b",
+		"2",
+	)
 
 	keys, err := s.Keys("kpat_*")
 	assert.NoError(t, err)
@@ -669,9 +808,24 @@ func TestKeysPatternQuestionMark(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "kq_a", "1")
-	mustSet(t, s, "kq_b", "2")
-	mustSet(t, s, "kq_ab", "3")
+	mustSet(
+		t,
+		s,
+		"kq_a",
+		"1",
+	)
+	mustSet(
+		t,
+		s,
+		"kq_b",
+		"2",
+	)
+	mustSet(
+		t,
+		s,
+		"kq_ab",
+		"3",
+	)
 
 	keys, err := s.Keys("kq_?")
 	assert.NoError(t, err)
@@ -683,9 +837,24 @@ func TestKeysPatternBacktrack(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "kb_abc", "1")
-	mustSet(t, s, "kb_axc", "2")
-	mustSet(t, s, "kb_xyz", "3")
+	mustSet(
+		t,
+		s,
+		"kb_abc",
+		"1",
+	)
+	mustSet(
+		t,
+		s,
+		"kb_axc",
+		"2",
+	)
+	mustSet(
+		t,
+		s,
+		"kb_xyz",
+		"3",
+	)
 
 	// Pattern that requires backtracking
 	keys, err := s.Keys("kb_a*c")
@@ -698,8 +867,18 @@ func TestKeysPatternStarAtEnd(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "kse_hello", "1")
-	mustSet(t, s, "kse_world", "2")
+	mustSet(
+		t,
+		s,
+		"kse_hello",
+		"1",
+	)
+	mustSet(
+		t,
+		s,
+		"kse_world",
+		"2",
+	)
 
 	keys, err := s.Keys("kse_*")
 	assert.NoError(t, err)
@@ -723,7 +902,12 @@ func TestRandomKeySingle(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "rkey_single", "val")
+	mustSet(
+		t,
+		s,
+		"rkey_single",
+		"val",
+	)
 	key, err := s.RandomKey()
 	assert.NoError(t, err)
 	assert.Equal(t, "rkey_single", key)
@@ -734,9 +918,24 @@ func TestRandomKeyMultiple(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "rkey_a", "1")
-	mustSet(t, s, "rkey_b", "2")
-	mustSet(t, s, "rkey_c", "3")
+	mustSet(
+		t,
+		s,
+		"rkey_a",
+		"1",
+	)
+	mustSet(
+		t,
+		s,
+		"rkey_b",
+		"2",
+	)
+	mustSet(
+		t,
+		s,
+		"rkey_c",
+		"3",
+	)
 
 	key, err := s.RandomKey()
 	assert.NoError(t, err)
@@ -750,7 +949,12 @@ func TestDumpString(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "dump_str", "hello")
+	mustSet(
+		t,
+		s,
+		"dump_str",
+		"hello",
+	)
 	data, err := s.Dump("dump_str")
 	assert.NoError(t, err)
 	assert.True(t, len(data) > 0)
@@ -795,10 +999,15 @@ func TestDumpSortedSet(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustZAdd(t, s, "dump_zset", []ZSetMember{
-		{Member: "a", Score: 1.0},
-		{Member: "b", Score: 2.0},
-	})
+	mustZAdd(
+		t,
+		s,
+		"dump_zset",
+		[]ZSetMember{
+			{Member: "a", Score: 1.0},
+			{Member: "b", Score: 2.0},
+		},
+	)
 	data, err := s.Dump("dump_zset")
 	assert.NoError(t, err)
 	assert.True(t, len(data) > 0)
@@ -818,7 +1027,12 @@ func TestDumpStringWithTTL(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "dump_ttl_str", "val")
+	mustSet(
+		t,
+		s,
+		"dump_ttl_str",
+		"val",
+	)
 	s.Expire("dump_ttl_str", 60)
 
 	data, err := s.Dump("dump_ttl_str")
@@ -845,7 +1059,12 @@ func TestExpireZeroTTL(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "expire_zero", "val")
+	mustSet(
+		t,
+		s,
+		"expire_zero",
+		"val",
+	)
 	// Expire with 0 sets TTL to 0 seconds - BadgerDB treats this as immediate expiry
 	result, err := s.Expire("expire_zero", 0)
 	assert.NoError(t, err)
@@ -858,7 +1077,12 @@ func TestExpireNegativeTTL(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "expire_neg", "val")
+	mustSet(
+		t,
+		s,
+		"expire_neg",
+		"val",
+	)
 	// Expire with negative sets TTL to negative nanoseconds - BadgerDB treats as immediate expiry
 	result, err := s.Expire("expire_neg", -1)
 	assert.NoError(t, err)
@@ -891,7 +1115,12 @@ func TestPersistKeyWithTTL(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "persist_with_ttl", "val")
+	mustSet(
+		t,
+		s,
+		"persist_with_ttl",
+		"val",
+	)
 	s.Expire("persist_with_ttl", 60)
 
 	result, err := s.Persist("persist_with_ttl")
@@ -909,7 +1138,12 @@ func TestMatchPatternEmptyKey(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "", "val")
+	mustSet(
+		t,
+		s,
+		"",
+		"val",
+	)
 	keys, err := s.Keys("*")
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(keys))
@@ -920,9 +1154,24 @@ func TestMatchPatternComplex(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "abc123", "1")
-	mustSet(t, s, "abc456", "2")
-	mustSet(t, s, "xyz789", "3")
+	mustSet(
+		t,
+		s,
+		"abc123",
+		"1",
+	)
+	mustSet(
+		t,
+		s,
+		"abc456",
+		"2",
+	)
+	mustSet(
+		t,
+		s,
+		"xyz789",
+		"3",
+	)
 
 	// Pattern: abc?* (abc followed by at least one char)
 	keys, err := s.Keys("abc?*")
@@ -935,7 +1184,12 @@ func TestMatchPatternNoMatch(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "hello", "1")
+	mustSet(
+		t,
+		s,
+		"hello",
+		"1",
+	)
 	keys, err := s.Keys("world")
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(keys))
@@ -948,8 +1202,18 @@ func TestRenameNXDestinationExists(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "rnx_src", "val1")
-	mustSet(t, s, "rnx_dst", "val2")
+	mustSet(
+		t,
+		s,
+		"rnx_src",
+		"val1",
+	)
+	mustSet(
+		t,
+		s,
+		"rnx_dst",
+		"val2",
+	)
 
 	result, err := s.RenameNX("rnx_src", "rnx_dst")
 	assert.NoError(t, err)
@@ -980,7 +1244,12 @@ func TestScanWithCursor(t *testing.T) {
 	s := setupTestStore(t)
 
 	for i := range 5 {
-		mustSet(t, s, fmt.Sprintf("scan_cur:%d", i), "val")
+		mustSet(
+			t,
+			s,
+			fmt.Sprintf("scan_cur:%d", i),
+			"val",
+		)
 	}
 
 	// First page
@@ -1003,8 +1272,18 @@ func TestExistsMultipleKeys(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "exists_a", "1")
-	mustSet(t, s, "exists_b", "2")
+	mustSet(
+		t,
+		s,
+		"exists_a",
+		"1",
+	)
+	mustSet(
+		t,
+		s,
+		"exists_b",
+		"2",
+	)
 
 	aExists, err := s.Exists("exists_a")
 	assert.NoError(t, err)
@@ -1026,11 +1305,21 @@ func TestTypeAllTypes(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	mustSet(t, s, "type_str", "val")
+	mustSet(
+		t,
+		s,
+		"type_str",
+		"val",
+	)
 	s.LPush("type_list", "a")
 	s.HSet("type_hash", "f", "v")
 	s.SAdd("type_set", "m")
-	mustZAdd(t, s, "type_zset", []ZSetMember{{Member: "m1", Score: 1.0}})
+	mustZAdd(
+		t,
+		s,
+		"type_zset",
+		[]ZSetMember{{Member: "m1", Score: 1.0}},
+	)
 	_, _, _ = s.JSONSet(JSONSetOptions{
 		Key:   "type_json",
 		Path:  "$",

@@ -16,7 +16,12 @@ func TestBoundary_EmptyCommandName(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"",
+		nil,
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	// Empty command dispatched as unknown command by executeCommand
@@ -31,7 +36,12 @@ func TestBoundary_UnknownCommand(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "NONEXISTENT_CMD", [][]byte{[]byte("arg")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"NONEXISTENT_CMD",
+		[][]byte{[]byte("arg")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR unknown command"))
@@ -44,7 +54,12 @@ func TestBoundary_INCR_NonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "INCR", [][]byte{[]byte("new_key")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INCR",
+		[][]byte{[]byte("new_key")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -57,9 +72,19 @@ func TestBoundary_INCR_NonIntegerValue(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("str_key"), []byte("hello")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("str_key"), []byte("hello")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "INCR", [][]byte{[]byte("str_key")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INCR",
+		[][]byte{[]byte("str_key")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
@@ -72,9 +97,19 @@ func TestBoundary_INCR_WrongType(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "LPUSH", [][]byte{[]byte("mylist"), []byte("a")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"LPUSH",
+		[][]byte{[]byte("mylist"), []byte("a")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "INCR", [][]byte{[]byte("mylist")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INCR",
+		[][]byte{[]byte("mylist")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
@@ -87,7 +122,12 @@ func TestBoundary_SET_EmptyKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SET", [][]byte{[]byte(""), []byte("val")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte(""), []byte("val")},
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "OK", string(*ss))
@@ -100,13 +140,23 @@ func TestBoundary_SET_EmptyValue(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SET", [][]byte{[]byte("key"), []byte("")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("key"), []byte("")},
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "OK", string(*ss))
 
 	// GET should return empty string
-	resp = handler.executeCommand(state, "GET", [][]byte{[]byte("key")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("key")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "", string(*bs))
@@ -120,13 +170,23 @@ func TestBoundary_SET_MissingArgs(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SET with no args
-	resp := handler.executeCommand(state, "SET", [][]byte{}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
 
 	// SET with only key (missing value)
-	resp = handler.executeCommand(state, "SET", [][]byte{[]byte("k")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
@@ -139,7 +199,12 @@ func TestBoundary_GET_NonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "GET", [][]byte{[]byte("no_such_key")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("no_such_key")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "", string(*bs))
@@ -152,7 +217,12 @@ func TestBoundary_DEL_NonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "DEL", [][]byte{[]byte("ghost")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"DEL",
+		[][]byte{[]byte("ghost")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -165,7 +235,12 @@ func TestBoundary_EXISTS_NonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "EXISTS", [][]byte{[]byte("ghost")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXISTS",
+		[][]byte{[]byte("ghost")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -178,7 +253,12 @@ func TestBoundary_TYPE_NonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "TYPE", [][]byte{[]byte("ghost")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"TYPE",
+		[][]byte{[]byte("ghost")},
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "none", string(*ss))
@@ -191,7 +271,12 @@ func TestBoundary_TTL_NonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "TTL", [][]byte{[]byte("ghost")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("ghost")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(-2), int64(*integer))
@@ -205,7 +290,12 @@ func TestBoundary_ZADD_MissingScore(t *testing.T) {
 	defer handler.Db.Close()
 
 	// ZADD key member (missing score)
-	resp := handler.executeCommand(state, "ZADD", [][]byte{[]byte("myzset"), []byte("member1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{[]byte("myzset"), []byte("member1")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
@@ -218,7 +308,12 @@ func TestBoundary_ZADD_InvalidScore(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ZADD", [][]byte{[]byte("myzset"), []byte("not_a_number"), []byte("member1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{[]byte("myzset"), []byte("not_a_number"), []byte("member1")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR value is not a valid float"))
@@ -231,7 +326,12 @@ func TestBoundary_ZADD_EmptyKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ZADD", [][]byte{[]byte(""), []byte("1.5"), []byte("m1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{[]byte(""), []byte("1.5"), []byte("m1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -245,7 +345,12 @@ func TestBoundary_ZRANK_NonMember(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Empty zset
-	resp := handler.executeCommand(state, "ZRANK", [][]byte{[]byte("myzset"), []byte("nobody")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANK",
+		[][]byte{[]byte("myzset"), []byte("nobody")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "", string(*bs))
@@ -258,7 +363,12 @@ func TestBoundary_HSET_EmptyKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "HSET", [][]byte{[]byte(""), []byte("f1"), []byte("v1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte(""), []byte("f1"), []byte("v1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -272,7 +382,12 @@ func TestBoundary_HSET_OddArgs(t *testing.T) {
 	defer handler.Db.Close()
 
 	// HSET key field (missing value)
-	resp := handler.executeCommand(state, "HSET", [][]byte{[]byte("h"), []byte("f1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte("h"), []byte("f1")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
@@ -286,9 +401,19 @@ func TestBoundary_HGET_NonExistentField(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Create a hash with one field
-	handler.executeCommand(state, "HSET", [][]byte{[]byte("h"), []byte("f1"), []byte("v1")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte("h"), []byte("f1"), []byte("v1")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "HGET", [][]byte{[]byte("h"), []byte("nonexistent")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HGET",
+		[][]byte{[]byte("h"), []byte("nonexistent")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "", string(*bs))
@@ -301,7 +426,12 @@ func TestBoundary_SADD_MissingMember(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SADD", [][]byte{[]byte("myset")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SADD",
+		[][]byte{[]byte("myset")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
@@ -314,10 +444,20 @@ func TestBoundary_LINDEX_OutOfRange(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "RPUSH", [][]byte{[]byte("mylist"), []byte("a"), []byte("b")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"RPUSH",
+		[][]byte{[]byte("mylist"), []byte("a"), []byte("b")},
+		"127.0.0.1:12345",
+	)
 
 	// Index way beyond length
-	resp := handler.executeCommand(state, "LINDEX", [][]byte{[]byte("mylist"), []byte("99999")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LINDEX",
+		[][]byte{[]byte("mylist"), []byte("99999")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "", string(*bs))
@@ -330,10 +470,20 @@ func TestBoundary_LINDEX_NegativeIndex(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "RPUSH", [][]byte{[]byte("mylist"), []byte("first"), []byte("last")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"RPUSH",
+		[][]byte{[]byte("mylist"), []byte("first"), []byte("last")},
+		"127.0.0.1:12345",
+	)
 
 	// -1 should be last element
-	resp := handler.executeCommand(state, "LINDEX", [][]byte{[]byte("mylist"), []byte("-1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LINDEX",
+		[][]byte{[]byte("mylist"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "last", string(*bs))
@@ -346,7 +496,12 @@ func TestBoundary_LRANGE_EmptyList(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "LRANGE", [][]byte{[]byte("empty"), []byte("0"), []byte("-1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LRANGE",
+		[][]byte{[]byte("empty"), []byte("0"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -359,9 +514,19 @@ func TestBoundary_Append_NonStringKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "LPUSH", [][]byte{[]byte("mylist"), []byte("a")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"LPUSH",
+		[][]byte{[]byte("mylist"), []byte("a")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "APPEND", [][]byte{[]byte("mylist"), []byte("extra")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"APPEND",
+		[][]byte{[]byte("mylist"), []byte("extra")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
@@ -375,22 +540,42 @@ func TestBoundary_MultipleWrongType(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Create a string key
-	handler.executeCommand(state, "SET", [][]byte{[]byte("strkey"), []byte("val")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("strkey"), []byte("val")},
+		"127.0.0.1:12345",
+	)
 
 	// HGET on string key
-	resp := handler.executeCommand(state, "HGET", [][]byte{[]byte("strkey"), []byte("f")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HGET",
+		[][]byte{[]byte("strkey"), []byte("f")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
 
 	// LRANGE on string key
-	resp = handler.executeCommand(state, "LRANGE", [][]byte{[]byte("strkey"), []byte("0"), []byte("-1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"LRANGE",
+		[][]byte{[]byte("strkey"), []byte("0"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
 
 	// SMEMBERS on string key
-	resp = handler.executeCommand(state, "SMEMBERS", [][]byte{[]byte("strkey")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SMEMBERS",
+		[][]byte{[]byte("strkey")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
@@ -405,12 +590,22 @@ func TestBoundary_VeryLongKeyName(t *testing.T) {
 
 	longKey := strings.Repeat("k", 256)
 
-	resp := handler.executeCommand(state, "SET", [][]byte{[]byte(longKey), []byte("val")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte(longKey), []byte("val")},
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "OK", string(*ss))
 
-	resp = handler.executeCommand(state, "GET", [][]byte{[]byte(longKey)}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte(longKey)},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "val", string(*bs))
@@ -424,9 +619,19 @@ func TestBoundary_VeryLongValue(t *testing.T) {
 	defer handler.Db.Close()
 
 	bigVal := strings.Repeat("x", 64*1024) // 64KB
-	handler.executeCommand(state, "SET", [][]byte{[]byte("bigval"), []byte(bigVal)}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("bigval"), []byte(bigVal)},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "GET", [][]byte{[]byte("bigval")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("bigval")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, bigVal, string(*bs))
@@ -439,7 +644,12 @@ func TestBoundary_LPushNoArgs(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "LPUSH", [][]byte{[]byte("mylist")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LPUSH",
+		[][]byte{[]byte("mylist")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
@@ -452,7 +662,12 @@ func TestBoundary_ZCard_EmptySet(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ZCARD", [][]byte{[]byte("nozset")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZCARD",
+		[][]byte{[]byte("nozset")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -465,7 +680,12 @@ func TestBoundary_SCard_EmptySet(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SCARD", [][]byte{[]byte("noset")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SCARD",
+		[][]byte{[]byte("noset")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -478,7 +698,12 @@ func TestBoundary_HLen_EmptyHash(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "HLEN", [][]byte{[]byte("nohash")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HLEN",
+		[][]byte{[]byte("nohash")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -501,8 +726,18 @@ func TestBoundary_SpecialCharsInValues(t *testing.T) {
 
 	for i, val := range specialVals {
 		key := fmt.Sprintf("special_%d", i)
-		handler.executeCommand(state, "SET", [][]byte{[]byte(key), []byte(val)}, "127.0.0.1:12345")
-		resp := handler.executeCommand(state, "GET", [][]byte{[]byte(key)}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte(key), []byte(val)},
+			"127.0.0.1:12345",
+		)
+		resp := handler.executeCommand(
+			state,
+			"GET",
+			[][]byte{[]byte(key)},
+			"127.0.0.1:12345",
+		)
 		bs, ok := resp.(*proto.BulkString)
 		assert.True(t, ok)
 		assert.Equal(t, val, string(*bs))
@@ -516,11 +751,31 @@ func TestBoundary_DEL_MultipleKeys(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("k1"), []byte("v1")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "SET", [][]byte{[]byte("k2"), []byte("v2")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "SET", [][]byte{[]byte("k3"), []byte("v3")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k1"), []byte("v1")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k2"), []byte("v2")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k3"), []byte("v3")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "DEL", [][]byte{[]byte("k1"), []byte("k2"), []byte("k3"), []byte("k_nonexist")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"DEL",
+		[][]byte{[]byte("k1"), []byte("k2"), []byte("k3"), []byte("k_nonexist")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
@@ -533,11 +788,26 @@ func TestBoundary_EXISTS_MultipleKeys(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("e1"), []byte("v")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "SET", [][]byte{[]byte("e3"), []byte("v")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("e1"), []byte("v")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("e3"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 
 	// 2 exist, 1 does not
-	resp := handler.executeCommand(state, "EXISTS", [][]byte{[]byte("e1"), []byte("e2"), []byte("e3")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXISTS",
+		[][]byte{[]byte("e1"), []byte("e2"), []byte("e3")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -550,7 +820,12 @@ func TestBoundary_INCRBY_NonIntegerArg(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "INCRBY", [][]byte{[]byte("k"), []byte("abc")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INCRBY",
+		[][]byte{[]byte("k"), []byte("abc")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR value is not an integer or out of range"))
@@ -563,9 +838,19 @@ func TestBoundary_INCRBY_WrongType(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "HSET", [][]byte{[]byte("myhash"), []byte("f"), []byte("v")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte("myhash"), []byte("f"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "INCRBY", [][]byte{[]byte("myhash"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INCRBY",
+		[][]byte{[]byte("myhash"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
@@ -578,7 +863,12 @@ func TestBoundary_ZSCORE_EmptySet(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ZSCORE", [][]byte{[]byte("zset"), []byte("no_member")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZSCORE",
+		[][]byte{[]byte("zset"), []byte("no_member")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "", string(*bs))
@@ -591,9 +881,19 @@ func TestBoundary_RENAME_SameKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("k"), []byte("v")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "RENAME", [][]byte{[]byte("k"), []byte("k")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RENAME",
+		[][]byte{[]byte("k"), []byte("k")},
+		"127.0.0.1:12345",
+	)
 	// Redis accepts RENAME to the same key (returns +OK)
 	ss, ok := resp.(*proto.SimpleString)
 	if !ok {
@@ -609,7 +909,12 @@ func TestBoundary_RENAME_NonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "RENAME", [][]byte{[]byte("ghost"), []byte("new")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RENAME",
+		[][]byte{[]byte("ghost"), []byte("new")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR no such key"))
@@ -622,7 +927,12 @@ func TestBoundary_PING_WithArg(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "PING", [][]byte{[]byte("hello")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PING",
+		[][]byte{[]byte("hello")},
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "PONG", string(*ss))
@@ -635,7 +945,12 @@ func TestBoundary_ECHO_Verifies(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ECHO", [][]byte{[]byte("test_message")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ECHO",
+		[][]byte{[]byte("test_message")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "test_message", string(*bs))
@@ -649,13 +964,23 @@ func TestBoundary_GetSet_Atomicity(t *testing.T) {
 	defer handler.Db.Close()
 
 	// First GETSET on nonexistent key
-	resp := handler.executeCommand(state, "GETSET", [][]byte{[]byte("gskey"), []byte("first")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GETSET",
+		[][]byte{[]byte("gskey"), []byte("first")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "", string(*bs)) // old value was empty
 
 	// Second GETSET should return "first"
-	resp = handler.executeCommand(state, "GETSET", [][]byte{[]byte("gskey"), []byte("second")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GETSET",
+		[][]byte{[]byte("gskey"), []byte("second")},
+		"127.0.0.1:12345",
+	)
 	bs, ok = resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "first", string(*bs))
@@ -668,7 +993,12 @@ func TestBoundary_INCRBYFLOAT_NonFloatArg(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "INCRBYFLOAT", [][]byte{[]byte("k"), []byte("not_a_float")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INCRBYFLOAT",
+		[][]byte{[]byte("k"), []byte("not_a_float")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR value is not a valid float"))
@@ -681,7 +1011,12 @@ func TestBoundary_Expire_NonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "EXPIRE", [][]byte{[]byte("ghost"), []byte("100")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXPIRE",
+		[][]byte{[]byte("ghost"), []byte("100")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -695,7 +1030,12 @@ func TestBoundary_SET_InvalidExpiry(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SET with EX that is not a number
-	resp := handler.executeCommand(state, "SET", [][]byte{[]byte("k"), []byte("v"), []byte("EX"), []byte("abc")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k"), []byte("v"), []byte("EX"), []byte("abc")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR value is not an integer or out of range"))
@@ -708,7 +1048,12 @@ func TestBoundary_ZRANGE_EmptySet(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ZRANGE", [][]byte{[]byte("nozset"), []byte("0"), []byte("-1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANGE",
+		[][]byte{[]byte("nozset"), []byte("0"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -721,7 +1066,12 @@ func TestBoundary_SMembers_EmptySet(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SMEMBERS", [][]byte{[]byte("noset")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SMEMBERS",
+		[][]byte{[]byte("noset")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -734,7 +1084,12 @@ func TestBoundary_HGetAll_EmptyHash(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "HGETALL", [][]byte{[]byte("nohash")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HGETALL",
+		[][]byte{[]byte("nohash")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -747,7 +1102,12 @@ func TestBoundary_STRLEN_NonExistentKey(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "STRLEN", [][]byte{[]byte("ghost")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"STRLEN",
+		[][]byte{[]byte("ghost")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
@@ -760,9 +1120,19 @@ func TestBoundary_GetRange_BeyondEnd(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("k"), []byte("abc")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k"), []byte("abc")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "GETRANGE", [][]byte{[]byte("k"), []byte("0"), []byte("100")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GETRANGE",
+		[][]byte{[]byte("k"), []byte("0"), []byte("100")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "abc", string(*bs))
@@ -775,10 +1145,20 @@ func TestBoundary_GetRange_NegativeIndices(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("k"), []byte("hello")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k"), []byte("hello")},
+		"127.0.0.1:12345",
+	)
 
 	// -3 to -1 should be "llo"
-	resp := handler.executeCommand(state, "GETRANGE", [][]byte{[]byte("k"), []byte("-3"), []byte("-1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GETRANGE",
+		[][]byte{[]byte("k"), []byte("-3"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "llo", string(*bs))
@@ -791,7 +1171,12 @@ func TestBoundary_SetEX_ZeroTTL(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "SETEX", [][]byte{[]byte("k"), []byte("0"), []byte("v")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SETEX",
+		[][]byte{[]byte("k"), []byte("0"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	// Redis rejects TTL <= 0 for SETEX
 	errResp, isErr := resp.(*proto.Error)
 	if !isErr {
@@ -807,12 +1192,27 @@ func TestBoundary_IncrBy_LargeIncrement(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("big"), []byte("0")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("big"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 
 	// Add max safe int64-ish value (keep well under overflow)
-	handler.executeCommand(state, "INCRBY", [][]byte{[]byte("big"), []byte("1000000000")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"INCRBY",
+		[][]byte{[]byte("big"), []byte("1000000000")},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "GET", [][]byte{[]byte("big")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("big")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "1000000000", string(*bs))
@@ -833,7 +1233,12 @@ func TestBoundary_ZRangeByScore_EmptyResult(t *testing.T) {
 	})
 
 	// Query range that excludes all members
-	resp := handler.executeCommand(state, "ZRANGEBYSCORE", [][]byte{[]byte("zrbs"), []byte("10"), []byte("20")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANGEBYSCORE",
+		[][]byte{[]byte("zrbs"), []byte("10"), []byte("20")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -859,9 +1264,12 @@ func TestBoundary_SETEX_TTLEdgeCases(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeCommand(state, "SETEX",
+			resp := handler.executeCommand(
+				state,
+				"SETEX",
 				[][]byte{[]byte("setex:" + tt.name), []byte(tt.ttl), []byte("v")},
-				"127.0.0.1:12345")
+				"127.0.0.1:12345",
+			)
 			_, isErr := resp.(*proto.Error)
 			if tt.wantErr && !isErr {
 				t.Errorf("SETEX TTL=%s: expected error, got: %v", tt.ttl, resp)
@@ -892,9 +1300,12 @@ func TestBoundary_PSETEX_TTLEdgeCases(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeCommand(state, "PSETEX",
+			resp := handler.executeCommand(
+				state,
+				"PSETEX",
 				[][]byte{[]byte("psetex:" + tt.name), []byte(tt.ttl), []byte("v")},
-				"127.0.0.1:12345")
+				"127.0.0.1:12345",
+			)
 			_, isErr := resp.(*proto.Error)
 			if tt.wantErr && !isErr {
 				t.Errorf("PSETEX TTL=%s: expected error, got: %v", tt.ttl, resp)
@@ -914,13 +1325,28 @@ func TestBoundary_RENAME_CrossType(t *testing.T) {
 	defer handler.Db.Close()
 
 	// RENAME string → new key
-	handler.executeCommand(state, "SET", [][]byte{[]byte("r:src"), []byte("hello")}, "127.0.0.1:12345")
-	resp := handler.executeCommand(state, "RENAME", [][]byte{[]byte("r:src"), []byte("r:dst")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("r:src"), []byte("hello")},
+		"127.0.0.1:12345",
+	)
+	resp := handler.executeCommand(
+		state,
+		"RENAME",
+		[][]byte{[]byte("r:src"), []byte("r:dst")},
+		"127.0.0.1:12345",
+	)
 	_, isErr := resp.(*proto.Error)
 	assert.False(t, isErr)
 
 	// Verify old key is gone
-	getOld := handler.executeCommand(state, "GET", [][]byte{[]byte("r:src")}, "127.0.0.1:12345")
+	getOld := handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("r:src")},
+		"127.0.0.1:12345",
+	)
 	switch v := getOld.(type) {
 	case *proto.BulkString:
 		assert.Equal(t, "", string(*v))
@@ -931,7 +1357,12 @@ func TestBoundary_RENAME_CrossType(t *testing.T) {
 	}
 
 	// Verify new key has the value
-	getNew := handler.executeCommand(state, "GET", [][]byte{[]byte("r:dst")}, "127.0.0.1:12345")
+	getNew := handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("r:dst")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := getNew.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "hello", string(*bs))
@@ -945,14 +1376,29 @@ func TestBoundary_RENAME_SameKey_PreservesValue(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Set a value, rename to itself, verify value unchanged
-	handler.executeCommand(state, "SET", [][]byte{[]byte("preserve"), []byte("secret")}, "127.0.0.1:12345")
-	resp := handler.executeCommand(state, "RENAME", [][]byte{[]byte("preserve"), []byte("preserve")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("preserve"), []byte("secret")},
+		"127.0.0.1:12345",
+	)
+	resp := handler.executeCommand(
+		state,
+		"RENAME",
+		[][]byte{[]byte("preserve"), []byte("preserve")},
+		"127.0.0.1:12345",
+	)
 	_, isErr := resp.(*proto.Error)
 	if isErr {
 		t.Errorf("RENAME same key should not error, got: %v", resp)
 	}
 
-	getResp := handler.executeCommand(state, "GET", [][]byte{[]byte("preserve")}, "127.0.0.1:12345")
+	getResp := handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("preserve")},
+		"127.0.0.1:12345",
+	)
 	bs, ok := getResp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "secret", string(*bs))

@@ -144,7 +144,12 @@ func TestLLen(t *testing.T) {
 	assert.Equal(t, uint64(0), length)
 
 	// 添加元素
-	_, _ = store.LPush(key, "a", "b", "c")
+	_, _ = store.LPush(
+		key,
+		"a",
+		"b",
+		"c",
+	)
 	length, err = store.LLen(key)
 	assert.NoError(t, err)
 	assert.Equal(t, uint64(3), length)
@@ -158,7 +163,12 @@ func TestLIndex(t *testing.T) {
 	key := "mylist"
 
 	// 设置值
-	_, _ = store.RPush(key, "a", "b", "c")
+	_, _ = store.RPush(
+		key,
+		"a",
+		"b",
+		"c",
+	)
 
 	// 正常索引
 	val, err := store.LIndex(key, 0)
@@ -196,7 +206,14 @@ func TestLRange(t *testing.T) {
 	key := "mylist"
 
 	// 设置值
-	_, _ = store.RPush(key, "a", "b", "c", "d", "e")
+	_, _ = store.RPush(
+		key,
+		"a",
+		"b",
+		"c",
+		"d",
+		"e",
+	)
 
 	// 正常范围
 	values, err := store.LRange(key, 0, 2)
@@ -227,7 +244,12 @@ func TestLSet(t *testing.T) {
 	key := "mylist"
 
 	// 设置值
-	_, _ = store.RPush(key, "a", "b", "c")
+	_, _ = store.RPush(
+		key,
+		"a",
+		"b",
+		"c",
+	)
 
 	// 设置索引0
 	err := store.LSet(key, 0, "x")
@@ -250,7 +272,14 @@ func TestLTrim(t *testing.T) {
 	key := "mylist"
 
 	// 设置值
-	_, _ = store.RPush(key, "a", "b", "c", "d", "e")
+	_, _ = store.RPush(
+		key,
+		"a",
+		"b",
+		"c",
+		"d",
+		"e",
+	)
 
 	// 修剪列表
 	err := store.LTrim(key, 1, 3)
@@ -276,10 +305,20 @@ func TestLInsert(t *testing.T) {
 	key := "mylist"
 
 	// 设置值
-	_, _ = store.RPush(key, "a", "b", "c")
+	_, _ = store.RPush(
+		key,
+		"a",
+		"b",
+		"c",
+	)
 
 	// BEFORE插入
-	count, err := store.LInsert(key, "BEFORE", "b", "x")
+	count, err := store.LInsert(
+		key,
+		"BEFORE",
+		"b",
+		"x",
+	)
 	assert.NoError(t, err)
 	// LINSERT returns new list length after successful insert
 	assert.Equal(t, 4, count)
@@ -288,7 +327,12 @@ func TestLInsert(t *testing.T) {
 	assert.Equal(t, []string{"a", "x", "b", "c"}, values)
 
 	// AFTER插入
-	count, err = store.LInsert(key, "AFTER", "b", "y")
+	count, err = store.LInsert(
+		key,
+		"AFTER",
+		"b",
+		"y",
+	)
 	assert.NoError(t, err)
 	// LINSERT returns new list length after successful insert
 	assert.Equal(t, 5, count)
@@ -297,7 +341,12 @@ func TestLInsert(t *testing.T) {
 	assert.Equal(t, []string{"a", "x", "b", "y", "c"}, values)
 
 	// pivot不存在
-	count, err = store.LInsert(key, "BEFORE", "z", "w")
+	count, err = store.LInsert(
+		key,
+		"BEFORE",
+		"z",
+		"w",
+	)
 	assert.NoError(t, err)
 	// LINSERT returns -1 when pivot is not found
 	assert.Equal(t, -1, count)
@@ -312,7 +361,15 @@ func TestLRem(t *testing.T) {
 	key := "mylist"
 
 	// 设置值
-	n, err := store.RPush(key, "a", "b", "a", "c", "a", "d")
+	n, err := store.RPush(
+		key,
+		"a",
+		"b",
+		"a",
+		"c",
+		"a",
+		"d",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 6, n)
 
@@ -335,7 +392,12 @@ func TestLRem(t *testing.T) {
 	assert.Equal(t, []string{"b", "c", "d"}, values)
 
 	// 从尾部删除
-	n, err = store.RPush(key, "x", "y", "x")
+	n, err = store.RPush(
+		key,
+		"x",
+		"y",
+		"x",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 6, n)
 	count, err = store.LRem(key, -1, "x")
@@ -356,7 +418,12 @@ func TestRPopLPush(t *testing.T) {
 	dest := "dest"
 
 	// 设置源列表
-	store.RPush(source, "a", "b", "c")
+	store.RPush(
+		source,
+		"a",
+		"b",
+		"c",
+	)
 
 	// RPOPLPUSH
 	val, err := store.RPopLPush(source, dest)
@@ -521,7 +588,14 @@ func TestLPos(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Create a list with duplicate values
-	store.RPush("mylist", "a", "b", "c", "b", "a")
+	store.RPush(
+		"mylist",
+		"a",
+		"b",
+		"c",
+		"b",
+		"a",
+	)
 
 	// Test basic LPOS
 	positions, err := store.LPos(LPosOptions{
@@ -576,10 +650,20 @@ func TestLMove(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Create source list
-	store.RPush("source", "a", "b", "c")
+	store.RPush(
+		"source",
+		"a",
+		"b",
+		"c",
+	)
 
 	// Test LMOVE LEFT to RIGHT
-	value, err := store.LMove("source", "dest", "LEFT", "RIGHT")
+	value, err := store.LMove(
+		"source",
+		"dest",
+		"LEFT",
+		"RIGHT",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", value)
 
@@ -588,8 +672,18 @@ func TestLMove(t *testing.T) {
 	assert.Equal(t, "a", val)
 
 	// Test LMOVE RIGHT to LEFT
-	store.RPush("source2", "x", "y", "z")
-	value, err = store.LMove("source2", "dest2", "RIGHT", "LEFT")
+	store.RPush(
+		"source2",
+		"x",
+		"y",
+		"z",
+	)
+	value, err = store.LMove(
+		"source2",
+		"dest2",
+		"RIGHT",
+		"LEFT",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "z", value)
 
@@ -905,7 +999,12 @@ func TestBRPOPLPUSHBlocking_WithData(t *testing.T) {
 	store.RPush("src", "value1")
 	store.RPush("src", "value2")
 
-	value, err := store.BRPOPLPUSHBlocking(t.Context(), "src", "dst", 0)
+	value, err := store.BRPOPLPUSHBlocking(
+		t.Context(),
+		"src",
+		"dst",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "value2", value)
 
@@ -922,7 +1021,12 @@ func TestBRPOPLPUSHBlocking_EmptyList(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	value, err := store.BRPOPLPUSHBlocking(ctx, "empty_src", "dst", 0)
+	value, err := store.BRPOPLPUSHBlocking(
+		ctx,
+		"empty_src",
+		"dst",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "", value)
 }
@@ -933,7 +1037,12 @@ func TestBRPOPLPUSHBlocking_ConcurrentPush(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		value, err := store.BRPOPLPUSHBlocking(t.Context(), "concurrent_src", "concurrent_dst", 3000)
+		value, err := store.BRPOPLPUSHBlocking(
+			t.Context(),
+			"concurrent_src",
+			"concurrent_dst",
+			3000,
+		)
 		assert.NoError(t, err)
 		assert.Equal(t, "pushed_data", value)
 		close(done)
@@ -957,7 +1066,12 @@ func TestBRPOPLPUSHBlocking_ContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	value, err := store.BRPOPLPUSHBlocking(ctx, "cancel_src", "cancel_dst", 10000)
+	value, err := store.BRPOPLPUSHBlocking(
+		ctx,
+		"cancel_src",
+		"cancel_dst",
+		10000,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "", value)
 }

@@ -89,178 +89,13 @@ func (s *BotreonStore) Dump(key string) ([]byte, error) {
 			_ = binary.Write(buf, binary.LittleEndian, uint64(expireMS))
 		}
 
-		switch keyType {
-		case KeyTypeString:
-			// 获取字符串值
-			strKey := s.stringKey(key)
-			valItem, err := txn.Get([]byte(strKey))
-			if err != nil {
-				return err
-			}
-			val, err := valItem.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			buf.WriteByte(0) // STRING type
-			writeRDBString(buf, key)
-			writeRDBBytes(buf, val)
-
-		case KeyTypeList:
-			// 获取列表所有元素
-			listData, err := s.getListData(key)
-			if err != nil {
-				return err
-			}
-			buf.WriteByte(1) // LIST type
-			writeRDBString(buf, key)
-			writeRDBLength(buf, uint64(len(listData)))
-			for _, elem := range listData {
-				writeRDBString(buf, elem)
-			}
-
-		case KeyTypeHash:
-			// 获取哈希所有字段
-			fields, err := s.getAllHashFields(txn, key)
-			if err != nil {
-				return err
-			}
-			buf.WriteByte(3) // HASH type
-			writeRDBString(buf, key)
-			writeRDBLength(buf, uint64(len(fields)))
-			for _, field := range fields {
-				writeRDBString(buf, field)
-				valItem, err := txn.Get([]byte(fmt.Sprintf("%s:%s:%s", KeyTypeHash, key, field)))
-				if err != nil {
-					return err
-				}
-				val, err := valItem.ValueCopy(nil)
-				if err != nil {
-					return err
-				}
-				writeRDBBytes(buf, val)
-			}
-
-		case KeyTypeSet:
-			// 获取集合所有成员
-			members, err := s.SMembers(key)
-			if err != nil {
-				return err
-			}
-			buf.WriteByte(2) // SET type
-			writeRDBString(buf, key)
-			writeRDBLength(buf, uint64(len(members)))
-			for _, member := range members {
-				writeRDBString(buf, member)
-			}
-
-		case KeyTypeSortedSet:
-			// 获取有序集合所有成员
-			members, err := s.ZRange(key, 0, -1)
-			if err != nil {
-				return err
-			}
-			buf.WriteByte(4) // ZSET type
-			writeRDBString(buf, key)
-			writeRDBLength(buf, uint64(len(members)))
-			for _, m := range members {
-				writeRDBString(buf, m.Member)
-				scoreBytes := []byte(fmt.Sprintf("%.10g", m.Score))
-				writeRDBBytes(buf, scoreBytes)
-			}
-
-		case KeyTypeStream:
-			entries, err := s.XRange(key, "-", "+", 0)
-			if err != nil {
-				return err
-			}
-			// 复用 RDB stream 带 groups 的编码（type 15），groups 为空时也能被 loader 兼容
-			buf.WriteByte(15) // STREAM with groups
-			writeRDBString(buf, key)
-			writeRDBLength(buf, uint64(len(entries)))
-			if len(entries) > 0 {
-				writeRDBString(buf, entries[0].ID)
-				writeRDBString(buf, entries[len(entries)-1].ID)
-			} else {
-				writeRDBString(buf, "0-0")
-				writeRDBString(buf, "0-0")
-			}
-			writeRDBLength(buf, uint64(len(entries)))
-			for _, e := range entries {
-				writeRDBString(buf, e.ID)
-				writeRDBLength(buf, uint64(len(e.Fields)))
-				for fk, fv := range e.Fields {
-					writeRDBString(buf, fk)
-					writeRDBString(buf, fv)
-				}
-			}
-			writeRDBLength(buf, 0) // groups = 0（DUMP 单键不携带 consumer groups，避免跨节点重建歧义）
-
-		case KeyTypeJSON:
-			item, err := txn.Get([]byte(s.jsonKey(key)))
-			if err != nil {
-				return err
-			}
-			raw, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			dec, err := DecompressData(raw)
-			if err != nil {
-				return err
-			}
-			buf.WriteByte(7) // JSON
-			writeRDBString(buf, key)
-			writeRDBString(buf, string(dec))
-
-		case KeyTypeGeo:
-			// 通过 GeoGetAllPositions 获取 lat/lon（注意：返回值为 map[string][2]float64）
-			posMap, err := s.GeoGetAllPositions(key)
-			if err != nil {
-				return err
-			}
-			memberNames, err := s.GeoMembers(key)
-			if err != nil {
-				return err
-			}
-			buf.WriteByte(6) // GEO
-			writeRDBString(buf, key)
-			writeRDBLength(buf, uint64(len(memberNames)))
-			for _, m := range memberNames {
-				writeRDBString(buf, m)
-				pos := posMap[m]
-				_ = binary.Write(buf, binary.LittleEndian, pos[0])
-				_ = binary.Write(buf, binary.LittleEndian, pos[1])
-			}
-
-		case KeyTypeHyperLogLog:
-			hllKey := []byte(HyperLogLogPrefix + key)
-			item, err := txn.Get(hllKey)
-			if err != nil {
-				return err
-			}
-			data, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			buf.WriteByte(9) // HLL
-			writeRDBString(buf, key)
-			writeRDBBytes(buf, data)
-
-		case KeyTypeTimeSeries:
-			points, err := s.TSRange(key, "-", "+", 0)
-			if err != nil {
-				return err
-			}
-			buf.WriteByte(8) // TIMESERIES
-			writeRDBString(buf, key)
-			writeRDBLength(buf, uint64(len(points)))
-			for _, p := range points {
-				_ = binary.Write(buf, binary.LittleEndian, p.Timestamp)
-				_ = binary.Write(buf, binary.LittleEndian, p.Value)
-			}
-
-		default:
-			return fmt.Errorf("ERR unsupported key type: %s", keyType)
+		if err := s.dumpKeyValue(
+			txn,
+			key,
+			keyType,
+			buf,
+		); err != nil {
+			return err
 		}
 
 		// 写入 footer + CRC64 校验和
@@ -388,7 +223,12 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 	}
 	if string(magic) != "REDIS" {
 		// 可能是旧格式，尝试向后兼容
-		return s.restoreLegacy(key, serializedData, ttl, replace)
+		return s.restoreLegacy(
+			key,
+			serializedData,
+			ttl,
+			replace,
+		)
 	}
 
 	// 读取版本
@@ -425,6 +265,343 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 	}
 	typeByte, _ := buf.ReadByte()
 
+	if err := s.restoreValueByType(
+		typeByte,
+		key,
+		finalTTL,
+		buf,
+	); err != nil {
+		return err
+	}
+	return nil
+}
+
+// restoreLegacy 处理旧版序列化格式（向后兼容）
+func (s *BotreonStore) restoreLegacy(key string, serializedData []byte, ttl time.Duration, replace bool) error {
+	dataStr := string(serializedData)
+	before, after, ok := strings.Cut(dataStr, ":")
+	if !ok {
+		return errors.New("ERR invalid serialized data")
+	}
+
+	keyType := before
+	data := after
+
+	switch keyType {
+	case "string":
+		if ttl > 0 {
+			return s.SetWithTTL(key, data, ttl)
+		}
+		return s.Set(key, data)
+	case "list":
+		if data != "" {
+			elems := strings.Split(data, ",")
+			_, err := s.LPush(key, elems...)
+			return err
+		}
+		return nil
+	case "hash":
+		if data != "" {
+			fields := strings.SplitSeq(data, ",")
+			for field := range fields {
+				before, after, ok := strings.Cut(field, "=")
+				if !ok {
+					continue
+				}
+				fieldName := before
+				fieldValue := after
+				if err := s.HSet(key, fieldName, fieldValue); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	case "set":
+		if data != "" {
+			members := strings.SplitSeq(data, ",")
+			for member := range members {
+				if _, err := s.SAdd(key, member); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("ERR unsupported key type: %s", keyType)
+	}
+}
+
+// getListData 获取列表的所有元素
+func (s *BotreonStore) getListData(key string) ([]string, error) {
+	length, err := s.LLen(key)
+	if err != nil {
+		return nil, err
+	}
+	if length == 0 {
+		return []string{}, nil
+	}
+
+	elements := []string{}
+	for i := range length {
+		val, err := s.LIndex(key, int64(i))
+		if err != nil {
+			return nil, err
+		}
+		elements = append(elements, val)
+	}
+	return elements, nil
+}
+
+func (s *BotreonStore) dumpKeyValue(txn *badger.Txn, key, keyType string, buf *bytes.Buffer) error {
+	switch keyType {
+	case KeyTypeString, KeyTypeList, KeyTypeHash, KeyTypeSet, KeyTypeSortedSet:
+		return s.dumpSimpleKeyValue(
+			txn,
+			key,
+			keyType,
+			buf,
+		)
+	case KeyTypeStream, KeyTypeJSON, KeyTypeGeo, KeyTypeHyperLogLog, KeyTypeTimeSeries:
+		return s.dumpComplexKeyValue(
+			txn,
+			key,
+			keyType,
+			buf,
+		)
+	default:
+		return fmt.Errorf("ERR unsupported key type: %s", keyType)
+	}
+}
+func (s *BotreonStore) dumpSimpleKeyValue(txn *badger.Txn, key, keyType string, buf *bytes.Buffer) error {
+	switch keyType {
+	case KeyTypeString:
+		// 获取字符串值
+		strKey := s.stringKey(key)
+		valItem, err := txn.Get([]byte(strKey))
+		if err != nil {
+			return err
+		}
+		val, err := valItem.ValueCopy(nil)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(0) // STRING type
+		writeRDBString(buf, key)
+		writeRDBBytes(buf, val)
+
+	case KeyTypeList:
+		// 获取列表所有元素
+		listData, err := s.getListData(key)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(1) // LIST type
+		writeRDBString(buf, key)
+		writeRDBLength(buf, uint64(len(listData)))
+		for _, elem := range listData {
+			writeRDBString(buf, elem)
+		}
+
+	case KeyTypeHash:
+		// 获取哈希所有字段
+		fields, err := s.getAllHashFields(txn, key)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(3) // HASH type
+		writeRDBString(buf, key)
+		writeRDBLength(buf, uint64(len(fields)))
+		for _, field := range fields {
+			writeRDBString(buf, field)
+			valItem, err := txn.Get([]byte(fmt.Sprintf(
+				"%s:%s:%s",
+				KeyTypeHash,
+				key,
+				field,
+			)))
+			if err != nil {
+				return err
+			}
+			val, err := valItem.ValueCopy(nil)
+			if err != nil {
+				return err
+			}
+			writeRDBBytes(buf, val)
+		}
+
+	case KeyTypeSet:
+		// 获取集合所有成员
+		members, err := s.SMembers(key)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(2) // SET type
+		writeRDBString(buf, key)
+		writeRDBLength(buf, uint64(len(members)))
+		for _, member := range members {
+			writeRDBString(buf, member)
+		}
+
+	case KeyTypeSortedSet:
+		// 获取有序集合所有成员
+		members, err := s.ZRange(key, 0, -1)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(4) // ZSET type
+		writeRDBString(buf, key)
+		writeRDBLength(buf, uint64(len(members)))
+		for _, m := range members {
+			writeRDBString(buf, m.Member)
+			scoreBytes := []byte(fmt.Sprintf("%.10g", m.Score))
+			writeRDBBytes(buf, scoreBytes)
+		}
+
+	}
+	return nil
+}
+func (s *BotreonStore) dumpComplexKeyValue(txn *badger.Txn, key, keyType string, buf *bytes.Buffer) error {
+	switch keyType {
+	case KeyTypeStream:
+		entries, err := s.XRange(
+			key,
+			"-",
+			"+",
+			0,
+		)
+		if err != nil {
+			return err
+		}
+		// 复用 RDB stream 带 groups 的编码（type 15），groups 为空时也能被 loader 兼容
+		buf.WriteByte(15) // STREAM with groups
+		writeRDBString(buf, key)
+		writeRDBLength(buf, uint64(len(entries)))
+		if len(entries) > 0 {
+			writeRDBString(buf, entries[0].ID)
+			writeRDBString(buf, entries[len(entries)-1].ID)
+		} else {
+			writeRDBString(buf, "0-0")
+			writeRDBString(buf, "0-0")
+		}
+		writeRDBLength(buf, uint64(len(entries)))
+		for _, e := range entries {
+			writeRDBString(buf, e.ID)
+			writeRDBLength(buf, uint64(len(e.Fields)))
+			for fk, fv := range e.Fields {
+				writeRDBString(buf, fk)
+				writeRDBString(buf, fv)
+			}
+		}
+		writeRDBLength(buf, 0) // groups = 0（DUMP 单键不携带 consumer groups，避免跨节点重建歧义）
+
+	case KeyTypeJSON:
+		item, err := txn.Get([]byte(s.jsonKey(key)))
+		if err != nil {
+			return err
+		}
+		raw, err := item.ValueCopy(nil)
+		if err != nil {
+			return err
+		}
+		dec, err := DecompressData(raw)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(7) // JSON
+		writeRDBString(buf, key)
+		writeRDBString(buf, string(dec))
+
+	case KeyTypeGeo:
+		// 通过 GeoGetAllPositions 获取 lat/lon（注意：返回值为 map[string][2]float64）
+		posMap, err := s.GeoGetAllPositions(key)
+		if err != nil {
+			return err
+		}
+		memberNames, err := s.GeoMembers(key)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(6) // GEO
+		writeRDBString(buf, key)
+		writeRDBLength(buf, uint64(len(memberNames)))
+		for _, m := range memberNames {
+			writeRDBString(buf, m)
+			pos := posMap[m]
+			_ = binary.Write(buf, binary.LittleEndian, pos[0])
+			_ = binary.Write(buf, binary.LittleEndian, pos[1])
+		}
+
+	case KeyTypeHyperLogLog:
+		hllKey := []byte(HyperLogLogPrefix + key)
+		item, err := txn.Get(hllKey)
+		if err != nil {
+			return err
+		}
+		data, err := item.ValueCopy(nil)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(9) // HLL
+		writeRDBString(buf, key)
+		writeRDBBytes(buf, data)
+
+	case KeyTypeTimeSeries:
+		points, err := s.TSRange(
+			key,
+			"-",
+			"+",
+			0,
+		)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(8) // TIMESERIES
+		writeRDBString(buf, key)
+		writeRDBLength(buf, uint64(len(points)))
+		for _, p := range points {
+			_ = binary.Write(buf, binary.LittleEndian, p.Timestamp)
+			_ = binary.Write(buf, binary.LittleEndian, p.Value)
+		}
+
+	default:
+		return fmt.Errorf("ERR unsupported key type: %s", keyType)
+	}
+	return nil
+}
+
+func (s *BotreonStore) restoreValueByType(typeByte byte, key string, finalTTL time.Duration, buf *bytes.Buffer) error {
+	switch typeByte {
+	case 0, 1, 2, 3, 4:
+		return s.restorePrimitiveValue(
+			typeByte,
+			key,
+			finalTTL,
+			buf,
+		)
+	case 15, 5:
+		return s.restoreStreamValue(
+			typeByte,
+			key,
+			finalTTL,
+			buf,
+		)
+	case 6, 7, 9, 8:
+		return s.restoreOtherValue(
+			typeByte,
+			key,
+			finalTTL,
+			buf,
+		)
+	default:
+		return fmt.Errorf("ERR unsupported RDB type: %d", typeByte)
+	}
+}
+func (s *BotreonStore) restorePrimitiveValue(
+	typeByte byte,
+	key string,
+	finalTTL time.Duration,
+	buf *bytes.Buffer,
+) error {
 	switch typeByte {
 	case 0: // STRING
 		_, err := readRDBString(buf)
@@ -553,6 +730,11 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		}
 		return nil
 
+	}
+	return nil
+}
+func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL time.Duration, buf *bytes.Buffer) error {
+	switch typeByte {
 	case 15, 5: // STREAM
 		_, err := readRDBString(buf)
 		if err != nil {
@@ -608,7 +790,12 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 				}
 				fields[fk] = fv
 			}
-			if _, err := s.XAdd(key, StreamXAddOptions{}, entryID, fields); err != nil {
+			if _, err := s.XAdd(
+				key,
+				StreamXAddOptions{},
+				entryID,
+				fields,
+			); err != nil {
 				return err
 			}
 		}
@@ -682,6 +869,11 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		}
 		return nil
 
+	}
+	return nil
+}
+func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL time.Duration, buf *bytes.Buffer) error {
+	switch typeByte {
 	case 6: // GEO
 		_, err := readRDBString(buf)
 		if err != nil {
@@ -780,7 +972,12 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 			if err := binary.Read(buf, binary.LittleEndian, &v); err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
 			}
-			if _, err := s.TSAdd(key, ts, v, TSAddOptions{}); err != nil {
+			if _, err := s.TSAdd(
+				key,
+				ts,
+				v,
+				TSAddOptions{},
+			); err != nil {
 				return err
 			}
 		}
@@ -794,80 +991,4 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 	default:
 		return fmt.Errorf("ERR unsupported RDB type: %d", typeByte)
 	}
-}
-
-// restoreLegacy 处理旧版序列化格式（向后兼容）
-func (s *BotreonStore) restoreLegacy(key string, serializedData []byte, ttl time.Duration, replace bool) error {
-	dataStr := string(serializedData)
-	before, after, ok := strings.Cut(dataStr, ":")
-	if !ok {
-		return errors.New("ERR invalid serialized data")
-	}
-
-	keyType := before
-	data := after
-
-	switch keyType {
-	case "string":
-		if ttl > 0 {
-			return s.SetWithTTL(key, data, ttl)
-		}
-		return s.Set(key, data)
-	case "list":
-		if data != "" {
-			elems := strings.Split(data, ",")
-			_, err := s.LPush(key, elems...)
-			return err
-		}
-		return nil
-	case "hash":
-		if data != "" {
-			fields := strings.SplitSeq(data, ",")
-			for field := range fields {
-				before, after, ok := strings.Cut(field, "=")
-				if !ok {
-					continue
-				}
-				fieldName := before
-				fieldValue := after
-				if err := s.HSet(key, fieldName, fieldValue); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	case "set":
-		if data != "" {
-			members := strings.SplitSeq(data, ",")
-			for member := range members {
-				if _, err := s.SAdd(key, member); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	default:
-		return fmt.Errorf("ERR unsupported key type: %s", keyType)
-	}
-}
-
-// getListData 获取列表的所有元素
-func (s *BotreonStore) getListData(key string) ([]string, error) {
-	length, err := s.LLen(key)
-	if err != nil {
-		return nil, err
-	}
-	if length == 0 {
-		return []string{}, nil
-	}
-
-	elements := []string{}
-	for i := range length {
-		val, err := s.LIndex(key, int64(i))
-		if err != nil {
-			return nil, err
-		}
-		elements = append(elements, val)
-	}
-	return elements, nil
 }

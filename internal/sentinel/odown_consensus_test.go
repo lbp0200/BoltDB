@@ -10,7 +10,12 @@ import (
 // TestODown_MultiSentinelConsensus 验证：多个不同哨兵报告 SDOWN 后才能触发 ODOWN
 func TestODown_MultiSentinelConsensus(t *testing.T) {
 	t.Parallel()
-	master := NewMasterInstanceWithDownAfter("mymaster", "127.0.0.1:6379", 3, 1*time.Second)
+	master := NewMasterInstanceWithDownAfter(
+		"mymaster",
+		"127.0.0.1:6379",
+		3,
+		1*time.Second,
+	)
 
 	// 初始状态：ok
 	assert.Equal(t, "ok", master.GetState())
@@ -36,7 +41,12 @@ func TestODown_MultiSentinelConsensus(t *testing.T) {
 // TestODown_SingleSentinelCannotTrigger 验证：单个哨兵重复报告不会触发 ODOWN
 func TestODown_SingleSentinelCannotTrigger(t *testing.T) {
 	t.Parallel()
-	master := NewMasterInstanceWithDownAfter("mymaster", "127.0.0.1:6379", 2, 1*time.Second)
+	master := NewMasterInstanceWithDownAfter(
+		"mymaster",
+		"127.0.0.1:6379",
+		2,
+		1*time.Second,
+	)
 
 	// 同一个哨兵报告 10 次 → 不应触发 ODOWN（去重后只有 1 个）
 	for range 10 {
@@ -49,7 +59,12 @@ func TestODown_SingleSentinelCannotTrigger(t *testing.T) {
 // TestODown_DuplicateReportsDeduplicated 验证：重复报告被正确去重
 func TestODown_DuplicateReportsDeduplicated(t *testing.T) {
 	t.Parallel()
-	master := NewMasterInstanceWithDownAfter("mymaster", "127.0.0.1:6379", 2, 1*time.Second)
+	master := NewMasterInstanceWithDownAfter(
+		"mymaster",
+		"127.0.0.1:6379",
+		2,
+		1*time.Second,
+	)
 
 	master.ReportSdown("sentinel-A")
 	master.ReportSdown("sentinel-A") // 重复

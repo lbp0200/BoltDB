@@ -171,7 +171,10 @@ func TestProcessRequestPropagateGate(t *testing.T) {
 	assert.True(t, shouldEnterBacklog("XREADGROUP", &proto.NestedArray{}))
 	assert.False(t, shouldEnterBacklog("GET", proto.NewBulkString([]byte("v"))))
 	assert.False(t, shouldEnterBacklog("SPOP", proto.NewBulkString([]byte("m"))))
-	assert.False(t, shouldEnterBacklog("SET", proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")))
+	assert.False(
+		t,
+		shouldEnterBacklog("SET", proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")),
+	)
 	assert.False(t, shouldEnterBacklog("SET", nil))
 	assert.False(t, shouldEnterBacklog("MIGRATE", proto.OK))
 	assert.False(t, shouldEnterBacklog("PUBLISH", proto.NewInteger(1)))

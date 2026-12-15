@@ -54,11 +54,21 @@ func TestFeedEntriesFromAlignment(t *testing.T) {
 			t.Fatal(err)
 		}
 		if ts != entries[i].TS {
-			t.Fatalf("wire[%d] ts = %d, want %d", i, ts, entries[i].TS)
+			t.Fatalf(
+				"wire[%d] ts = %d, want %d",
+				i,
+				ts,
+				entries[i].TS,
+			)
 		}
 		// 值 = backlog 全命令（SET k v——含值参数——可 apply 的完整形式）
 		if len(cmd) != 3 || cmd[0] != "SET" || cmd[1] != fmt.Sprintf("feed:key:%d", i) || cmd[2] != "v" {
-			t.Fatalf("wire[%d] cmd = %v, want [SET feed:key:%d v]", i, cmd, i)
+			t.Fatalf(
+				"wire[%d] cmd = %v, want [SET feed:key:%d v]",
+				i,
+				cmd,
+				i,
+			)
 		}
 	}
 
@@ -81,7 +91,12 @@ func TestFeedEntriesFromAlignment(t *testing.T) {
 			t.Fatal(err)
 		}
 		if ts != entries[n/2+i].TS {
-			t.Fatalf("incremental wire[%d] ts = %d, want %d", i, ts, entries[n/2+i].TS)
+			t.Fatalf(
+				"incremental wire[%d] ts = %d, want %d",
+				i,
+				ts,
+				entries[n/2+i].TS,
+			)
 		}
 	}
 }

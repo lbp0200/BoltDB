@@ -829,8 +829,12 @@ func (h *Handler) handleZRANGE(state *connState, args [][]byte, remoteAddr strin
 	delegatedArgs := func() [][]byte {
 		out := [][]byte{[]byte(key), []byte(startArg), []byte(stopArg)}
 		if limitGiven {
-			out = append(out, []byte("LIMIT"),
-				[]byte(strconv.Itoa(limitOffset)), []byte(strconv.Itoa(limitCount)))
+			out = append(
+				out,
+				[]byte("LIMIT"),
+				[]byte(strconv.Itoa(limitOffset)),
+				[]byte(strconv.Itoa(limitCount)),
+			)
 		}
 		if withScores {
 			out = append(out, []byte("WITHSCORES"))
@@ -844,7 +848,12 @@ func (h *Handler) handleZRANGE(state *connState, args [][]byte, remoteAddr strin
 	case byScore:
 		return h.handleZRANGEBYSCORE(state, delegatedArgs(), remoteAddr)
 	case byLex:
-		return h.handleZRANGEByLex(state, delegatedArgs(), rev, remoteAddr)
+		return h.handleZRANGEByLex(
+			state,
+			delegatedArgs(),
+			rev,
+			remoteAddr,
+		)
 	case rev:
 		return h.handleZREVRANGE(state, delegatedArgs(), remoteAddr)
 	}
@@ -1432,7 +1441,12 @@ func (h *Handler) handleZUNIONSTORE(state *connState, args [][]byte, remoteAddr 
 		}
 	}
 	h.markDirtyKeys(state, destination)
-	count, err := h.Db.ZUnionStore(destination, keys, weights, aggregate)
+	count, err := h.Db.ZUnionStore(
+		destination,
+		keys,
+		weights,
+		aggregate,
+	)
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -1492,7 +1506,12 @@ func (h *Handler) handleZINTERSTORE(state *connState, args [][]byte, remoteAddr 
 		}
 	}
 	h.markDirtyKeys(state, destination)
-	count, err := h.Db.ZInterStore(destination, keys, weights, aggregate)
+	count, err := h.Db.ZInterStore(
+		destination,
+		keys,
+		weights,
+		aggregate,
+	)
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -1756,7 +1775,12 @@ func (h *Handler) handleZSCAN(state *connState, args [][]byte, remoteAddr string
 			}
 		}
 	}
-	result, err := h.Db.ZScan(zSetName, cursor, pattern, count)
+	result, err := h.Db.ZScan(
+		zSetName,
+		cursor,
+		pattern,
+		count,
+	)
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -1784,191 +1808,212 @@ func (h *Handler) handleZSCAN(state *connState, args [][]byte, remoteAddr string
 }
 
 // handleZRANGESTORE 实现 ZRANGESTORE 命令
-func (h *Handler) handleZRANGESTORE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	// ZRANGESTORE dstkey srckey min max [BYSCORE | BYLEX] [REV] [LIMIT offset count] [WITHSCORES]
+type zrangeStoreOptions struct {
+	dstKey       string
+	srcKey       string
+	min          string
+	max          string
+	byScore      bool
+	byLex        bool
+	rev          bool
+	limitOffset  int64
+	limitCount   int64
+	minScore     float64
+	maxScore     float64
+	minExclusive bool
+	maxExclusive bool
+}
+
+// parseZRangeStoreOptions validates and parses ZRANGESTORE arguments.
+func parseZRangeStoreOptions(args [][]byte) (zrangeStoreOptions, proto.RESP) {
+	opts := zrangeStoreOptions{limitCount: -1}
 	if len(args) < 4 {
-		return proto.NewError("ERR wrong number of arguments for 'ZRANGESTORE' command")
+		return opts, proto.NewError("ERR wrong number of arguments for 'ZRANGESTORE' command")
 	}
-	dstKey := string(args[0])
-	srcKey := string(args[1])
-	if resp := h.checkAndHandleMultiKeyRedirect([]string{dstKey, srcKey}); resp != nil {
-		return resp
-	}
-	min := string(args[2])
-	max := string(args[3])
-
-	// Parse options
-	byScore := false
-	byLex := false
-	rev := false
-	var limitOffset, limitCount int64 = 0, -1
+	opts.dstKey = string(args[0])
+	opts.srcKey = string(args[1])
+	opts.min = string(args[2])
+	opts.max = string(args[3])
 	limitGiven := false
-
 	i := 4
 	for i < len(args) {
 		opt := strings.ToUpper(string(args[i]))
 		switch opt {
 		case "BYSCORE":
-			byScore = true
+			opts.byScore = true
 			i++
 		case "BYLEX":
-			byLex = true
+			opts.byLex = true
 			i++
 		case "REV":
-			rev = true
+			opts.rev = true
 			i++
 		case "LIMIT":
 			if i+2 >= len(args) {
-				return proto.NewError("ERR syntax error")
+				return opts, proto.NewError("ERR syntax error")
 			}
 			offset, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
-				return proto.NewError("ERR value is not an integer or out of range")
+				return opts, proto.NewError("ERR value is not an integer or out of range")
 			}
 			count, err := strconv.ParseInt(string(args[i+2]), 10, 64)
 			if err != nil {
-				return proto.NewError("ERR value is not an integer or out of range")
+				return opts, proto.NewError("ERR value is not an integer or out of range")
 			}
-			limitOffset = offset
-			limitCount = count
+			opts.limitOffset = offset
+			opts.limitCount = count
 			limitGiven = true
 			i += 3
 		default:
-			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+			return opts, proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
 		}
 	}
-
-	if byScore && byLex {
-		return proto.NewError("ERR syntax error")
+	if opts.byScore && opts.byLex {
+		return opts, proto.NewError("ERR syntax error")
 	}
-	if limitGiven && !byScore && !byLex {
-		return proto.NewError("ERR syntax error, LIMIT is only supported in combination with either BYSCORE or BYLEX")
+	if limitGiven && !opts.byScore && !opts.byLex {
+		return opts, proto.NewError("ERR syntax error, LIMIT is only supported in combination with either BYSCORE or BYLEX")
 	}
-
 	// Parse min/max only if BYSCORE (supports Redis "(value" exclusive bounds).
 	// With REV the caller passes max/min, so swap before parsing.
-	var minScore, maxScore float64
-	var minExclusive, maxExclusive bool
-	var err error
-	if byScore {
-		minArg, maxArg := min, max
-		if rev {
-			minArg, maxArg = max, min
+	if opts.byScore {
+		minArg, maxArg := opts.min, opts.max
+		if opts.rev {
+			minArg, maxArg = opts.max, opts.min
 		}
-		minScore, minExclusive, err = parseScoreExclusive(minArg)
+		var err error
+		opts.minScore, opts.minExclusive, err = parseScoreExclusive(minArg)
 		if err != nil {
-			return proto.NewError("ERR min value is not a float")
+			return opts, proto.NewError("ERR min value is not a float")
 		}
-		maxScore, maxExclusive, err = parseScoreExclusive(maxArg)
+		opts.maxScore, opts.maxExclusive, err = parseScoreExclusive(maxArg)
 		if err != nil {
-			return proto.NewError("ERR max value is not a float")
+			return opts, proto.NewError("ERR max value is not a float")
 		}
 	}
+	return opts, nil
+}
 
-	// Determine the range operation to use
+// loadZRangeStoreMembers resolves the source members according to BYLEX /
+// BYSCORE / rank-range options.
+func (h *Handler) loadZRangeStoreMembers(opts zrangeStoreOptions) ([]store.ZSetMember, proto.RESP) {
 	var members []store.ZSetMember
-
-	if byLex {
+	if opts.byLex {
 		var lexMembers []string
 		var lexErr error
-		if rev {
+		if opts.rev {
 			// With REV the caller passes max/min.
 			lexMembers, lexErr = h.Db.ZRevRangeByLex(store.ZRevRangeByLexOptions{
-				ZSetName: srcKey,
-				Max:      min,
-				Min:      max,
-				Offset:   int(limitOffset),
-				Count:    int(limitCount),
+				ZSetName: opts.srcKey,
+				Max:      opts.min,
+				Min:      opts.max,
+				Offset:   int(opts.limitOffset),
+				Count:    int(opts.limitCount),
 			})
 		} else {
 			lexMembers, lexErr = h.Db.ZRangeByLex(store.ZRangeByLexOptions{
-				ZSetName: srcKey,
-				Min:      min,
-				Max:      max,
-				Offset:   int(limitOffset),
-				Count:    int(limitCount),
+				ZSetName: opts.srcKey,
+				Min:      opts.min,
+				Max:      opts.max,
+				Offset:   int(opts.limitOffset),
+				Count:    int(opts.limitCount),
 			})
 		}
 		if lexErr != nil {
-			return wrapStoreError(lexErr)
+			return nil, wrapStoreError(lexErr)
 		}
 		// Convert []string to []ZSetMember (score=0 for all)
 		members = make([]store.ZSetMember, len(lexMembers))
 		for i, m := range lexMembers {
 			members[i] = store.ZSetMember{Member: m, Score: 0}
 		}
-	} else if byScore {
-		if rev {
+		return members, nil
+	}
+	if opts.byScore {
+		var err error
+		if opts.rev {
 			members, err = h.Db.ZRevRangeByScore(store.ZRevRangeByScoreOptions{
-				ZSetName:     srcKey,
-				MaxScore:     maxScore,
-				MinScore:     minScore,
-				Offset:       int(limitOffset),
-				Count:        int(limitCount),
-				MinExclusive: minExclusive,
-				MaxExclusive: maxExclusive,
+				ZSetName:     opts.srcKey,
+				MaxScore:     opts.maxScore,
+				MinScore:     opts.minScore,
+				Offset:       int(opts.limitOffset),
+				Count:        int(opts.limitCount),
+				MinExclusive: opts.minExclusive,
+				MaxExclusive: opts.maxExclusive,
 			})
 		} else {
 			members, err = h.Db.ZRangeByScore(store.ZRangeByScoreOptions{
-				ZSetName:     srcKey,
-				MinScore:     minScore,
-				MaxScore:     maxScore,
-				Offset:       int(limitOffset),
-				Count:        int(limitCount),
-				MinExclusive: minExclusive,
-				MaxExclusive: maxExclusive,
+				ZSetName:     opts.srcKey,
+				MinScore:     opts.minScore,
+				MaxScore:     opts.maxScore,
+				Offset:       int(opts.limitOffset),
+				Count:        int(opts.limitCount),
+				MinExclusive: opts.minExclusive,
+				MaxExclusive: opts.maxExclusive,
 			})
 		}
 		if err != nil {
-			return wrapStoreError(err)
+			return nil, wrapStoreError(err)
 		}
-	} else {
-		// Default: treat min/max as ranks (integers)
-		start, err := strconv.ParseInt(min, 10, 64)
-		if err != nil {
-			return proto.NewError("ERR min value is not an integer")
-		}
-		stop, err := strconv.ParseInt(max, 10, 64)
-		if err != nil {
-			return proto.NewError("ERR max value is not an integer")
-		}
-		// With REV, swap start and stop (range becomes [stop, start])
-		if rev {
-			start, stop = stop, start
-		}
-		ptrMembers, rangeErr := h.Db.ZRange(srcKey, start, stop)
-		if rangeErr != nil {
-			return wrapStoreError(rangeErr)
-		}
-		// Apply LIMIT for rank-based range
-		if limitCount >= 0 && int64(len(ptrMembers)) > limitOffset {
-			if limitCount == 0 || limitOffset+int64(limitCount) > int64(len(ptrMembers)) {
-				ptrMembers = ptrMembers[limitOffset:]
-			} else {
-				ptrMembers = ptrMembers[limitOffset : limitOffset+int64(limitCount)]
-			}
-		}
-		// Convert []*ZSetMember to []ZSetMember
-		members = make([]store.ZSetMember, len(ptrMembers))
-		for i, m := range ptrMembers {
-			members[i] = store.ZSetMember{Member: m.Member, Score: m.Score}
+		return members, nil
+	}
+	// Default: treat min/max as ranks (integers)
+	start, err := strconv.ParseInt(opts.min, 10, 64)
+	if err != nil {
+		return nil, proto.NewError("ERR min value is not an integer")
+	}
+	stop, err := strconv.ParseInt(opts.max, 10, 64)
+	if err != nil {
+		return nil, proto.NewError("ERR max value is not an integer")
+	}
+	// With REV, swap start and stop (range becomes [stop, start])
+	if opts.rev {
+		start, stop = stop, start
+	}
+	ptrMembers, rangeErr := h.Db.ZRange(opts.srcKey, start, stop)
+	if rangeErr != nil {
+		return nil, wrapStoreError(rangeErr)
+	}
+	// Apply LIMIT for rank-based range
+	if opts.limitCount >= 0 && int64(len(ptrMembers)) > opts.limitOffset {
+		if opts.limitCount == 0 || opts.limitOffset+int64(opts.limitCount) > int64(len(ptrMembers)) {
+			ptrMembers = ptrMembers[opts.limitOffset:]
+		} else {
+			ptrMembers = ptrMembers[opts.limitOffset : opts.limitOffset+int64(opts.limitCount)]
 		}
 	}
+	// Convert []*ZSetMember to []ZSetMember
+	members = make([]store.ZSetMember, len(ptrMembers))
+	for i, m := range ptrMembers {
+		members[i] = store.ZSetMember{Member: m.Member, Score: m.Score}
+	}
+	return members, nil
+}
 
+func (h *Handler) handleZRANGESTORE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	// ZRANGESTORE dstkey srckey min max [BYSCORE | BYLEX] [REV] [LIMIT offset count] [WITHSCORES]
+	opts, errResp := parseZRangeStoreOptions(args)
+	if errResp != nil {
+		return errResp
+	}
+	if resp := h.checkAndHandleMultiKeyRedirect([]string{opts.dstKey, opts.srcKey}); resp != nil {
+		return resp
+	}
+	members, errResp := h.loadZRangeStoreMembers(opts)
+	if errResp != nil {
+		return errResp
+	}
 	// Delete destination if it exists
-	h.markDirtyKeys(state, dstKey)
-	if _, err := h.Db.Del(dstKey); err != nil {
+	h.markDirtyKeys(state, opts.dstKey)
+	if _, err := h.Db.Del(opts.dstKey); err != nil {
 		return wrapStoreError(err)
 	}
-
 	// Add members to destination
 	if len(members) > 0 {
-		err = h.Db.ZAdd(dstKey, members)
-		if err != nil {
+		if err := h.Db.ZAdd(opts.dstKey, members); err != nil {
 			return wrapStoreError(err)
 		}
 	}
-
 	// ZRANGESTORE always returns the count of elements stored
 	return proto.NewInteger(int64(len(members)))
 

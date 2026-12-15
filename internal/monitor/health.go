@@ -366,20 +366,45 @@ func (h HealthScore) String() string {
 	b.WriteString("-------------------\n")
 	b.WriteString("  DIMENSIONS:\n")
 	for _, w := range dimensionWeights {
-		fmt.Fprintf(&b, "    %-16s %.2f\n", w.name+":", w.value(h))
+		fmt.Fprintf(
+			&b,
+			"    %-16s %.2f\n",
+			w.name+":",
+			w.value(h),
+		)
 	}
 	if h.ConvergenceTime > 0 {
-		fmt.Fprintf(&b, "    %-16s %v\n", "convergence:", h.ConvergenceTime)
+		fmt.Fprintf(
+			&b,
+			"    %-16s %v\n",
+			"convergence:",
+			h.ConvergenceTime,
+		)
 	}
 	b.WriteString("  ---\n")
 	for _, w := range subScoreWeights {
-		fmt.Fprintf(&b, "  %-16s %.2f\n", w.name+":", w.value(h))
+		fmt.Fprintf(
+			&b,
+			"  %-16s %.2f\n",
+			w.name+":",
+			w.value(h),
+		)
 	}
 	if h.RecoveryTime > 0 {
-		fmt.Fprintf(&b, "  %-16s %v\n", "recovery time:", h.RecoveryTime)
+		fmt.Fprintf(
+			&b,
+			"  %-16s %v\n",
+			"recovery time:",
+			h.RecoveryTime,
+		)
 	}
 	b.WriteString("-------------------\n")
-	fmt.Fprintf(&b, "  FINAL HEALTH: %.2f  STATUS: %s\n", h.Overall, levelLabel(h.Level()))
+	fmt.Fprintf(
+		&b,
+		"  FINAL HEALTH: %.2f  STATUS: %s\n",
+		h.Overall,
+		levelLabel(h.Level()),
+	)
 	return b.String()
 }
 
@@ -403,7 +428,12 @@ func (h HealthScore) FormatReport() string {
 	b.WriteString("HEALTH: ")
 	b.WriteString(h.FormatCompact())
 	for _, w := range subScoreWeights {
-		fmt.Fprintf(&b, " %s=%.2f", w.name, w.value(h))
+		fmt.Fprintf(
+			&b,
+			" %s=%.2f",
+			w.name,
+			w.value(h),
+		)
 	}
 	if h.RecoveryTime > 0 {
 		fmt.Fprintf(&b, " recover=%v", h.RecoveryTime.Round(time.Second))
@@ -413,9 +443,14 @@ func (h HealthScore) FormatReport() string {
 
 // FormatCompact 返回一行摘要（含三维评分）
 func (h HealthScore) FormatCompact() string {
-	return fmt.Sprintf("%.2f [%s] S=%.2f R=%.2f C=%.2f",
-		h.Overall, levelLabel(h.Level()),
-		h.HealthStorage, h.HealthReplication, h.HealthCluster)
+	return fmt.Sprintf(
+		"%.2f [%s] S=%.2f R=%.2f C=%.2f",
+		h.Overall,
+		levelLabel(h.Level()),
+		h.HealthStorage,
+		h.HealthReplication,
+		h.HealthCluster,
+	)
 }
 
 func computeClusterHealth(latest PressureSample, samples []PressureSample) float64 {

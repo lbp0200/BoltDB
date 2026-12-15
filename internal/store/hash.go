@@ -102,7 +102,12 @@ func (s *BotreonStore) HSet(key, field string, value any) error {
 			currentCount++
 		}
 		return txn.Set(countKey, helper.Uint64ToBytes(currentCount))
-	}, 30, encodePropagateCommand([]byte("HSET"), []byte(key), []byte(field), bValue))
+	}, 30, encodePropagateCommand(
+		[]byte("HSET"),
+		[]byte(key),
+		[]byte(field),
+		bValue,
+	))
 }
 func (s *BotreonStore) HGet(key, field string) ([]byte, error) {
 	if err := s.checkErrorInjector("HGet"); err != nil {
@@ -554,7 +559,12 @@ func (s *BotreonStore) HSetNX(key, field string, value any) (bool, error) {
 
 		success = true
 		return nil
-	}, 30, encodePropagateCommand([]byte("HSETNX"), []byte(key), []byte(field), bValue))
+	}, 30, encodePropagateCommand(
+		[]byte("HSETNX"),
+		[]byte(key),
+		[]byte(field),
+		bValue,
+	))
 	return success, err
 }
 
@@ -642,7 +652,12 @@ func (s *BotreonStore) HIncrBy(key, field string, increment int64) (int64, error
 		}
 
 		return nil
-	}, 30, encodePropagateCommand([]byte("HINCRBY"), []byte(key), []byte(field), []byte(strconv.FormatInt(increment, 10))))
+	}, 30, encodePropagateCommand(
+		[]byte("HINCRBY"),
+		[]byte(key),
+		[]byte(field),
+		[]byte(strconv.FormatInt(increment, 10)),
+	))
 	return result, err
 }
 
@@ -706,7 +721,12 @@ func (s *BotreonStore) HIncrByFloat(key, field string, increment float64) (float
 		result = currentValue + increment
 
 		// 保存新值（存储为字符串，与Redis一致，带压缩）
-		bValue := []byte(strconv.FormatFloat(result, 'f', -1, 64))
+		bValue := []byte(strconv.FormatFloat(
+			result,
+			'f',
+			-1,
+			64,
+		))
 		if err := s.setValueWithCompression(txn, hkey, bValue); err != nil {
 			return err
 		}
@@ -734,7 +754,12 @@ func (s *BotreonStore) HIncrByFloat(key, field string, increment float64) (float
 		[]byte("HINCRBYFLOAT"),
 		[]byte(key),
 		[]byte(field),
-		[]byte(strconv.FormatFloat(increment, 'f', -1, 64)),
+		[]byte(strconv.FormatFloat(
+			increment,
+			'f',
+			-1,
+			64,
+		)),
 	))
 	return result, err
 }

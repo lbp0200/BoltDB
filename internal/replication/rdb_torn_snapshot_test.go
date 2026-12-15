@@ -39,15 +39,36 @@ func TestRDBSnapshot_NoTearUnderConcurrentWrites(t *testing.T) {
 	}
 	const samples = 120
 
-	fenced := runTearProbe(t, "fenced", true, samples)
-	unfenced := runTearProbe(t, "unfenced", false, samples)
+	fenced := runTearProbe(
+		t,
+		"fenced",
+		true,
+		samples,
+	)
+	unfenced := runTearProbe(
+		t,
+		"unfenced",
+		false,
+		samples,
+	)
 
-	t.Logf("tear probe — fenced=%d/%d  unfenced(control)=%d/%d",
-		fenced, samples, unfenced, samples)
+	t.Logf(
+		"tear probe — fenced=%d/%d  unfenced(control)=%d/%d",
+		fenced,
+		samples,
+		unfenced,
+		samples,
+	)
 
 	if fenced > 0 {
-		t.Errorf("%d/%d FULLRESYNC RDB 样本出现撕裂——snapshotMu 栅栏未能阻止半条命令进入快照"+
-			"（对照组撕裂 %d/%d）——TODO §6 候选 ④ 成立", fenced, samples, unfenced, samples)
+		t.Errorf(
+			"%d/%d FULLRESYNC RDB 样本出现撕裂——snapshotMu 栅栏未能阻止半条命令进入快照"+
+				"（对照组撕裂 %d/%d）——TODO §6 候选 ④ 成立",
+			fenced,
+			samples,
+			unfenced,
+			samples,
+		)
 	}
 	if unfenced == 0 {
 		t.Logf("INCONCLUSIVE: 对照组（无栅栏）未复现撕裂——本探针敏感度未自证，"+
@@ -78,7 +99,12 @@ func runTearProbe(t *testing.T, name string, useFence bool, samples int) int {
 			if useFence {
 				// 与生产 processRequest 同构：栅栏跨越 commit（→ PropagateCommand）。
 				s.SnapshotMuRLock()
-				err := s.MSet("torn:a", n, "torn:b", n)
+				err := s.MSet(
+					"torn:a",
+					n,
+					"torn:b",
+					n,
+				)
 				s.SnapshotMuRUnlock()
 				if err != nil {
 					writeErr.Store(err.Error())
@@ -86,7 +112,12 @@ func runTearProbe(t *testing.T, name string, useFence bool, samples int) int {
 				}
 				continue
 			}
-			if err := s.MSet("torn:a", n, "torn:b", n); err != nil {
+			if err := s.MSet(
+				"torn:a",
+				n,
+				"torn:b",
+				n,
+			); err != nil {
 				writeErr.Store(err.Error())
 				return
 			}
@@ -112,7 +143,13 @@ func runTearProbe(t *testing.T, name string, useFence bool, samples int) int {
 	if e, ok := writeErr.Load().(string); ok && e != "" {
 		t.Fatalf("%s: writer MSet failed: %s", name, e)
 	}
-	t.Logf("%s: writes=%d torn=%d/%d", name, writes.Load(), torn, samples)
+	t.Logf(
+		"%s: writes=%d torn=%d/%d",
+		name,
+		writes.Load(),
+		torn,
+		samples,
+	)
 	return torn
 }
 
@@ -136,11 +173,21 @@ func inspectTornPair(t *testing.T, name string, rdb []byte) bool {
 	case ea != nil && eb != nil:
 		return false // 两侧皆缺失：快照早于首次写——不是撕裂
 	case ea != nil || eb != nil:
-		t.Logf("%s: TORN(partial) a_err=%v b_err=%v", name, ea, eb)
+		t.Logf(
+			"%s: TORN(partial) a_err=%v b_err=%v",
+			name,
+			ea,
+			eb,
+		)
 		return true
 	}
 	if a != b {
-		t.Logf("%s: TORN(value-mismatch) a=%q b=%q", name, a, b)
+		t.Logf(
+			"%s: TORN(value-mismatch) a=%q b=%q",
+			name,
+			a,
+			b,
+		)
 		return true
 	}
 	return false

@@ -87,7 +87,12 @@ func TestStringCommands(t *testing.T) {
 	ctx := t.Context()
 
 	// SET/GET
-	err := testClient.Set(ctx, "key1", "value1", 0).Err()
+	err := testClient.Set(
+		ctx,
+		"key1",
+		"value1",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	val, err := testClient.Get(ctx, "key1").Result()
@@ -96,12 +101,23 @@ func TestStringCommands(t *testing.T) {
 
 	// GET不存在的键
 	val, err = testClient.Get(ctx, "nonexistent").Result()
-	t.Logf("val: %s, err: %v, type: %T, isNil: %v", val, err, err, errors.Is(err, redis.Nil))
+	t.Logf(
+		"val: %s, err: %v, type: %T, isNil: %v",
+		val,
+		err,
+		err,
+		errors.Is(err, redis.Nil),
+	)
 	assert.Error(t, err)
 	assert.Equal(t, redis.Nil, err)
 
 	// SETEX
-	err = testClient.SetEx(ctx, "key2", "value2", 10*time.Second).Err()
+	err = testClient.SetEx(
+		ctx,
+		"key2",
+		"value2",
+		10*time.Second,
+	).Err()
 	assert.NoError(t, err)
 
 	val, err = testClient.Get(ctx, "key2").Result()
@@ -109,11 +125,21 @@ func TestStringCommands(t *testing.T) {
 	assert.Equal(t, "value2", val)
 
 	// SETNX
-	set, err := testClient.SetNX(ctx, "key3", "value3", 0).Result()
+	set, err := testClient.SetNX(
+		ctx,
+		"key3",
+		"value3",
+		0,
+	).Result()
 	assert.NoError(t, err)
 	assert.True(t, set)
 
-	set, err = testClient.SetNX(ctx, "key3", "value3_updated", 0).Result()
+	set, err = testClient.SetNX(
+		ctx,
+		"key3",
+		"value3_updated",
+		0,
+	).Result()
 	assert.NoError(t, err)
 	assert.False(t, set) // 键已存在，设置失败
 
@@ -127,10 +153,21 @@ func TestStringCommands(t *testing.T) {
 	assert.Equal(t, "new_value1", val)
 
 	// MGET/MSET
-	err = testClient.MSet(ctx, "key4", "value4", "key5", "value5").Err()
+	err = testClient.MSet(
+		ctx,
+		"key4",
+		"value4",
+		"key5",
+		"value5",
+	).Err()
 	assert.NoError(t, err)
 
-	mgetVals, err := testClient.MGet(ctx, "key4", "key5", "nonexistent").Result()
+	mgetVals, err := testClient.MGet(
+		ctx,
+		"key4",
+		"key5",
+		"nonexistent",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(mgetVals))
 	if mgetVals[0] != nil {
@@ -188,7 +225,14 @@ func TestHashCommands(t *testing.T) {
 	ctx := t.Context()
 
 	// HSET
-	count, err := testClient.HSet(ctx, "user:1", "name", "Alice", "age", "30").Result()
+	count, err := testClient.HSet(
+		ctx,
+		"user:1",
+		"name",
+		"Alice",
+		"age",
+		"30",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), count)
 
@@ -236,7 +280,13 @@ func TestHashCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	// HMGET
-	hmgetVals, err := testClient.HMGet(ctx, "user:2", "name", "city", "nonexistent").Result()
+	hmgetVals, err := testClient.HMGet(
+		ctx,
+		"user:2",
+		"name",
+		"city",
+		"nonexistent",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(hmgetVals))
 	if hmgetVals[0] != nil {
@@ -248,16 +298,31 @@ func TestHashCommands(t *testing.T) {
 	assert.Nil(t, hmgetVals[2])
 
 	// HSETNX
-	set, err := testClient.HSetNX(ctx, "user:2", "email", "bob@example.com").Result()
+	set, err := testClient.HSetNX(
+		ctx,
+		"user:2",
+		"email",
+		"bob@example.com",
+	).Result()
 	assert.NoError(t, err)
 	assert.True(t, set)
 
-	set, err = testClient.HSetNX(ctx, "user:2", "email", "new@example.com").Result()
+	set, err = testClient.HSetNX(
+		ctx,
+		"user:2",
+		"email",
+		"new@example.com",
+	).Result()
 	assert.NoError(t, err)
 	assert.False(t, set) // 字段已存在
 
 	// HINCRBY
-	ageVal, err := testClient.HIncrBy(ctx, "user:1", "age", 1).Result()
+	ageVal, err := testClient.HIncrBy(
+		ctx,
+		"user:1",
+		"age",
+		1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(31), ageVal)
 
@@ -279,7 +344,12 @@ func TestListCommands(t *testing.T) {
 	ctx := t.Context()
 
 	// LPUSH
-	length, err := testClient.LPush(ctx, "mylist", "world", "hello").Result()
+	length, err := testClient.LPush(
+		ctx,
+		"mylist",
+		"world",
+		"hello",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), length)
 
@@ -294,7 +364,12 @@ func TestListCommands(t *testing.T) {
 	assert.Equal(t, "hello", val)
 
 	// LRANGE
-	vals, err := testClient.LRange(ctx, "mylist", 0, -1).Result()
+	vals, err := testClient.LRange(
+		ctx,
+		"mylist",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(vals))
 	assert.Equal(t, "hello", vals[0])
@@ -316,7 +391,12 @@ func TestListCommands(t *testing.T) {
 	assert.Equal(t, "end", val)
 
 	// LSET
-	err = testClient.LSet(ctx, "mylist", 0, "updated").Err()
+	err = testClient.LSet(
+		ctx,
+		"mylist",
+		0,
+		"updated",
+	).Err()
 	assert.NoError(t, err)
 
 	val, err = testClient.LIndex(ctx, "mylist", 0).Result()
@@ -324,7 +404,12 @@ func TestListCommands(t *testing.T) {
 	assert.Equal(t, "updated", val)
 
 	// LTRIM
-	err = testClient.LTrim(ctx, "mylist", 0, 0).Err()
+	err = testClient.LTrim(
+		ctx,
+		"mylist",
+		0,
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	length, err = testClient.LLen(ctx, "mylist").Result()
@@ -340,7 +425,13 @@ func TestSetCommands(t *testing.T) {
 	ctx := t.Context()
 
 	// SADD
-	added, err := testClient.SAdd(ctx, "myset", "apple", "banana", "cherry").Result()
+	added, err := testClient.SAdd(
+		ctx,
+		"myset",
+		"apple",
+		"banana",
+		"cherry",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), added)
 
@@ -378,8 +469,20 @@ func TestSetCommands(t *testing.T) {
 	assert.True(t, len(val) > 0)
 
 	// SINTER
-	testClient.SAdd(ctx, "set1", "a", "b", "c")
-	testClient.SAdd(ctx, "set2", "b", "c", "d")
+	testClient.SAdd(
+		ctx,
+		"set1",
+		"a",
+		"b",
+		"c",
+	)
+	testClient.SAdd(
+		ctx,
+		"set2",
+		"b",
+		"c",
+		"d",
+	)
 
 	intersection, err := testClient.SInter(ctx, "set1", "set2").Result()
 	assert.NoError(t, err)
@@ -394,16 +497,22 @@ func TestSortedSetCommands(t *testing.T) {
 	ctx := t.Context()
 
 	// ZADD
-	added, err := testClient.ZAdd(ctx, "zset", redis.Z{
-		Score:  1.0,
-		Member: "member1",
-	}, redis.Z{
-		Score:  2.0,
-		Member: "member2",
-	}, redis.Z{
-		Score:  3.0,
-		Member: "member3",
-	}).Result()
+	added, err := testClient.ZAdd(
+		ctx,
+		"zset",
+		redis.Z{
+			Score:  1.0,
+			Member: "member1",
+		},
+		redis.Z{
+			Score:  2.0,
+			Member: "member2",
+		},
+		redis.Z{
+			Score:  3.0,
+			Member: "member3",
+		},
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), added)
 
@@ -418,7 +527,12 @@ func TestSortedSetCommands(t *testing.T) {
 	assert.Equal(t, 1.0, score)
 
 	// ZRANGE
-	members, err := testClient.ZRange(ctx, "zset", 0, -1).Result()
+	members, err := testClient.ZRange(
+		ctx,
+		"zset",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
 	assert.Equal(t, "member1", members[0])
@@ -426,14 +540,24 @@ func TestSortedSetCommands(t *testing.T) {
 	assert.Equal(t, "member3", members[2])
 
 	// ZRANGE with scores
-	zs, err := testClient.ZRangeWithScores(ctx, "zset", 0, -1).Result()
+	zs, err := testClient.ZRangeWithScores(
+		ctx,
+		"zset",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(zs))
 	assert.Equal(t, "member1", zs[0].Member)
 	assert.Equal(t, 1.0, zs[0].Score)
 
 	// ZREVRANGE
-	members, err = testClient.ZRevRange(ctx, "zset", 0, -1).Result()
+	members, err = testClient.ZRevRange(
+		ctx,
+		"zset",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
 	assert.Equal(t, "member3", members[0])
@@ -449,12 +573,22 @@ func TestSortedSetCommands(t *testing.T) {
 	assert.Equal(t, int64(1), rank)
 
 	// ZCOUNT
-	count, err = testClient.ZCount(ctx, "zset", "1", "2").Result()
+	count, err = testClient.ZCount(
+		ctx,
+		"zset",
+		"1",
+		"2",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), count) // member1 和 member2
 
 	// ZINCRBY
-	newScore, err := testClient.ZIncrBy(ctx, "zset", 1.5, "member1").Result()
+	newScore, err := testClient.ZIncrBy(
+		ctx,
+		"zset",
+		1.5,
+		"member1",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 2.5, newScore)
 
@@ -481,7 +615,12 @@ func TestGeneralCommands(t *testing.T) {
 	assert.Equal(t, "PONG", pong)
 
 	// SET/GET
-	err = testClient.Set(ctx, "test_key", "test_value", 0).Err()
+	err = testClient.Set(
+		ctx,
+		"test_key",
+		"test_value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	// EXISTS
@@ -508,7 +647,12 @@ func TestGeneralCommands(t *testing.T) {
 	assert.Equal(t, int64(0), exists)
 
 	// EXPIRE
-	err = testClient.Set(ctx, "expire_key", "value", 0).Err()
+	err = testClient.Set(
+		ctx,
+		"expire_key",
+		"value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	set, err := testClient.Expire(ctx, "expire_key", 10*time.Second).Result()
@@ -536,9 +680,19 @@ func TestDataPersistence(t *testing.T) {
 
 	// 第一次写入数据
 	setupTestServer(t)
-	err := testClient.Set(ctx, "persist_key", "persist_value", 0).Err()
+	err := testClient.Set(
+		ctx,
+		"persist_key",
+		"persist_value",
+		0,
+	).Err()
 	assert.NoError(t, err)
-	err = testClient.HSet(ctx, "persist_hash", "field1", "value1").Err()
+	err = testClient.HSet(
+		ctx,
+		"persist_hash",
+		"field1",
+		"value1",
+	).Err()
 	assert.NoError(t, err)
 	teardownTestServer(t)
 
@@ -561,7 +715,12 @@ func TestConcurrentOperations(t *testing.T) {
 	for i := range numGoroutines {
 		go func(id int) {
 			key := fmt.Sprintf("concurrent_key_%d", id)
-			err := testClient.Set(ctx, key, fmt.Sprintf("value_%d", id), 0).Err()
+			err := testClient.Set(
+				ctx,
+				key,
+				fmt.Sprintf("value_%d", id),
+				0,
+			).Err()
 			assert.NoError(t, err)
 			done <- true
 		}(i)
@@ -601,7 +760,12 @@ func TestErrorHandling(t *testing.T) {
 	assert.Error(t, err)
 
 	// 测试类型错误（对字符串键执行Hash操作）
-	err = testClient.Set(ctx, "string_key", "value", 0).Err()
+	err = testClient.Set(
+		ctx,
+		"string_key",
+		"value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	_, err = testClient.HGet(ctx, "string_key", "field").Result()

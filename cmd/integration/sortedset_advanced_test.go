@@ -15,7 +15,13 @@ func TestZRangeByScore(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zrangescore", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zrangescore",
+		redis.Z{Score: 10, Member: "a"},
+		redis.Z{Score: 20, Member: "b"},
+		redis.Z{Score: 30, Member: "c"},
+	).Err())
 
 	// ZRANGEBYSCORE - 按分数范围获取
 	members, err := sharedClient.ZRangeByScore(ctx, "zrangescore", &redis.ZRangeBy{
@@ -50,7 +56,13 @@ func TestZRevRangeByScore(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zrevscore", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zrevscore",
+		redis.Z{Score: 10, Member: "a"},
+		redis.Z{Score: 20, Member: "b"},
+		redis.Z{Score: 30, Member: "c"},
+	).Err())
 
 	// ZREVRANGEBYSCORE - 逆序按分数范围获取
 	members, err := sharedClient.ZRevRangeByScore(ctx, "zrevscore", &redis.ZRangeBy{
@@ -79,15 +91,31 @@ func TestZRemRangeByRank(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zremrank", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zremrank",
+		redis.Z{Score: 10, Member: "a"},
+		redis.Z{Score: 20, Member: "b"},
+		redis.Z{Score: 30, Member: "c"},
+	).Err())
 
 	// ZREMRANGEBYRANK - 按排名删除 (删除排名0到1，即a和b)
-	count, err := sharedClient.ZRemRangeByRank(ctx, "zremrank", 0, 1).Result()
+	count, err := sharedClient.ZRemRangeByRank(
+		ctx,
+		"zremrank",
+		0,
+		1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), count)
 
 	// 验证剩余元素
-	members, _ := sharedClient.ZRange(ctx, "zremrank", 0, -1).Result()
+	members, _ := sharedClient.ZRange(
+		ctx,
+		"zremrank",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"c"}, members)
 }
 
@@ -99,20 +127,47 @@ func TestZRemRangeByScore(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zremscore", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zremscore",
+		redis.Z{Score: 10, Member: "a"},
+		redis.Z{Score: 20, Member: "b"},
+		redis.Z{Score: 30, Member: "c"},
+	).Err())
 
 	// ZREMRANGEBYSCORE - 按分数范围删除
-	count, err := sharedClient.ZRemRangeByScore(ctx, "zremscore", "10", "20").Result()
+	count, err := sharedClient.ZRemRangeByScore(
+		ctx,
+		"zremscore",
+		"10",
+		"20",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), count)
 
 	// 验证剩余元素
-	members, _ := sharedClient.ZRange(ctx, "zremscore", 0, -1).Result()
+	members, _ := sharedClient.ZRange(
+		ctx,
+		"zremscore",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"c"}, members)
 
 	// ZREMRANGEBYSCORE - 不包含边界
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zremscore2", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
-	count, err = sharedClient.ZRemRangeByScore(ctx, "zremscore2", "(10", "(30").Result()
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zremscore2",
+		redis.Z{Score: 10, Member: "a"},
+		redis.Z{Score: 20, Member: "b"},
+		redis.Z{Score: 30, Member: "c"},
+	).Err())
+	count, err = sharedClient.ZRemRangeByScore(
+		ctx,
+		"zremscore2",
+		"(10",
+		"(30",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count) // 只有b被删除
 }
@@ -125,7 +180,13 @@ func TestZPopMaxMin(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zpopmaxmin", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zpopmaxmin",
+		redis.Z{Score: 10, Member: "a"},
+		redis.Z{Score: 20, Member: "b"},
+		redis.Z{Score: 30, Member: "c"},
+	).Err())
 
 	// ZPOPMAX - 弹出最大值的成员
 	result, err := sharedClient.ZPopMax(ctx, "zpopmaxmin").Result()
@@ -142,7 +203,12 @@ func TestZPopMaxMin(t *testing.T) {
 	assert.Equal(t, float64(10), result[0].Score)
 
 	// 验证剩余元素
-	members, _ := sharedClient.ZRange(ctx, "zpopmaxmin", 0, -1).Result()
+	members, _ := sharedClient.ZRange(
+		ctx,
+		"zpopmaxmin",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"b"}, members)
 }
 
@@ -180,15 +246,33 @@ func TestZLex(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据 (相同分数，按字典序排序)
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zlex", redis.Z{Score: 0, Member: "a"}, redis.Z{Score: 0, Member: "b"}, redis.Z{Score: 0, Member: "c"}, redis.Z{Score: 0, Member: "d"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zlex",
+		redis.Z{Score: 0, Member: "a"},
+		redis.Z{Score: 0, Member: "b"},
+		redis.Z{Score: 0, Member: "c"},
+		redis.Z{Score: 0, Member: "d"},
+	).Err())
 
 	// ZLEXCOUNT - 字典范围计数
-	count, err := sharedClient.ZLexCount(ctx, "zlex", "[b", "[d").Result()
+	count, err := sharedClient.ZLexCount(
+		ctx,
+		"zlex",
+		"[b",
+		"[d",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), count) // b, c, d
 
 	// ZRANGEBYLEX - 按字典范围获取（使用原始命令）
-	result, err := sharedClient.Do(ctx, "ZRANGEBYLEX", "zlex", "[b", "[c").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"ZRANGEBYLEX",
+		"zlex",
+		"[b",
+		"[c",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -201,7 +285,13 @@ func TestZLex(t *testing.T) {
 	assert.Equal(t, []string{"b", "c"}, strArr)
 
 	// ZRANGEBYLEX - 开区间
-	result, err = sharedClient.Do(ctx, "ZRANGEBYLEX", "zlex", "(b", "(d").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"ZRANGEBYLEX",
+		"zlex",
+		"(b",
+		"(d",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok = result.([]any)
@@ -221,10 +311,23 @@ func TestZRevRangeByLex(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据 (相同分数)
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zrevlex", redis.Z{Score: 0, Member: "a"}, redis.Z{Score: 0, Member: "b"}, redis.Z{Score: 0, Member: "c"}, redis.Z{Score: 0, Member: "d"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zrevlex",
+		redis.Z{Score: 0, Member: "a"},
+		redis.Z{Score: 0, Member: "b"},
+		redis.Z{Score: 0, Member: "c"},
+		redis.Z{Score: 0, Member: "d"},
+	).Err())
 
 	// ZREVRANGEBYLEX - 逆序按字典范围获取
-	result, err := sharedClient.Do(ctx, "ZREVRANGEBYLEX", "zrevlex", "[d", "[b").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"ZREVRANGEBYLEX",
+		"zrevlex",
+		"[d",
+		"[b",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -247,15 +350,33 @@ func TestZRemRangeByLex(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zremlex", redis.Z{Score: 0, Member: "a"}, redis.Z{Score: 0, Member: "b"}, redis.Z{Score: 0, Member: "c"}, redis.Z{Score: 0, Member: "d"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zremlex",
+		redis.Z{Score: 0, Member: "a"},
+		redis.Z{Score: 0, Member: "b"},
+		redis.Z{Score: 0, Member: "c"},
+		redis.Z{Score: 0, Member: "d"},
+	).Err())
 
 	// ZREMRANGEBYLEX - 按字典范围删除
-	count, err := sharedClient.Do(ctx, "ZREMRANGEBYLEX", "zremlex", "[b", "[c").Result()
+	count, err := sharedClient.Do(
+		ctx,
+		"ZREMRANGEBYLEX",
+		"zremlex",
+		"[b",
+		"[c",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), count)
 
 	// 验证剩余元素
-	members, _ := sharedClient.ZRange(ctx, "zremlex", 0, -1).Result()
+	members, _ := sharedClient.ZRange(
+		ctx,
+		"zremlex",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"a", "d"}, members)
 }
 
@@ -267,10 +388,21 @@ func TestZScan(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zscan", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zscan",
+		redis.Z{Score: 10, Member: "a"},
+		redis.Z{Score: 20, Member: "b"},
+		redis.Z{Score: 30, Member: "c"},
+	).Err())
 
 	// ZSCAN - 迭代扫描
-	result, err := sharedClient.Do(ctx, "ZSCAN", "zscan", "0").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"ZSCAN",
+		"zscan",
+		"0",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -285,7 +417,14 @@ func TestZScan(t *testing.T) {
 	assert.Equal(t, 6, len(members))
 
 	// ZSCAN with MATCH
-	result, err = sharedClient.Do(ctx, "ZSCAN", "zscan", "0", "MATCH", "a*").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"ZSCAN",
+		"zscan",
+		"0",
+		"MATCH",
+		"a*",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok = result.([]any)
@@ -304,10 +443,21 @@ func TestZRangeWithScores(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zrangews", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zrangews",
+		redis.Z{Score: 10, Member: "a"},
+		redis.Z{Score: 20, Member: "b"},
+		redis.Z{Score: 30, Member: "c"},
+	).Err())
 
 	// ZRANGE WITHSCORES
-	result, err := sharedClient.ZRangeWithScores(ctx, "zrangews", 0, -1).Result()
+	result, err := sharedClient.ZRangeWithScores(
+		ctx,
+		"zrangews",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(result))
 
@@ -329,10 +479,23 @@ func TestZRangeByRankWithScores(t *testing.T) {
 	ctx := t.Context()
 
 	// 准备测试数据
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zrankws", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}, redis.Z{Score: 30, Member: "c"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zrankws",
+		redis.Z{Score: 10, Member: "a"},
+		redis.Z{Score: 20, Member: "b"},
+		redis.Z{Score: 30, Member: "c"},
+	).Err())
 
 	// ZRANGEBYRANK with WITHSCORES - RESP3 returns array of [member, Double] pairs.
-	result, err := sharedClient.Do(ctx, "ZRANGE", "zrankws", "0", "1", "WITHSCORES").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"ZRANGE",
+		"zrankws",
+		"0",
+		"1",
+		"WITHSCORES",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)

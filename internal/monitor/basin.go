@@ -131,16 +131,37 @@ func (b BasinAttractorInfo) FormatCompact() string {
 		return "basin=unknown"
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "basin=%s depth=%.2f stab=%.2f", b.CurrentBasin, b.Depth, b.Stability)
-	fmt.Fprintf(&sb, " L0vel=%.3f L0acc=%.3f", b.L0Velocity, b.L0Acceleration)
+	fmt.Fprintf(
+		&sb,
+		"basin=%s depth=%.2f stab=%.2f",
+		b.CurrentBasin,
+		b.Depth,
+		b.Stability,
+	)
+	fmt.Fprintf(
+		&sb,
+		" L0vel=%.3f L0acc=%.3f",
+		b.L0Velocity,
+		b.L0Acceleration,
+	)
 	if b.LimitCycle {
 		fmt.Fprintf(&sb, " LC=yes(%.0fs)", b.LimitCyclePeriod.Seconds())
 	}
 	if b.Converging {
-		fmt.Fprintf(&sb, " converge=%s(p=%.0f%%)", b.ConvergenceTarget, b.ConvergenceProb*100)
+		fmt.Fprintf(
+			&sb,
+			" converge=%s(p=%.0f%%)",
+			b.ConvergenceTarget,
+			b.ConvergenceProb*100,
+		)
 	}
 	if b.InDegradation {
-		fmt.Fprintf(&sb, " stuck=%v esc=%.0f%%", !b.Escapable, b.EscapabilityScore*100)
+		fmt.Fprintf(
+			&sb,
+			" stuck=%v esc=%.0f%%",
+			!b.Escapable,
+			b.EscapabilityScore*100,
+		)
 	}
 	fmt.Fprintf(&sb, " %s", b.TrajectoryPhase)
 	return sb.String()
@@ -158,7 +179,13 @@ func (b BasinAttractorInfo) FormatReport() string {
 		return sb.String()
 	}
 
-	fmt.Fprintf(&sb, "  current basin:  %s (depth=%.2f stability=%.2f)\n", b.CurrentBasin, b.Depth, b.Stability)
+	fmt.Fprintf(
+		&sb,
+		"  current basin:  %s (depth=%.2f stability=%.2f)\n",
+		b.CurrentBasin,
+		b.Depth,
+		b.Stability,
+	)
 	if b.PreviousBasin != BasinUnknown {
 		fmt.Fprintf(&sb, "  previous basin: %s\n", b.PreviousBasin)
 	}
@@ -172,8 +199,12 @@ func (b BasinAttractorInfo) FormatReport() string {
 	fmt.Fprintf(&sb, "    goroutine slope:  %+.2f /sample\n", b.GoroutineSlope)
 
 	if b.LimitCycle {
-		fmt.Fprintf(&sb, "  limit cycle:     yes (period=%.0fs amplitude=%.2f L0)\n",
-			b.LimitCyclePeriod.Seconds(), b.OscillationAmp)
+		fmt.Fprintf(
+			&sb,
+			"  limit cycle:     yes (period=%.0fs amplitude=%.2f L0)\n",
+			b.LimitCyclePeriod.Seconds(),
+			b.OscillationAmp,
+		)
 	} else {
 		fmt.Fprintf(&sb, "  limit cycle:     no\n")
 	}
@@ -181,7 +212,12 @@ func (b BasinAttractorInfo) FormatReport() string {
 	fmt.Fprintf(&sb, "  convergence:\n")
 	fmt.Fprintf(&sb, "    converging:    %v\n", b.Converging)
 	if b.Converging {
-		fmt.Fprintf(&sb, "    target:        %s (prob=%.0f%%)\n", b.ConvergenceTarget, b.ConvergenceProb*100)
+		fmt.Fprintf(
+			&sb,
+			"    target:        %s (prob=%.0f%%)\n",
+			b.ConvergenceTarget,
+			b.ConvergenceProb*100,
+		)
 		fmt.Fprintf(&sb, "    eta:           %v\n", b.TimeToConvergence.Round(time.Second))
 	}
 
@@ -763,7 +799,12 @@ func AnalyzeBasin(samples []PressureSample) BasinAttractorInfo {
 	if !limitCycle {
 		oscAmp = 0
 	}
-	stability := computeBasinStability(currentBasin, depth, l0Vel, oscAmp)
+	stability := computeBasinStability(
+		currentBasin,
+		depth,
+		l0Vel,
+		oscAmp,
+	)
 	converging, target, prob, eta := predictConvergence(samples, currentBasin, l0Vel)
 	degDuration := computeDegradationDuration(samples)
 	inDegradation := currentBasin == BasinDegraded || currentBasin == BasinCollapsed

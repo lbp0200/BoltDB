@@ -77,16 +77,36 @@ type TemporalAnalysis struct {
 
 func (ta TemporalAnalysis) FormatCompact() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[trajectory=%s samples=%d", ta.Trajectory, ta.SnapshotCount)
+	fmt.Fprintf(
+		&b,
+		"[trajectory=%s samples=%d",
+		ta.Trajectory,
+		ta.SnapshotCount,
+	)
 	fmt.Fprintf(&b, " slope=%.4f", ta.Slope.Overall)
 	if ta.Oscillation.Oscillating {
-		fmt.Fprintf(&b, " osc=yes(zc=%d amp=%.3f)", ta.Oscillation.ZeroCrossingCount, ta.Oscillation.MeanAmplitude)
+		fmt.Fprintf(
+			&b,
+			" osc=yes(zc=%d amp=%.3f)",
+			ta.Oscillation.ZeroCrossingCount,
+			ta.Oscillation.MeanAmplitude,
+		)
 	}
 	if ta.Persistence.AnyDegraded {
-		fmt.Fprintf(&b, " persist=%s(%v)", ta.Persistence.WorstDimension, ta.Persistence.WorstDuration.Round(time.Second))
+		fmt.Fprintf(
+			&b,
+			" persist=%s(%v)",
+			ta.Persistence.WorstDimension,
+			ta.Persistence.WorstDuration.Round(time.Second),
+		)
 	}
 	if ta.Recovery.Observed {
-		fmt.Fprintf(&b, " recover=%.2f/s(%v)", ta.Recovery.Velocity, ta.Recovery.Duration.Round(time.Second))
+		fmt.Fprintf(
+			&b,
+			" recover=%.2f/s(%v)",
+			ta.Recovery.Velocity,
+			ta.Recovery.Duration.Round(time.Second),
+		)
 	}
 	if ta.Basin.CurrentBasin != BasinUnknown {
 		fmt.Fprintf(&b, " %s", ta.Basin.FormatCompact())
@@ -99,27 +119,51 @@ func (ta TemporalAnalysis) FormatReport() string {
 	var b strings.Builder
 	b.WriteString("\nTEMPORAL ANALYSIS\n")
 	b.WriteString("------------------\n")
-	fmt.Fprintf(&b, "  trajectory: %s (%d snapshots)\n", ta.Trajectory, ta.SnapshotCount)
-	fmt.Fprintf(&b, "  slope: overall=%.4f S=%.4f R=%.4f C=%.4f\n",
-		ta.Slope.Overall, ta.Slope.StorageSlope, ta.Slope.ReplicationSlope, ta.Slope.ClusterSlope)
+	fmt.Fprintf(
+		&b,
+		"  trajectory: %s (%d snapshots)\n",
+		ta.Trajectory,
+		ta.SnapshotCount,
+	)
+	fmt.Fprintf(
+		&b,
+		"  slope: overall=%.4f S=%.4f R=%.4f C=%.4f\n",
+		ta.Slope.Overall,
+		ta.Slope.StorageSlope,
+		ta.Slope.ReplicationSlope,
+		ta.Slope.ClusterSlope,
+	)
 	if ta.Oscillation.Oscillating {
-		fmt.Fprintf(&b, "  oscillation: yes (zero-crossings=%d mean-amp=%.3f max-amp=%.3f)\n",
-			ta.Oscillation.ZeroCrossingCount, ta.Oscillation.MeanAmplitude, ta.Oscillation.MaxAmplitude)
+		fmt.Fprintf(
+			&b,
+			"  oscillation: yes (zero-crossings=%d mean-amp=%.3f max-amp=%.3f)\n",
+			ta.Oscillation.ZeroCrossingCount,
+			ta.Oscillation.MeanAmplitude,
+			ta.Oscillation.MaxAmplitude,
+		)
 	} else {
 		b.WriteString("  oscillation: no\n")
 	}
 	if ta.Persistence.AnyDegraded {
-		fmt.Fprintf(&b, "  persistence: storage=%v repl=%v cluster=%v worst=%s(%v)\n",
+		fmt.Fprintf(
+			&b,
+			"  persistence: storage=%v repl=%v cluster=%v worst=%s(%v)\n",
 			ta.Persistence.StorageDuration.Round(time.Second),
 			ta.Persistence.ReplicationDuration.Round(time.Second),
 			ta.Persistence.ClusterDuration.Round(time.Second),
 			ta.Persistence.WorstDimension,
-			ta.Persistence.WorstDuration.Round(time.Second))
+			ta.Persistence.WorstDuration.Round(time.Second),
+		)
 	}
 	if ta.Recovery.Observed {
-		fmt.Fprintf(&b, "  recovery: velocity=%.4f/s duration=%v damping=%.2f undershoot=%.3f\n",
-			ta.Recovery.Velocity, ta.Recovery.Duration.Round(time.Second),
-			ta.Recovery.DampingRatio, ta.Recovery.Undershoot)
+		fmt.Fprintf(
+			&b,
+			"  recovery: velocity=%.4f/s duration=%v damping=%.2f undershoot=%.3f\n",
+			ta.Recovery.Velocity,
+			ta.Recovery.Duration.Round(time.Second),
+			ta.Recovery.DampingRatio,
+			ta.Recovery.Undershoot,
+		)
 	}
 	if ta.Basin.CurrentBasin != BasinUnknown && ta.Basin.CurrentBasin != BasinHealthy {
 		b.WriteString(ta.Basin.FormatReport())
@@ -199,11 +243,21 @@ func AnalyzeTemporal(snaps []TemporalSnapshot) TemporalAnalysis {
 		clusters[i] = s.Health.HealthCluster
 	}
 
-	slope := computeSlopeStats(overalls, storages, repls, clusters)
+	slope := computeSlopeStats(
+		overalls,
+		storages,
+		repls,
+		clusters,
+	)
 	oscillation := computeOscillationStats(overalls)
 	persistence := computePersistenceStats(snaps)
 	recovery := computeRecoveryStats(snaps, overalls)
-	trajectory := classifyTrajectory(slope, oscillation, persistence, overalls[n-1])
+	trajectory := classifyTrajectory(
+		slope,
+		oscillation,
+		persistence,
+		overalls[n-1],
+	)
 
 	return TemporalAnalysis{
 		Slope:         slope,

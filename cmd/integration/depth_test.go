@@ -30,7 +30,12 @@ func TestStringConcurrent_ReadWriteConflict(t *testing.T) {
 		wg.Go(func() {
 			idx := i
 			for j := range opsPerGoroutine {
-				sharedClient.Set(ctx, "concurrent_key", idx*1000+j, 0)
+				sharedClient.Set(
+					ctx,
+					"concurrent_key",
+					idx*1000+j,
+					0,
+				)
 			}
 		})
 	}
@@ -64,7 +69,12 @@ func TestStringConcurrent_ConcurrentIncrement(t *testing.T) {
 	const incrsPerGoroutine = 100
 
 	// Initialize counter
-	err := sharedClient.Set(ctx, "incr_counter", 0, 0).Err()
+	err := sharedClient.Set(
+		ctx,
+		"incr_counter",
+		0,
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	var wg sync.WaitGroup
@@ -93,7 +103,12 @@ func TestStringConcurrent_AppendRace(t *testing.T) {
 	const goroutines = 5
 	const appendsPerGoroutine = 20
 
-	sharedClient.Set(ctx, "append_race_key", "init", 0)
+	sharedClient.Set(
+		ctx,
+		"append_race_key",
+		"init",
+		0,
+	)
 
 	var wg sync.WaitGroup
 	for i := range goroutines {
@@ -123,7 +138,12 @@ func TestStringConcurrent_DecrRace(t *testing.T) {
 	const decrsPerGoroutine = 100
 
 	// Initialize counter to a large positive value
-	err := sharedClient.Set(ctx, "decr_counter", goroutines*decrsPerGoroutine, 0).Err()
+	err := sharedClient.Set(
+		ctx,
+		"decr_counter",
+		goroutines*decrsPerGoroutine,
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	var wg sync.WaitGroup
@@ -157,7 +177,12 @@ func TestStringConcurrent_SetexRace(t *testing.T) {
 		wg.Go(func() {
 			idx := i
 			for j := range opsPerGoroutine {
-				sharedClient.SetEx(ctx, "setex_concurrent_key", fmt.Sprintf("value%d_%d", idx, j), 10*time.Second)
+				sharedClient.SetEx(
+					ctx,
+					"setex_concurrent_key",
+					fmt.Sprintf("value%d_%d", idx, j),
+					10*time.Second,
+				)
 			}
 		})
 	}
@@ -180,7 +205,12 @@ func TestStringConcurrent_GetrangeSetrangeRace(t *testing.T) {
 	const opsPerGoroutine = 50
 
 	// Initialize string
-	sharedClient.Set(ctx, "range_race_key", "abcdefghij", 0)
+	sharedClient.Set(
+		ctx,
+		"range_race_key",
+		"abcdefghij",
+		0,
+	)
 
 	var wg sync.WaitGroup
 
@@ -190,7 +220,12 @@ func TestStringConcurrent_GetrangeSetrangeRace(t *testing.T) {
 			idx := i
 			for j := range opsPerGoroutine {
 				offset := int64(j % 10)
-				sharedClient.SetRange(ctx, "range_race_key", offset, strconv.Itoa(idx))
+				sharedClient.SetRange(
+					ctx,
+					"range_race_key",
+					offset,
+					strconv.Itoa(idx),
+				)
 			}
 		})
 	}
@@ -199,7 +234,12 @@ func TestStringConcurrent_GetrangeSetrangeRace(t *testing.T) {
 	for range goroutines / 2 {
 		wg.Go(func() {
 			for range opsPerGoroutine {
-				sharedClient.GetRange(ctx, "range_race_key", 0, -1)
+				sharedClient.GetRange(
+					ctx,
+					"range_race_key",
+					0,
+					-1,
+				)
 			}
 		})
 	}
@@ -288,7 +328,12 @@ func TestHashConcurrent_HgetHsetRace(t *testing.T) {
 			for j := range opsPerGoroutine {
 				field := fmt.Sprintf("field%d", j%10) // Use only 10 fields
 				if j%2 == 0 {
-					sharedClient.HSet(ctx, "race_hash", field, idx*1000+j)
+					sharedClient.HSet(
+						ctx,
+						"race_hash",
+						field,
+						idx*1000+j,
+					)
 				} else {
 					sharedClient.HGet(ctx, "race_hash", field)
 				}
@@ -312,7 +357,12 @@ func TestStringError_TypeMismatchIntegration(t *testing.T) {
 	ctx := t.Context()
 
 	// Create a hash key
-	sharedClient.HSet(ctx, "myhash", "field", "value")
+	sharedClient.HSet(
+		ctx,
+		"myhash",
+		"field",
+		"value",
+	)
 
 	// APPEND on hash should return WRONGTYPE
 	err := sharedClient.Append(ctx, "myhash", "extra").Err()
@@ -330,7 +380,12 @@ func TestStringError_TypeMismatchIntegration(t *testing.T) {
 	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
 
 	// SETEX on hash should return WRONGTYPE
-	err = sharedClient.SetEx(ctx, "myhash", "value", 10).Err()
+	err = sharedClient.SetEx(
+		ctx,
+		"myhash",
+		"value",
+		10,
+	).Err()
 	assert.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
 }
@@ -342,7 +397,12 @@ func TestStringError_DecrbyOnFloat(t *testing.T) {
 
 	ctx := t.Context()
 
-	sharedClient.Set(ctx, "float_key", "1.5", 0)
+	sharedClient.Set(
+		ctx,
+		"float_key",
+		"1.5",
+		0,
+	)
 	err := sharedClient.DecrBy(ctx, "float_key", 1).Err()
 	assert.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "not an integer"))
@@ -396,7 +456,13 @@ func TestListConcurrent_LmoveRace(t *testing.T) {
 	for range goroutines {
 		wg.Go(func() {
 			for range opsPerGoroutine {
-				sharedClient.LMove(ctx, "lmove_source", "lmove_dest", "LEFT", "RIGHT")
+				sharedClient.LMove(
+					ctx,
+					"lmove_source",
+					"lmove_dest",
+					"LEFT",
+					"RIGHT",
+				)
 			}
 		})
 	}
@@ -417,7 +483,12 @@ func TestListError_WrongTypeIntegration(t *testing.T) {
 	ctx := t.Context()
 
 	// Create a string key
-	sharedClient.Set(ctx, "string_key", "value", 0)
+	sharedClient.Set(
+		ctx,
+		"string_key",
+		"value",
+		0,
+	)
 
 	// LPUSHX on string should return WRONGTYPE
 	err := sharedClient.LPushX(ctx, "string_key", "val").Err()
@@ -430,7 +501,13 @@ func TestListError_WrongTypeIntegration(t *testing.T) {
 	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
 
 	// LMOVE from string key should return WRONGTYPE
-	err = sharedClient.LMove(ctx, "string_key", "dest", "LEFT", "RIGHT").Err()
+	err = sharedClient.LMove(
+		ctx,
+		"string_key",
+		"dest",
+		"LEFT",
+		"RIGHT",
+	).Err()
 	assert.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
 }
@@ -446,13 +523,23 @@ func TestHashConcurrent_HincrbyRace(t *testing.T) {
 	expectedTotal := goroutines * incrsPerGoroutine
 
 	sharedClient.Del(ctx, "incr_hash")
-	sharedClient.HSet(ctx, "incr_hash", "counter", "0")
+	sharedClient.HSet(
+		ctx,
+		"incr_hash",
+		"counter",
+		"0",
+	)
 
 	var wg sync.WaitGroup
 	for range goroutines {
 		wg.Go(func() {
 			for range incrsPerGoroutine {
-				sharedClient.HIncrBy(ctx, "incr_hash", "counter", 1)
+				sharedClient.HIncrBy(
+					ctx,
+					"incr_hash",
+					"counter",
+					1,
+				)
 			}
 		})
 	}
@@ -534,7 +621,12 @@ func TestSetError_WrongTypeIntegration(t *testing.T) {
 	ctx := t.Context()
 
 	// Create a string key
-	sharedClient.Set(ctx, "string_key", "value", 0)
+	sharedClient.Set(
+		ctx,
+		"string_key",
+		"value",
+		0,
+	)
 
 	// SADD on string should return WRONGTYPE
 	err := sharedClient.SAdd(ctx, "string_key", "member").Err()
@@ -633,7 +725,12 @@ func TestSortedSetError_WrongTypeIntegration(t *testing.T) {
 	ctx := t.Context()
 
 	// Create a string key
-	sharedClient.Set(ctx, "string_key", "value", 0)
+	sharedClient.Set(
+		ctx,
+		"string_key",
+		"value",
+		0,
+	)
 
 	// ZADD on string should return WRONGTYPE
 	err := sharedClient.ZAdd(ctx, "string_key", redis.Z{Member: "m", Score: 1.0}).Err()
@@ -656,7 +753,12 @@ func TestSortedSetError_WrongTypeIntegration(t *testing.T) {
 	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
 
 	// ZRANGE on string should return WRONGTYPE
-	err = sharedClient.ZRange(ctx, "string_key", 0, -1).Err()
+	err = sharedClient.ZRange(
+		ctx,
+		"string_key",
+		0,
+		-1,
+	).Err()
 	assert.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
 }
@@ -675,7 +777,12 @@ func assertWrongType(t *testing.T, name string, err error) {
 func setStringKey(t *testing.T) context.Context {
 	t.Helper()
 	ctx := t.Context()
-	sharedClient.Set(ctx, "wrongtype_key", "value", 0)
+	sharedClient.Set(
+		ctx,
+		"wrongtype_key",
+		"value",
+		0,
+	)
 	return ctx
 }
 
@@ -686,7 +793,14 @@ func TestStreamError_WrongTypeIntegration(t *testing.T) {
 	ctx := setStringKey(t)
 
 	t.Run("XADD", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XADD", "wrongtype_key", "*", "field", "val").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XADD",
+			"wrongtype_key",
+			"*",
+			"field",
+			"val",
+		).Err()
 		assertWrongType(t, "XADD", err)
 	})
 	t.Run("XLEN", func(t *testing.T) {
@@ -694,43 +808,103 @@ func TestStreamError_WrongTypeIntegration(t *testing.T) {
 		assertWrongType(t, "XLEN", err)
 	})
 	t.Run("XREAD", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XREAD", "STREAMS", "wrongtype_key", "0").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XREAD",
+			"STREAMS",
+			"wrongtype_key",
+			"0",
+		).Err()
 		assertWrongType(t, "XREAD", err)
 	})
 	t.Run("XRANGE", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XRANGE", "wrongtype_key", "-", "+").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XRANGE",
+			"wrongtype_key",
+			"-",
+			"+",
+		).Err()
 		assertWrongType(t, "XRANGE", err)
 	})
 	t.Run("XREVRANGE", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XREVRANGE", "wrongtype_key", "+", "-").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XREVRANGE",
+			"wrongtype_key",
+			"+",
+			"-",
+		).Err()
 		assertWrongType(t, "XREVRANGE", err)
 	})
 	t.Run("XDEL", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XDEL", "wrongtype_key", "123").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XDEL",
+			"wrongtype_key",
+			"123",
+		).Err()
 		assertWrongType(t, "XDEL", err)
 	})
 	t.Run("XGROUP_CREATE", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XGROUP", "CREATE", "wrongtype_key", "mygroup", "$").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XGROUP",
+			"CREATE",
+			"wrongtype_key",
+			"mygroup",
+			"$",
+		).Err()
 		assertWrongType(t, "XGROUP CREATE", err)
 	})
 	t.Run("XREADGROUP", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XREADGROUP", "GROUP", "mygroup", "consumer", "STREAMS", "wrongtype_key", ">").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XREADGROUP",
+			"GROUP",
+			"mygroup",
+			"consumer",
+			"STREAMS",
+			"wrongtype_key",
+			">",
+		).Err()
 		assertWrongType(t, "XREADGROUP", err)
 	})
 	t.Run("XTRIM", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XTRIM", "wrongtype_key", "MAXLEN", "0").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XTRIM",
+			"wrongtype_key",
+			"MAXLEN",
+			"0",
+		).Err()
 		assertWrongType(t, "XTRIM", err)
 	})
 	t.Run("XPENDING", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XPENDING", "wrongtype_key", "mygroup").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XPENDING",
+			"wrongtype_key",
+			"mygroup",
+		).Err()
 		assertWrongType(t, "XPENDING", err)
 	})
 	t.Run("XINFO_STREAM", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XINFO", "STREAM", "wrongtype_key").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XINFO",
+			"STREAM",
+			"wrongtype_key",
+		).Err()
 		assertWrongType(t, "XINFO STREAM", err)
 	})
 	t.Run("XINFO_GROUPS", func(t *testing.T) {
-		err := sharedClient.Do(ctx, "XINFO", "GROUPS", "wrongtype_key").Err()
+		err := sharedClient.Do(
+			ctx,
+			"XINFO",
+			"GROUPS",
+			"wrongtype_key",
+		).Err()
 		assertWrongType(t, "XINFO GROUPS", err)
 	})
 }
@@ -746,7 +920,13 @@ func TestJsonError_WrongTypeIntegration(t *testing.T) {
 		do   func() error
 	}{
 		{"JSON.SET", func() error {
-			return sharedClient.Do(ctx, "JSON.SET", "wrongtype_key", "$", `{"a":1}`).Err()
+			return sharedClient.Do(
+				ctx,
+				"JSON.SET",
+				"wrongtype_key",
+				"$",
+				`{"a":1}`,
+			).Err()
 		}},
 		{"JSON.GET", func() error {
 			return sharedClient.Do(ctx, "JSON.GET", "wrongtype_key").Err()
@@ -758,7 +938,13 @@ func TestJsonError_WrongTypeIntegration(t *testing.T) {
 			return sharedClient.Do(ctx, "JSON.DEL", "wrongtype_key").Err()
 		}},
 		{"JSON.ARRAPPEND", func() error {
-			return sharedClient.Do(ctx, "JSON.ARRAPPEND", "wrongtype_key", "$", `"val"`).Err()
+			return sharedClient.Do(
+				ctx,
+				"JSON.ARRAPPEND",
+				"wrongtype_key",
+				"$",
+				`"val"`,
+			).Err()
 		}},
 		{"JSON.ARRLEN", func() error {
 			return sharedClient.Do(ctx, "JSON.ARRLEN", "wrongtype_key").Err()
@@ -767,16 +953,33 @@ func TestJsonError_WrongTypeIntegration(t *testing.T) {
 			return sharedClient.Do(ctx, "JSON.OBJKEYS", "wrongtype_key").Err()
 		}},
 		{"JSON.NUMINCRBY", func() error {
-			return sharedClient.Do(ctx, "JSON.NUMINCRBY", "wrongtype_key", "$", "1").Err()
+			return sharedClient.Do(
+				ctx,
+				"JSON.NUMINCRBY",
+				"wrongtype_key",
+				"$",
+				"1",
+			).Err()
 		}},
 		{"JSON.NUMMULTBY", func() error {
-			return sharedClient.Do(ctx, "JSON.NUMMULTBY", "wrongtype_key", "$", "2").Err()
+			return sharedClient.Do(
+				ctx,
+				"JSON.NUMMULTBY",
+				"wrongtype_key",
+				"$",
+				"2",
+			).Err()
 		}},
 		{"JSON.CLEAR", func() error {
 			return sharedClient.Do(ctx, "JSON.CLEAR", "wrongtype_key").Err()
 		}},
 		{"JSON.DEBUG", func() error {
-			return sharedClient.Do(ctx, "JSON.DEBUG", "MEMORY", "wrongtype_key").Err()
+			return sharedClient.Do(
+				ctx,
+				"JSON.DEBUG",
+				"MEMORY",
+				"wrongtype_key",
+			).Err()
 		}},
 	}
 
@@ -798,16 +1001,34 @@ func TestTimeSeriesError_WrongTypeIntegration(t *testing.T) {
 		do   func() error
 	}{
 		{"TS.ADD", func() error {
-			return sharedClient.Do(ctx, "TS.ADD", "wrongtype_key", "1000", "25.5").Err()
+			return sharedClient.Do(
+				ctx,
+				"TS.ADD",
+				"wrongtype_key",
+				"1000",
+				"25.5",
+			).Err()
 		}},
 		{"TS.GET", func() error {
 			return sharedClient.Do(ctx, "TS.GET", "wrongtype_key").Err()
 		}},
 		{"TS.RANGE", func() error {
-			return sharedClient.Do(ctx, "TS.RANGE", "wrongtype_key", "-", "+").Err()
+			return sharedClient.Do(
+				ctx,
+				"TS.RANGE",
+				"wrongtype_key",
+				"-",
+				"+",
+			).Err()
 		}},
 		{"TS.DEL", func() error {
-			return sharedClient.Do(ctx, "TS.DEL", "wrongtype_key", "-", "+").Err()
+			return sharedClient.Do(
+				ctx,
+				"TS.DEL",
+				"wrongtype_key",
+				"-",
+				"+",
+			).Err()
 		}},
 		{"TS.INFO", func() error {
 			return sharedClient.Do(ctx, "TS.INFO", "wrongtype_key").Err()
@@ -816,7 +1037,12 @@ func TestTimeSeriesError_WrongTypeIntegration(t *testing.T) {
 			return sharedClient.Do(ctx, "TS.LEN", "wrongtype_key").Err()
 		}},
 		{"TS.MGET", func() error {
-			return sharedClient.Do(ctx, "TS.MGET", "filter=test", "wrongtype_key").Err()
+			return sharedClient.Do(
+				ctx,
+				"TS.MGET",
+				"filter=test",
+				"wrongtype_key",
+			).Err()
 		}},
 	}
 
@@ -838,19 +1064,50 @@ func TestGeoError_WrongTypeIntegration(t *testing.T) {
 		do   func() error
 	}{
 		{"GEOADD", func() error {
-			return sharedClient.Do(ctx, "GEOADD", "wrongtype_key", "116.40", "39.90", "beijing").Err()
+			return sharedClient.Do(
+				ctx,
+				"GEOADD",
+				"wrongtype_key",
+				"116.40",
+				"39.90",
+				"beijing",
+			).Err()
 		}},
 		{"GEOPOS", func() error {
-			return sharedClient.Do(ctx, "GEOPOS", "wrongtype_key", "member1").Err()
+			return sharedClient.Do(
+				ctx,
+				"GEOPOS",
+				"wrongtype_key",
+				"member1",
+			).Err()
 		}},
 		{"GEOHASH", func() error {
-			return sharedClient.Do(ctx, "GEOHASH", "wrongtype_key", "member1").Err()
+			return sharedClient.Do(
+				ctx,
+				"GEOHASH",
+				"wrongtype_key",
+				"member1",
+			).Err()
 		}},
 		{"GEODIST", func() error {
-			return sharedClient.Do(ctx, "GEODIST", "wrongtype_key", "member1", "member2").Err()
+			return sharedClient.Do(
+				ctx,
+				"GEODIST",
+				"wrongtype_key",
+				"member1",
+				"member2",
+			).Err()
 		}},
 		{"GEORADIUS", func() error {
-			return sharedClient.Do(ctx, "GEORADIUS", "wrongtype_key", "116.40", "39.90", "100", "km").Err()
+			return sharedClient.Do(
+				ctx,
+				"GEORADIUS",
+				"wrongtype_key",
+				"116.40",
+				"39.90",
+				"100",
+				"km",
+			).Err()
 		}},
 	}
 
@@ -897,7 +1154,12 @@ func TestClusterError_ClusterDisabledIntegration(t *testing.T) {
 	assert.True(t, strings.Contains(err.Error(), "cluster support disabled"))
 
 	// CLUSTER KEYSLOT should also return error
-	_, err = sharedClient.Do(ctx, "CLUSTER", "KEYSLOT", "mykey").Result()
+	_, err = sharedClient.Do(
+		ctx,
+		"CLUSTER",
+		"KEYSLOT",
+		"mykey",
+	).Result()
 	assert.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "cluster support disabled"))
 }
@@ -937,7 +1199,12 @@ func TestReplicationConcurrent_ReplconfRace(t *testing.T) {
 	for range goroutines {
 		wg.Go(func() {
 			for range opsPerGoroutine {
-				sharedClient.Do(ctx, "REPLCONF", "LISTENING-PORT", "6379")
+				sharedClient.Do(
+					ctx,
+					"REPLCONF",
+					"LISTENING-PORT",
+					"6379",
+				)
 			}
 		})
 	}
@@ -1049,7 +1316,12 @@ func TestStringConcurrent_HighScaleIncrement(t *testing.T) {
 	const goroutines = 100
 	const incrsPerGoroutine = 50
 
-	err := sharedClient.Set(ctx, "highscale_counter", 0, 0).Err()
+	err := sharedClient.Set(
+		ctx,
+		"highscale_counter",
+		0,
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	var wg sync.WaitGroup
@@ -1083,7 +1355,12 @@ func TestStringConcurrent_HighScaleReadWrite(t *testing.T) {
 			for j := range opsPerGoroutine {
 				key := fmt.Sprintf("hsc:k%d", j%50)
 				if j%3 == 0 {
-					sharedClient.Set(ctx, key, idx*1000+j, 0)
+					sharedClient.Set(
+						ctx,
+						key,
+						idx*1000+j,
+						0,
+					)
 				} else {
 					sharedClient.Get(ctx, key)
 				}
@@ -1151,7 +1428,12 @@ func TestHashConcurrent_HighScaleHset(t *testing.T) {
 			idx := i
 			for j := range opsPerGoroutine {
 				field := fmt.Sprintf("f%d", j%20)
-				sharedClient.HSet(ctx, "hsc_hash", field, idx*1000+j)
+				sharedClient.HSet(
+					ctx,
+					"hsc_hash",
+					field,
+					idx*1000+j,
+				)
 			}
 		})
 	}

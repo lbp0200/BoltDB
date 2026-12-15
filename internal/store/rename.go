@@ -44,370 +44,27 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 			}
 			newKeyType := string(newVal)
 			// 删除新键的所有相关数据（全类型覆盖，避免旧值残留）
-			switch newKeyType {
-			case KeyTypeString:
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-				if err := txn.Delete([]byte(s.stringKey(newKey))); err != nil {
-					return err
-				}
-			case KeyTypeList:
-				if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeList, newKey))); err != nil {
-					return err
-				}
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-			case KeyTypeHash:
-				if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, newKey))); err != nil {
-					return err
-				}
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-			case KeyTypeSet:
-				if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, newKey))); err != nil {
-					return err
-				}
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-			case KeyTypeSortedSet:
-				if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, newKey))); err != nil {
-					return err
-				}
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-			case KeyTypeJSON:
-				if err := txn.Delete([]byte(s.jsonKey(newKey))); err != nil {
-					return err
-				}
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-			case KeyTypeStream:
-				if err := deleteByPrefix(txn, []byte("stream:"+newKey+":")); err != nil {
-					return err
-				}
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-			case KeyTypeGeo:
-				if err := deleteByPrefix(txn, []byte("geo:"+newKey+":")); err != nil {
-					return err
-				}
-				if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, newKey))); err != nil {
-					return err
-				}
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-			case KeyTypeTimeSeries:
-				if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixTS, newKey))); err != nil {
-					return err
-				}
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-			case KeyTypeHyperLogLog:
-				if err := txn.Delete([]byte(HyperLogLogPrefix + newKey)); err != nil {
-					return err
-				}
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
-			default:
-				if err := txn.Delete(newTypeKey); err != nil {
-					return err
-				}
+			if err := s.renameDeleteTarget(
+				txn,
+				newKey,
+				newTypeKey,
+				newKeyType,
+			); err != nil {
+				return err
 			}
 		} else if !errors.Is(err, badger.ErrKeyNotFound) {
 			return err
 		}
 
 		// 根据类型复制所有相关键
-		switch keyType {
-		case KeyTypeString:
-			oldValueKey := []byte(s.stringKey(key))
-			oldValue, err := txn.Get(oldValueKey)
-			if err != nil {
-				return err
-			}
-			valueBytes, err := oldValue.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			// 设置新键
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			newValueKey := []byte(s.stringKey(newKey))
-			// 保持TTL（ExpiresAt 始终是秒级 Unix 时间戳）
-			expiresAt := oldValue.ExpiresAt()
-			if expiresAt > 0 {
-				nowUnix := uint64(time.Now().Unix())
-				var ttl time.Duration
-				if expiresAt > nowUnix {
-					ttl = time.Duration(expiresAt-nowUnix) * time.Second
-				}
-				if ttl > 0 {
-					e := badger.NewEntry(newValueKey, valueBytes).WithTTL(ttl)
-					if err := txn.SetEntry(e); err != nil {
-						return err
-					}
-				} else {
-					// TTL已过期，不设置
-					if err := txn.Set(newValueKey, valueBytes); err != nil {
-						return err
-					}
-				}
-			} else {
-				if err := txn.Set(newValueKey, valueBytes); err != nil {
-					return err
-				}
-			}
-			// 删除旧键
-			if err := txn.Delete(typeKey); err != nil {
-				return err
-			}
-			return txn.Delete(oldValueKey)
-		case KeyTypeList:
-			// 复制所有LIST键
-			prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeList, key))
-			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-				Txn:       txn,
-				OldPrefix: prefix,
-				OldKey:    key,
-				NewKey:    newKey,
-				KeyType:   KeyTypeList,
-			}); err != nil {
-				return err
-			}
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			// 删除旧键
-			if err := deleteByPrefix(txn, prefix); err != nil {
-				return err
-			}
-			return txn.Delete(typeKey)
-		case KeyTypeHash:
-			prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, key))
-			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-				Txn:       txn,
-				OldPrefix: prefix,
-				OldKey:    key,
-				NewKey:    newKey,
-				KeyType:   KeyTypeHash,
-			}); err != nil {
-				return err
-			}
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			// 删除旧键
-			if err := deleteByPrefix(txn, prefix); err != nil {
-				return err
-			}
-			return txn.Delete(typeKey)
-		case KeyTypeSet:
-			prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, key))
-			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-				Txn:       txn,
-				OldPrefix: prefix,
-				OldKey:    key,
-				NewKey:    newKey,
-				KeyType:   KeyTypeSet,
-			}); err != nil {
-				return err
-			}
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			// 删除旧键
-			if err := deleteByPrefix(txn, prefix); err != nil {
-				return err
-			}
-			return txn.Delete(typeKey)
-		case KeyTypeSortedSet:
-			prefix := []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key))
-			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-				Txn:       txn,
-				OldPrefix: prefix,
-				OldKey:    key,
-				NewKey:    newKey,
-				KeyType:   KeyTypeSortedSet,
-			}); err != nil {
-				return err
-			}
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			// 删除旧键
-			if err := deleteByPrefix(txn, prefix); err != nil {
-				return err
-			}
-			if err := txn.Delete(typeKey); err != nil {
-				return err
-			}
-			// 失效旧/新两侧的 ZSET rank cache，避免 RENAME 后的脏读。
-			s.markZSetDirty(key)
-			s.markZSetDirty(newKey)
-			return nil
-		case KeyTypeJSON:
-			oldJSONKey := []byte(s.jsonKey(key))
-			oldJSONItem, err := txn.Get(oldJSONKey)
-			if err != nil {
-				return err
-			}
-			jVal, err := oldJSONItem.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			expiresAt := oldJSONItem.ExpiresAt()
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			newJSONKey := []byte(s.jsonKey(newKey))
-			if expiresAt > 0 {
-				nowUnix := uint64(time.Now().Unix())
-				var ttl time.Duration
-				if expiresAt > nowUnix {
-					ttl = time.Duration(expiresAt-nowUnix) * time.Second
-				}
-				if ttl > 0 {
-					e := badger.NewEntry(newJSONKey, jVal).WithTTL(ttl)
-					if err := txn.SetEntry(e); err != nil {
-						return err
-					}
-				} else if err := txn.Set(newJSONKey, jVal); err != nil {
-					return err
-				}
-			} else if err := txn.Set(newJSONKey, jVal); err != nil {
-				return err
-			}
-			if err := txn.Delete(typeKey); err != nil {
-				return err
-			}
-			return txn.Delete(oldJSONKey)
-		case KeyTypeGeo:
-			prefix := []byte("geo:" + key + ":")
-			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-				Txn:       txn,
-				OldPrefix: prefix,
-				OldKey:    key,
-				NewKey:    newKey,
-				KeyType:   KeyTypeGeo,
-			}); err != nil {
-				return err
-			}
-			// GEO additionally stores zset index/data keys (zset:<key>:*) for range queries.
-			zsetPrefix := []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key))
-			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-				Txn:       txn,
-				OldPrefix: zsetPrefix,
-				OldKey:    key,
-				NewKey:    newKey,
-				KeyType:   KeyTypeSortedSet,
-			}); err != nil {
-				return err
-			}
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			if err := deleteByPrefix(txn, prefix); err != nil {
-				return err
-			}
-			if err := deleteByPrefix(txn, zsetPrefix); err != nil {
-				return err
-			}
-			if err := txn.Delete(typeKey); err != nil {
-				return err
-			}
-			// GEO 复用 zset rank cache 前缀，同步失效避免脏读。
-			s.markZSetDirty(key)
-			s.markZSetDirty(newKey)
-			return nil
-		case KeyTypeStream:
-			prefix := []byte("stream:" + key + ":")
-			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-				Txn:       txn,
-				OldPrefix: prefix,
-				OldKey:    key,
-				NewKey:    newKey,
-				KeyType:   KeyTypeStream,
-			}); err != nil {
-				return err
-			}
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			if err := deleteByPrefix(txn, prefix); err != nil {
-				return err
-			}
-			return txn.Delete(typeKey)
-		case KeyTypeTimeSeries:
-			prefix := []byte(fmt.Sprintf("%s%s:", prefixTS, key))
-			if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-				Txn:       txn,
-				OldPrefix: prefix,
-				OldKey:    key,
-				NewKey:    newKey,
-				KeyType:   KeyTypeTimeSeries,
-			}); err != nil {
-				return err
-			}
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			if err := deleteByPrefix(txn, prefix); err != nil {
-				return err
-			}
-			return txn.Delete(typeKey)
-		case KeyTypeHyperLogLog:
-			oldHLLKey := []byte(HyperLogLogPrefix + key)
-			oldHLLItem, err := txn.Get(oldHLLKey)
-			if err != nil {
-				return err
-			}
-			hVal, err := oldHLLItem.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			expiresAt := oldHLLItem.ExpiresAt()
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			newHLLKey := []byte(HyperLogLogPrefix + newKey)
-			if expiresAt > 0 {
-				nowUnix := uint64(time.Now().Unix())
-				var ttl time.Duration
-				if expiresAt > nowUnix {
-					ttl = time.Duration(expiresAt-nowUnix) * time.Second
-				}
-				if ttl > 0 {
-					e := badger.NewEntry(newHLLKey, hVal).WithTTL(ttl)
-					if err := txn.SetEntry(e); err != nil {
-						return err
-					}
-				} else if err := txn.Set(newHLLKey, hVal); err != nil {
-					return err
-				}
-			} else if err := txn.Set(newHLLKey, hVal); err != nil {
-				return err
-			}
-			if err := txn.Delete(typeKey); err != nil {
-				return err
-			}
-			return txn.Delete(oldHLLKey)
-		default:
-			if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-				return err
-			}
-			return txn.Delete(typeKey)
-		}
+		return s.renameCopyValue(
+			txn,
+			key,
+			newKey,
+			keyType,
+			typeKey,
+			newTypeKey,
+		)
 	}, 30, encodePropagateCommand([]byte("RENAME"), []byte(key), []byte(newKey)))
 }
 
@@ -472,7 +129,12 @@ func copyKeysByPrefix(options copyKeysByPrefixOptions) error {
 		case KeyTypeSortedSet:
 			// SortedSet: zset:oldKey:... → zset:newKey:...
 			oldKeyPrefix := fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, oldKey)
-			newKeyStr = fmt.Sprintf("%s%s:%s", prefixKeySortedSetBytes, newKey, oldKeyStr[len(oldKeyPrefix):])
+			newKeyStr = fmt.Sprintf(
+				"%s%s:%s",
+				prefixKeySortedSetBytes,
+				newKey,
+				oldKeyStr[len(oldKeyPrefix):],
+			)
 		case KeyTypeGeo:
 			// GEO: geo:oldKey:... → geo:newKey:...
 			oldKeyPrefix := fmt.Sprintf("geo:%s:", oldKey)
@@ -484,11 +146,21 @@ func copyKeysByPrefix(options copyKeysByPrefixOptions) error {
 		case KeyTypeTimeSeries:
 			// TS: TS:oldKey:... → TS:newKey:...（prefixTS="TS:"）
 			oldKeyPrefix := fmt.Sprintf("%s%s:", prefixTS, oldKey)
-			newKeyStr = fmt.Sprintf("%s%s:%s", prefixTS, newKey, oldKeyStr[len(oldKeyPrefix):])
+			newKeyStr = fmt.Sprintf(
+				"%s%s:%s",
+				prefixTS,
+				newKey,
+				oldKeyStr[len(oldKeyPrefix):],
+			)
 		default:
 			// 其他类型使用TYPE:oldKey:...格式
 			oldKeyPrefix := fmt.Sprintf("%s:%s:", keyType, oldKey)
-			newKeyStr = fmt.Sprintf("%s:%s:%s", keyType, newKey, oldKeyStr[len(oldKeyPrefix):])
+			newKeyStr = fmt.Sprintf(
+				"%s:%s:%s",
+				keyType,
+				newKey,
+				oldKeyStr[len(oldKeyPrefix):],
+			)
 		}
 
 		// 复制值
@@ -524,4 +196,436 @@ func copyKeysByPrefix(options copyKeysByPrefixOptions) error {
 		}
 	}
 	return nil
+}
+
+// renameDeleteTarget removes any existing destination key's data by type.
+func (s *BotreonStore) renameDeleteTarget(txn *badger.Txn, newKey string, newTypeKey []byte, newKeyType string) error {
+	switch newKeyType {
+	case KeyTypeString:
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+		if err := txn.Delete([]byte(s.stringKey(newKey))); err != nil {
+			return err
+		}
+	case KeyTypeList:
+		if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeList, newKey))); err != nil {
+			return err
+		}
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	case KeyTypeHash:
+		if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, newKey))); err != nil {
+			return err
+		}
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	case KeyTypeSet:
+		if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, newKey))); err != nil {
+			return err
+		}
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	case KeyTypeSortedSet:
+		if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, newKey))); err != nil {
+			return err
+		}
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	case KeyTypeJSON:
+		if err := txn.Delete([]byte(s.jsonKey(newKey))); err != nil {
+			return err
+		}
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	case KeyTypeStream:
+		if err := deleteByPrefix(txn, []byte("stream:"+newKey+":")); err != nil {
+			return err
+		}
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	case KeyTypeGeo:
+		if err := deleteByPrefix(txn, []byte("geo:"+newKey+":")); err != nil {
+			return err
+		}
+		if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, newKey))); err != nil {
+			return err
+		}
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	case KeyTypeTimeSeries:
+		if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixTS, newKey))); err != nil {
+			return err
+		}
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	case KeyTypeHyperLogLog:
+		if err := txn.Delete([]byte(HyperLogLogPrefix + newKey)); err != nil {
+			return err
+		}
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	default:
+		if err := txn.Delete(newTypeKey); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *BotreonStore) renameCopyValue(txn *badger.Txn, key, newKey, keyType string, typeKey, newTypeKey []byte) error {
+	switch keyType {
+	case KeyTypeString, KeyTypeJSON, KeyTypeHyperLogLog:
+		return s.renameCopyScalarKeys(
+			txn,
+			key,
+			newKey,
+			keyType,
+			typeKey,
+			newTypeKey,
+		)
+	case KeyTypeList, KeyTypeHash, KeyTypeSet, KeyTypeSortedSet, KeyTypeStream, KeyTypeTimeSeries:
+		return s.renameCopyCollectionKeys(
+			txn,
+			key,
+			newKey,
+			keyType,
+			typeKey,
+			newTypeKey,
+		)
+	default:
+		return s.renameCopyComplexKeys(
+			txn,
+			key,
+			newKey,
+			keyType,
+			typeKey,
+			newTypeKey,
+		)
+	}
+}
+
+func (s *BotreonStore) renameCopyScalarKeys(
+	txn *badger.Txn,
+	key,
+	newKey,
+	keyType string,
+	typeKey,
+	newTypeKey []byte,
+) error {
+	switch keyType {
+	case KeyTypeString:
+		oldValueKey := []byte(s.stringKey(key))
+		oldValue, err := txn.Get(oldValueKey)
+		if err != nil {
+			return err
+		}
+		valueBytes, err := oldValue.ValueCopy(nil)
+		if err != nil {
+			return err
+		}
+		// 设置新键
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		newValueKey := []byte(s.stringKey(newKey))
+		// 保持TTL（ExpiresAt 始终是秒级 Unix 时间戳）
+		expiresAt := oldValue.ExpiresAt()
+		if expiresAt > 0 {
+			nowUnix := uint64(time.Now().Unix())
+			var ttl time.Duration
+			if expiresAt > nowUnix {
+				ttl = time.Duration(expiresAt-nowUnix) * time.Second
+			}
+			if ttl > 0 {
+				e := badger.NewEntry(newValueKey, valueBytes).WithTTL(ttl)
+				if err := txn.SetEntry(e); err != nil {
+					return err
+				}
+			} else {
+				// TTL已过期，不设置
+				if err := txn.Set(newValueKey, valueBytes); err != nil {
+					return err
+				}
+			}
+		} else {
+			if err := txn.Set(newValueKey, valueBytes); err != nil {
+				return err
+			}
+		}
+		// 删除旧键
+		if err := txn.Delete(typeKey); err != nil {
+			return err
+		}
+		return txn.Delete(oldValueKey)
+	case KeyTypeJSON:
+		oldJSONKey := []byte(s.jsonKey(key))
+		oldJSONItem, err := txn.Get(oldJSONKey)
+		if err != nil {
+			return err
+		}
+		jVal, err := oldJSONItem.ValueCopy(nil)
+		if err != nil {
+			return err
+		}
+		expiresAt := oldJSONItem.ExpiresAt()
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		newJSONKey := []byte(s.jsonKey(newKey))
+		if expiresAt > 0 {
+			nowUnix := uint64(time.Now().Unix())
+			var ttl time.Duration
+			if expiresAt > nowUnix {
+				ttl = time.Duration(expiresAt-nowUnix) * time.Second
+			}
+			if ttl > 0 {
+				e := badger.NewEntry(newJSONKey, jVal).WithTTL(ttl)
+				if err := txn.SetEntry(e); err != nil {
+					return err
+				}
+			} else if err := txn.Set(newJSONKey, jVal); err != nil {
+				return err
+			}
+		} else if err := txn.Set(newJSONKey, jVal); err != nil {
+			return err
+		}
+		if err := txn.Delete(typeKey); err != nil {
+			return err
+		}
+		return txn.Delete(oldJSONKey)
+	case KeyTypeHyperLogLog:
+		oldHLLKey := []byte(HyperLogLogPrefix + key)
+		oldHLLItem, err := txn.Get(oldHLLKey)
+		if err != nil {
+			return err
+		}
+		hVal, err := oldHLLItem.ValueCopy(nil)
+		if err != nil {
+			return err
+		}
+		expiresAt := oldHLLItem.ExpiresAt()
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		newHLLKey := []byte(HyperLogLogPrefix + newKey)
+		if expiresAt > 0 {
+			nowUnix := uint64(time.Now().Unix())
+			var ttl time.Duration
+			if expiresAt > nowUnix {
+				ttl = time.Duration(expiresAt-nowUnix) * time.Second
+			}
+			if ttl > 0 {
+				e := badger.NewEntry(newHLLKey, hVal).WithTTL(ttl)
+				if err := txn.SetEntry(e); err != nil {
+					return err
+				}
+			} else if err := txn.Set(newHLLKey, hVal); err != nil {
+				return err
+			}
+		} else if err := txn.Set(newHLLKey, hVal); err != nil {
+			return err
+		}
+		if err := txn.Delete(typeKey); err != nil {
+			return err
+		}
+		return txn.Delete(oldHLLKey)
+	}
+	return nil
+}
+
+func (s *BotreonStore) renameCopyCollectionKeys(
+	txn *badger.Txn,
+	key,
+	newKey,
+	keyType string,
+	typeKey,
+	newTypeKey []byte,
+) error {
+	switch keyType {
+	case KeyTypeList:
+		// 复制所有LIST键
+		prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeList, key))
+		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+			Txn:       txn,
+			OldPrefix: prefix,
+			OldKey:    key,
+			NewKey:    newKey,
+			KeyType:   KeyTypeList,
+		}); err != nil {
+			return err
+		}
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		// 删除旧键
+		if err := deleteByPrefix(txn, prefix); err != nil {
+			return err
+		}
+		return txn.Delete(typeKey)
+	case KeyTypeHash:
+		prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, key))
+		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+			Txn:       txn,
+			OldPrefix: prefix,
+			OldKey:    key,
+			NewKey:    newKey,
+			KeyType:   KeyTypeHash,
+		}); err != nil {
+			return err
+		}
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		// 删除旧键
+		if err := deleteByPrefix(txn, prefix); err != nil {
+			return err
+		}
+		return txn.Delete(typeKey)
+	case KeyTypeSet:
+		prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, key))
+		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+			Txn:       txn,
+			OldPrefix: prefix,
+			OldKey:    key,
+			NewKey:    newKey,
+			KeyType:   KeyTypeSet,
+		}); err != nil {
+			return err
+		}
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		// 删除旧键
+		if err := deleteByPrefix(txn, prefix); err != nil {
+			return err
+		}
+		return txn.Delete(typeKey)
+	case KeyTypeSortedSet:
+		prefix := []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key))
+		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+			Txn:       txn,
+			OldPrefix: prefix,
+			OldKey:    key,
+			NewKey:    newKey,
+			KeyType:   KeyTypeSortedSet,
+		}); err != nil {
+			return err
+		}
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		// 删除旧键
+		if err := deleteByPrefix(txn, prefix); err != nil {
+			return err
+		}
+		if err := txn.Delete(typeKey); err != nil {
+			return err
+		}
+		// 失效旧/新两侧的 ZSET rank cache，避免 RENAME 后的脏读。
+		s.markZSetDirty(key)
+		s.markZSetDirty(newKey)
+		return nil
+	case KeyTypeStream:
+		prefix := []byte("stream:" + key + ":")
+		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+			Txn:       txn,
+			OldPrefix: prefix,
+			OldKey:    key,
+			NewKey:    newKey,
+			KeyType:   KeyTypeStream,
+		}); err != nil {
+			return err
+		}
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		if err := deleteByPrefix(txn, prefix); err != nil {
+			return err
+		}
+		return txn.Delete(typeKey)
+	case KeyTypeTimeSeries:
+		prefix := []byte(fmt.Sprintf("%s%s:", prefixTS, key))
+		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+			Txn:       txn,
+			OldPrefix: prefix,
+			OldKey:    key,
+			NewKey:    newKey,
+			KeyType:   KeyTypeTimeSeries,
+		}); err != nil {
+			return err
+		}
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		if err := deleteByPrefix(txn, prefix); err != nil {
+			return err
+		}
+		return txn.Delete(typeKey)
+	}
+	return nil
+}
+
+func (s *BotreonStore) renameCopyComplexKeys(
+	txn *badger.Txn,
+	key,
+	newKey,
+	keyType string,
+	typeKey,
+	newTypeKey []byte,
+) error {
+	switch keyType {
+	case KeyTypeGeo:
+		prefix := []byte("geo:" + key + ":")
+		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+			Txn:       txn,
+			OldPrefix: prefix,
+			OldKey:    key,
+			NewKey:    newKey,
+			KeyType:   KeyTypeGeo,
+		}); err != nil {
+			return err
+		}
+		// GEO additionally stores zset index/data keys (zset:<key>:*) for range queries.
+		zsetPrefix := []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key))
+		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
+			Txn:       txn,
+			OldPrefix: zsetPrefix,
+			OldKey:    key,
+			NewKey:    newKey,
+			KeyType:   KeyTypeSortedSet,
+		}); err != nil {
+			return err
+		}
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		if err := deleteByPrefix(txn, prefix); err != nil {
+			return err
+		}
+		if err := deleteByPrefix(txn, zsetPrefix); err != nil {
+			return err
+		}
+		if err := txn.Delete(typeKey); err != nil {
+			return err
+		}
+		// GEO 复用 zset rank cache 前缀，同步失效避免脏读。
+		s.markZSetDirty(key)
+		s.markZSetDirty(newKey)
+		return nil
+	default:
+		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+			return err
+		}
+		return txn.Delete(typeKey)
+	}
 }

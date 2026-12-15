@@ -105,7 +105,12 @@ func TestCompaction_MassDeleteThenVerify(t *testing.T) {
 		kept++
 		want := fmt.Sprintf("value-%d", i)
 		if val != want {
-			t.Errorf("key %q: got %q, want %q", key, val, want)
+			t.Errorf(
+				"key %q: got %q, want %q",
+				key,
+				val,
+				want,
+			)
 		}
 	}
 	t.Logf("mass-delete: kept=%d missing=%d", kept, missing)
@@ -155,7 +160,12 @@ func TestCompaction_ConcurrentReadWriteDuringCompaction(t *testing.T) {
 				if err := s.Set(key, val); err != nil {
 					writeErrs.Add(1)
 					if !strings.Contains(err.Error(), "rejected") {
-						t.Logf("writer %d set %q: %v", id, key, err)
+						t.Logf(
+							"writer %d set %q: %v",
+							id,
+							key,
+							err,
+						)
 					}
 				}
 			}

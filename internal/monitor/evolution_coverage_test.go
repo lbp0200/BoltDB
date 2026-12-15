@@ -385,9 +385,33 @@ func TestAnalyzeEvolution(t *testing.T) {
 	t.Run("improving health", func(t *testing.T) {
 		now := time.Now()
 		runs := []EvolutionRun{
-			{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.5, HealthStorage: 0.5, HealthRepl: 0.5, HealthCluster: 0.5, BasinDepth: 0.5, L0Peak: 5},
-			{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.7, HealthStorage: 0.7, HealthRepl: 0.7, HealthCluster: 0.7, BasinDepth: 0.4, L0Peak: 4},
-			{Timestamp: now, HealthOverall: 0.9, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.3, L0Peak: 3},
+			{
+				Timestamp:     now.Add(-48 * time.Hour),
+				HealthOverall: 0.5,
+				HealthStorage: 0.5,
+				HealthRepl:    0.5,
+				HealthCluster: 0.5,
+				BasinDepth:    0.5,
+				L0Peak:        5,
+			},
+			{
+				Timestamp:     now.Add(-24 * time.Hour),
+				HealthOverall: 0.7,
+				HealthStorage: 0.7,
+				HealthRepl:    0.7,
+				HealthCluster: 0.7,
+				BasinDepth:    0.4,
+				L0Peak:        4,
+			},
+			{
+				Timestamp:     now,
+				HealthOverall: 0.9,
+				HealthStorage: 0.9,
+				HealthRepl:    0.9,
+				HealthCluster: 0.9,
+				BasinDepth:    0.3,
+				L0Peak:        3,
+			},
 		}
 		r := AnalyzeEvolution(runs)
 		if r.RunCount != 3 {
@@ -410,10 +434,48 @@ func TestAnalyzeEvolution(t *testing.T) {
 	t.Run("degrading health triggers warnings", func(t *testing.T) {
 		now := time.Now()
 		runs := []EvolutionRun{
-			{Timestamp: now.Add(-72 * time.Hour), HealthOverall: 0.9, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2},
-			{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.5, HealthStorage: 0.5, HealthRepl: 0.5, HealthCluster: 0.5, BasinDepth: 0.6, L0Peak: 10, LimitCycle: false, InDegradation: true},
-			{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.4, HealthStorage: 0.4, HealthRepl: 0.4, HealthCluster: 0.4, BasinDepth: 0.7, L0Peak: 15, LimitCycle: false, InDegradation: true},
-			{Timestamp: now, HealthOverall: 0.3, HealthStorage: 0.3, HealthRepl: 0.3, HealthCluster: 0.3, BasinDepth: 0.8, L0Peak: 20, LimitCycle: false, InDegradation: true},
+			{
+				Timestamp:     now.Add(-72 * time.Hour),
+				HealthOverall: 0.9,
+				HealthStorage: 0.9,
+				HealthRepl:    0.9,
+				HealthCluster: 0.9,
+				BasinDepth:    0.2,
+				L0Peak:        2,
+			},
+			{
+				Timestamp:     now.Add(-48 * time.Hour),
+				HealthOverall: 0.5,
+				HealthStorage: 0.5,
+				HealthRepl:    0.5,
+				HealthCluster: 0.5,
+				BasinDepth:    0.6,
+				L0Peak:        10,
+				LimitCycle:    false,
+				InDegradation: true,
+			},
+			{
+				Timestamp:     now.Add(-24 * time.Hour),
+				HealthOverall: 0.4,
+				HealthStorage: 0.4,
+				HealthRepl:    0.4,
+				HealthCluster: 0.4,
+				BasinDepth:    0.7,
+				L0Peak:        15,
+				LimitCycle:    false,
+				InDegradation: true,
+			},
+			{
+				Timestamp:     now,
+				HealthOverall: 0.3,
+				HealthStorage: 0.3,
+				HealthRepl:    0.3,
+				HealthCluster: 0.3,
+				BasinDepth:    0.8,
+				L0Peak:        20,
+				LimitCycle:    false,
+				InDegradation: true,
+			},
 		}
 		r := AnalyzeEvolution(runs)
 		if r.HealthTrend != trendDegrading {
@@ -427,9 +489,33 @@ func TestAnalyzeEvolution(t *testing.T) {
 	t.Run("healthy system no warnings", func(t *testing.T) {
 		now := time.Now()
 		runs := []EvolutionRun{
-			{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.95, HealthStorage: 0.95, HealthRepl: 0.95, HealthCluster: 0.95, BasinDepth: 0.1, L0Peak: 1},
-			{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.96, HealthStorage: 0.96, HealthRepl: 0.96, HealthCluster: 0.96, BasinDepth: 0.1, L0Peak: 1},
-			{Timestamp: now, HealthOverall: 0.97, HealthStorage: 0.97, HealthRepl: 0.97, HealthCluster: 0.97, BasinDepth: 0.09, L0Peak: 1},
+			{
+				Timestamp:     now.Add(-48 * time.Hour),
+				HealthOverall: 0.95,
+				HealthStorage: 0.95,
+				HealthRepl:    0.95,
+				HealthCluster: 0.95,
+				BasinDepth:    0.1,
+				L0Peak:        1,
+			},
+			{
+				Timestamp:     now.Add(-24 * time.Hour),
+				HealthOverall: 0.96,
+				HealthStorage: 0.96,
+				HealthRepl:    0.96,
+				HealthCluster: 0.96,
+				BasinDepth:    0.1,
+				L0Peak:        1,
+			},
+			{
+				Timestamp:     now,
+				HealthOverall: 0.97,
+				HealthStorage: 0.97,
+				HealthRepl:    0.97,
+				HealthCluster: 0.97,
+				BasinDepth:    0.09,
+				L0Peak:        1,
+			},
 		}
 		r := AnalyzeEvolution(runs)
 		if r.Level != LevelOK {
@@ -440,10 +526,49 @@ func TestAnalyzeEvolution(t *testing.T) {
 	t.Run("regime shift and escalation", func(t *testing.T) {
 		now := time.Now()
 		runs := []EvolutionRun{
-			{Timestamp: now.Add(-72 * time.Hour), HealthOverall: 0.9, Basin: "healthy", HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2},
-			{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.5, Basin: "stressed", HealthStorage: 0.5, HealthRepl: 0.5, HealthCluster: 0.5, BasinDepth: 0.6, L0Peak: 10, InDegradation: true},
-			{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.4, Basin: "stressed", HealthStorage: 0.4, HealthRepl: 0.4, HealthCluster: 0.4, BasinDepth: 0.7, L0Peak: 15, InDegradation: true},
-			{Timestamp: now, HealthOverall: 0.3, Basin: "stressed", HealthStorage: 0.3, HealthRepl: 0.3, HealthCluster: 0.3, BasinDepth: 0.8, L0Peak: 20, InDegradation: true},
+			{
+				Timestamp:     now.Add(-72 * time.Hour),
+				HealthOverall: 0.9,
+				Basin:         "healthy",
+				HealthStorage: 0.9,
+				HealthRepl:    0.9,
+				HealthCluster: 0.9,
+				BasinDepth:    0.2,
+				L0Peak:        2,
+			},
+			{
+				Timestamp:     now.Add(-48 * time.Hour),
+				HealthOverall: 0.5,
+				Basin:         "stressed",
+				HealthStorage: 0.5,
+				HealthRepl:    0.5,
+				HealthCluster: 0.5,
+				BasinDepth:    0.6,
+				L0Peak:        10,
+				InDegradation: true,
+			},
+			{
+				Timestamp:     now.Add(-24 * time.Hour),
+				HealthOverall: 0.4,
+				Basin:         "stressed",
+				HealthStorage: 0.4,
+				HealthRepl:    0.4,
+				HealthCluster: 0.4,
+				BasinDepth:    0.7,
+				L0Peak:        15,
+				InDegradation: true,
+			},
+			{
+				Timestamp:     now,
+				HealthOverall: 0.3,
+				Basin:         "stressed",
+				HealthStorage: 0.3,
+				HealthRepl:    0.3,
+				HealthCluster: 0.3,
+				BasinDepth:    0.8,
+				L0Peak:        20,
+				InDegradation: true,
+			},
 		}
 		r := AnalyzeEvolution(runs)
 		if !r.RegimeShiftToWorse {
@@ -457,9 +582,42 @@ func TestAnalyzeEvolution(t *testing.T) {
 	t.Run("recovery and persistence data", func(t *testing.T) {
 		now := time.Now()
 		runs := []EvolutionRun{
-			{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.9, RecoveryDurationSec: 10, PersistenceDurationSec: 5, RecoveryVelocity: 0.5, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2},
-			{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.8, RecoveryDurationSec: 20, PersistenceDurationSec: 10, RecoveryVelocity: 0.3, HealthStorage: 0.8, HealthRepl: 0.8, HealthCluster: 0.8, BasinDepth: 0.3, L0Peak: 3},
-			{Timestamp: now, HealthOverall: 0.7, RecoveryDurationSec: 30, PersistenceDurationSec: 15, RecoveryVelocity: 0.2, HealthStorage: 0.7, HealthRepl: 0.7, HealthCluster: 0.7, BasinDepth: 0.4, L0Peak: 4},
+			{
+				Timestamp:              now.Add(-48 * time.Hour),
+				HealthOverall:          0.9,
+				RecoveryDurationSec:    10,
+				PersistenceDurationSec: 5,
+				RecoveryVelocity:       0.5,
+				HealthStorage:          0.9,
+				HealthRepl:             0.9,
+				HealthCluster:          0.9,
+				BasinDepth:             0.2,
+				L0Peak:                 2,
+			},
+			{
+				Timestamp:              now.Add(-24 * time.Hour),
+				HealthOverall:          0.8,
+				RecoveryDurationSec:    20,
+				PersistenceDurationSec: 10,
+				RecoveryVelocity:       0.3,
+				HealthStorage:          0.8,
+				HealthRepl:             0.8,
+				HealthCluster:          0.8,
+				BasinDepth:             0.3,
+				L0Peak:                 3,
+			},
+			{
+				Timestamp:              now,
+				HealthOverall:          0.7,
+				RecoveryDurationSec:    30,
+				PersistenceDurationSec: 15,
+				RecoveryVelocity:       0.2,
+				HealthStorage:          0.7,
+				HealthRepl:             0.7,
+				HealthCluster:          0.7,
+				BasinDepth:             0.4,
+				L0Peak:                 4,
+			},
 		}
 		r := AnalyzeEvolution(runs)
 		if r.RecoveryTimeSlope <= 0 {
@@ -476,9 +634,36 @@ func TestAnalyzeEvolution(t *testing.T) {
 	t.Run("oscillation trend in runs", func(t *testing.T) {
 		now := time.Now()
 		runs := []EvolutionRun{
-			{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.9, LimitCycle: true, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2},
-			{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.8, LimitCycle: true, HealthStorage: 0.8, HealthRepl: 0.8, HealthCluster: 0.8, BasinDepth: 0.3, L0Peak: 3},
-			{Timestamp: now, HealthOverall: 0.7, LimitCycle: true, HealthStorage: 0.7, HealthRepl: 0.7, HealthCluster: 0.7, BasinDepth: 0.4, L0Peak: 4},
+			{
+				Timestamp:     now.Add(-48 * time.Hour),
+				HealthOverall: 0.9,
+				LimitCycle:    true,
+				HealthStorage: 0.9,
+				HealthRepl:    0.9,
+				HealthCluster: 0.9,
+				BasinDepth:    0.2,
+				L0Peak:        2,
+			},
+			{
+				Timestamp:     now.Add(-24 * time.Hour),
+				HealthOverall: 0.8,
+				LimitCycle:    true,
+				HealthStorage: 0.8,
+				HealthRepl:    0.8,
+				HealthCluster: 0.8,
+				BasinDepth:    0.3,
+				L0Peak:        3,
+			},
+			{
+				Timestamp:     now,
+				HealthOverall: 0.7,
+				LimitCycle:    true,
+				HealthStorage: 0.7,
+				HealthRepl:    0.7,
+				HealthCluster: 0.7,
+				BasinDepth:    0.4,
+				L0Peak:        4,
+			},
 		}
 		r := AnalyzeEvolution(runs)
 		if r.OscillationTrend != trendDegrading {
@@ -505,11 +690,56 @@ func TestComputeDrift(t *testing.T) {
 		r := EvolutionReport{
 			RunCount: 5,
 			Runs: []EvolutionRun{
-				{Timestamp: now.Add(-4 * time.Hour), HealthOverall: 0.95, HealthStorage: 0.95, HealthRepl: 0.95, HealthCluster: 0.95, BasinDepth: 0.1, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-3 * time.Hour), HealthOverall: 0.94, HealthStorage: 0.94, HealthRepl: 0.94, HealthCluster: 0.94, BasinDepth: 0.11, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-2 * time.Hour), HealthOverall: 0.93, HealthStorage: 0.93, HealthRepl: 0.93, HealthCluster: 0.93, BasinDepth: 0.12, L0Peak: 3, Basin: "healthy"},
-				{Timestamp: now.Add(-1 * time.Hour), HealthOverall: 0.92, HealthStorage: 0.92, HealthRepl: 0.92, HealthCluster: 0.92, BasinDepth: 0.13, L0Peak: 3, Basin: "healthy"},
-				{Timestamp: now, HealthOverall: 0.88, HealthStorage: 0.88, HealthRepl: 0.88, HealthCluster: 0.88, BasinDepth: 0.15, L0Peak: 4, Basin: "healthy"},
+				{
+					Timestamp:     now.Add(-4 * time.Hour),
+					HealthOverall: 0.95,
+					HealthStorage: 0.95,
+					HealthRepl:    0.95,
+					HealthCluster: 0.95,
+					BasinDepth:    0.1,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-3 * time.Hour),
+					HealthOverall: 0.94,
+					HealthStorage: 0.94,
+					HealthRepl:    0.94,
+					HealthCluster: 0.94,
+					BasinDepth:    0.11,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-2 * time.Hour),
+					HealthOverall: 0.93,
+					HealthStorage: 0.93,
+					HealthRepl:    0.93,
+					HealthCluster: 0.93,
+					BasinDepth:    0.12,
+					L0Peak:        3,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-1 * time.Hour),
+					HealthOverall: 0.92,
+					HealthStorage: 0.92,
+					HealthRepl:    0.92,
+					HealthCluster: 0.92,
+					BasinDepth:    0.13,
+					L0Peak:        3,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now,
+					HealthOverall: 0.88,
+					HealthStorage: 0.88,
+					HealthRepl:    0.88,
+					HealthCluster: 0.88,
+					BasinDepth:    0.15,
+					L0Peak:        4,
+					Basin:         "healthy",
+				},
 			},
 		}
 		d := r.ComputeDrift(3)
@@ -526,10 +756,46 @@ func TestComputeDrift(t *testing.T) {
 		r := EvolutionReport{
 			RunCount: 4,
 			Runs: []EvolutionRun{
-				{Timestamp: now.Add(-3 * time.Hour), HealthOverall: 0.95, HealthStorage: 0.95, HealthRepl: 0.95, HealthCluster: 0.95, BasinDepth: 0.1, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-2 * time.Hour), HealthOverall: 0.95, HealthStorage: 0.95, HealthRepl: 0.95, HealthCluster: 0.95, BasinDepth: 0.1, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-1 * time.Hour), HealthOverall: 0.94, HealthStorage: 0.94, HealthRepl: 0.94, HealthCluster: 0.94, BasinDepth: 0.11, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now, HealthOverall: 0.96, HealthStorage: 0.96, HealthRepl: 0.96, HealthCluster: 0.96, BasinDepth: 0.09, L0Peak: 2, Basin: "healthy"},
+				{
+					Timestamp:     now.Add(-3 * time.Hour),
+					HealthOverall: 0.95,
+					HealthStorage: 0.95,
+					HealthRepl:    0.95,
+					HealthCluster: 0.95,
+					BasinDepth:    0.1,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-2 * time.Hour),
+					HealthOverall: 0.95,
+					HealthStorage: 0.95,
+					HealthRepl:    0.95,
+					HealthCluster: 0.95,
+					BasinDepth:    0.1,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-1 * time.Hour),
+					HealthOverall: 0.94,
+					HealthStorage: 0.94,
+					HealthRepl:    0.94,
+					HealthCluster: 0.94,
+					BasinDepth:    0.11,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now,
+					HealthOverall: 0.96,
+					HealthStorage: 0.96,
+					HealthRepl:    0.96,
+					HealthCluster: 0.96,
+					BasinDepth:    0.09,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
 			},
 		}
 		d := r.ComputeDrift(3)
@@ -550,10 +816,46 @@ func TestComputeDrift(t *testing.T) {
 		r := EvolutionReport{
 			RunCount: 4,
 			Runs: []EvolutionRun{
-				{Timestamp: now.Add(-3 * time.Hour), HealthOverall: 0.95, HealthStorage: 0.95, HealthRepl: 0.95, HealthCluster: 0.95, BasinDepth: 0.1, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-2 * time.Hour), HealthOverall: 0.94, HealthStorage: 0.94, HealthRepl: 0.94, HealthCluster: 0.94, BasinDepth: 0.11, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-1 * time.Hour), HealthOverall: 0.93, HealthStorage: 0.93, HealthRepl: 0.93, HealthCluster: 0.93, BasinDepth: 0.12, L0Peak: 3, Basin: "healthy"},
-				{Timestamp: now, HealthOverall: 0.92, HealthStorage: 0.92, HealthRepl: 0.92, HealthCluster: 0.92, BasinDepth: 0.13, L0Peak: 3, Basin: "stressed"},
+				{
+					Timestamp:     now.Add(-3 * time.Hour),
+					HealthOverall: 0.95,
+					HealthStorage: 0.95,
+					HealthRepl:    0.95,
+					HealthCluster: 0.95,
+					BasinDepth:    0.1,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-2 * time.Hour),
+					HealthOverall: 0.94,
+					HealthStorage: 0.94,
+					HealthRepl:    0.94,
+					HealthCluster: 0.94,
+					BasinDepth:    0.11,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-1 * time.Hour),
+					HealthOverall: 0.93,
+					HealthStorage: 0.93,
+					HealthRepl:    0.93,
+					HealthCluster: 0.93,
+					BasinDepth:    0.12,
+					L0Peak:        3,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now,
+					HealthOverall: 0.92,
+					HealthStorage: 0.92,
+					HealthRepl:    0.92,
+					HealthCluster: 0.92,
+					BasinDepth:    0.13,
+					L0Peak:        3,
+					Basin:         "stressed",
+				},
 			},
 		}
 		d := r.ComputeDrift(3)
@@ -568,10 +870,42 @@ func TestComputeDrift(t *testing.T) {
 			EscalatingDegradation: true,
 			RegimeShiftDetected:   true,
 			Runs: []EvolutionRun{
-				{HealthOverall: 0.9, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2, Basin: "healthy"},
-				{HealthOverall: 0.8, HealthStorage: 0.8, HealthRepl: 0.8, HealthCluster: 0.8, BasinDepth: 0.3, L0Peak: 3, Basin: "stressed"},
-				{HealthOverall: 0.7, HealthStorage: 0.7, HealthRepl: 0.7, HealthCluster: 0.7, BasinDepth: 0.4, L0Peak: 4, Basin: "stressed"},
-				{HealthOverall: 0.6, HealthStorage: 0.6, HealthRepl: 0.6, HealthCluster: 0.6, BasinDepth: 0.5, L0Peak: 5, Basin: "stressed"},
+				{
+					HealthOverall: 0.9,
+					HealthStorage: 0.9,
+					HealthRepl:    0.9,
+					HealthCluster: 0.9,
+					BasinDepth:    0.2,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					HealthOverall: 0.8,
+					HealthStorage: 0.8,
+					HealthRepl:    0.8,
+					HealthCluster: 0.8,
+					BasinDepth:    0.3,
+					L0Peak:        3,
+					Basin:         "stressed",
+				},
+				{
+					HealthOverall: 0.7,
+					HealthStorage: 0.7,
+					HealthRepl:    0.7,
+					HealthCluster: 0.7,
+					BasinDepth:    0.4,
+					L0Peak:        4,
+					Basin:         "stressed",
+				},
+				{
+					HealthOverall: 0.6,
+					HealthStorage: 0.6,
+					HealthRepl:    0.6,
+					HealthCluster: 0.6,
+					BasinDepth:    0.5,
+					L0Peak:        5,
+					Basin:         "stressed",
+				},
 			},
 		}
 		d := r.ComputeDrift(3)
@@ -607,9 +941,36 @@ func TestFormatEvolutionReport(t *testing.T) {
 			AnalysisTime: time.Now(),
 			RunCount:     3,
 			Runs: []EvolutionRun{
-				{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.9, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.95, HealthStorage: 0.95, HealthRepl: 0.95, HealthCluster: 0.95, BasinDepth: 0.15, L0Peak: 1, Basin: "healthy"},
-				{Timestamp: now, HealthOverall: 0.97, HealthStorage: 0.97, HealthRepl: 0.97, HealthCluster: 0.97, BasinDepth: 0.1, L0Peak: 1, Basin: "healthy"},
+				{
+					Timestamp:     now.Add(-48 * time.Hour),
+					HealthOverall: 0.9,
+					HealthStorage: 0.9,
+					HealthRepl:    0.9,
+					HealthCluster: 0.9,
+					BasinDepth:    0.2,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-24 * time.Hour),
+					HealthOverall: 0.95,
+					HealthStorage: 0.95,
+					HealthRepl:    0.95,
+					HealthCluster: 0.95,
+					BasinDepth:    0.15,
+					L0Peak:        1,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now,
+					HealthOverall: 0.97,
+					HealthStorage: 0.97,
+					HealthRepl:    0.97,
+					HealthCluster: 0.97,
+					BasinDepth:    0.1,
+					L0Peak:        1,
+					Basin:         "healthy",
+				},
 			},
 			HealthSlope:      0.035,
 			StorageSlope:     0.035,
@@ -644,9 +1005,36 @@ func TestFormatEvolutionReport(t *testing.T) {
 			GateReasons:       []string{"health slope in last 3 runs: -0.0300 (threshold: -0.02)"},
 			HealthSlopeRecent: -0.03,
 			Runs: []EvolutionRun{
-				{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.9, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.85, HealthStorage: 0.85, HealthRepl: 0.85, HealthCluster: 0.85, BasinDepth: 0.25, L0Peak: 3, Basin: "healthy"},
-				{Timestamp: now, HealthOverall: 0.8, HealthStorage: 0.8, HealthRepl: 0.8, HealthCluster: 0.8, BasinDepth: 0.3, L0Peak: 4, Basin: "healthy"},
+				{
+					Timestamp:     now.Add(-48 * time.Hour),
+					HealthOverall: 0.9,
+					HealthStorage: 0.9,
+					HealthRepl:    0.9,
+					HealthCluster: 0.9,
+					BasinDepth:    0.2,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-24 * time.Hour),
+					HealthOverall: 0.85,
+					HealthStorage: 0.85,
+					HealthRepl:    0.85,
+					HealthCluster: 0.85,
+					BasinDepth:    0.25,
+					L0Peak:        3,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now,
+					HealthOverall: 0.8,
+					HealthStorage: 0.8,
+					HealthRepl:    0.8,
+					HealthCluster: 0.8,
+					BasinDepth:    0.3,
+					L0Peak:        4,
+					Basin:         "healthy",
+				},
 			},
 			SpanDays: 2.0,
 		}
@@ -669,9 +1057,36 @@ func TestFormatEvolutionReport(t *testing.T) {
 			AvgConvergenceProb:      0.85,
 			GateReasons:             []string{"fail suppressed: transient, system converging (prob=0.85)"},
 			Runs: []EvolutionRun{
-				{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.9, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.85, HealthStorage: 0.85, HealthRepl: 0.85, HealthCluster: 0.85, BasinDepth: 0.25, L0Peak: 3, Basin: "healthy"},
-				{Timestamp: now, HealthOverall: 0.82, HealthStorage: 0.82, HealthRepl: 0.82, HealthCluster: 0.82, BasinDepth: 0.28, L0Peak: 3, Basin: "healthy"},
+				{
+					Timestamp:     now.Add(-48 * time.Hour),
+					HealthOverall: 0.9,
+					HealthStorage: 0.9,
+					HealthRepl:    0.9,
+					HealthCluster: 0.9,
+					BasinDepth:    0.2,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-24 * time.Hour),
+					HealthOverall: 0.85,
+					HealthStorage: 0.85,
+					HealthRepl:    0.85,
+					HealthCluster: 0.85,
+					BasinDepth:    0.25,
+					L0Peak:        3,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now,
+					HealthOverall: 0.82,
+					HealthStorage: 0.82,
+					HealthRepl:    0.82,
+					HealthCluster: 0.82,
+					BasinDepth:    0.28,
+					L0Peak:        3,
+					Basin:         "healthy",
+				},
 			},
 			SpanDays: 2.0,
 		}
@@ -687,10 +1102,46 @@ func TestFormatEvolutionReport(t *testing.T) {
 			AnalysisTime: time.Now(),
 			RunCount:     4,
 			Runs: []EvolutionRun{
-				{Timestamp: now.Add(-72 * time.Hour), HealthOverall: 0.9, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2, Basin: "healthy"},
-				{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.85, HealthStorage: 0.85, HealthRepl: 0.85, HealthCluster: 0.85, BasinDepth: 0.25, L0Peak: 3, Basin: "healthy"},
-				{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.8, HealthStorage: 0.8, HealthRepl: 0.8, HealthCluster: 0.8, BasinDepth: 0.3, L0Peak: 4, Basin: "healthy"},
-				{Timestamp: now, HealthOverall: 0.75, HealthStorage: 0.75, HealthRepl: 0.75, HealthCluster: 0.75, BasinDepth: 0.35, L0Peak: 5, Basin: "healthy"},
+				{
+					Timestamp:     now.Add(-72 * time.Hour),
+					HealthOverall: 0.9,
+					HealthStorage: 0.9,
+					HealthRepl:    0.9,
+					HealthCluster: 0.9,
+					BasinDepth:    0.2,
+					L0Peak:        2,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-48 * time.Hour),
+					HealthOverall: 0.85,
+					HealthStorage: 0.85,
+					HealthRepl:    0.85,
+					HealthCluster: 0.85,
+					BasinDepth:    0.25,
+					L0Peak:        3,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now.Add(-24 * time.Hour),
+					HealthOverall: 0.8,
+					HealthStorage: 0.8,
+					HealthRepl:    0.8,
+					HealthCluster: 0.8,
+					BasinDepth:    0.3,
+					L0Peak:        4,
+					Basin:         "healthy",
+				},
+				{
+					Timestamp:     now,
+					HealthOverall: 0.75,
+					HealthStorage: 0.75,
+					HealthRepl:    0.75,
+					HealthCluster: 0.75,
+					BasinDepth:    0.35,
+					L0Peak:        5,
+					Basin:         "healthy",
+				},
 			},
 			SpanDays: 3.0,
 			Warnings: []string{"health dropped 0.05 since last run"},
@@ -710,9 +1161,42 @@ func TestFormatEvolutionReport(t *testing.T) {
 			AnalysisTime: time.Now(),
 			RunCount:     3,
 			Runs: []EvolutionRun{
-				{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.9, HealthStorage: 0.9, HealthRepl: 0.9, HealthCluster: 0.9, BasinDepth: 0.2, L0Peak: 2, Basin: "healthy", OscillationDetected: true},
-				{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.85, HealthStorage: 0.85, HealthRepl: 0.85, HealthCluster: 0.85, BasinDepth: 0.25, L0Peak: 3, Basin: "healthy", LimitCycle: true},
-				{Timestamp: now, HealthOverall: 0.8, HealthStorage: 0.8, HealthRepl: 0.8, HealthCluster: 0.8, BasinDepth: 0.3, L0Peak: 4, Basin: "healthy", Converging: true, ConvergenceProb: 0.8, RecoveryDurationSec: 60, PersistenceDurationSec: 30},
+				{
+					Timestamp:           now.Add(-48 * time.Hour),
+					HealthOverall:       0.9,
+					HealthStorage:       0.9,
+					HealthRepl:          0.9,
+					HealthCluster:       0.9,
+					BasinDepth:          0.2,
+					L0Peak:              2,
+					Basin:               "healthy",
+					OscillationDetected: true,
+				},
+				{
+					Timestamp:     now.Add(-24 * time.Hour),
+					HealthOverall: 0.85,
+					HealthStorage: 0.85,
+					HealthRepl:    0.85,
+					HealthCluster: 0.85,
+					BasinDepth:    0.25,
+					L0Peak:        3,
+					Basin:         "healthy",
+					LimitCycle:    true,
+				},
+				{
+					Timestamp:              now,
+					HealthOverall:          0.8,
+					HealthStorage:          0.8,
+					HealthRepl:             0.8,
+					HealthCluster:          0.8,
+					BasinDepth:             0.3,
+					L0Peak:                 4,
+					Basin:                  "healthy",
+					Converging:             true,
+					ConvergenceProb:        0.8,
+					RecoveryDurationSec:    60,
+					PersistenceDurationSec: 30,
+				},
 			},
 			SpanDays: 2.0,
 		}
@@ -733,7 +1217,12 @@ func TestWriteTrendRow(t *testing.T) {
 	t.Parallel()
 	t.Run("with direction", func(t *testing.T) {
 		var b strings.Builder
-		writeTrendRow(&b, "Health (Overall)", 0.035, "improving")
+		writeTrendRow(
+			&b,
+			"Health (Overall)",
+			0.035,
+			"improving",
+		)
 		got := b.String()
 		if !containsStr(got, "Health (Overall)") {
 			t.Errorf("expected label in output, got: %s", got)
@@ -748,7 +1237,12 @@ func TestWriteTrendRow(t *testing.T) {
 
 	t.Run("without direction uses classifySlope", func(t *testing.T) {
 		var b strings.Builder
-		writeTrendRow(&b, "L0 Peak", -0.5, "")
+		writeTrendRow(
+			&b,
+			"L0 Peak",
+			-0.5,
+			"",
+		)
 		got := b.String()
 		if !containsStr(got, "L0 Peak") {
 			t.Errorf("expected label in output, got: %s", got)

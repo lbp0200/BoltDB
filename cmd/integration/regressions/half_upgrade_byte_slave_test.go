@@ -43,7 +43,12 @@ func TestRegressionHalfUpgradeByteSlave(t *testing.T) {
 	// seed 全部写入（MakeSlave 之前——FULLRESYNC 快照包含全部）
 	const n = 20
 	for i := range n {
-		if err := master.Client.Set(ctx, fmt.Sprintf("half:k:%d", i), "v", 0).Err(); err != nil {
+		if err := master.Client.Set(
+			ctx,
+			fmt.Sprintf("half:k:%d", i),
+			"v",
+			0,
+		).Err(); err != nil {
 			t.Fatalf("half: seed: %v", err)
 		}
 	}
@@ -55,20 +60,36 @@ func TestRegressionHalfUpgradeByteSlave(t *testing.T) {
 	// 数据面同步：从侧读到全部 seed 键（字节路径 apply 确认）
 	sc := redis.NewClient(&redis.Options{Addr: slave.Addr, DialTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second})
 	defer sc.Close()
-	synced := waitKeysOnSlave(ctx, sc, n, "half:k:%d")
+	synced := waitKeysOnSlave(
+		ctx,
+		sc,
+		n,
+		"half:k:%d",
+	)
 	if !synced {
 		t.Fatal("half: byte slave never synced all seed keys (FULLRESYNC + 字节 catch-up 失败)")
 	}
 	t.Logf("half: byte slave initial sync ok (n=%d) — feed master + byte slave 双轨兼容", n)
 
 	// 断连重连（字节从侧重连路径——CLIENT KILL → 字节 CONTINUE/FULLRESYNC）
-	if _, err := master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave").Result(); err != nil {
+	if _, err := master.Client.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"TYPE",
+		"slave",
+	).Result(); err != nil {
 		t.Fatalf("half: CLIENT KILL: %v", err)
 	}
 	time.Sleep(3 * time.Second) // 允许重连 + catch-up
 
 	// 断连重连后数据面再验证（无丢失）
-	reSynced := waitKeysOnSlave(ctx, sc, n, "half:k:%d")
+	reSynced := waitKeysOnSlave(
+		ctx,
+		sc,
+		n,
+		"half:k:%d",
+	)
 	if !reSynced {
 		t.Fatalf("half: byte slave lost keys after reconnect (mo=%d so=%d)",
 			master.GetMasterOffset(), slave.GetSlaveOffset())

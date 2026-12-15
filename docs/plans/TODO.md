@@ -35,6 +35,10 @@
 > **轻量待观察（非阻塞）**：
 >
 > - **golang-code-style 全库审计与修复（2026-12-15 第 2 轮，cc-skills-golang skill）**：
+>   - **遗留项收口（2026-12-15 第 3 轮）**：37 个非测试长函数全部拆分（WriteCommand/executeCommand 等）；
+>     非测试 4+ 实参调用全部一参一行；测试文件 860 处长行清零、4941 处多参调用全量重排
+>     （测试长函数仅测试文件内，不属非测试门禁）；2 处索引循环改切片消费式解析；`fixTrendDirection`
+>     改为返回值；补 `ctx.Context` 首参（`startReadLoopHelpers`）。
 >   - 控制流：`else`-after-jump 13 处改早返回 / 6 处改 tagless `switch`；复杂条件 14 处提取命名布尔或
 >     辅助方法（`exceedsOutputBufferLimit`、`isUUIDFormat` switch、`hasAnyPrefix` 等）；测试 3 处无字段名
 >     literal 改 keyed。
@@ -85,14 +89,15 @@
 >   - Badger 参数扫描（1.251，4 组变体）：差异都在噪声内 → 保持默认值（见 `docs/benchmarks/README.md`）。
 >   - `saveConfigLocked()`（JSON+DB 写）在 `c.mu` 内调用，但仅 `CLUSTER SETSLOT*` 等管理路径（非热路径），
 >     锁内 I/O 重构风险 > 收益，暂不做。
->   - **sentinel split-brain 家族 flake 根因线索（2026-12-15）**：与 perf 改动无关（perf-audit 前
->     commit `46fdafa` 隔离 `-count=4` 也 2/4 FAIL；当前 commit 4/4 PASS）。失败形态：3 sentinel
->     仅 2 个执行 failover（`Failovers: 2`），第 3 个留在旧主 `state=sdown` → 轨迹 3/3→2/3 被判
->     oscillation。已定位两个缺陷：① 测试 `partitionProxy.Isolate()` 关掉了 listener，而 `Heal()`
->     只置 active=true → proxy 永久不可用（只在全部 sentinel 都 failover 时才侥幸通过）；
->     ② sentinel 缺 failover 后配置经 gossip 传播（HELLO 带 configEpoch 但 handleHello 忽略，
->     MASTERS 只答不请求，MasterInstance 字段未导出也无法 JSON 化）→ 未亲自 failover 的 sentinel
->     永远停在旧主地址。修 ① + 实现 ② 可根治该家族 flake（下次碰 sentinel 时处理）。
+>   - **sentinel split-brain 家族 flake（2026-12-15 已修复）**：与 perf 改动无关（perf-audit 前
+>     commit `46fdafa` 隔离 `-count=4` 也 2/4 FAIL）。失败形态：3 sentinel 仅 2 个执行 failover
+>     （`Failovers: 2`），第 3 个留在旧主 `state=sdown` → 轨迹 3/3→2/3 被判 oscillation。
+>     修复：① 测试 `partitionProxy.Isolate()` 不再关闭 listener（仅拒新连接/断已连），`Heal()`
+>     可恢复；② gossip 新增 `CONFIG` 消息（base64 JSON `{epoch, masters:[{name,addr}]}`，HELLO 后随发），
+>     接收方仅接受更高 configEpoch 并更新 MasterInstance.Addr/清 sdown 状态；③ failover 更新配置时
+>     同时清空 sdownReporters / 刷新 lastPongTime。
+>   - **TestClusterFailover 竞态修复**：测试直接读 `node.Flags` 与 gossip 写 `ClearFailFlag` 竞争
+>     → 新增 `Node.GetFlags()`（RLock + 拷贝），`cluster_test.go` 两处读取改用之。
 
 ## 方法论（守卫写作——lost 调查产出——保留）
 

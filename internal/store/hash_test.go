@@ -287,7 +287,12 @@ func TestHMGet(t *testing.T) {
 	assert.Equal(t, []byte("30"), values[1])
 
 	// 批量获取混合字段（存在和不存在）
-	values, err = store.HMGet(key, "name", "nonexistent", "age")
+	values, err = store.HMGet(
+		key,
+		"name",
+		"nonexistent",
+		"age",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(values))
 	assert.Equal(t, []byte("Alice"), values[0])
@@ -470,7 +475,12 @@ func TestHashOperations(t *testing.T) {
 	assert.Equal(t, int64(31), newAge)
 
 	// 使用HMGet批量获取
-	values, _ := store.HMGet(key, "name", "age", "city")
+	values, _ := store.HMGet(
+		key,
+		"name",
+		"age",
+		"city",
+	)
 	assert.Equal(t, 3, len(values))
 	assert.Equal(t, []byte("Alice"), values[0])
 	assert.Equal(t, []byte("31"), values[1])
@@ -623,7 +633,9 @@ func TestHRandMember(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, 1, len(results))
 		assert.True(t, results[0].Field == "f1" || results[0].Field == "f2" || results[0].Field == "f3")
-		assert.True(t, string(results[0].Value) == "v1" || string(results[0].Value) == "v2" || string(results[0].Value) == "v3")
+		assert.True(t, string(results[0].Value) == "v1" ||
+			string(results[0].Value) == "v2" ||
+			string(results[0].Value) == "v3")
 	})
 
 	t.Run("multiple distinct fields", func(t *testing.T) {

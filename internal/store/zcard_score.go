@@ -215,7 +215,12 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 
 		meta.Version++
 		if memberExists {
-			oldIndexKey := sortedSetKeyIndex(zSetName, currentScore, member, dataVersion)
+			oldIndexKey := sortedSetKeyIndex(
+				zSetName,
+				currentScore,
+				member,
+				dataVersion,
+			)
 			if err := txn.Delete(oldIndexKey); err != nil {
 				return err
 			}
@@ -226,7 +231,12 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 		if err := txn.Set(dataKey, encodeDataValue(newScore, meta.Version)); err != nil {
 			return err
 		}
-		newIndexKey := sortedSetKeyIndex(zSetName, newScore, member, meta.Version)
+		newIndexKey := sortedSetKeyIndex(
+			zSetName,
+			newScore,
+			member,
+			meta.Version,
+		)
 		if err := txn.Set(newIndexKey, nil); err != nil {
 			return err
 		}
@@ -235,7 +245,12 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 	}, 20, encodePropagateCommand(
 		[]byte("ZINCRBY"),
 		[]byte(zSetName),
-		[]byte(strconv.FormatFloat(increment, 'f', -1, 64)),
+		[]byte(strconv.FormatFloat(
+			increment,
+			'f',
+			-1,
+			64,
+		)),
 		[]byte(member),
 	))
 	s.markZSetDirty(zSetName)

@@ -58,7 +58,12 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	// Phase 1: pre-seed initial data (no writes in flight during sync)
 	t.Log("dw-measure: phase 1 — seed initial data + initial slave sync")
 	for i := range 5 {
-		master.Client.Set(ctx, fmt.Sprintf("dw:incr:%d", i), "0", 0)
+		master.Client.Set(
+			ctx,
+			fmt.Sprintf("dw:incr:%d", i),
+			"0",
+			0,
+		)
 		master.Client.Del(ctx, fmt.Sprintf("dw:list:%d", i))
 	}
 	for i := range 3 {
@@ -70,12 +75,21 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("failed to start slave replication: %v", err)
 	}
-	if !master.WaitForReplicaSync(ctx, master, slave, 5*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		5*time.Second,
+	) {
 		t.Fatal("dw-measure: initial sync failed")
 	}
 	baseline := runtime.NumGoroutine()
-	t.Logf("dw-measure: initial sync ok (go=%d mo=%d so=%d)",
-		baseline, master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
+	t.Logf(
+		"dw-measure: initial sync ok (go=%d mo=%d so=%d)",
+		baseline,
+		master.GetMasterOffset(),
+		int64(slave.GetSlaveAppliedTS()),
+	)
 
 	// Phase 2: start concurrent writers
 	t.Log("dw-measure: phase 2 — start concurrent writers")
@@ -84,14 +98,68 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 
 	var writeWg sync.WaitGroup
 	writeWg.Add(8)
-	go dwWriteIncr(ctx, &writeWg, stop, master.Client, errCh, 0)
-	go dwWriteIncr(ctx, &writeWg, stop, master.Client, errCh, 1)
-	go dwWriteList(ctx, &writeWg, stop, master.Client, errCh, 0)
-	go dwWriteList(ctx, &writeWg, stop, master.Client, errCh, 1)
-	go dwWriteHSET(ctx, &writeWg, stop, master.Client, errCh)
-	go dwWriteZADD(ctx, &writeWg, stop, master.Client, errCh)
-	go dwWriteIncr(ctx, &writeWg, stop, master.Client, errCh, 2)
-	go dwWriteList(ctx, &writeWg, stop, master.Client, errCh, 2)
+	go dwWriteIncr(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+		0,
+	)
+	go dwWriteIncr(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+		1,
+	)
+	go dwWriteList(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+		0,
+	)
+	go dwWriteList(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+		1,
+	)
+	go dwWriteHSET(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+	)
+	go dwWriteZADD(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+	)
+	go dwWriteIncr(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+		2,
+	)
+	go dwWriteList(
+		ctx,
+		&writeWg,
+		stop,
+		master.Client,
+		errCh,
+		2,
+	)
 
 	// Allow writers to accumulate some state
 	time.Sleep(1 * time.Second)
@@ -104,13 +172,25 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	if dwReadProbeEnabled() {
 		t.Log("dw-measure: read probe ENABLED (DW_READ_PROBE=1) — §1c slave-side read contention simulation")
 		probeWg.Add(1)
-		go dwReadProbe(ctx, t, probeWg, stop, slave.Client)
+		go dwReadProbe(
+			ctx,
+			t,
+			probeWg,
+			stop,
+			slave.Client,
+		)
 	}
 
 	// Phase 3: trigger FULLRESYNC by killing slave connection while writes are in flight
 	// This creates the duplicate window during RDB generation.
 	t.Log("dw-measure: phase 3 — kill slave connection to trigger FULLRESYNC")
-	master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave")
+	master.Client.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"TYPE",
+		"slave",
+	)
 
 	// Keep writing for several seconds to flood backlog + RDB window
 	time.Sleep(15 * time.Second)
@@ -127,7 +207,12 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 
 	// Data-based convergence marker (more reliable than offset comparison)
 	markerKey := fmt.Sprintf("dw:converge:%d", time.Now().UnixNano())
-	if err := master.Client.Set(ctx, markerKey, "done", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		markerKey,
+		"done",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("dw-measure: failed to set convergence marker: %v", err)
 	}
 	t.Logf("dw-measure: convergence marker set, waiting for slave...")
@@ -140,8 +225,15 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 		v, err := slave.Client.Get(ctx, markerKey).Result()
 		if err == nil && v == "done" {
 			if sOff >= mOff {
-				t.Logf("dw-measure: marker visible and offsets converged at iter %d (mo=%d so=%d lag=%d send_drop=%d apply_skip=%d)",
-					i, mOff, sOff, mOff-sOff, master.ReplSendDropCount(), slave.ReplApplySkipCount())
+				t.Logf(
+					"dw-measure: marker visible and offsets converged at iter %d (mo=%d so=%d lag=%d send_drop=%d apply_skip=%d)",
+					i,
+					mOff,
+					sOff,
+					mOff-sOff,
+					master.ReplSendDropCount(),
+					slave.ReplApplySkipCount(),
+				)
 				converged = true
 				break
 			}
@@ -149,10 +241,20 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 			// backlog 但投递静默中断）。停滞检测（readCommandLoop + GETACK）
 			// 会触发重连自愈，这里继续等待 offset 收敛，避免在缺口未补齐时
 			// 测量出假亏空。
-			t.Logf("dw-measure: marker visible but slave behind (mo=%d so=%d lag=%d) — waiting for tail catch-up", mOff, sOff, mOff-sOff)
+			t.Logf(
+				"dw-measure: marker visible but slave behind (mo=%d so=%d lag=%d) — waiting for tail catch-up",
+				mOff,
+				sOff,
+				mOff-sOff,
+			)
 		}
 		if i%10 == 0 {
-			t.Logf("dw-measure: waiting for convergence marker %d/60 (mo=%d so=%d)", i, mOff, sOff)
+			t.Logf(
+				"dw-measure: waiting for convergence marker %d/60 (mo=%d so=%d)",
+				i,
+				mOff,
+				sOff,
+			)
 		}
 		time.Sleep(1 * time.Second)
 	}
@@ -171,7 +273,12 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	sc := redis.NewClient(&redis.Options{Addr: slave.Addr, DialTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second})
 	defer sc.Close()
 
-	metrics := dwMeasure(ctx, t, mc, sc)
+	metrics := dwMeasure(
+		ctx,
+		t,
+		mc,
+		sc,
+	)
 	sendDrop := master.ReplSendDropCount()
 	applySkip := slave.ReplApplySkipCount()
 
@@ -180,14 +287,26 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	// replica or a genuine tail gap.
 	freshMo := master.GetMasterOffset()
 	freshSo := int64(slave.GetSlaveAppliedTS())
-	t.Logf("dw-measure: fresh offsets at measure (mo=%d so=%d lag=%d)", freshMo, freshSo, freshMo-freshSo)
+	t.Logf(
+		"dw-measure: fresh offsets at measure (mo=%d so=%d lag=%d)",
+		freshMo,
+		freshSo,
+		freshMo-freshSo,
+	)
 
 	t.Logf("dw-measure: ===== DUPLICATE WINDOW MEASUREMENTS =====")
 	t.Logf("dw-measure: INCR max_gap=%d (threshold=0)", metrics.incrMaxGap)
 	t.Logf("dw-measure: INCR total_master=%d total_slave=%d", metrics.incrTotalM, metrics.incrTotalS)
-	t.Logf("dw-measure: LPUSH extra_on_slave=%d missing_on_slave=%d (threshold=0/0)", metrics.lpushExtra, metrics.lpushMissing)
+	t.Logf("dw-measure: LPUSH extra_on_slave=%d missing_on_slave=%d "+
+		"(threshold=0/0)", metrics.lpushExtra, metrics.lpushMissing)
 	t.Logf("dw-measure: HSET match=%v ZSET match=%v", metrics.hsetMatch, metrics.zsetMatch)
-	t.Logf("dw-measure: drop-paths send_drop=%d apply_skip=%d (mo=%d so=%d)", sendDrop, applySkip, mOff, sOff)
+	t.Logf(
+		"dw-measure: drop-paths send_drop=%d apply_skip=%d (mo=%d so=%d)",
+		sendDrop,
+		applySkip,
+		mOff,
+		sOff,
+	)
 
 	// Exact-equality assertions. These are sound now that writers emit unique
 	// values (an earlier revision counted repeats inside the slave list, which
@@ -197,29 +316,56 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 	// internal/replication/fullresync_boundary_test.go (fence spans commit →
 	// offset). A pass here is necessary but the unit test is the proof.
 	if applySkip != 0 {
-		t.Errorf("dw-measure: repl_apply_skip_count=%d != 0 (readCommandLoop skipped apply but advanced offset — silent data loss)", applySkip)
+		t.Errorf("dw-measure: repl_apply_skip_count=%d != 0 (readCommandLoop "+
+			"skipped apply but advanced offset — silent data loss)", applySkip)
 	}
 	if sendDrop != 0 {
 		t.Logf("dw-measure: repl_send_drop_count=%d (live SendCommand failed; command remains in backlog)", sendDrop)
 	}
 
 	if metrics.incrMaxGap != 0 {
-		t.Errorf("dw-measure: INCR max gap %d != 0 (boundary violated; send_drop=%d apply_skip=%d)", metrics.incrMaxGap, sendDrop, applySkip)
+		t.Errorf(
+			"dw-measure: INCR max gap %d != 0 (boundary violated; send_drop=%d apply_skip=%d)",
+			metrics.incrMaxGap,
+			sendDrop,
+			applySkip,
+		)
 	}
 	netDelta := metrics.incrTotalS - metrics.incrTotalM
 	if netDelta != 0 {
-		t.Errorf("dw-measure: INCR total delta %d != 0 (boundary violated; send_drop=%d apply_skip=%d)", netDelta, sendDrop, applySkip)
+		t.Errorf(
+			"dw-measure: INCR total delta %d != 0 (boundary violated; send_drop=%d apply_skip=%d)",
+			netDelta,
+			sendDrop,
+			applySkip,
+		)
 	}
 	if metrics.lpushExtra != 0 {
-		t.Errorf("dw-measure: LPUSH %d extra element copies on slave (double-apply: write present in both RDB and backlog; send_drop=%d apply_skip=%d)", metrics.lpushExtra, sendDrop, applySkip)
+		t.Errorf(
+			"dw-measure: LPUSH %d extra element copies on slave "+
+				"(double-apply: write present in both RDB and backlog; "+
+				"send_drop=%d apply_skip=%d)",
+			metrics.lpushExtra,
+			sendDrop,
+			applySkip,
+		)
 	}
 	if metrics.lpushMissing != 0 {
-		t.Errorf("dw-measure: LPUSH %d element copies missing on slave (lost write at the snapshot/backlog boundary; send_drop=%d apply_skip=%d)", metrics.lpushMissing, sendDrop, applySkip)
+		t.Errorf(
+			"dw-measure: LPUSH %d element copies missing on slave (lost write "+
+				"at the snapshot/backlog boundary; send_drop=%d apply_skip=%d)",
+			metrics.lpushMissing,
+			sendDrop,
+			applySkip,
+		)
 		if sendDrop != 0 && applySkip == 0 {
-			t.Errorf("dw-measure: LIST deficit with send_drop=%d apply_skip=0 — send-side drop is the remaining suspect (backlog/FULLRESYNC may not have recovered it)", sendDrop)
+			t.Errorf("dw-measure: LIST deficit with send_drop=%d apply_skip=0 — "+
+				"send-side drop is the remaining suspect (backlog/FULLRESYNC may "+
+				"not have recovered it)", sendDrop)
 		}
 		if sendDrop == 0 && applySkip == 0 {
-			t.Errorf("dw-measure: LIST deficit with both drop-paths at 0 — hole is not from SendCommand failure or transient apply skip")
+			t.Errorf("dw-measure: LIST deficit with both drop-paths at 0 — hole is not " +
+				"from SendCommand failure or transient apply skip")
 		}
 	}
 	if !metrics.hsetMatch {
@@ -231,9 +377,19 @@ func TestRegressionDuplicateWindowMeasurement(t *testing.T) {
 
 	final := runtime.NumGoroutine()
 	leak := final - baseline
-	t.Logf("dw-measure: goroutine delta=%d (baseline=%d, final=%d)", leak, baseline, final)
+	t.Logf(
+		"dw-measure: goroutine delta=%d (baseline=%d, final=%d)",
+		leak,
+		baseline,
+		final,
+	)
 	if leak > 30 {
-		t.Errorf("dw-measure: goroutine leak: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"dw-measure: goroutine leak: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// ts 双轨（S2——④）：master 的传播日志键覆盖全部写入（dw 测量的 ts 透镜补充——
@@ -277,7 +433,13 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 		}
 		gap := mv - sv
 		if gap != 0 {
-			t.Errorf("dw-measure: INCR %s mismatch: master=%d slave=%d gap=%d (linearizable boundary requires 0)", key, mv, sv, gap)
+			t.Errorf(
+				"dw-measure: INCR %s mismatch: master=%d slave=%d gap=%d (linearizable boundary requires 0)",
+				key,
+				mv,
+				sv,
+				gap,
+			)
 		}
 		absGap := gap
 		if absGap < 0 {
@@ -288,7 +450,13 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 		}
 		m.incrTotalM += mv
 		m.incrTotalS += sv
-		t.Logf("dw-measure: INCR %s master=%d slave=%d gap=%d", key, mv, sv, gap)
+		t.Logf(
+			"dw-measure: INCR %s master=%d slave=%d gap=%d",
+			key,
+			mv,
+			sv,
+			gap,
+		)
 	}
 
 	m.lpushExtra = 0
@@ -301,8 +469,18 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 		// Writers emit globally-unique values and are quiesced, so the two
 		// multisets must match exactly: extra copies on the slave are a
 		// double-apply, missing copies are a lost write.
-		me, _ := mc.LRange(ctx, key, 0, -1).Result()
-		se, _ := sc.LRange(ctx, key, 0, -1).Result()
+		me, _ := mc.LRange(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
+		se, _ := sc.LRange(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
 		mcount := make(map[string]int, len(me))
 		for _, e := range me {
 			mcount[e]++
@@ -317,7 +495,13 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 				extra += d
 			} else if d < 0 {
 				missing += -d
-				t.Logf("dw-measure: MISSING value %q on slave: master_count=%d slave_count=%d (list=%s)", v, n, scount[v], key)
+				t.Logf(
+					"dw-measure: MISSING value %q on slave: master_count=%d slave_count=%d (list=%s)",
+					v,
+					n,
+					scount[v],
+					key,
+				)
 			}
 		}
 		for v, n := range scount {
@@ -328,8 +512,14 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 		m.lpushExtra += extra
 		m.lpushMissing += missing
 
-		t.Logf("dw-measure: LIST %s master_len=%d slave_len=%d extra_on_slave=%d missing_on_slave=%d",
-			key, mLen, sLen, extra, missing)
+		t.Logf(
+			"dw-measure: LIST %s master_len=%d slave_len=%d extra_on_slave=%d missing_on_slave=%d",
+			key,
+			mLen,
+			sLen,
+			extra,
+			missing,
+		)
 	}
 
 	m.hsetMatch = true
@@ -338,13 +528,24 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 		mh, _ := mc.HGetAll(ctx, key).Result()
 		sh, _ := sc.HGetAll(ctx, key).Result()
 		if len(mh) != len(sh) {
-			t.Logf("dw-measure: HSET %s field count mismatch: master=%d slave=%d", key, len(mh), len(sh))
+			t.Logf(
+				"dw-measure: HSET %s field count mismatch: master=%d slave=%d",
+				key,
+				len(mh),
+				len(sh),
+			)
 			m.hsetMatch = false
 			continue
 		}
 		for k, v := range mh {
 			if sh[k] != v {
-				t.Logf("dw-measure: HSET %s field %q mismatch: master=%q slave=%q", key, k, v, sh[k])
+				t.Logf(
+					"dw-measure: HSET %s field %q mismatch: master=%q slave=%q",
+					key,
+					k,
+					v,
+					sh[k],
+				)
 				m.hsetMatch = false
 			}
 		}
@@ -361,13 +562,29 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 			absDelta = -absDelta
 		}
 		if absDelta > 100 {
-			t.Logf("dw-measure: ZADD %s large cardinality gap: master=%d slave=%d delta=%d", key, mcrd, scrd, delta)
+			t.Logf(
+				"dw-measure: ZADD %s large cardinality gap: master=%d slave=%d delta=%d",
+				key,
+				mcrd,
+				scrd,
+				delta,
+			)
 			m.zsetMatch = false
 		} else if absDelta > 0 {
 			t.Logf("dw-measure: ZADD %s cardinality gap %d (within convergence tolerance)", key, delta)
 		}
-		mm, _ := mc.ZRangeWithScores(ctx, key, 0, -1).Result()
-		sm, _ := sc.ZRangeWithScores(ctx, key, 0, -1).Result()
+		mm, _ := mc.ZRangeWithScores(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
+		sm, _ := sc.ZRangeWithScores(
+			ctx,
+			key,
+			0,
+			-1,
+		).Result()
 		mset := make(map[string]float64)
 		for _, z := range mm {
 			mset[fmt.Sprintf("%v", z.Member)] = z.Score
@@ -377,8 +594,13 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 			member := fmt.Sprintf("%v", z.Member)
 			if ms, ok := mset[member]; ok && ms != z.Score {
 				if mismatchCount < 3 {
-					t.Logf("dw-measure: ZADD %s member %q score mismatch: master=%v slave=%v",
-						key, member, ms, z.Score)
+					t.Logf(
+						"dw-measure: ZADD %s member %q score mismatch: master=%v slave=%v",
+						key,
+						member,
+						ms,
+						z.Score,
+					)
 				}
 				mismatchCount++
 			}
@@ -394,7 +616,14 @@ func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetric
 	return m
 }
 
-func dwWriteIncr(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error, id int) {
+func dwWriteIncr(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	stop <-chan struct{},
+	c *redis.Client,
+	errCh chan<- error,
+	id int,
+) {
 	defer wg.Done()
 	rng := rand.New(rand.NewPCG(uint64(int64(100+id)), 0x9e3779b97f4a7c15))
 	for {
@@ -419,7 +648,14 @@ func dwWriteIncr(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 	}
 }
 
-func dwWriteList(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c *redis.Client, errCh chan<- error, id int) {
+func dwWriteList(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	stop <-chan struct{},
+	c *redis.Client,
+	errCh chan<- error,
+	id int,
+) {
 	defer wg.Done()
 	rng := rand.New(rand.NewPCG(uint64(int64(200+id)), 0x9e3779b97f4a7c15))
 	seq := 0
@@ -461,7 +697,12 @@ func dwWriteHSET(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, 
 		key := fmt.Sprintf("dw:hset:%d", rng.IntN(3))
 		field := fmt.Sprintf("f:%d", rng.IntN(100))
 		val := fmt.Sprintf("v:%d", rng.IntN(10000))
-		if err := c.HSet(ctx, key, field, val).Err(); err != nil {
+		if err := c.HSet(
+			ctx,
+			key,
+			field,
+			val,
+		).Err(); err != nil {
 			select {
 			case errCh <- fmt.Errorf("dw-hset %s: %w", key, err):
 			default:

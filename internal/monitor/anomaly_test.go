@@ -26,9 +26,36 @@ func TestDetectAnomalies_Stable(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
 	runs := []EvolutionRun{
-		{Timestamp: now.Add(-48 * time.Hour), HealthOverall: 0.95, Basin: "healthy", BasinDepth: 0.85, L0Peak: 5.0, GoroutineDelta: 0, Converging: true, ConvergenceProb: 0.9},
-		{Timestamp: now.Add(-24 * time.Hour), HealthOverall: 0.94, Basin: "healthy", BasinDepth: 0.84, L0Peak: 5.2, GoroutineDelta: -1, Converging: true, ConvergenceProb: 0.88},
-		{Timestamp: now, HealthOverall: 0.95, Basin: "healthy", BasinDepth: 0.86, L0Peak: 4.8, GoroutineDelta: 1, Converging: true, ConvergenceProb: 0.92},
+		{
+			Timestamp:       now.Add(-48 * time.Hour),
+			HealthOverall:   0.95,
+			Basin:           "healthy",
+			BasinDepth:      0.85,
+			L0Peak:          5.0,
+			GoroutineDelta:  0,
+			Converging:      true,
+			ConvergenceProb: 0.9,
+		},
+		{
+			Timestamp:       now.Add(-24 * time.Hour),
+			HealthOverall:   0.94,
+			Basin:           "healthy",
+			BasinDepth:      0.84,
+			L0Peak:          5.2,
+			GoroutineDelta:  -1,
+			Converging:      true,
+			ConvergenceProb: 0.88,
+		},
+		{
+			Timestamp:       now,
+			HealthOverall:   0.95,
+			Basin:           "healthy",
+			BasinDepth:      0.86,
+			L0Peak:          4.8,
+			GoroutineDelta:  1,
+			Converging:      true,
+			ConvergenceProb: 0.92,
+		},
 	}
 	r := DetectAnomalies(runs, "standalone", "")
 	if !r.Stable {
@@ -386,10 +413,20 @@ func TestCorrelateCommits_WithCommits(t *testing.T) {
 	err := cmd.Run()
 	assert.NoError(t, err)
 
-	cmd = exec.Command("git", "config", "user.email", "test@test.com")
+	cmd = exec.Command(
+		"git",
+		"config",
+		"user.email",
+		"test@test.com",
+	)
 	cmd.Dir = repoDir
 	assert.NoError(t, cmd.Run())
-	cmd = exec.Command("git", "config", "user.name", "Test")
+	cmd = exec.Command(
+		"git",
+		"config",
+		"user.name",
+		"Test",
+	)
 	cmd.Dir = repoDir
 	assert.NoError(t, cmd.Run())
 
@@ -401,7 +438,14 @@ func TestCorrelateCommits_WithCommits(t *testing.T) {
 	assert.NoError(t, cmd.Run())
 
 	twoHoursAgo := now.Add(-2 * time.Hour)
-	cmd = exec.Command("git", "commit", "-m", "first commit", "--date", twoHoursAgo.Format(time.RFC3339))
+	cmd = exec.Command(
+		"git",
+		"commit",
+		"-m",
+		"first commit",
+		"--date",
+		twoHoursAgo.Format(time.RFC3339),
+	)
 	cmd.Dir = repoDir
 	assert.NoError(t, cmd.Run())
 
@@ -411,7 +455,14 @@ func TestCorrelateCommits_WithCommits(t *testing.T) {
 	assert.NoError(t, cmd.Run())
 
 	oneHourAgo := now.Add(-1 * time.Hour)
-	cmd = exec.Command("git", "commit", "-m", "second commit", "--date", oneHourAgo.Format(time.RFC3339))
+	cmd = exec.Command(
+		"git",
+		"commit",
+		"-m",
+		"second commit",
+		"--date",
+		oneHourAgo.Format(time.RFC3339),
+	)
 	cmd.Dir = repoDir
 	assert.NoError(t, cmd.Run())
 
@@ -445,10 +496,20 @@ func TestCorrelateCommits_EmptyRange(t *testing.T) {
 	err := cmd.Run()
 	assert.NoError(t, err)
 
-	cmd = exec.Command("git", "config", "user.email", "test@test.com")
+	cmd = exec.Command(
+		"git",
+		"config",
+		"user.email",
+		"test@test.com",
+	)
 	cmd.Dir = repoDir
 	assert.NoError(t, cmd.Run())
-	cmd = exec.Command("git", "config", "user.name", "Test")
+	cmd = exec.Command(
+		"git",
+		"config",
+		"user.name",
+		"Test",
+	)
 	cmd.Dir = repoDir
 	assert.NoError(t, cmd.Run())
 
@@ -457,7 +518,14 @@ func TestCorrelateCommits_EmptyRange(t *testing.T) {
 	cmd.Dir = repoDir
 	assert.NoError(t, cmd.Run())
 
-	cmd = exec.Command("git", "commit", "-m", "initial", "--date", time.Now().Add(-1*time.Hour).Format(time.RFC3339))
+	cmd = exec.Command(
+		"git",
+		"commit",
+		"-m",
+		"initial",
+		"--date",
+		time.Now().Add(-1*time.Hour).Format(time.RFC3339),
+	)
 	cmd.Dir = repoDir
 	assert.NoError(t, cmd.Run())
 

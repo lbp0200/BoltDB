@@ -277,7 +277,12 @@ func TestBoundary_LargeStream100K(t *testing.T) {
 				"seq":  strconv.Itoa(j),
 				"data": fmt.Sprintf("payload:%d", j),
 			}
-			if _, err := s.XAdd("bigstream", StreamXAddOptions{}, id, fields); err != nil {
+			if _, err := s.XAdd(
+				"bigstream",
+				StreamXAddOptions{},
+				id,
+				fields,
+			); err != nil {
 				t.Fatalf("XAdd %d failed: %v", j, err)
 			}
 		}
@@ -293,7 +298,12 @@ func TestBoundary_LargeStream100K(t *testing.T) {
 	}
 
 	// Verify range query returns all entries
-	entries, err := s.XRange("bigstream", "-", "+", int64(n))
+	entries, err := s.XRange(
+		"bigstream",
+		"-",
+		"+",
+		int64(n),
+	)
 	if err != nil {
 		t.Fatalf("XRange failed: %v", err)
 	}

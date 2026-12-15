@@ -52,13 +52,28 @@ func (s Snapshot) JSON() []byte {
 func (s Snapshot) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "=== BoltDB Metrics %s ===\n", s.Time.Format("15:04:05"))
-	fmt.Fprintf(&b, "  L0:        score=%.1f retries(active=%d total=%d blocked=%d rejected=%d delayed=%d)\n",
-		s.L0Score, s.ActiveRetries, s.TotalRetries, s.WritesBlocked, s.L0Rejected, s.L0Delayed)
+	fmt.Fprintf(
+		&b,
+		"  L0:        score=%.1f retries(active=%d total=%d blocked=%d rejected=%d delayed=%d)\n",
+		s.L0Score,
+		s.ActiveRetries,
+		s.TotalRetries,
+		s.WritesBlocked,
+		s.L0Rejected,
+		s.L0Delayed,
+	)
 	if s.QueryBudgetTrips > 0 {
 		fmt.Fprintf(&b, "  Query:     budget_trips=%d\n", s.QueryBudgetTrips)
 	}
-	fmt.Fprintf(&b, "  Go:        goroutines=%d alloc=%s heap=%s stack=%s gc=%d\n",
-		s.Goroutines, bytesStr(s.AllocBytes), bytesStr(s.HeapInuse), bytesStr(s.StackInuse), s.NumGC)
+	fmt.Fprintf(
+		&b,
+		"  Go:        goroutines=%d alloc=%s heap=%s stack=%s gc=%d\n",
+		s.Goroutines,
+		bytesStr(s.AllocBytes),
+		bytesStr(s.HeapInuse),
+		bytesStr(s.StackInuse),
+		s.NumGC,
+	)
 	fmt.Fprintf(
 		&b,
 		"  Repl:      role=%s master_offset=%d slave_offset=%d lag=%d "+

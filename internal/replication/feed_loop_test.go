@@ -76,16 +76,32 @@ func TestFeedLoopIncrementalSend(t *testing.T) {
 	for i := range n {
 		fr := <-frames
 		if i > 0 && fr.ts <= lastTS {
-			t.Fatalf("frame %d ts %d not ascending (prev %d)", i, fr.ts, lastTS)
+			t.Fatalf(
+				"frame %d ts %d not ascending (prev %d)",
+				i,
+				fr.ts,
+				lastTS,
+			)
 		}
 		lastTS = fr.ts
 		want := []string{"SET", fmt.Sprintf("feed:k:%d", i), "v"}
 		if len(fr.cmd) != len(want) {
-			t.Fatalf("frame %d cmd %v, want %v", i, fr.cmd, want)
+			t.Fatalf(
+				"frame %d cmd %v, want %v",
+				i,
+				fr.cmd,
+				want,
+			)
 		}
 		for j := range want {
 			if fr.cmd[j] != want[j] {
-				t.Fatalf("frame %d cmd[%d] %q, want %q", i, j, fr.cmd[j], want[j])
+				t.Fatalf(
+					"frame %d cmd[%d] %q, want %q",
+					i,
+					j,
+					fr.cmd[j],
+					want[j],
+				)
 			}
 		}
 	}

@@ -70,7 +70,12 @@ func (s *BotreonStore) XRange(key, start, stop string, count int64) ([]StreamEnt
 
 // XRevRange returns entries in reverse range
 func (s *BotreonStore) XRevRange(key, start, stop string, count int64) ([]StreamEntry, error) {
-	entries, err := s.XRange(key, stop, start, count)
+	entries, err := s.XRange(
+		key,
+		stop,
+		start,
+		count,
+	)
 	if err != nil {
 		return nil, err
 	}

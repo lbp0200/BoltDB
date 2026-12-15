@@ -409,10 +409,20 @@ func TestTSIncrByNoExistingTS(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.TSCreate("tsi_ne", TSCreateOptions{})
-	s.TSAdd("tsi_ne", 1000, 10.0, TSAddOptions{})
+	s.TSAdd(
+		"tsi_ne",
+		1000,
+		10.0,
+		TSAddOptions{},
+	)
 
 	// Increment at non-existing timestamp (2000 doesn't exist)
-	ts, err := s.TSIncrBy("tsi_ne", 2000, 5.0, TSAddOptions{})
+	ts, err := s.TSIncrBy(
+		"tsi_ne",
+		2000,
+		5.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2000), ts)
 }
@@ -434,7 +444,13 @@ func TestLMPopRightMultipleElements(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("lmpr_a", "d", "c", "b", "a")
+	s.LPush(
+		"lmpr_a",
+		"d",
+		"c",
+		"b",
+		"a",
+	)
 	key, values, err := s.LMPop([]string{"lmpr_a"}, "RIGHT", 2)
 	assert.NoError(t, err)
 	assert.Equal(t, "lmpr_a", key)
@@ -448,7 +464,12 @@ func TestLMoveSameKey(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.LPush("lmss", "b", "a")
-	val, err := s.LMove("lmss", "lmss", "LEFT", "RIGHT")
+	val, err := s.LMove(
+		"lmss",
+		"lmss",
+		"LEFT",
+		"RIGHT",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", val)
 }
@@ -459,7 +480,12 @@ func TestLTrimToEmpty(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("ltm_e", "c", "b", "a")
+	s.LPush(
+		"ltm_e",
+		"c",
+		"b",
+		"a",
+	)
 	err := s.LTrim("ltm_e", 5, 10) // beyond range → empty
 	assert.NoError(t, err)
 
@@ -477,7 +503,12 @@ func TestHScanPatternMatch(t *testing.T) {
 	s.HSet("hsp_a", "field2", "val2")
 	s.HSet("hsp_a", "other1", "val3")
 
-	result, err := s.HScan("hsp_a", 0, "field*", 10)
+	result, err := s.HScan(
+		"hsp_a",
+		0,
+		"field*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(result.Fields))
 }

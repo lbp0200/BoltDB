@@ -49,7 +49,12 @@ func TestRegressionCanonicalSPOP(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync in time")
 	}
 
@@ -95,7 +100,12 @@ func TestRegressionLiveSPOPNoDoubleProp(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not initial-sync in time")
 	}
 
@@ -136,7 +146,12 @@ func TestRegressionLiveSPOPNoDoubleProp(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("set size after live SPOP: master=%d slave=%d want=%d", masterCard, slaveCard, wantCard)
+			t.Fatalf(
+				"set size after live SPOP: master=%d slave=%d want=%d",
+				masterCard,
+				slaveCard,
+				wantCard,
+			)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -185,7 +200,12 @@ func TestRegressionMultiExecSPOPCanonical(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not initial-sync in time")
 	}
 
@@ -226,7 +246,12 @@ func TestRegressionMultiExecSPOPCanonical(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after MULTI/EXEC SPOP master=%d slave=%d want=%d", masterCard, slaveCard, wantCard)
+			t.Fatalf(
+				"after MULTI/EXEC SPOP master=%d slave=%d want=%d",
+				masterCard,
+				slaveCard,
+				wantCard,
+			)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -280,14 +305,24 @@ func TestRegressionCanonicalXAdd(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync in time")
 	}
 
 	// Write a SET fence to advance the master offset past any subsequent
 	// FULLRESYNC snapshotOffset, ensuring the XADD's offset is firmly
 	// within the backlog range [snapshotOffset, currentOffset).
-	if err := master.Client.Set(ctx, "fence", "fence", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		"fence",
+		"fence",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("fence SET failed: %v", err)
 	}
 
@@ -300,7 +335,12 @@ func TestRegressionCanonicalXAdd(t *testing.T) {
 	}
 
 	// Visibility barrier: poll slave XLEN until it matches master.
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync after writes")
 	}
 
@@ -344,26 +384,46 @@ func TestRegressionCanonicalExpire(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync in time")
 	}
 
 	// Write keys with EXPIRE (go-redis uses time.Duration — seconds * time.Second)
-	if err := master.Client.Set(ctx, "expire:key1", "val1", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		"expire:key1",
+		"val1",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("SET failed: %v", err)
 	}
 	if err := master.Client.Expire(ctx, "expire:key1", 3600*time.Second).Err(); err != nil {
 		t.Fatalf("EXPIRE failed: %v", err)
 	}
 
-	if err := master.Client.Set(ctx, "expire:key2", "val2", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		"expire:key2",
+		"val2",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("SET failed: %v", err)
 	}
 	if err := master.Client.PExpire(ctx, "expire:key2", 7200*time.Second).Err(); err != nil {
 		t.Fatalf("PEXPIRE failed: %v", err)
 	}
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync after writes")
 	}
 
@@ -442,11 +502,21 @@ func TestRegressionCanonicalExpireOnExistingKey(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync in time")
 	}
 
-	if err := master.Client.Set(ctx, "expire:renew", "val", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		"expire:renew",
+		"val",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("SET failed: %v", err)
 	}
 	if err := master.Client.Expire(ctx, "expire:renew", 100*time.Second).Err(); err != nil {
@@ -456,7 +526,12 @@ func TestRegressionCanonicalExpireOnExistingKey(t *testing.T) {
 		t.Fatalf("second EXPIRE failed: %v", err)
 	}
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync after writes")
 	}
 
@@ -503,7 +578,12 @@ func TestRegressionSlaveConnectionOwnership(t *testing.T) {
 	defer slave.StopSlave()
 
 	// Wait for initial FULLRESYNC
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync in time")
 	}
 
@@ -512,10 +592,20 @@ func TestRegressionSlaveConnectionOwnership(t *testing.T) {
 	t.Logf("reconnects after initial sync: %d", reconnectsAfterSync)
 
 	// Write a SET to advance offset
-	if err := master.Client.Set(ctx, "ownership:key1", "val1", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		"ownership:key1",
+		"val1",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("SET key1 failed: %v", err)
 	}
-	if !slave.WaitForReplicaSync(ctx, master, slave, 10*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		10*time.Second,
+	) {
 		t.Fatal("slave did not sync after SET key1")
 	}
 
@@ -537,11 +627,21 @@ func TestRegressionSlaveConnectionOwnership(t *testing.T) {
 	// Write more commands to exercise the active connection
 	for i := range 5 {
 		key := fmt.Sprintf("ownership:batch:%d", i)
-		if err := master.Client.Set(ctx, key, "data", 0).Err(); err != nil {
+		if err := master.Client.Set(
+			ctx,
+			key,
+			"data",
+			0,
+		).Err(); err != nil {
 			t.Fatalf("SET %s failed: %v", key, err)
 		}
 	}
-	if !slave.WaitForReplicaSync(ctx, master, slave, 10*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		10*time.Second,
+	) {
 		t.Fatal("slave did not sync after batch SETs")
 	}
 	for i := range 5 {
@@ -582,11 +682,25 @@ func TestRegressionFullResyncGeo(t *testing.T) {
 	ctx := t.Context()
 
 	// Write GEO data to master
-	_, err := master.Client.Do(ctx, "GEOADD", "geo:test", "116.40", "39.90", "beijing").Result()
+	_, err := master.Client.Do(
+		ctx,
+		"GEOADD",
+		"geo:test",
+		"116.40",
+		"39.90",
+		"beijing",
+	).Result()
 	if err != nil {
 		t.Fatalf("GEOADD failed: %v", err)
 	}
-	_, err = master.Client.Do(ctx, "GEOADD", "geo:test", "121.47", "31.23", "shanghai").Result()
+	_, err = master.Client.Do(
+		ctx,
+		"GEOADD",
+		"geo:test",
+		"121.47",
+		"31.23",
+		"shanghai",
+	).Result()
 	if err != nil {
 		t.Fatalf("GEOADD shanghai failed: %v", err)
 	}
@@ -597,12 +711,23 @@ func TestRegressionFullResyncGeo(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync in time")
 	}
 
 	// Verify slave has GEO data
-	result, err := slave.Client.Do(ctx, "GEOPOS", "geo:test", "beijing", "shanghai").Result()
+	result, err := slave.Client.Do(
+		ctx,
+		"GEOPOS",
+		"geo:test",
+		"beijing",
+		"shanghai",
+	).Result()
 	if err != nil {
 		t.Fatalf("slave GEOPOS failed: %v", err)
 	}
@@ -616,7 +741,12 @@ func TestRegressionFullResyncGeo(t *testing.T) {
 	for i, elem := range arr {
 		coord, ok := elem.([]any)
 		if !ok || len(coord) != 2 {
-			t.Fatalf("position %d: expected [lon, lat] array, got %T %v", i, elem, elem)
+			t.Fatalf(
+				"position %d: expected [lon, lat] array, got %T %v",
+				i,
+				elem,
+				elem,
+			)
 		}
 	}
 
@@ -637,11 +767,31 @@ func TestRegressionFullResyncGeo(t *testing.T) {
 	}
 
 	// Verify GEOSEARCH returns same results on both
-	masterSearch, err := master.Client.Do(ctx, "GEOSEARCH", "geo:test", "FROMLONLAT", "110", "20", "BYRADIUS", "5000", "km").Result()
+	masterSearch, err := master.Client.Do(
+		ctx,
+		"GEOSEARCH",
+		"geo:test",
+		"FROMLONLAT",
+		"110",
+		"20",
+		"BYRADIUS",
+		"5000",
+		"km",
+	).Result()
 	if err != nil {
 		t.Fatalf("master GEOSEARCH failed: %v", err)
 	}
-	slaveSearch, err := slave.Client.Do(ctx, "GEOSEARCH", "geo:test", "FROMLONLAT", "110", "20", "BYRADIUS", "5000", "km").Result()
+	slaveSearch, err := slave.Client.Do(
+		ctx,
+		"GEOSEARCH",
+		"geo:test",
+		"FROMLONLAT",
+		"110",
+		"20",
+		"BYRADIUS",
+		"5000",
+		"km",
+	).Result()
 	if err != nil {
 		t.Fatalf("slave GEOSEARCH failed: %v", err)
 	}
@@ -666,7 +816,12 @@ func TestRegressionLiveXClaimPEL(t *testing.T) {
 		t.Fatalf("MakeSlave: %v", err)
 	}
 	defer slave.StopSlave()
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("initial sync timeout")
 	}
 
@@ -677,7 +832,12 @@ func TestRegressionLiveXClaimPEL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("XADD: %v", err)
 	}
-	if err := master.Client.XGroupCreateMkStream(ctx, "xclaim:live", "g", "0").Err(); err != nil {
+	if err := master.Client.XGroupCreateMkStream(
+		ctx,
+		"xclaim:live",
+		"g",
+		"0",
+	).Err(); err != nil {
 		t.Fatalf("XGROUP: %v", err)
 	}
 	if _, err := master.Client.XReadGroup(ctx, &redis.XReadGroupArgs{
@@ -778,7 +938,12 @@ func TestRegressionLiveXAutoClaimPEL(t *testing.T) {
 		t.Fatalf("MakeSlave: %v", err)
 	}
 	defer slave.StopSlave()
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("initial sync timeout")
 	}
 
@@ -789,7 +954,12 @@ func TestRegressionLiveXAutoClaimPEL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("XADD: %v", err)
 	}
-	if err := master.Client.XGroupCreateMkStream(ctx, "xac:live", "g", "0").Err(); err != nil {
+	if err := master.Client.XGroupCreateMkStream(
+		ctx,
+		"xac:live",
+		"g",
+		"0",
+	).Err(); err != nil {
 		t.Fatalf("XGROUP: %v", err)
 	}
 	if _, err := master.Client.XReadGroup(ctx, &redis.XReadGroupArgs{
@@ -818,7 +988,17 @@ func TestRegressionLiveXAutoClaimPEL(t *testing.T) {
 	}
 
 autoclaim:
-	if _, err := master.Client.Do(ctx, "XAUTOCLAIM", "xac:live", "g", "c-new", "0", "0-0", "COUNT", "10").Result(); err != nil {
+	if _, err := master.Client.Do(
+		ctx,
+		"XAUTOCLAIM",
+		"xac:live",
+		"g",
+		"c-new",
+		"0",
+		"0-0",
+		"COUNT",
+		"10",
+	).Result(); err != nil {
 		t.Fatalf("XAUTOCLAIM: %v", err)
 	}
 
@@ -857,7 +1037,14 @@ func waitSlaveEqualString(t *testing.T, slave *RegressionServer, key, want strin
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("slave GET %q: got %q err=%v want %q within %v", key, last, lastErr, want, timeout)
+	t.Fatalf(
+		"slave GET %q: got %q err=%v want %q within %v",
+		key,
+		last,
+		lastErr,
+		want,
+		timeout,
+	)
 }
 
 // TestRegressionLiveSortStore attaches slave first, then SORT … STORE.
@@ -873,11 +1060,22 @@ func TestRegressionLiveSortStore(t *testing.T) {
 		t.Fatalf("MakeSlave: %v", err)
 	}
 	defer slave.StopSlave()
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("initial sync timeout")
 	}
 
-	if err := master.Client.RPush(ctx, "sort:src", "3", "1", "2").Err(); err != nil {
+	if err := master.Client.RPush(
+		ctx,
+		"sort:src",
+		"3",
+		"1",
+		"2",
+	).Err(); err != nil {
 		t.Fatalf("RPUSH: %v", err)
 	}
 	deadline := time.Now().Add(15 * time.Second)
@@ -892,7 +1090,13 @@ func TestRegressionLiveSortStore(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	if err := master.Client.Do(ctx, "SORT", "sort:src", "STORE", "sort:dst").Err(); err != nil {
+	if err := master.Client.Do(
+		ctx,
+		"SORT",
+		"sort:src",
+		"STORE",
+		"sort:dst",
+	).Err(); err != nil {
 		t.Fatalf("SORT STORE: %v", err)
 	}
 
@@ -900,13 +1104,23 @@ func TestRegressionLiveSortStore(t *testing.T) {
 	deadline = time.Now().Add(15 * time.Second)
 	var slaveList []string
 	for time.Now().Before(deadline) {
-		slaveList, _ = slave.Client.LRange(ctx, "sort:dst", 0, -1).Result()
+		slaveList, _ = slave.Client.LRange(
+			ctx,
+			"sort:dst",
+			0,
+			-1,
+		).Result()
 		if len(slaveList) == 3 && slaveList[0] == "1" {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	masterList, err := master.Client.LRange(ctx, "sort:dst", 0, -1).Result()
+	masterList, err := master.Client.LRange(
+		ctx,
+		"sort:dst",
+		0,
+		-1,
+	).Result()
 	if err != nil {
 		t.Fatalf("master LRange: %v", err)
 	}
@@ -918,7 +1132,12 @@ func TestRegressionLiveSortStore(t *testing.T) {
 	}
 	for i := range want {
 		if masterList[i] != want[i] || slaveList[i] != want[i] {
-			t.Fatalf("SORT STORE mismatch master=%v slave=%v want=%v", masterList, slaveList, want)
+			t.Fatalf(
+				"SORT STORE mismatch master=%v slave=%v want=%v",
+				masterList,
+				slaveList,
+				want,
+			)
 		}
 	}
 }
@@ -937,7 +1156,12 @@ func TestRegressionLiveNonIdempotentWrites(t *testing.T) {
 		t.Fatalf("MakeSlave: %v", err)
 	}
 	defer slave.StopSlave()
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("initial sync timeout")
 	}
 
@@ -947,7 +1171,13 @@ func TestRegressionLiveNonIdempotentWrites(t *testing.T) {
 			t.Fatalf("INCR: %v", err)
 		}
 	}
-	waitSlaveEqualString(t, slave, "live:counter", strconv.Itoa(nIncr), 20*time.Second)
+	waitSlaveEqualString(
+		t,
+		slave,
+		"live:counter",
+		strconv.Itoa(nIncr),
+		20*time.Second,
+	)
 
 	const nPush = 30
 	for i := range nPush {
@@ -966,13 +1196,28 @@ func TestRegressionLiveNonIdempotentWrites(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if masterLen != nPush || slaveLen != nPush {
-		t.Fatalf("LPUSH len master=%d slave=%d want=%d (possible double-apply)", masterLen, slaveLen, nPush)
+		t.Fatalf(
+			"LPUSH len master=%d slave=%d want=%d (possible double-apply)",
+			masterLen,
+			slaveLen,
+			nPush,
+		)
 	}
-	masterList, err := master.Client.LRange(ctx, "live:list", 0, -1).Result()
+	masterList, err := master.Client.LRange(
+		ctx,
+		"live:list",
+		0,
+		-1,
+	).Result()
 	if err != nil {
 		t.Fatalf("master LRange: %v", err)
 	}
-	slaveList, err := slave.Client.LRange(ctx, "live:list", 0, -1).Result()
+	slaveList, err := slave.Client.LRange(
+		ctx,
+		"live:list",
+		0,
+		-1,
+	).Result()
 	if err != nil {
 		t.Fatalf("slave LRange: %v", err)
 	}
@@ -981,7 +1226,12 @@ func TestRegressionLiveNonIdempotentWrites(t *testing.T) {
 	}
 	for i := range masterList {
 		if masterList[i] != slaveList[i] {
-			t.Fatalf("list[%d] master=%q slave=%q", i, masterList[i], slaveList[i])
+			t.Fatalf(
+				"list[%d] master=%q slave=%q",
+				i,
+				masterList[i],
+				slaveList[i],
+			)
 		}
 	}
 
@@ -1021,14 +1271,29 @@ func TestRegressionLiveNonIdempotentWrites(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	mRem, _ := master.Client.ZRange(ctx, "live:z", 0, -1).Result()
-	sRem, _ := slave.Client.ZRange(ctx, "live:z", 0, -1).Result()
+	mRem, _ := master.Client.ZRange(
+		ctx,
+		"live:z",
+		0,
+		-1,
+	).Result()
+	sRem, _ := slave.Client.ZRange(
+		ctx,
+		"live:z",
+		0,
+		-1,
+	).Result()
 	if len(mRem) != len(sRem) {
 		t.Fatalf("zset rem master=%v slave=%v", mRem, sRem)
 	}
 	for i := range mRem {
 		if mRem[i] != sRem[i] {
-			t.Fatalf("zset[%d] master=%q slave=%q", i, mRem[i], sRem[i])
+			t.Fatalf(
+				"zset[%d] master=%q slave=%q",
+				i,
+				mRem[i],
+				sRem[i],
+			)
 		}
 	}
 }

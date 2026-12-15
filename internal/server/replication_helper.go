@@ -229,15 +229,17 @@ func (h *Handler) handleFAILOVER(state *connState, args [][]byte, remoteAddr str
 	toHost, toPort := "", ""
 	force := false
 	abort := false
-	for i := 0; i < len(args); i++ {
-		switch strings.ToUpper(string(args[i])) {
+	for len(args) > 0 {
+		opt := strings.ToUpper(string(args[0]))
+		args = args[1:]
+		switch opt {
 		case "TO":
-			if i+2 >= len(args) {
+			if len(args) < 2 {
 				return proto.NewError("ERR syntax error")
 			}
-			toHost = string(args[i+1])
-			toPort = string(args[i+2])
-			i += 2
+			toHost = string(args[0])
+			toPort = string(args[1])
+			args = args[2:]
 		case "FORCE":
 			force = true
 		case "ABORT":

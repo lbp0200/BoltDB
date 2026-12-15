@@ -34,11 +34,21 @@ func TestHyperLogLogEncodeDecode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			encoded := encodeRegister(tt.input)
 			if encoded != tt.expected {
-				t.Errorf("encodeRegister(%d) = %d, want %d", tt.input, encoded, tt.expected)
+				t.Errorf(
+					"encodeRegister(%d) = %d, want %d",
+					tt.input,
+					encoded,
+					tt.expected,
+				)
 			}
 			decoded := decodeRegister(encoded)
 			if decoded != tt.expected {
-				t.Errorf("decodeRegister(%d) = %d, want %d", encoded, decoded, tt.expected)
+				t.Errorf(
+					"decodeRegister(%d) = %d, want %d",
+					encoded,
+					decoded,
+					tt.expected,
+				)
 			}
 		})
 	}
@@ -108,7 +118,12 @@ func TestCountTrailingZeros(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result := bits.TrailingZeros64(tt.input)
 			if result != tt.expected {
-				t.Errorf("bits.TrailingZeros64(%d) = %d, want %d", tt.input, result, tt.expected)
+				t.Errorf(
+					"bits.TrailingZeros64(%d) = %d, want %d",
+					tt.input,
+					result,
+					tt.expected,
+				)
 			}
 		})
 	}
@@ -281,7 +296,12 @@ func TestPFAdd(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Test basic PFAdd
-	count, err := store.PFAdd("hll1", "a", "b", "c")
+	count, err := store.PFAdd(
+		"hll1",
+		"a",
+		"b",
+		"c",
+	)
 	if err != nil {
 		t.Errorf("PFAdd error: %v", err)
 	}
@@ -314,7 +334,12 @@ func TestPFCount(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add elements to first HLL
-	store.PFAdd("hll1", "a", "b", "c")
+	store.PFAdd(
+		"hll1",
+		"a",
+		"b",
+		"c",
+	)
 
 	// Test single key count
 	count, err := store.PFCount("hll1")
@@ -326,7 +351,12 @@ func TestPFCount(t *testing.T) {
 	}
 
 	// Add elements to second HLL
-	store.PFAdd("hll2", "c", "d", "e")
+	store.PFAdd(
+		"hll2",
+		"c",
+		"d",
+		"e",
+	)
 
 	// Test multiple keys count
 	count, err = store.PFCount("hll1", "hll2")
@@ -353,8 +383,18 @@ func TestPFMerge(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Create two HLLs
-	store.PFAdd("hll1", "a", "b", "c")
-	store.PFAdd("hll2", "d", "e", "f")
+	store.PFAdd(
+		"hll1",
+		"a",
+		"b",
+		"c",
+	)
+	store.PFAdd(
+		"hll2",
+		"d",
+		"e",
+		"f",
+	)
 
 	// Merge hll2 into hll1
 	err := store.PFMerge("hll1", "hll2")
@@ -384,7 +424,12 @@ func TestPFInfo(t *testing.T) {
 	}
 
 	// Create a HLL
-	store.PFAdd("hll1", "a", "b", "c")
+	store.PFAdd(
+		"hll1",
+		"a",
+		"b",
+		"c",
+	)
 
 	// Test PFInfo on existing key
 	info, err := store.PFInfo("hll1")

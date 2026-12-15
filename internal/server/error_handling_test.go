@@ -19,7 +19,9 @@ func TestWrapLogError_NoDoublePrefix(t *testing.T) {
 		want string
 	}{
 		{"already ERR", errors.New("ERR invalid JSON"), "ERR invalid JSON"},
-		{"already WRONGTYPE", errors.New("WRONGTYPE Operation against a key holding the wrong kind of value"), "WRONGTYPE Operation against a key holding the wrong kind of value"},
+		{"already WRONGTYPE", errors.New("WRONGTYPE Operation against a key holding the wron" +
+			"g kind of value"), "WRONGTYPE Operation against a key holding the wron" +
+			"g kind of value"},
 		{"plain", errors.New("boom"), "ERR boom"},
 	}
 
@@ -39,9 +41,14 @@ func TestJSONSet_InvalidJSON_SingleERR(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "JSON.SET", [][]byte{
-		[]byte("jk"), []byte("$"), []byte("notjson"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"JSON.SET",
+		[][]byte{
+			[]byte("jk"), []byte("$"), []byte("notjson"),
+		},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.Equal(t, "ERR invalid JSON", string(*errResp))

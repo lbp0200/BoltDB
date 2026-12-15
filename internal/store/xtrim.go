@@ -194,7 +194,12 @@ func (s *BotreonStore) XSetID(key, lastID string, entriesAdded int64, maxDeleted
 	}, 30, func() []byte {
 		// D4 全重放：XSETID key lastID [ENTRIESADDED <n>] [MAXDELETEDID <id>]
 		args := make([][]byte, 0, 6)
-		args = append(args, []byte("XSETID"), []byte(key), []byte(lastID))
+		args = append(
+			args,
+			[]byte("XSETID"),
+			[]byte(key),
+			[]byte(lastID),
+		)
 		if entriesAdded > 0 {
 			args = append(args, []byte("ENTRIESADDED"), []byte(strconv.FormatInt(entriesAdded, 10)))
 		}

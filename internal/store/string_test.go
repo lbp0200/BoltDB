@@ -163,7 +163,14 @@ func TestMSet(t *testing.T) {
 	store := setupTestStore(t)
 
 	// 设置多个键值对
-	err := store.MSet("key1", "value1", "key2", "value2", "key3", "value3")
+	err := store.MSet(
+		"key1",
+		"value1",
+		"key2",
+		"value2",
+		"key3",
+		"value3",
+	)
 	assert.NoError(t, err)
 
 	// 验证所有值
@@ -181,7 +188,12 @@ func TestMSetNX(t *testing.T) {
 	store := setupTestStore(t)
 
 	// 第一次设置应该成功（所有键都不存在）
-	success, err := store.MSetNX("key1", "value1", "key2", "value2")
+	success, err := store.MSetNX(
+		"key1",
+		"value1",
+		"key2",
+		"value2",
+	)
 	assert.NoError(t, err)
 	assert.True(t, success)
 
@@ -192,7 +204,12 @@ func TestMSetNX(t *testing.T) {
 	assert.Equal(t, "value2", value2)
 
 	// 第二次设置应该失败（key1已存在）
-	success, err = store.MSetNX("key1", "newvalue1", "key3", "value3")
+	success, err = store.MSetNX(
+		"key1",
+		"newvalue1",
+		"key3",
+		"value3",
+	)
 	assert.NoError(t, err)
 	assert.False(t, success)
 
@@ -516,7 +533,12 @@ func TestBitOp(t *testing.T) {
 	assert.NoError(t, err)
 
 	// BITOP AND
-	length, err := store.BitOp("AND", "dest", "key1", "key2")
+	length, err := store.BitOp(
+		"AND",
+		"dest",
+		"key1",
+		"key2",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, length)
 
@@ -525,7 +547,12 @@ func TestBitOp(t *testing.T) {
 	assert.Equal(t, "\x00", value) // 00000001 AND 00000010 = 00000000
 
 	// BITOP OR
-	length, err = store.BitOp("OR", "dest", "key1", "key2")
+	length, err = store.BitOp(
+		"OR",
+		"dest",
+		"key1",
+		"key2",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, length)
 
@@ -534,7 +561,12 @@ func TestBitOp(t *testing.T) {
 	assert.Equal(t, "\x03", value) // 00000001 OR 00000010 = 00000011
 
 	// BITOP XOR
-	length, err = store.BitOp("XOR", "dest", "key1", "key2")
+	length, err = store.BitOp(
+		"XOR",
+		"dest",
+		"key1",
+		"key2",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, length)
 
@@ -562,17 +594,32 @@ func TestBitPos(t *testing.T) {
 	assert.NoError(t, err)
 
 	// BITPOS 查找第一个1
-	pos, err := store.BitPos("key1", 1, 0, -1)
+	pos, err := store.BitPos(
+		"key1",
+		1,
+		0,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 8, pos) // 第8位（第二个字节的第一位）
 
 	// BITPOS 查找第一个0
-	pos, err = store.BitPos("key1", 0, 0, -1)
+	pos, err = store.BitPos(
+		"key1",
+		0,
+		0,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, pos) // 第0位
 
 	// 不存在的键
-	pos, err = store.BitPos("nonexistent", 1, 0, -1)
+	pos, err = store.BitPos(
+		"nonexistent",
+		1,
+		0,
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, -1, pos) // 未找到
 }

@@ -171,7 +171,12 @@ func TestServerAdditionalCommands(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
+			resp := handler.executeCommand(
+				state,
+				tt.cmd,
+				tt.args,
+				"127.0.0.1:12345",
+			)
 			tt.check(t, resp)
 		})
 	}
@@ -245,7 +250,12 @@ func TestServerPubSubCommands(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
+			resp := handler.executeCommand(
+				state,
+				tt.cmd,
+				tt.args,
+				"127.0.0.1:12345",
+			)
 			tt.check(t, resp)
 		})
 	}
@@ -259,11 +269,21 @@ func TestServerDebugCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Set up a key for testing
-	handler.executeCommand(state, "SET", [][]byte{[]byte("debugkey"), []byte("debugvalue")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("debugkey"), []byte("debugvalue")},
+		"127.0.0.1:12345",
+	)
 
 	t.Run("DEBUG SLEEP", func(t *testing.T) {
 		start := time.Now()
-		resp := handler.executeCommand(state, "DEBUG", [][]byte{[]byte("SLEEP"), []byte("0.05")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"DEBUG",
+			[][]byte{[]byte("SLEEP"), []byte("0.05")},
+			"127.0.0.1:12345",
+		)
 		elapsed := time.Since(start)
 		// Should have slept at least 50ms
 		assert.True(t, elapsed >= 45*time.Millisecond)
@@ -274,35 +294,60 @@ func TestServerDebugCommands(t *testing.T) {
 	})
 
 	t.Run("DEBUG OBJECT", func(t *testing.T) {
-		resp := handler.executeCommand(state, "DEBUG", [][]byte{[]byte("OBJECT"), []byte("debugkey")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"DEBUG",
+			[][]byte{[]byte("OBJECT"), []byte("debugkey")},
+			"127.0.0.1:12345",
+		)
 		bs, ok := resp.(*proto.BulkString)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*bs), "Type: string"))
 	})
 
 	t.Run("DEBUG OBJECT nonexistent", func(t *testing.T) {
-		resp := handler.executeCommand(state, "DEBUG", [][]byte{[]byte("OBJECT"), []byte("nosuchkey")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"DEBUG",
+			[][]byte{[]byte("OBJECT"), []byte("nosuchkey")},
+			"127.0.0.1:12345",
+		)
 		bs, ok := resp.(*proto.BulkString)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*bs), "Type: none"))
 	})
 
 	t.Run("DEBUG SEGFAULT", func(t *testing.T) {
-		resp := handler.executeCommand(state, "DEBUG", [][]byte{[]byte("SEGFAULT")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"DEBUG",
+			[][]byte{[]byte("SEGFAULT")},
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "simulated"))
 	})
 
 	t.Run("DEBUG ERROR", func(t *testing.T) {
-		resp := handler.executeCommand(state, "DEBUG", [][]byte{[]byte("ERROR"), []byte("test error message")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"DEBUG",
+			[][]byte{[]byte("ERROR"), []byte("test error message")},
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "test error message"))
 	})
 
 	t.Run("DEBUG unknown subcommand", func(t *testing.T) {
-		resp := handler.executeCommand(state, "DEBUG", [][]byte{[]byte("NOSUCH")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"DEBUG",
+			[][]byte{[]byte("NOSUCH")},
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "unknown DEBUG subcommand"))
@@ -311,21 +356,36 @@ func TestServerDebugCommands(t *testing.T) {
 	t.Run("DEBUG GC", func(t *testing.T) {
 		// On an almost-empty store this may rewrite 0 files, but must return
 		// an integer without error.
-		resp := handler.executeCommand(state, "DEBUG", [][]byte{[]byte("GC")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"DEBUG",
+			[][]byte{[]byte("GC")},
+			"127.0.0.1:12345",
+		)
 		di, ok := resp.(*proto.Integer)
 		assert.True(t, ok)
 		assert.True(t, *di >= 0)
 	})
 
 	t.Run("DEBUG GC invalid ratio", func(t *testing.T) {
-		resp := handler.executeCommand(state, "DEBUG", [][]byte{[]byte("GC"), []byte("1.5")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"DEBUG",
+			[][]byte{[]byte("GC"), []byte("1.5")},
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "invalid discard ratio"))
 	})
 
 	t.Run("DEBUG no args", func(t *testing.T) {
-		resp := handler.executeCommand(state, "DEBUG", nil, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"DEBUG",
+			nil,
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
@@ -339,7 +399,12 @@ func TestServerRoleCommand(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.executeCommand(state, "ROLE", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ROLE",
+		nil,
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.True(t, len(arr.Args) > 0)

@@ -170,46 +170,13 @@ func (s *BotreonStore) TSAdd(key string, timestamp int64, value float64, opts TS
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		addedTimestamp = 0 // reset each attempt; stale value must not survive conflict retry
-		// Set type key if not exists
-		typeKey := TypeOfKeyGet(key)
-		typeItem, err := txn.Get(typeKey)
-		if err == nil {
-			// Key exists, check if it's a time series
-			err = typeItem.Value(func(val []byte) error {
-				keyType := string(val)
-				if keyType != "" && keyType != KeyTypeTimeSeries {
-					return ErrWrongType
-				}
-				return nil
-			})
-			if err != nil {
-				return err
-			}
-		} else if errors.Is(err, badger.ErrKeyNotFound) {
-			// Create the time series if it doesn't exist
-			if err := txn.Set(typeKey, []byte(KeyTypeTimeSeries)); err != nil {
-				return err
-			}
-			meta := &tsMetaData{
-				TotalSamples:   0,
-				FirstTimestamp: 0,
-				LastTimestamp:  0,
-				Retention:      0,
-				Encoding:       "compressed",
-			}
-			if err := txn.Set(tsMetaKey(key), encodeTSMeta(meta)); err != nil {
-				return err
-			}
-		} else {
+		if err := tsAddEnsureType(txn, key); err != nil {
 			return err
 		}
-
 		// Get or create metadata
 		metaKey := tsMetaKey(key)
 		var meta *tsMetaData
-		var item *badger.Item
-
-		item, err = txn.Get(metaKey)
+		item, err := txn.Get(metaKey)
 		if err == nil {
 			err = item.Value(func(val []byte) error {
 				meta, err = decodeTSMeta(val)
@@ -306,19 +273,12 @@ func (s *BotreonStore) TSAdd(key string, timestamp int64, value float64, opts TS
 
 		addedTimestamp = timestamp
 		return nil
-	}, 30, func() []byte {
-		// D4 全重放：TS.ADD key <ts> <value> [RETENTION ms] [ON_DUPLICATE p]
-		args := make([][]byte, 0, 8)
-		args = append(args, []byte("TS.ADD"), []byte(key),
-			[]byte(strconv.FormatInt(timestamp, 10)), []byte(strconv.FormatFloat(value, 'f', -1, 64)))
-		if opts.Retention > 0 {
-			args = append(args, []byte("RETENTION"), []byte(strconv.FormatInt(opts.Retention, 10)))
-		}
-		if opts.OnDuplicate != "" {
-			args = append(args, []byte("ON_DUPLICATE"), []byte(opts.OnDuplicate))
-		}
-		return encodePropagateCommand(args...)
-	}())
+	}, 30, tsAddPropagateArgs(
+		key,
+		timestamp,
+		value,
+		opts,
+	))
 
 	return addedTimestamp, err
 }
@@ -535,7 +495,12 @@ func (s *BotreonStore) TSDel(key string, start, stop string) (int64, error) {
 		}
 
 		return txn.Set(metaKey, encodeTSMeta(meta))
-	}, 30, encodePropagateCommand([]byte("TS.DEL"), []byte(key), []byte(start), []byte(stop)))
+	}, 30, encodePropagateCommand(
+		[]byte("TS.DEL"),
+		[]byte(key),
+		[]byte(start),
+		[]byte(stop),
+	))
 
 	return deleted, err
 }
@@ -737,7 +702,12 @@ func (s *BotreonStore) TSMRange(opts TSMRangeOptions) ([][]any, error) {
 	results := [][]any{}
 
 	for _, key := range keys {
-		dps, err := s.TSRange(key, start, stop, count)
+		dps, err := s.TSRange(
+			key,
+			start,
+			stop,
+			count,
+		)
 		if err != nil {
 			if errors.Is(err, ErrKeyNotFound) || errors.Is(err, ErrWrongType) {
 				continue
@@ -856,14 +826,24 @@ func (s *BotreonStore) TSIncrBy(key string, timestamp int64, value float64, opts
 	}
 
 	newVal := currentVal + value
-	return s.TSAdd(key, ts, newVal, opts)
+	return s.TSAdd(
+		key,
+		ts,
+		newVal,
+		opts,
+	)
 }
 
 // tsRuleKey returns the key for a compaction rule metadata entry.
 // Rules are stored as "TS:rule:<source>:<dest>" so they are not confused
 // with data points ("TS:<key>:data:...") or series metadata ("TS:<key>:meta").
 func tsRuleKey(sourceKey, destKey string) []byte {
-	return []byte(fmt.Sprintf("%srule:%s:%s", prefixTS, sourceKey, destKey))
+	return []byte(fmt.Sprintf(
+		"%srule:%s:%s",
+		prefixTS,
+		sourceKey,
+		destKey,
+	))
 }
 
 // validAggregators is the set of RedisTimeSeries compaction aggregators.
@@ -898,8 +878,14 @@ func (s *BotreonStore) TSAddRule(sourceKey, destKey, aggregator string, bucketDu
 		}
 		val := fmt.Sprintf("%s|%d", agg, bucketDuration)
 		return txn.Set(key, []byte(val))
-	}, 30, encodePropagateCommand([]byte("TS.ADDRULE"), []byte(sourceKey), []byte(destKey),
-		[]byte("AGGREGATION"), []byte(aggregator), []byte(strconv.FormatInt(bucketDuration, 10))))
+	}, 30, encodePropagateCommand(
+		[]byte("TS.ADDRULE"),
+		[]byte(sourceKey),
+		[]byte(destKey),
+		[]byte("AGGREGATION"),
+		[]byte(aggregator),
+		[]byte(strconv.FormatInt(bucketDuration, 10)),
+	))
 }
 
 // TSDelRule deletes a compaction rule (source → dest).
@@ -918,8 +904,14 @@ func (s *BotreonStore) TSDelRule(sourceKey, destKey, aggregator string, bucketDu
 			return err
 		}
 		return txn.Delete(key)
-	}, 30, encodePropagateCommand([]byte("TS.DELRULE"), []byte(sourceKey), []byte(destKey),
-		[]byte("AGGREGATION"), []byte(aggregator), []byte(strconv.FormatInt(bucketDuration, 10))))
+	}, 30, encodePropagateCommand(
+		[]byte("TS.DELRULE"),
+		[]byte(sourceKey),
+		[]byte(destKey),
+		[]byte("AGGREGATION"),
+		[]byte(aggregator),
+		[]byte(strconv.FormatInt(bucketDuration, 10)),
+	))
 }
 
 // TSGetRule returns the stored aggregator and bucket duration for the rule
@@ -951,4 +943,59 @@ func (s *BotreonStore) TSGetRule(sourceKey, destKey string) (string, int64, bool
 		return nil
 	})
 	return agg, duration, found, err
+}
+
+// tsAddPropagateArgs builds the D4 full-replay TS.ADD command.
+func tsAddPropagateArgs(key string, timestamp int64, value float64, opts TSAddOptions) []byte {
+	args := make([][]byte, 0, 8)
+	args = append(
+		args,
+		[]byte("TS.ADD"),
+		[]byte(key),
+		[]byte(strconv.FormatInt(timestamp, 10)),
+		[]byte(strconv.FormatFloat(
+			value,
+			'f',
+			-1,
+			64,
+		)),
+	)
+	if opts.Retention > 0 {
+		args = append(args, []byte("RETENTION"), []byte(strconv.FormatInt(opts.Retention, 10)))
+	}
+	if opts.OnDuplicate != "" {
+		args = append(args, []byte("ON_DUPLICATE"), []byte(opts.OnDuplicate))
+	}
+	return encodePropagateCommand(args...)
+}
+
+func tsAddEnsureType(txn *badger.Txn, key string) error {
+	typeKey := TypeOfKeyGet(key)
+	typeItem, err := txn.Get(typeKey)
+	if err == nil {
+		// Key exists, check if it's a time series
+		err = typeItem.Value(func(val []byte) error {
+			keyType := string(val)
+			if keyType != "" && keyType != KeyTypeTimeSeries {
+				return ErrWrongType
+			}
+			return nil
+		})
+		return err
+	}
+	if !errors.Is(err, badger.ErrKeyNotFound) {
+		return err
+	}
+	// Create the time series if it doesn't exist
+	if err := txn.Set(typeKey, []byte(KeyTypeTimeSeries)); err != nil {
+		return err
+	}
+	meta := &tsMetaData{
+		TotalSamples:   0,
+		FirstTimestamp: 0,
+		LastTimestamp:  0,
+		Retention:      0,
+		Encoding:       "compressed",
+	}
+	return txn.Set(tsMetaKey(key), encodeTSMeta(meta))
 }

@@ -16,7 +16,12 @@ func TestIsolatedServer_SetGet(t *testing.T) {
 	ctx := t.Context()
 
 	// SET
-	err := srv.Client.Set(ctx, "mykey", "myvalue", 0).Err()
+	err := srv.Client.Set(
+		ctx,
+		"mykey",
+		"myvalue",
+		0,
+	).Err()
 	if err != nil {
 		t.Fatalf("SET: %v", err)
 	}
@@ -38,7 +43,12 @@ func TestIsolatedServer_TTL(t *testing.T) {
 	ctx := t.Context()
 
 	// 使用 SET EX 设置带过期时间的键
-	err := srv.Client.Set(ctx, "ttlkey", "ttlval", 10*time.Second).Err()
+	err := srv.Client.Set(
+		ctx,
+		"ttlkey",
+		"ttlval",
+		10*time.Second,
+	).Err()
 	if err != nil {
 		t.Fatalf("SET EX: %v", err)
 	}
@@ -68,31 +78,59 @@ func TestIsolatedServer_MultiDataType(t *testing.T) {
 	ctx := t.Context()
 
 	// String
-	err := srv.Client.Set(ctx, "str", "hello", 0).Err()
+	err := srv.Client.Set(
+		ctx,
+		"str",
+		"hello",
+		0,
+	).Err()
 	if err != nil {
 		t.Fatalf("SET: %v", err)
 	}
 
 	// Hash
-	err = srv.Client.HSet(ctx, "h", "f1", "v1", "f2", "v2").Err()
+	err = srv.Client.HSet(
+		ctx,
+		"h",
+		"f1",
+		"v1",
+		"f2",
+		"v2",
+	).Err()
 	if err != nil {
 		t.Fatalf("HSET: %v", err)
 	}
 
 	// List
-	err = srv.Client.LPush(ctx, "lst", "a", "b", "c").Err()
+	err = srv.Client.LPush(
+		ctx,
+		"lst",
+		"a",
+		"b",
+		"c",
+	).Err()
 	if err != nil {
 		t.Fatalf("LPUSH: %v", err)
 	}
 
 	// Set
-	err = srv.Client.SAdd(ctx, "s", "m1", "m2").Err()
+	err = srv.Client.SAdd(
+		ctx,
+		"s",
+		"m1",
+		"m2",
+	).Err()
 	if err != nil {
 		t.Fatalf("SADD: %v", err)
 	}
 
 	// Sorted Set
-	err = srv.Client.ZAdd(ctx, "z", redis.Z{Score: 1.0, Member: "a"}, redis.Z{Score: 2.0, Member: "b"}).Err()
+	err = srv.Client.ZAdd(
+		ctx,
+		"z",
+		redis.Z{Score: 1.0, Member: "a"},
+		redis.Z{Score: 2.0, Member: "b"},
+	).Err()
 	if err != nil {
 		t.Fatalf("ZADD: %v", err)
 	}

@@ -157,13 +157,25 @@ func snapshotCompare(src *store.BotreonStore, t *testing.T, tag string) int {
 		sv, serr := src.Get(k)
 		dv, derr := dst.Get(k)
 		if serr != nil || derr != nil {
-			t.Errorf("%s: %s 读取失败 src=%v dst=%v", tag, k, serr, derr)
+			t.Errorf(
+				"%s: %s 读取失败 src=%v dst=%v",
+				tag,
+				k,
+				serr,
+				derr,
+			)
 			mismatches++
 			continue
 		}
 		if sv != dv {
-			t.Errorf("%s: TORN-CANDIDATE %s src=%s dst=%s（载入少 %d）", tag, k, sv, dv,
-				subInt(t, sv, dv))
+			t.Errorf(
+				"%s: TORN-CANDIDATE %s src=%s dst=%s（载入少 %d）",
+				tag,
+				k,
+				sv,
+				dv,
+				subInt(t, sv, dv),
+			)
 			mismatches++
 		}
 	}
@@ -171,25 +183,47 @@ func snapshotCompare(src *store.BotreonStore, t *testing.T, tag string) int {
 	sl, _ := src.LRange("rt:list", 0, -1)
 	dl, _ := dst.LRange("rt:list", 0, -1)
 	if len(sl) != len(dl) {
-		t.Errorf("%s: list 长度 src=%d dst=%d（载入丢 %d 元素）", tag, len(sl), len(dl), len(sl)-len(dl))
+		t.Errorf(
+			"%s: list 长度 src=%d dst=%d（载入丢 %d 元素）",
+			tag,
+			len(sl),
+			len(dl),
+			len(sl)-len(dl),
+		)
 		mismatches++
 	}
 	sh, _ := src.HGetAll("rt:hash")
 	dh, _ := dst.HGetAll("rt:hash")
 	if len(sh) != len(dh) {
-		t.Errorf("%s: hash 字段数 src=%d dst=%d", tag, len(sh), len(dh))
+		t.Errorf(
+			"%s: hash 字段数 src=%d dst=%d",
+			tag,
+			len(sh),
+			len(dh),
+		)
 		mismatches++
 	}
 	for f, v := range sh {
 		if dv, ok := dh[f]; !ok || string(v) != string(dv) {
-			t.Errorf("%s: hash 字段 %s src=%q dst=%q", tag, f, v, dv)
+			t.Errorf(
+				"%s: hash 字段 %s src=%q dst=%q",
+				tag,
+				f,
+				v,
+				dv,
+			)
 			mismatches++
 		}
 	}
 	ss, _ := src.Get("rt:str")
 	ds, _ := dst.Get("rt:str")
 	if ss != ds {
-		t.Errorf("%s: str src=%q dst=%q", tag, ss, ds)
+		t.Errorf(
+			"%s: str src=%q dst=%q",
+			tag,
+			ss,
+			ds,
+		)
 		mismatches++
 	}
 
@@ -197,11 +231,21 @@ func snapshotCompare(src *store.BotreonStore, t *testing.T, tag string) int {
 	scnt, serr := src.DBSize()
 	dcnt, derr := dst.DBSize()
 	if serr != nil || derr != nil {
-		t.Errorf("%s: DBSize 失败 src=%v dst=%v", tag, serr, derr)
+		t.Errorf(
+			"%s: DBSize 失败 src=%v dst=%v",
+			tag,
+			serr,
+			derr,
+		)
 		mismatches++
 	} else if scnt != dcnt {
-		t.Errorf("%s: DBSIZE MISMATCH src=%d dst=%d（载入丢 %d 键——静默跳过或解析错位）",
-			tag, scnt, dcnt, scnt-dcnt)
+		t.Errorf(
+			"%s: DBSIZE MISMATCH src=%d dst=%d（载入丢 %d 键——静默跳过或解析错位）",
+			tag,
+			scnt,
+			dcnt,
+			scnt-dcnt,
+		)
 		mismatches++
 	}
 
@@ -214,14 +258,26 @@ func snapshotCompare(src *store.BotreonStore, t *testing.T, tag string) int {
 	}
 	for _, v := range dm {
 		if !sset[v] {
-			t.Errorf("%s: set 多出成员 %q（src=%d dst=%d）", tag, v, len(sm), len(dm))
+			t.Errorf(
+				"%s: set 多出成员 %q（src=%d dst=%d）",
+				tag,
+				v,
+				len(sm),
+				len(dm),
+			)
 			mismatches++
 			break
 		}
 		delete(sset, v)
 	}
 	if len(sset) != 0 {
-		t.Errorf("%s: set 载入少 %d 成员（src=%d dst=%d）", tag, len(sset), len(sm), len(dm))
+		t.Errorf(
+			"%s: set 载入少 %d 成员（src=%d dst=%d）",
+			tag,
+			len(sset),
+			len(sm),
+			len(dm),
+		)
 		mismatches++
 	}
 
@@ -229,13 +285,25 @@ func snapshotCompare(src *store.BotreonStore, t *testing.T, tag string) int {
 	sz, _ := src.ZRange("rt:zset", 0, -1)
 	dz, _ := dst.ZRange("rt:zset", 0, -1)
 	if len(sz) != len(dz) {
-		t.Errorf("%s: zset 成员数 src=%d dst=%d", tag, len(sz), len(dz))
+		t.Errorf(
+			"%s: zset 成员数 src=%d dst=%d",
+			tag,
+			len(sz),
+			len(dz),
+		)
 		mismatches++
 	} else {
 		for i := range sz {
 			if sz[i].Member != dz[i].Member || sz[i].Score != dz[i].Score {
-				t.Errorf("%s: zset 第 %d 项 src=%s/%g dst=%s/%g", tag, i,
-					sz[i].Member, sz[i].Score, dz[i].Member, dz[i].Score)
+				t.Errorf(
+					"%s: zset 第 %d 项 src=%s/%g dst=%s/%g",
+					tag,
+					i,
+					sz[i].Member,
+					sz[i].Score,
+					dz[i].Member,
+					dz[i].Score,
+				)
 				mismatches++
 				break
 			}
@@ -246,10 +314,20 @@ func snapshotCompare(src *store.BotreonStore, t *testing.T, tag string) int {
 	sttl, _ := src.TTL("rt:ttl")
 	dttl, _ := dst.TTL("rt:ttl")
 	if dttl <= 0 && sttl > 0 {
-		t.Errorf("%s: TTL 载入后丢失 src=%ds dst=%ds（rdb_loader 对过期字段静默）", tag, sttl, dttl)
+		t.Errorf(
+			"%s: TTL 载入后丢失 src=%ds dst=%ds（rdb_loader 对过期字段静默）",
+			tag,
+			sttl,
+			dttl,
+		)
 		mismatches++
 	} else if sttl-dttl > 2 || dttl-sttl > 2 {
-		t.Errorf("%s: TTL 偏移超容差 src=%ds dst=%ds", tag, sttl, dttl)
+		t.Errorf(
+			"%s: TTL 偏移超容差 src=%ds dst=%ds",
+			tag,
+			sttl,
+			dttl,
+		)
 		mismatches++
 	}
 	return mismatches

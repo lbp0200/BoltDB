@@ -65,7 +65,9 @@ func getSoakReplDuration() time.Duration {
 //	go test -race -timeout 30m ./cmd/integration/ -run TestSoakReplication
 //	SOAK_REPL_DURATION=3h go test -race -timeout 4h ./cmd/integration/ -run TestSoakReplication
 //	SOAK_REPL_DURATION=30m SOAK_REPL_WRITERS=10 go test -race -timeout 40m ./cmd/integration/ -run TestSoakReplication
-//	SOAK_REPL_STRICT_EQUALITY=1 SOAK_REPL_DURATION=30m go test -race -timeout 60s ./cmd/integration/ -run TestSoakReplication
+//
+// SOAK_REPL_STRICT_EQUALITY=1 SOAK_REPL_DURATION=30m go test -race -timeout 60s ./cmd/integration/ -run
+// TestSoakReplication
 type soakReplEnv struct {
 	masterClient *redis.Client
 	slaveClient  *redis.Client
@@ -213,7 +215,12 @@ func TestSoakReplication(t *testing.T) {
 
 	// verify initial replication
 	time.Sleep(200 * time.Millisecond)
-	err := master.Set(ctx, "soak:init", "ok", 0).Err()
+	err := master.Set(
+		ctx,
+		"soak:init",
+		"ok",
+		0,
+	).Err()
 	assert.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
 	val, err := slave.Get(ctx, "soak:init").Result()
@@ -250,7 +257,12 @@ func TestSoakReplication(t *testing.T) {
 					errCh <- fmt.Errorf("writer %d panicked: %v", id, r)
 				}
 			}()
-			runSoakReplWriter(soakCtx, master, id, errCh)
+			runSoakReplWriter(
+				soakCtx,
+				master,
+				id,
+				errCh,
+			)
 		})
 	}
 
@@ -262,7 +274,14 @@ func TestSoakReplication(t *testing.T) {
 			lifecycleGrace = duration / 2
 		}
 		wg.Go(func() {
-			runSoakReplLifecycle(soakCtx, t, master, slave, errCh, lifecycleGrace)
+			runSoakReplLifecycle(
+				soakCtx,
+				t,
+				master,
+				slave,
+				errCh,
+				lifecycleGrace,
+			)
 		})
 	} else {
 		t.Log("soak-repl: lifecycle chaos disabled (SOAK_REPL_LIFECYCLE=0)")
@@ -285,7 +304,13 @@ func TestSoakReplication(t *testing.T) {
 
 	// Wait for replication to stabilize after chaos
 	// Barrier: connected slave + master/slave offsets match (lag <= 0)
-	converged := waitReplicationConvergence(ctx, master, slave, 120*time.Second, t)
+	converged := waitReplicationConvergence(
+		ctx,
+		master,
+		slave,
+		120*time.Second,
+		t,
+	)
 	if !converged {
 		t.Logf("soak-repl: WARN — replication convergence barrier not met; dataset comparison may show false divergence")
 	} else {
@@ -328,13 +353,28 @@ func TestSoakReplication(t *testing.T) {
 	// Final verification: compare master and slave datasets
 	strictEquality := os.Getenv("SOAK_REPL_STRICT_EQUALITY") != ""
 	t.Log("soak-repl: comparing master/slave datasets...")
-	compareDatasets(t, master, slave, strictEquality)
+	compareDatasets(
+		t,
+		master,
+		slave,
+		strictEquality,
+	)
 
 	final := runtime.NumGoroutine()
 	leak := final - baseline
-	t.Logf("soak-repl: goroutine delta=%d (baseline=%d, final=%d)", leak, baseline, final)
+	t.Logf(
+		"soak-repl: goroutine delta=%d (baseline=%d, final=%d)",
+		leak,
+		baseline,
+		final,
+	)
 	if leak > 50 {
-		t.Errorf("goroutine leak after soak-repl: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after soak-repl: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 }
 
@@ -376,7 +416,12 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 	ctx := t.Context()
 
 	time.Sleep(200 * time.Millisecond)
-	err := master.Set(ctx, "soak:init", "ok", 0).Err()
+	err := master.Set(
+		ctx,
+		"soak:init",
+		"ok",
+		0,
+	).Err()
 	assert.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
 	val, err := slave.Get(ctx, "soak:init").Result()
@@ -411,7 +456,12 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 					errCh <- fmt.Errorf("writer %d panicked: %v", id, r)
 				}
 			}()
-			runSoakReplWriter(soakCtx, master, id, errCh)
+			runSoakReplWriter(
+				soakCtx,
+				master,
+				id,
+				errCh,
+			)
 		})
 	}
 
@@ -421,7 +471,14 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 			lifecycleGrace = duration / 2
 		}
 		wg.Go(func() {
-			runSoakReplLifecycle(soakCtx, t, master, slave, errCh, lifecycleGrace)
+			runSoakReplLifecycle(
+				soakCtx,
+				t,
+				master,
+				slave,
+				errCh,
+				lifecycleGrace,
+			)
 		})
 	}
 
@@ -439,9 +496,16 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 	<-errsDone
 	reportSoakWriterErrors(t, "soak-repl-short", errs)
 
-	converged := waitReplicationConvergence(ctx, master, slave, 120*time.Second, t)
+	converged := waitReplicationConvergence(
+		ctx,
+		master,
+		slave,
+		120*time.Second,
+		t,
+	)
 	if !converged {
-		t.Logf("soak-repl-short: WARN — replication convergence barrier not met; dataset comparison may show false divergence")
+		t.Logf("soak-repl-short: WARN — replication convergence barrier not met; " +
+			"dataset comparison may show false divergence")
 	} else {
 		t.Log("soak-repl-short: replication convergence barrier OK")
 	}
@@ -474,13 +538,28 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 
 	// Short strict soak: strict equality is ALWAYS on (hard failure on divergence)
 	t.Log("soak-repl-short: comparing master/slave datasets (STRICT EQUALITY)...")
-	compareDatasets(t, master, slave, true)
+	compareDatasets(
+		t,
+		master,
+		slave,
+		true,
+	)
 
 	final := runtime.NumGoroutine()
 	leak := final - baseline
-	t.Logf("soak-repl-short: goroutine delta=%d (baseline=%d, final=%d)", leak, baseline, final)
+	t.Logf(
+		"soak-repl-short: goroutine delta=%d (baseline=%d, final=%d)",
+		leak,
+		baseline,
+		final,
+	)
 	if leak > 50 {
-		t.Errorf("goroutine leak after soak-repl-short: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after soak-repl-short: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 }
 
@@ -559,23 +638,68 @@ func runSoakReplWriter(ctx context.Context, master *redis.Client, id int, errCh 
 
 		switch {
 		case roll < 30:
-			replSoakSetGet(ctx, master, rng, errCh)
+			replSoakSetGet(
+				ctx,
+				master,
+				rng,
+				errCh,
+			)
 		case roll < 45:
-			replSoakList(ctx, master, rng, errCh)
+			replSoakList(
+				ctx,
+				master,
+				rng,
+				errCh,
+			)
 		case roll < 55:
-			replSoakHash(ctx, master, rng, errCh)
+			replSoakHash(
+				ctx,
+				master,
+				rng,
+				errCh,
+			)
 		case roll < 65:
-			replSoakSet(ctx, master, rng, errCh)
+			replSoakSet(
+				ctx,
+				master,
+				rng,
+				errCh,
+			)
 		case roll < 72:
-			replSoakZSet(ctx, master, rng, errCh)
+			replSoakZSet(
+				ctx,
+				master,
+				rng,
+				errCh,
+			)
 		case roll < 80:
-			replSoakCounter(ctx, master, rng, errCh)
+			replSoakCounter(
+				ctx,
+				master,
+				rng,
+				errCh,
+			)
 		case roll < 85:
-			replSoakTransaction(ctx, master, rng, errCh)
+			replSoakTransaction(
+				ctx,
+				master,
+				rng,
+				errCh,
+			)
 		case roll < 92:
-			replSoakDelete(ctx, master, rng, errCh)
+			replSoakDelete(
+				ctx,
+				master,
+				rng,
+				errCh,
+			)
 		default:
-			replSoakTTL(ctx, master, rng, errCh)
+			replSoakTTL(
+				ctx,
+				master,
+				rng,
+				errCh,
+			)
 		}
 
 		// small pause between ops to avoid overwhelming
@@ -589,11 +713,21 @@ func replSoakSetGet(ctx context.Context, master *redis.Client, rng *rand.Rand, e
 	if rng.IntN(4) == 0 {
 		// SET with EX
 		ttl := rng.IntN(300) + 10
-		if err := master.SetEx(ctx, key, val, time.Duration(ttl)*time.Second).Err(); err != nil {
+		if err := master.SetEx(
+			ctx,
+			key,
+			val,
+			time.Duration(ttl)*time.Second,
+		).Err(); err != nil {
 			errCh <- fmt.Errorf("SETEX %s: %w", key, err)
 		}
 	} else {
-		if err := master.Set(ctx, key, val, 0).Err(); err != nil {
+		if err := master.Set(
+			ctx,
+			key,
+			val,
+			0,
+		).Err(); err != nil {
 			errCh <- fmt.Errorf("SET %s: %w", key, err)
 		}
 	}
@@ -642,7 +776,12 @@ func replSoakHash(ctx context.Context, master *redis.Client, rng *rand.Rand, err
 			errCh <- fmt.Errorf("HDEL %s: %w", key, err)
 		}
 	} else {
-		if err := master.HSet(ctx, key, field, val).Err(); err != nil {
+		if err := master.HSet(
+			ctx,
+			key,
+			field,
+			val,
+		).Err(); err != nil {
 			errCh <- fmt.Errorf("HSET %s: %w", key, err)
 		}
 	}
@@ -712,7 +851,12 @@ func replSoakTransaction(ctx context.Context, master *redis.Client, rng *rand.Ra
 	for i := range n {
 		key := fmt.Sprintf("soak:txn:%d:%d", rng.IntN(10), i)
 		val := fmt.Sprintf("txv%d", rng.IntN(1000))
-		pipe.Set(ctx, key, val, 0)
+		pipe.Set(
+			ctx,
+			key,
+			val,
+			0,
+		)
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
 		errCh <- fmt.Errorf("TX pipeline: %w", err)
@@ -753,7 +897,14 @@ func randType(rng *rand.Rand) string {
 
 // runSoakReplLifecycle periodically disconnects and reconnects the slave
 // to simulate network partitions during the soak test.
-func runSoakReplLifecycle(ctx context.Context, t *testing.T, master, slaveClient *redis.Client, errCh chan<- error, gracePeriod time.Duration) {
+func runSoakReplLifecycle(
+	ctx context.Context,
+	t *testing.T,
+	master,
+	slaveClient *redis.Client,
+	errCh chan<- error,
+	gracePeriod time.Duration,
+) {
 	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()+9999), 0x9e3779b97f4a7c15))
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -781,7 +932,13 @@ func runSoakReplLifecycle(ctx context.Context, t *testing.T, master, slaveClient
 		// Disconnect: use CLIENT KILL to drop all slave connections
 		// The slave's SlaveReconnector should automatically reconnect
 		t.Log("soak-repl: lifecycle event — killing slave connections")
-		_ = master.Do(ctx, "CLIENT", "KILL", "TYPE", "slave")
+		_ = master.Do(
+			ctx,
+			"CLIENT",
+			"KILL",
+			"TYPE",
+			"slave",
+		)
 
 		// Random brief partition
 		if rng.IntN(2) == 0 {
@@ -792,7 +949,12 @@ func runSoakReplLifecycle(ctx context.Context, t *testing.T, master, slaveClient
 		// Verify the slave reconnected and data is still flowing
 		checkKey := fmt.Sprintf("soak:lifecycle:%d", rng.IntN(100))
 		checkVal := fmt.Sprintf("check:%d", time.Now().UnixNano())
-		if err := master.Set(ctx, checkKey, checkVal, 0).Err(); err != nil {
+		if err := master.Set(
+			ctx,
+			checkKey,
+			checkVal,
+			0,
+		).Err(); err != nil {
 			errCh <- fmt.Errorf("lifecycle check SET: %w", err)
 			continue
 		}
@@ -821,11 +983,21 @@ func scanKeysWithRetry(client *redis.Client, label string) ([]string, error) {
 		ok := true
 		for ok {
 			scanCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			keys, nextCursor, err := client.Scan(scanCtx, cursor, "*", int64(1000)).Result()
+			keys, nextCursor, err := client.Scan(
+				scanCtx,
+				cursor,
+				"*",
+				int64(1000),
+			).Result()
 			cancel()
 			if err != nil {
 				if time.Now().After(deadline) {
-					return nil, fmt.Errorf("%s SCAN failed after %d attempts: %w", label, attempt+1, err)
+					return nil, fmt.Errorf(
+						"%s SCAN failed after %d attempts: %w",
+						label,
+						attempt+1,
+						err,
+					)
 				}
 				backoff := time.Duration(1<<min(attempt, 6)) * 100 * time.Millisecond
 				time.Sleep(backoff)
@@ -870,7 +1042,12 @@ func TestReplicationOffsetsConverged(t *testing.T) {
 	const mo, so int64 = 1844104, 1843962
 	for i := range formerStableSamples {
 		if replicationOffsetsConverged(mo, so) {
-			t.Fatalf("frozen lag=%d treated as converged at sample %d/%d", mo-so, i+1, formerStableSamples)
+			t.Fatalf(
+				"frozen lag=%d treated as converged at sample %d/%d",
+				mo-so,
+				i+1,
+				formerStableSamples,
+			)
 		}
 	}
 }
@@ -878,7 +1055,13 @@ func TestReplicationOffsetsConverged(t *testing.T) {
 // waitReplicationConvergence polls master/slave INFO replication until the
 // replica is connected and replicationOffsetsConverged is true. A frozen
 // positive lag is never treated as success; timeout with lag > 0 is failure.
-func waitReplicationConvergence(ctx context.Context, master, slave *redis.Client, timeout time.Duration, t *testing.T) bool {
+func waitReplicationConvergence(
+	ctx context.Context,
+	master,
+	slave *redis.Client,
+	timeout time.Duration,
+	t *testing.T,
+) bool {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 
@@ -1032,7 +1215,12 @@ func compareDatasets(t *testing.T, master, slave *redis.Client, strict bool) {
 		}
 		if mType != sType {
 			if typeMismatches == 0 {
-				t.Logf("soak-repl: type mismatch for %q: master=%q slave=%q", key, mType, sType)
+				t.Logf(
+					"soak-repl: type mismatch for %q: master=%q slave=%q",
+					key,
+					mType,
+					sType,
+				)
 			}
 			typeMismatches++
 			continue
@@ -1044,16 +1232,36 @@ func compareDatasets(t *testing.T, master, slave *redis.Client, strict bool) {
 			sVal, _ := slave.Get(ctx, key).Result()
 			if mVal != sVal {
 				if valueMismatches == 0 {
-					t.Logf("soak-repl: value mismatch for string %q: master=%q slave=%q", key, mVal, sVal)
+					t.Logf(
+						"soak-repl: value mismatch for string %q: master=%q slave=%q",
+						key,
+						mVal,
+						sVal,
+					)
 				}
 				valueMismatches++
 			}
 		case "list":
-			mItems, _ := master.LRange(ctx, key, 0, -1).Result()
-			sItems, _ := slave.LRange(ctx, key, 0, -1).Result()
+			mItems, _ := master.LRange(
+				ctx,
+				key,
+				0,
+				-1,
+			).Result()
+			sItems, _ := slave.LRange(
+				ctx,
+				key,
+				0,
+				-1,
+			).Result()
 			if !stringSliceEqual(mItems, sItems) {
 				if valueMismatches == 0 {
-					t.Logf("soak-repl: list mismatch for %q: master=%v slave=%v", key, mItems, sItems)
+					t.Logf(
+						"soak-repl: list mismatch for %q: master=%v slave=%v",
+						key,
+						mItems,
+						sItems,
+					)
 				}
 				valueMismatches++
 			}
@@ -1062,7 +1270,12 @@ func compareDatasets(t *testing.T, master, slave *redis.Client, strict bool) {
 			sFields, _ := slave.HGetAll(ctx, key).Result()
 			if !mapEqual(mFields, sFields) {
 				if valueMismatches == 0 {
-					t.Logf("soak-repl: hash mismatch for %q: master=%v slave=%v", key, mFields, sFields)
+					t.Logf(
+						"soak-repl: hash mismatch for %q: master=%v slave=%v",
+						key,
+						mFields,
+						sFields,
+					)
 				}
 				valueMismatches++
 			}
@@ -1071,13 +1284,28 @@ func compareDatasets(t *testing.T, master, slave *redis.Client, strict bool) {
 			sMembers, _ := slave.SMembers(ctx, key).Result()
 			if !stringSetEqual(mMembers, sMembers) {
 				if valueMismatches == 0 {
-					t.Logf("soak-repl: set mismatch for %q: master=%v slave=%v", key, mMembers, sMembers)
+					t.Logf(
+						"soak-repl: set mismatch for %q: master=%v slave=%v",
+						key,
+						mMembers,
+						sMembers,
+					)
 				}
 				valueMismatches++
 			}
 		case "zset":
-			mMembers, _ := master.ZRangeWithScores(ctx, key, 0, -1).Result()
-			sMembers, _ := slave.ZRangeWithScores(ctx, key, 0, -1).Result()
+			mMembers, _ := master.ZRangeWithScores(
+				ctx,
+				key,
+				0,
+				-1,
+			).Result()
+			sMembers, _ := slave.ZRangeWithScores(
+				ctx,
+				key,
+				0,
+				-1,
+			).Result()
 			if !zSetEqual(mMembers, sMembers) {
 				if valueMismatches == 0 {
 					t.Logf("soak-repl: zset mismatch for %q", key)
@@ -1109,17 +1337,32 @@ func compareDatasets(t *testing.T, master, slave *redis.Client, strict bool) {
 	if !diverged {
 		t.Log("soak-repl: datasets fully consistent ✓")
 	} else if strict {
-		t.Errorf("soak-repl: datasets DIVERGENT (strict mode): type=%d value=%d missing=%d extra=%d",
-			typeMismatches, valueMismatches, len(missingOnSlave), len(extraOnSlave))
+		t.Errorf(
+			"soak-repl: datasets DIVERGENT (strict mode): type=%d value=%d missing=%d extra=%d",
+			typeMismatches,
+			valueMismatches,
+			len(missingOnSlave),
+			len(extraOnSlave),
+		)
 	} else {
-		t.Logf("soak-repl: datasets DIVERGENT (informational — FULLRESYNC duplicate window): type=%d value=%d missing=%d extra=%d",
-			typeMismatches, valueMismatches, len(missingOnSlave), len(extraOnSlave))
+		t.Logf(
+			"soak-repl: datasets DIVERGENT (informational — FULLRESYNC duplicate window): type=%d value=%d missing=%d extra=%d",
+			typeMismatches,
+			valueMismatches,
+			len(missingOnSlave),
+			len(extraOnSlave),
+		)
 	}
 
 	if diverged {
-		profileDivergence(t, master, slave,
-			missingOnSlave, extraOnSlave,
-			valueMismatches > 0)
+		profileDivergence(
+			t,
+			master,
+			slave,
+			missingOnSlave,
+			extraOnSlave,
+			valueMismatches > 0,
+		)
 	}
 }
 
@@ -1278,8 +1521,18 @@ func profileDivergence(t *testing.T, master, slave *redis.Client,
 				sv, _ := slave.Get(ctx, key).Result()
 				diverged = mv != sv
 			case "list":
-				mv, _ := master.LRange(ctx, key, 0, -1).Result()
-				sv, _ := slave.LRange(ctx, key, 0, -1).Result()
+				mv, _ := master.LRange(
+					ctx,
+					key,
+					0,
+					-1,
+				).Result()
+				sv, _ := slave.LRange(
+					ctx,
+					key,
+					0,
+					-1,
+				).Result()
 				diverged = !stringSliceEqual(mv, sv)
 			case "hash":
 				mv, _ := master.HGetAll(ctx, key).Result()
@@ -1290,8 +1543,18 @@ func profileDivergence(t *testing.T, master, slave *redis.Client,
 				sv, _ := slave.SMembers(ctx, key).Result()
 				diverged = !stringSetEqual(mv, sv)
 			case "zset":
-				mv, _ := master.ZRangeWithScores(ctx, key, 0, -1).Result()
-				sv, _ := slave.ZRangeWithScores(ctx, key, 0, -1).Result()
+				mv, _ := master.ZRangeWithScores(
+					ctx,
+					key,
+					0,
+					-1,
+				).Result()
+				sv, _ := slave.ZRangeWithScores(
+					ctx,
+					key,
+					0,
+					-1,
+				).Result()
 				diverged = !zSetEqual(mv, sv)
 			}
 			if diverged {
@@ -1398,7 +1661,12 @@ func printTypeBreakdown(t *testing.T, m map[string]int) {
 	}
 	for _, p := range sorted {
 		pct := float64(p.count) / float64(total) * 100
-		t.Logf("  %6s: %3d  (%5.1f%%)", p.typ, p.count, pct)
+		t.Logf(
+			"  %6s: %3d  (%5.1f%%)",
+			p.typ,
+			p.count,
+			pct,
+		)
 	}
 }
 

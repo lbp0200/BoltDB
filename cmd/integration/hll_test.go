@@ -14,17 +14,37 @@ func TestPFAdd(t *testing.T) {
 	ctx := t.Context()
 
 	// PFADD - 添加元素
-	result, err := sharedClient.Do(ctx, "PFADD", "hllkey", "a", "b", "c").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hllkey",
+		"a",
+		"b",
+		"c",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result) // 返回1表示基数改变
 
 	// 添加重复元素
-	result, err = sharedClient.Do(ctx, "PFADD", "hllkey", "a", "b").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hllkey",
+		"a",
+		"b",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), result) // 返回0表示基数未改变
 
 	// PFADD - 不存在的键
-	result, err = sharedClient.Do(ctx, "PFADD", "newkey", "x", "y", "z").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"PFADD",
+		"newkey",
+		"x",
+		"y",
+		"z",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result)
 }
@@ -37,7 +57,16 @@ func TestPFCount(t *testing.T) {
 	ctx := t.Context()
 
 	// 添加测试数据
-	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hllcount", "a", "b", "c", "d", "e").Err())
+	assert.NoError(t, sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hllcount",
+		"a",
+		"b",
+		"c",
+		"d",
+		"e",
+	).Err())
 
 	// PFCOUNT - 获取基数估计
 	result, err := sharedClient.Do(ctx, "PFCOUNT", "hllcount").Result()
@@ -45,7 +74,16 @@ func TestPFCount(t *testing.T) {
 	assert.Equal(t, int64(5), result)
 
 	// 添加更多元素
-	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hllcount", "f", "g", "h", "i", "j").Err())
+	assert.NoError(t, sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hllcount",
+		"f",
+		"g",
+		"h",
+		"i",
+		"j",
+	).Err())
 
 	result, err = sharedClient.Do(ctx, "PFCOUNT", "hllcount").Result()
 	assert.NoError(t, err)
@@ -65,17 +103,47 @@ func TestPFCountMultiple(t *testing.T) {
 	ctx := t.Context()
 
 	// 创建两个HyperLogLog
-	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hll1", "a", "b", "c").Err())
-	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hll2", "d", "e", "f").Err())
+	assert.NoError(t, sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hll1",
+		"a",
+		"b",
+		"c",
+	).Err())
+	assert.NoError(t, sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hll2",
+		"d",
+		"e",
+		"f",
+	).Err())
 
 	// PFCOUNT 多键 - 合并基数
-	result, err := sharedClient.Do(ctx, "PFCOUNT", "hll1", "hll2").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"PFCOUNT",
+		"hll1",
+		"hll2",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(6), result)
 
 	// PFCOUNT 多键 - 有重复元素
-	_ = sharedClient.Do(ctx, "PFADD", "hll2", "a", "b").Err() // 添加重复元素
-	result, err = sharedClient.Do(ctx, "PFCOUNT", "hll1", "hll2").Result()
+	_ = sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hll2",
+		"a",
+		"b",
+	).Err() // 添加重复元素
+	result, err = sharedClient.Do(
+		ctx,
+		"PFCOUNT",
+		"hll1",
+		"hll2",
+	).Result()
 	assert.NoError(t, err)
 	// 重复元素不应该增加唯一计数
 	assert.Equal(t, int64(6), result)
@@ -89,11 +157,31 @@ func TestPFMerge(t *testing.T) {
 	ctx := t.Context()
 
 	// 创建两个HyperLogLog
-	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hllsource1", "a", "b", "c").Err())
-	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hllsource2", "d", "e", "f").Err())
+	assert.NoError(t, sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hllsource1",
+		"a",
+		"b",
+		"c",
+	).Err())
+	assert.NoError(t, sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hllsource2",
+		"d",
+		"e",
+		"f",
+	).Err())
 
 	// PFMERGE - 合并到目标
-	result, err := sharedClient.Do(ctx, "PFMERGE", "hlldest", "hllsource1", "hllsource2").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"PFMERGE",
+		"hlldest",
+		"hllsource1",
+		"hllsource2",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
@@ -103,8 +191,23 @@ func TestPFMerge(t *testing.T) {
 	assert.Equal(t, int64(6), count)
 
 	// PFMERGE - 包含重复元素
-	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hllsource3", "a", "b", "c", "d", "e").Err())
-	result, err = sharedClient.Do(ctx, "PFMERGE", "hllmerge2", "hllsource1", "hllsource3").Result()
+	assert.NoError(t, sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hllsource3",
+		"a",
+		"b",
+		"c",
+		"d",
+		"e",
+	).Err())
+	result, err = sharedClient.Do(
+		ctx,
+		"PFMERGE",
+		"hllmerge2",
+		"hllsource1",
+		"hllsource3",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
@@ -123,7 +226,12 @@ func TestPFAddUnique(t *testing.T) {
 
 	// 添加大量元素
 	for i := range 1000 {
-		_, err := sharedClient.Do(ctx, "PFADD", "hllunique", i).Result()
+		_, err := sharedClient.Do(
+			ctx,
+			"PFADD",
+			"hllunique",
+			i,
+		).Result()
 		if err != nil {
 			t.Fatalf("PFADD failed: %v", err)
 		}
@@ -146,7 +254,14 @@ func TestPFInfo(t *testing.T) {
 	ctx := t.Context()
 
 	// 创建HyperLogLog
-	assert.NoError(t, sharedClient.Do(ctx, "PFADD", "hllinfo", "a", "b", "c").Err())
+	assert.NoError(t, sharedClient.Do(
+		ctx,
+		"PFADD",
+		"hllinfo",
+		"a",
+		"b",
+		"c",
+	).Err())
 
 	// PFINFO - 获取信息
 	result, err := sharedClient.Do(ctx, "PFINFO", "hllinfo").Result()

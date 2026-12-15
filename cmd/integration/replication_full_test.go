@@ -134,7 +134,12 @@ func setupMasterSlaveServer(t *testing.T) (masterClient, slaveClient *redis.Clie
 	}
 
 	// 等待 FULLRESYNC 完成（GHA runner 上可能需 20-60s）
-	waitForFullresync(t, masterClient, slaveClient, 120*time.Second)
+	waitForFullresync(
+		t,
+		masterClient,
+		slaveClient,
+		120*time.Second,
+	)
 
 	cleanup = func() {
 		slaveClient.Close()
@@ -159,7 +164,12 @@ func waitForFullresync(t *testing.T, masterClient, slaveClient *redis.Client, ti
 	ctx := t.Context()
 
 	replSyncKey := "__boltdb_sync_check__"
-	if err := masterClient.Set(ctx, replSyncKey, "1", 0).Err(); err != nil {
+	if err := masterClient.Set(
+		ctx,
+		replSyncKey,
+		"1",
+		0,
+	).Err(); err != nil {
 		t.Logf("WARNING: failed to set sync check key: %v", err)
 		return
 	}
@@ -188,7 +198,12 @@ func TestReplicationMasterSlaveBasic(t *testing.T) {
 	ctx := t.Context()
 
 	// 在主节点写入数据
-	err := masterClient.Set(ctx, "test_key", "test_value", 0).Err()
+	err := masterClient.Set(
+		ctx,
+		"test_key",
+		"test_value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	// 等待复制
@@ -211,7 +226,12 @@ func TestReplicationMasterSlaveMultipleKeys(t *testing.T) {
 	// 在主节点写入多个键
 	for i := range 10 {
 		key := "key_" + string(rune('a'+i))
-		err := masterClient.Set(ctx, key, "value_"+string(rune('a'+i)), 0).Err()
+		err := masterClient.Set(
+			ctx,
+			key,
+			"value_"+string(rune('a'+i)),
+			0,
+		).Err()
 		assert.NoError(t, err)
 	}
 
@@ -268,7 +288,13 @@ func TestReplicationMasterSlaveList(t *testing.T) {
 	ctx := t.Context()
 
 	// 在主节点创建列表
-	err := masterClient.RPush(ctx, "test_list", "a", "b", "c").Err()
+	err := masterClient.RPush(
+		ctx,
+		"test_list",
+		"a",
+		"b",
+		"c",
+	).Err()
 	assert.NoError(t, err)
 
 	// 等待复制
@@ -279,7 +305,12 @@ func TestReplicationMasterSlaveList(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), length)
 
-	items, err := slaveClient.LRange(ctx, "test_list", 0, -1).Result()
+	items, err := slaveClient.LRange(
+		ctx,
+		"test_list",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"a", "b", "c"}, items)
 }
@@ -293,7 +324,15 @@ func TestReplicationMasterSlaveHash(t *testing.T) {
 	ctx := t.Context()
 
 	// 在主节点创建哈希 - 使用HMSET命令
-	err := masterClient.Do(ctx, "HMSET", "test_hash", "field1", "value1", "field2", "value2").Err()
+	err := masterClient.Do(
+		ctx,
+		"HMSET",
+		"test_hash",
+		"field1",
+		"value1",
+		"field2",
+		"value2",
+	).Err()
 	assert.NoError(t, err)
 
 	// 等待复制 - HMSET可能发送多个HSET命令，需要更长的等待时间
@@ -319,7 +358,13 @@ func TestReplicationMasterSlaveSet(t *testing.T) {
 	ctx := t.Context()
 
 	// 在主节点创建集合
-	err := masterClient.SAdd(ctx, "test_set", "a", "b", "c").Err()
+	err := masterClient.SAdd(
+		ctx,
+		"test_set",
+		"a",
+		"b",
+		"c",
+	).Err()
 	assert.NoError(t, err)
 
 	// 等待复制
@@ -345,7 +390,9 @@ func TestReplicationMasterSlaveZSet(t *testing.T) {
 	ctx := t.Context()
 
 	// 在主节点创建有序集合
-	err := masterClient.ZAdd(ctx, "test_zset",
+	err := masterClient.ZAdd(
+		ctx,
+		"test_zset",
 		redis.Z{Score: 1, Member: "a"},
 		redis.Z{Score: 2, Member: "b"},
 		redis.Z{Score: 3, Member: "c"},
@@ -356,7 +403,12 @@ func TestReplicationMasterSlaveZSet(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	// 在从节点验证有序集合
-	members, err := slaveClient.ZRange(ctx, "test_zset", 0, -1).Result()
+	members, err := slaveClient.ZRange(
+		ctx,
+		"test_zset",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"a", "b", "c"}, members)
 
@@ -375,7 +427,12 @@ func TestReplicationMasterSlaveDEL(t *testing.T) {
 	ctx := t.Context()
 
 	// 在主节点创建键
-	err := masterClient.Set(ctx, "to_delete", "value", 0).Err()
+	err := masterClient.Set(
+		ctx,
+		"to_delete",
+		"value",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	// 等待复制
@@ -407,7 +464,12 @@ func TestReplicationMasterSlaveInfo(t *testing.T) {
 	ctx := t.Context()
 
 	// 在主节点写入一些数据
-	_ = masterClient.Set(ctx, "info_test", "value", 0).Err()
+	_ = masterClient.Set(
+		ctx,
+		"info_test",
+		"value",
+		0,
+	).Err()
 
 	// 等待复制
 	time.Sleep(200 * time.Millisecond)
@@ -463,7 +525,12 @@ func TestPropagation_SET(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	err := master.Set(ctx, "set_prop", "hello", 0).Err()
+	err := master.Set(
+		ctx,
+		"set_prop",
+		"hello",
+		0,
+	).Err()
 	assert.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
 
@@ -479,7 +546,13 @@ func TestPropagation_SETEX(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	err := master.Do(ctx, "SETEX", "setex_prop", 100, "ttl_val").Err()
+	err := master.Do(
+		ctx,
+		"SETEX",
+		"setex_prop",
+		100,
+		"ttl_val",
+	).Err()
 	assert.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
 
@@ -495,7 +568,12 @@ func TestPropagation_EXPIRE(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	_, err := master.Set(ctx, "exp_prop", "val", 0).Result()
+	_, err := master.Set(
+		ctx,
+		"exp_prop",
+		"val",
+		0,
+	).Result()
 	if err != nil {
 		t.Fatalf("master SET failed: %v", err)
 	}
@@ -509,7 +587,12 @@ func TestPropagation_EXPIRE(t *testing.T) {
 		t.Fatalf("slave value mismatch: got %s", val)
 	}
 
-	err = master.Do(ctx, "EXPIRE", "exp_prop", 999).Err()
+	err = master.Do(
+		ctx,
+		"EXPIRE",
+		"exp_prop",
+		999,
+	).Err()
 	if err != nil {
 		t.Fatalf("master EXPIRE failed: %v", err)
 	}
@@ -523,7 +606,12 @@ func TestPropagation_EXPIRE(t *testing.T) {
 	t.Logf("slave value after SET: %s", val)
 
 	// Send EXPIRE via raw command
-	err = master.Do(ctx, "EXPIRE", "exp_prop", 999).Err()
+	err = master.Do(
+		ctx,
+		"EXPIRE",
+		"exp_prop",
+		999,
+	).Err()
 	if err != nil {
 		t.Fatalf("master EXPIRE failed: %v", err)
 	}
@@ -547,8 +635,18 @@ func TestPropagation_DEL(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	master.Set(ctx, "del_prop_a", "val1", 0)
-	master.Set(ctx, "del_prop_b", "val2", 0)
+	master.Set(
+		ctx,
+		"del_prop_a",
+		"val1",
+		0,
+	)
+	master.Set(
+		ctx,
+		"del_prop_b",
+		"val2",
+		0,
+	)
 	time.Sleep(100 * time.Millisecond)
 
 	master.Del(ctx, "del_prop_a", "del_prop_b")
@@ -571,7 +669,12 @@ func TestPropagation_RENAME(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	master.Set(ctx, "rename_src", "rename_val", 0)
+	master.Set(
+		ctx,
+		"rename_src",
+		"rename_val",
+		0,
+	)
 	time.Sleep(100 * time.Millisecond)
 
 	master.Rename(ctx, "rename_src", "rename_dst")
@@ -596,8 +699,18 @@ func TestPropagation_MULTIEXEC(t *testing.T) {
 	ctx := t.Context()
 
 	pipe := master.TxPipeline()
-	pipe.Set(ctx, "multi_a", "1", 0)
-	pipe.Set(ctx, "multi_b", "2", 0)
+	pipe.Set(
+		ctx,
+		"multi_a",
+		"1",
+		0,
+	)
+	pipe.Set(
+		ctx,
+		"multi_b",
+		"2",
+		0,
+	)
 	_, err := pipe.Exec(ctx)
 	assert.NoError(t, err)
 	time.Sleep(300 * time.Millisecond)
@@ -618,12 +731,23 @@ func TestPropagation_LPUSH(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	n, err := master.LPush(ctx, "lpush_prop", "c", "b", "a").Result()
+	n, err := master.LPush(
+		ctx,
+		"lpush_prop",
+		"c",
+		"b",
+		"a",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), n)
 	time.Sleep(200 * time.Millisecond)
 
-	items, err := slave.LRange(ctx, "lpush_prop", 0, -1).Result()
+	items, err := slave.LRange(
+		ctx,
+		"lpush_prop",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"a", "b", "c"}, items)
 }
@@ -635,7 +759,13 @@ func TestPropagation_SADD(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	master.SAdd(ctx, "sadd_prop", "m1", "m2", "m3")
+	master.SAdd(
+		ctx,
+		"sadd_prop",
+		"m1",
+		"m2",
+		"m3",
+	)
 	time.Sleep(200 * time.Millisecond)
 
 	count, err := slave.SCard(ctx, "sadd_prop").Result()
@@ -650,7 +780,12 @@ func TestPropagation_ZADD(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	master.ZAdd(ctx, "zadd_prop", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"})
+	master.ZAdd(
+		ctx,
+		"zadd_prop",
+		redis.Z{Score: 1, Member: "a"},
+		redis.Z{Score: 2, Member: "b"},
+	)
 	time.Sleep(200 * time.Millisecond)
 
 	count, err := slave.ZCard(ctx, "zadd_prop").Result()
@@ -665,7 +800,12 @@ func TestPropagation_PERSIST(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	master.Set(ctx, "persist_prop", "val", 100*time.Second)
+	master.Set(
+		ctx,
+		"persist_prop",
+		"val",
+		100*time.Second,
+	)
 	time.Sleep(100 * time.Millisecond)
 
 	master.Persist(ctx, "persist_prop")
@@ -685,7 +825,14 @@ func TestPropagation_HSET(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	master.HSet(ctx, "hset_prop", "f1", "v1", "f2", "v2")
+	master.HSet(
+		ctx,
+		"hset_prop",
+		"f1",
+		"v1",
+		"f2",
+		"v2",
+	)
 	time.Sleep(200 * time.Millisecond)
 
 	v1, err := slave.HGet(ctx, "hset_prop", "f1").Result()
@@ -708,7 +855,13 @@ func TestPropagation_LPOP(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	master.LPush(ctx, "lpop_prop", "x", "y", "z")
+	master.LPush(
+		ctx,
+		"lpop_prop",
+		"x",
+		"y",
+		"z",
+	)
 	time.Sleep(100 * time.Millisecond)
 
 	val, err := master.LPop(ctx, "lpop_prop").Result()
@@ -716,7 +869,12 @@ func TestPropagation_LPOP(t *testing.T) {
 	assert.Equal(t, "z", val)
 	time.Sleep(200 * time.Millisecond)
 
-	items, err := slave.LRange(ctx, "lpop_prop", 0, -1).Result()
+	items, err := slave.LRange(
+		ctx,
+		"lpop_prop",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(items))
 }
@@ -728,7 +886,12 @@ func TestPropagation_ReadOnly(t *testing.T) {
 	defer cleanup()
 
 	ctx := t.Context()
-	master.Set(ctx, "ro_key", "base", 0)
+	master.Set(
+		ctx,
+		"ro_key",
+		"base",
+		0,
+	)
 	time.Sleep(100 * time.Millisecond)
 
 	_, err := master.Get(ctx, "ro_key").Result()
@@ -759,7 +922,12 @@ func TestReplicationChaos_Load(t *testing.T) {
 	for i := range totalKeys {
 		key := fmt.Sprintf("chaos:load:%d", i)
 		val := fmt.Sprintf("v:%d", i)
-		err := master.Set(ctx, key, val, 0).Err()
+		err := master.Set(
+			ctx,
+			key,
+			val,
+			0,
+		).Err()
 		assert.NoError(t, err)
 		written[key] = val
 
@@ -777,9 +945,19 @@ func TestReplicationChaos_Load(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > 20 {
-		t.Errorf("goroutine leak after load: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after load: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
-	t.Logf("final goroutines: %d (baseline=%d, leak=%d)", final, baseline, leak)
+	t.Logf(
+		"final goroutines: %d (baseline=%d, leak=%d)",
+		final,
+		baseline,
+		leak,
+	)
 }
 
 // TestReplicationChaos_RapidWrite 测试高速写入下的 slave 同步正确性
@@ -803,13 +981,33 @@ func TestReplicationChaos_RapidWrite(t *testing.T) {
 
 		switch i % 5 {
 		case 0:
-			master.Set(ctx, key, fmt.Sprintf("str:%d", i), 0)
+			master.Set(
+				ctx,
+				key,
+				fmt.Sprintf("str:%d", i),
+				0,
+			)
 		case 1:
-			master.LPush(ctx, key, fmt.Sprintf("list:%d:a", i), fmt.Sprintf("list:%d:b", i))
+			master.LPush(
+				ctx,
+				key,
+				fmt.Sprintf("list:%d:a", i),
+				fmt.Sprintf("list:%d:b", i),
+			)
 		case 2:
-			master.SAdd(ctx, key, fmt.Sprintf("set:%d:a", i), fmt.Sprintf("set:%d:b", i))
+			master.SAdd(
+				ctx,
+				key,
+				fmt.Sprintf("set:%d:a", i),
+				fmt.Sprintf("set:%d:b", i),
+			)
 		case 3:
-			master.HSet(ctx, key, fmt.Sprintf("field:%d", i), fmt.Sprintf("hash:%d", i))
+			master.HSet(
+				ctx,
+				key,
+				fmt.Sprintf("field:%d", i),
+				fmt.Sprintf("hash:%d", i),
+			)
 		case 4:
 			master.ZAdd(ctx, key, redis.Z{Score: float64(i), Member: fmt.Sprintf("zset:%d", i)})
 		}
@@ -825,7 +1023,12 @@ func TestReplicationChaos_RapidWrite(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, fmt.Sprintf("str:%d", i), val)
 		case 1:
-			vals, err := slave.LRange(ctx, key, 0, -1).Result()
+			vals, err := slave.LRange(
+				ctx,
+				key,
+				0,
+				-1,
+			).Result()
 			assert.NoError(t, err)
 			assert.Equal(t, 2, len(vals))
 		case 2:
@@ -847,9 +1050,19 @@ func TestReplicationChaos_RapidWrite(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > 20 {
-		t.Errorf("goroutine leak after rapid write: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after rapid write: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
-	t.Logf("final goroutines: %d (baseline=%d, leak=%d)", final, baseline, leak)
+	t.Logf(
+		"final goroutines: %d (baseline=%d, leak=%d)",
+		final,
+		baseline,
+		leak,
+	)
 }
 
 // TestReplicationChaos_SlowClient 测试慢客户端场景（输出缓冲区限制）
@@ -863,7 +1076,12 @@ func TestReplicationChaos_SlowClient(t *testing.T) {
 	// 大量写入，SlaveReconnector 会不断接收数据
 	// 不设 OutputBufferLimit，验证默认行为正常
 	for i := range 500 {
-		err := master.Set(ctx, fmt.Sprintf("chaos:slow:%d", i), fmt.Sprintf("v:%d", i), 0).Err()
+		err := master.Set(
+			ctx,
+			fmt.Sprintf("chaos:slow:%d", i),
+			fmt.Sprintf("v:%d", i),
+			0,
+		).Err()
 		assert.NoError(t, err)
 	}
 

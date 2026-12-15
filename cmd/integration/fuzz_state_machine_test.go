@@ -164,7 +164,13 @@ func testFSMSequence(t *testing.T, rng *rand.Rand, seq int) {
 			blockingOpsCount++
 		}
 
-		executed := executeFSMOp(t, conn, reader, op, rng)
+		executed := executeFSMOp(
+			t,
+			conn,
+			reader,
+			op,
+			rng,
+		)
 		if !executed {
 			continue
 		}
@@ -196,8 +202,15 @@ func testFSMSequence(t *testing.T, rng *rand.Rand, seq int) {
 	// check goroutine leak
 	final := runtime.NumGoroutine()
 	if leak := final - baseline; leak > goroutineTolerance {
-		t.Errorf("seq %d (len=%d, blocking=%d): goroutine leak: %d (baseline=%d, final=%d)",
-			seq, len(ops), blockingOpsCount, leak, baseline, final)
+		t.Errorf(
+			"seq %d (len=%d, blocking=%d): goroutine leak: %d (baseline=%d, final=%d)",
+			seq,
+			len(ops),
+			blockingOpsCount,
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// verify server still responsive (no deadlock)
@@ -221,7 +234,12 @@ func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rn
 		sendRESP(conn, "PING")
 		return true
 	case fsmSET:
-		sendRESP(conn, "SET", fsmRandKey(rng), fsmRandString(rng, 16))
+		sendRESP(
+			conn,
+			"SET",
+			fsmRandKey(rng),
+			fsmRandString(rng, 16),
+		)
 		return true
 	case fsmGET:
 		sendRESP(conn, "GET", fsmRandKey(rng))
@@ -251,29 +269,77 @@ func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rn
 		return true
 	case fsmPUBLISH:
 		ch := fsmRandString(rng, 8)
-		sendRESP(conn, "PUBLISH", ch, fsmRandString(rng, 16))
+		sendRESP(
+			conn,
+			"PUBLISH",
+			ch,
+			fsmRandString(rng, 16),
+		)
 		return true
 	case fsmBLPOP:
-		sendRESP(conn, "BLPOP", fsmRandKey(rng), "1")
+		sendRESP(
+			conn,
+			"BLPOP",
+			fsmRandKey(rng),
+			"1",
+		)
 		return true
 	case fsmBRPOP:
-		sendRESP(conn, "BRPOP", fsmRandKey(rng), "1")
+		sendRESP(
+			conn,
+			"BRPOP",
+			fsmRandKey(rng),
+			"1",
+		)
 		return true
 	case fsmBLMOVE:
-		sendRESP(conn, "BLMOVE", fsmRandKey(rng), fsmRandKey(rng), "LEFT", "LEFT", "1")
+		sendRESP(
+			conn,
+			"BLMOVE",
+			fsmRandKey(rng),
+			fsmRandKey(rng),
+			"LEFT",
+			"LEFT",
+			"1",
+		)
 		return true
 	case fsmBZPOPMAX:
 		key := fsmRandKey(rng)
-		sendRESP(conn, "BZPOPMAX", key, "1")
+		sendRESP(
+			conn,
+			"BZPOPMAX",
+			key,
+			"1",
+		)
 		return true
 	case fsmXREAD:
-		sendRESP(conn, "XREAD", "STREAMS", fsmRandKey(rng), "0")
+		sendRESP(
+			conn,
+			"XREAD",
+			"STREAMS",
+			fsmRandKey(rng),
+			"0",
+		)
 		return true
 	case fsmXREADBLOCK:
-		sendRESP(conn, "XREAD", "BLOCK", "1000", "STREAMS", fsmRandKey(rng), "$")
+		sendRESP(
+			conn,
+			"XREAD",
+			"BLOCK",
+			"1000",
+			"STREAMS",
+			fsmRandKey(rng),
+			"$",
+		)
 		return true
 	case fsmCLIENTKILL:
-		sendRESP(conn, "CLIENT", "KILL", "TYPE", "normal")
+		sendRESP(
+			conn,
+			"CLIENT",
+			"KILL",
+			"TYPE",
+			"normal",
+		)
 		return true
 	case fsmQUIT:
 		sendRESP(conn, "QUIT")
@@ -282,31 +348,68 @@ func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rn
 		sendRESP(conn, "DEL", fsmRandKey(rng))
 		return true
 	case fsmLPUSH:
-		sendRESP(conn, "LPUSH", fsmRandKey(rng), fsmRandString(rng, 16))
+		sendRESP(
+			conn,
+			"LPUSH",
+			fsmRandKey(rng),
+			fsmRandString(rng, 16),
+		)
 		return true
 	case fsmRPUSH:
-		sendRESP(conn, "RPUSH", fsmRandKey(rng), fsmRandString(rng, 16))
+		sendRESP(
+			conn,
+			"RPUSH",
+			fsmRandKey(rng),
+			fsmRandString(rng, 16),
+		)
 		return true
 	case fsmSADD:
-		sendRESP(conn, "SADD", fsmRandKey(rng), fsmRandString(rng, 8))
+		sendRESP(
+			conn,
+			"SADD",
+			fsmRandKey(rng),
+			fsmRandString(rng, 8),
+		)
 		return true
 	case fsmZADD:
-		sendRESP(conn, "ZADD", fsmRandKey(rng), strconv.Itoa(rng.IntN(1000)), fsmRandString(rng, 8))
+		sendRESP(
+			conn,
+			"ZADD",
+			fsmRandKey(rng),
+			strconv.Itoa(rng.IntN(1000)),
+			fsmRandString(rng, 8),
+		)
 		return true
 	case fsmHSET:
-		sendRESP(conn, "HSET", fsmRandKey(rng), fsmRandString(rng, 8), fsmRandString(rng, 16))
+		sendRESP(
+			conn,
+			"HSET",
+			fsmRandKey(rng),
+			fsmRandString(rng, 8),
+			fsmRandString(rng, 16),
+		)
 		return true
 	case fsmINCR:
 		sendRESP(conn, "INCR", fsmRandKey(rng))
 		return true
 	case fsmEXPIRE:
-		sendRESP(conn, "EXPIRE", fsmRandKey(rng), strconv.Itoa(rng.IntN(100)+1))
+		sendRESP(
+			conn,
+			"EXPIRE",
+			fsmRandKey(rng),
+			strconv.Itoa(rng.IntN(100)+1),
+		)
 		return true
 	case fsmMONITOR:
 		sendRESP(conn, "MONITOR")
 		return true
 	case fsmWAIT:
-		sendRESP(conn, "WAIT", "0", "0")
+		sendRESP(
+			conn,
+			"WAIT",
+			"0",
+			"0",
+		)
 		return true
 	case fsmCLUSTER:
 		// Rotate between safe subcommands — even with cluster disabled
@@ -314,7 +417,12 @@ func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rn
 		subs := []string{"INFO", "NODES", "MYID", "SLOTS", "KEYSLOT"}
 		sub := subs[rng.IntN(len(subs))]
 		if sub == "KEYSLOT" {
-			sendRESP(conn, "CLUSTER", sub, fsmRandKey(rng))
+			sendRESP(
+				conn,
+				"CLUSTER",
+				sub,
+				fsmRandKey(rng),
+			)
 		} else {
 			sendRESP(conn, "CLUSTER", sub)
 		}
@@ -376,14 +484,25 @@ func testBlockingKillSequence(t *testing.T, rng *rand.Rand, seq int) {
 	// Run the blocking op (infinite timeout = 0)
 	blockingOps := []string{"BLPOP", "BRPOP", "BZPOPMAX"}
 	blockingOp := blockingOps[rng.IntN(len(blockingOps))]
-	sendRESP(blockConn, blockingOp, fmt.Sprintf("fsm:kill:%d", seq), "0")
+	sendRESP(
+		blockConn,
+		blockingOp,
+		fmt.Sprintf("fsm:kill:%d", seq),
+		"0",
+	)
 
 	// Wait for the blocking op to register
 	time.Sleep(100 * time.Millisecond)
 
 	// Kill the connection via CLIENT KILL by address
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	_, err = sharedClient.Do(ctx, "CLIENT", "KILL", "ADDR", blockAddr).Result()
+	_, err = sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"ADDR",
+		blockAddr,
+	).Result()
 	cancel()
 	if err != nil {
 		// If KILL failed, close directly
@@ -399,8 +518,14 @@ func testBlockingKillSequence(t *testing.T, rng *rand.Rand, seq int) {
 	// Check goroutine leak
 	final := runtime.NumGoroutine()
 	if leak := final - baseline; leak > goroutineTolerance {
-		t.Errorf("seq %d (%s): goroutine leak: %d (baseline=%d, final=%d)",
-			seq, blockingOp, leak, baseline, final)
+		t.Errorf(
+			"seq %d (%s): goroutine leak: %d (baseline=%d, final=%d)",
+			seq,
+			blockingOp,
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server responsive
@@ -467,7 +592,12 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 	case 2: // SUBSCRIBE → BLPOP (illegal, should error)
 		sendRESP(conn, "SUBSCRIBE", fmt.Sprintf("fsm:sub:%d", seq))
 		readWithTimeout(reader, 200*time.Millisecond)
-		sendRESP(conn, "BLPOP", "fsm:nokey", "1")
+		sendRESP(
+			conn,
+			"BLPOP",
+			"fsm:nokey",
+			"1",
+		)
 		readWithTimeout(reader, 200*time.Millisecond)
 		conn.Close()
 
@@ -483,7 +613,12 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 	case 4: // MONITOR → BLPOP (illegal)
 		sendRESP(conn, "MONITOR")
 		readWithTimeout(reader, 200*time.Millisecond)
-		sendRESP(conn, "BLPOP", "fsm:nokey", "1")
+		sendRESP(
+			conn,
+			"BLPOP",
+			"fsm:nokey",
+			"1",
+		)
 		readWithTimeout(reader, 200*time.Millisecond)
 		conn.Close()
 
@@ -494,7 +629,13 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 		conn.Close()
 
 		killCtx, killCancel := context.WithTimeout(t.Context(), 3*time.Second)
-		sharedClient.Do(killCtx, "CLIENT", "KILL", "ADDR", addr)
+		sharedClient.Do(
+			killCtx,
+			"CLIENT",
+			"KILL",
+			"ADDR",
+			addr,
+		)
 		killCancel()
 
 	case 6: // MULTI → SUBSCRIBE → EXEC (illegal)
@@ -509,7 +650,12 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 	case 7: // MULTI → BLPOP → EXEC (blocking in multi)
 		sendRESP(conn, "MULTI")
 		readWithTimeout(reader, 200*time.Millisecond)
-		sendRESP(conn, "BLPOP", "fsm:nokey", "10")
+		sendRESP(
+			conn,
+			"BLPOP",
+			"fsm:nokey",
+			"10",
+		)
 		readWithTimeout(reader, 200*time.Millisecond)
 		sendRESP(conn, "EXEC")
 		readWithTimeout(reader, 200*time.Millisecond)
@@ -532,7 +678,13 @@ func testSubscriberChaosSequence(t *testing.T, rng *rand.Rand, seq int) {
 	// goroutine leak check
 	final := runtime.NumGoroutine()
 	if leak := final - baseline; leak > goroutineTolerance {
-		t.Errorf("seq %d: goroutine leak: %d (baseline=%d, final=%d)", seq, leak, baseline, final)
+		t.Errorf(
+			"seq %d: goroutine leak: %d (baseline=%d, final=%d)",
+			seq,
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// server responsiveness
@@ -599,7 +751,13 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 				}
 
 				op := byte(crng.IntN(fsmCount))
-				executed := executeFSMOp(t, conn, creader, op, crng)
+				executed := executeFSMOp(
+					t,
+					conn,
+					creader,
+					op,
+					crng,
+				)
 				if !executed {
 					continue
 				}
@@ -623,8 +781,14 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 	// goroutine leak
 	final := runtime.NumGoroutine()
 	if leak := final - baseline; leak > goroutineTolerance*2 {
-		t.Errorf("seq %d (%d clients): goroutine leak: %d (baseline=%d, final=%d)",
-			seq, clients, leak, baseline, final)
+		t.Errorf(
+			"seq %d (%d clients): goroutine leak: %d (baseline=%d, final=%d)",
+			seq,
+			clients,
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// server responsive

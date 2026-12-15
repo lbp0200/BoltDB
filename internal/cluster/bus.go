@@ -191,7 +191,12 @@ func (b *ClusterBus) Connect(peerAddr, peerID string) error {
 	var conn net.Conn
 	var err error
 	if tlsCfg != nil {
-		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: busDialTimeout}, "tcp", peerAddr, tlsCfg)
+		conn, err = tls.DialWithDialer(
+			&net.Dialer{Timeout: busDialTimeout},
+			"tcp",
+			peerAddr,
+			tlsCfg,
+		)
 	} else {
 		conn, err = net.DialTimeout("tcp", peerAddr, busDialTimeout)
 	}
@@ -204,7 +209,12 @@ func (b *ClusterBus) Connect(peerAddr, peerID string) error {
 	b.wg.Go(func() { b.handleBusConn(conn, peerID) })
 
 	payload := b.BuildGossipPayload()
-	if err := writeBusMsg(conn, "PING", b.cluster.Myself.ID, payload); err != nil {
+	if err := writeBusMsg(
+		conn,
+		"PING",
+		b.cluster.Myself.ID,
+		payload,
+	); err != nil {
 		logger.Logger.Warn().Err(err).Str("peer", peerID).Msg("cluster bus: initial PING failed")
 	}
 	return nil
@@ -267,7 +277,12 @@ func (b *ClusterBus) handleBusConn(conn net.Conn, knownPeerID string) {
 			dirty := b.ApplyGossipPayloadFrom(senderID, payload)
 			// Respond with PONG + our payload
 			respPayload := b.BuildGossipPayload()
-			_ = writeBusMsg(conn, "PONG", b.cluster.Myself.ID, respPayload)
+			_ = writeBusMsg(
+				conn,
+				"PONG",
+				b.cluster.Myself.ID,
+				respPayload,
+			)
 			b.saveIfDirty(aliveDirty || dirty)
 		case "PONG":
 			aliveDirty := b.handlePONG(senderID)
@@ -332,7 +347,12 @@ func (b *ClusterBus) SendPING() {
 		if !ok {
 			continue
 		}
-		if err := writeBusMsg(peer.conn, "PING", myID, payload); err != nil {
+		if err := writeBusMsg(
+			peer.conn,
+			"PING",
+			myID,
+			payload,
+		); err != nil {
 			logger.Logger.Warn().Err(err).Str("peer", peerID).Msg("cluster bus: PING send failed")
 			_ = peer.conn.Close()
 		} else {
@@ -548,61 +568,8 @@ func (b *ClusterBus) ApplyGossipPayloadFrom(reporterID string, payload *GossipPa
 			}
 		}
 	}
-	// Mark PFAIL nodes with reporter tracking
-	if reporterID != "" {
-		for _, pfailID := range payload.PFail {
-			if pfailID == b.cluster.Myself.ID || pfailID == reporterID {
-				continue
-			}
-			if _, ok := b.cluster.Nodes[pfailID]; !ok {
-				continue
-			}
-			// Record this reporter's claim
-			if b.cluster.pfailReports[pfailID] == nil {
-				b.cluster.pfailReports[pfailID] = make(map[string]struct{})
-			}
-			b.cluster.pfailReports[pfailID][reporterID] = struct{}{}
-
-			// Count unique reporters (excluding self)
-			reportCount := len(b.cluster.pfailReports[pfailID])
-
-			// Count total non-self nodes known
-			totalNodes := 0
-			for id := range b.cluster.Nodes {
-				if id != b.cluster.Myself.ID {
-					totalNodes++
-				}
-			}
-
-			// Threshold: number of OTHER nodes' reports required for FAIL,
-			// counting our own local PFAIL detection as one vote.
-			// Majority of N nodes = N/2+1; reports needed = N/2 = (totalNodes+1)/2.
-			// 2-node: 1 report; 3-node: 1 report + local; 5-node: 2 reports + local.
-			// (The old `totalNodes/2+1` with the `totalNodes <= 2` special case
-			// ignored the local vote and let a single gossip report promote a
-			// healthy node to FAIL under load — P5.)
-			threshold := (totalNodes + 1) / 2
-
-			if reportCount >= threshold {
-				node := b.cluster.Nodes[pfailID]
-				// Local confirmation is required: the node must have been
-				// detected as PFAIL by OUR OWN failure check, otherwise a
-				// single peer report could promote a healthy node.
-				if node != nil && node.HasFailFlag() && node.PromotePFailToFail() {
-					logger.Logger.Warn().Str("node", pfailID).
-						Int("reports", reportCount).
-						Int("threshold", threshold).
-						Msg("cluster gossip: FAIL promoted via multi-node agreement")
-					dirty = true
-
-					// Reassign failed node's slots to self, recording the takeover
-					// so slots can be returned when the node recovers (P3).
-					b.cluster.usurpFailedNodeSlots(pfailID)
-					// Clean up PFAIL reports for this node
-					delete(b.cluster.pfailReports, pfailID)
-				}
-			}
-		}
+	if b.applyGossipPFail(reporterID, payload) {
+		dirty = true
 	}
 	return dirty
 }
@@ -707,7 +674,13 @@ func unmarshalGossipPayload(data []byte) (*GossipPayload, error) {
 
 func writeBusMsg(conn net.Conn, cmd, nodeID string, payload *GossipPayload) error {
 	if payload == nil {
-		msg := fmt.Sprintf("*2\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(cmd), cmd, len(nodeID), nodeID)
+		msg := fmt.Sprintf(
+			"*2\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+			len(cmd),
+			cmd,
+			len(nodeID),
+			nodeID,
+		)
 		_, err := conn.Write([]byte(msg))
 		return err
 	}
@@ -726,8 +699,15 @@ func writeBusMsg(conn net.Conn, cmd, nodeID string, payload *GossipPayload) erro
 		data = jsonData
 	}
 
-	msg := fmt.Sprintf("*3\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
-		len(cmd), cmd, len(nodeID), nodeID, len(data), string(data))
+	msg := fmt.Sprintf(
+		"*3\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+		len(cmd),
+		cmd,
+		len(nodeID),
+		nodeID,
+		len(data),
+		string(data),
+	)
 	_, err = conn.Write([]byte(msg))
 	return err
 }
@@ -764,4 +744,66 @@ func findNodeByAddr(nodes map[string]*Node, addr string) *Node {
 		}
 	}
 	return nil
+}
+
+// applyGossipPFail records PFAIL reports and promotes nodes to FAIL when the
+// multi-node threshold is reached. It returns true when FAIL state changed.
+func (b *ClusterBus) applyGossipPFail(reporterID string, payload *GossipPayload) bool {
+	var markDirty bool
+	if reporterID != "" {
+		for _, pfailID := range payload.PFail {
+			if pfailID == b.cluster.Myself.ID || pfailID == reporterID {
+				continue
+			}
+			if _, ok := b.cluster.Nodes[pfailID]; !ok {
+				continue
+			}
+			// Record this reporter's claim
+			if b.cluster.pfailReports[pfailID] == nil {
+				b.cluster.pfailReports[pfailID] = make(map[string]struct{})
+			}
+			b.cluster.pfailReports[pfailID][reporterID] = struct{}{}
+
+			// Count unique reporters (excluding self)
+			reportCount := len(b.cluster.pfailReports[pfailID])
+
+			// Count total non-self nodes known
+			totalNodes := 0
+			for id := range b.cluster.Nodes {
+				if id != b.cluster.Myself.ID {
+					totalNodes++
+				}
+			}
+
+			// Threshold: number of OTHER nodes' reports required for FAIL,
+			// counting our own local PFAIL detection as one vote.
+			// Majority of N nodes = N/2+1; reports needed = N/2 = (totalNodes+1)/2.
+			// 2-node: 1 report; 3-node: 1 report + local; 5-node: 2 reports + local.
+			// (The old `totalNodes/2+1` with the `totalNodes <= 2` special case
+			// ignored the local vote and let a single gossip report promote a
+			// healthy node to FAIL under load — P5.)
+			threshold := (totalNodes + 1) / 2
+
+			if reportCount >= threshold {
+				node := b.cluster.Nodes[pfailID]
+				// Local confirmation is required: the node must have been
+				// detected as PFAIL by OUR OWN failure check, otherwise a
+				// single peer report could promote a healthy node.
+				if node != nil && node.HasFailFlag() && node.PromotePFailToFail() {
+					logger.Logger.Warn().Str("node", pfailID).
+						Int("reports", reportCount).
+						Int("threshold", threshold).
+						Msg("cluster gossip: FAIL promoted via multi-node agreement")
+					markDirty = true
+
+					// Reassign failed node's slots to self, recording the takeover
+					// so slots can be returned when the node recovers (P3).
+					b.cluster.usurpFailedNodeSlots(pfailID)
+					// Clean up PFAIL reports for this node
+					delete(b.cluster.pfailReports, pfailID)
+				}
+			}
+		}
+	}
+	return markDirty
 }

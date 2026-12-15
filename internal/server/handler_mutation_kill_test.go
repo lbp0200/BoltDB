@@ -30,17 +30,32 @@ func TestGeoMutationKill_GeoradiusOptions(t *testing.T) {
 
 	// SF: lon=-122.4194, lat=37.7749
 	// LA: lon=-118.2437, lat=34.0522
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
-	}, "127.0.0.1:12345")
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("geo_opt"), []byte("-118.2437"), []byte("34.0522"), []byte("LA"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
+		},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_opt"), []byte("-118.2437"), []byte("34.0522"), []byte("LA"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	// --- WITHCOORD: 验证返回的坐标值正确 ---
-	resp := handler.executeCommand(state, "GEORADIUS", [][]byte{
-		[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("1000"), []byte("km"), []byte("WITHCOORD"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEORADIUS",
+		[][]byte{
+			[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("1000"), []byte("km"), []byte("WITHCOORD"),
+		},
+		"127.0.0.1:12345",
+	)
 	nested, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.True(t, len(nested.Elems) >= 1)
@@ -69,9 +84,14 @@ func TestGeoMutationKill_GeoradiusOptions(t *testing.T) {
 	assert.True(t, foundSF)
 
 	// --- WITHDIST: 验证距离值 ---
-	resp = handler.executeCommand(state, "GEORADIUS", [][]byte{
-		[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("1000"), []byte("km"), []byte("WITHDIST"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUS",
+		[][]byte{
+			[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("1000"), []byte("km"), []byte("WITHDIST"),
+		},
+		"127.0.0.1:12345",
+	)
 	nested, ok = resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	for _, elem := range nested.Elems {
@@ -92,9 +112,14 @@ func TestGeoMutationKill_GeoradiusOptions(t *testing.T) {
 	}
 
 	// --- WITHHASH: 验证 hash 值非空 ---
-	resp = handler.executeCommand(state, "GEORADIUS", [][]byte{
-		[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("1000"), []byte("km"), []byte("WITHHASH"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUS",
+		[][]byte{
+			[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("1000"), []byte("km"), []byte("WITHHASH"),
+		},
+		"127.0.0.1:12345",
+	)
 	nested, ok = resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	for _, elem := range nested.Elems {
@@ -105,10 +130,15 @@ func TestGeoMutationKill_GeoradiusOptions(t *testing.T) {
 	}
 
 	// --- COUNT: 验证返回数量限制 ---
-	resp = handler.executeCommand(state, "GEORADIUS", [][]byte{
-		[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("1000"), []byte("km"),
-		[]byte("COUNT"), []byte("1"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEORADIUS",
+		[][]byte{
+			[]byte("geo_opt"), []byte("-122.4194"), []byte("37.7749"), []byte("1000"), []byte("km"),
+			[]byte("COUNT"), []byte("1"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
@@ -122,27 +152,47 @@ func TestGeoMutationKill_GeosearchFrommemberSwap(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("geo_fm"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
-	}, "127.0.0.1:12345")
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("geo_fm"), []byte("-122.4200"), []byte("37.7750"), []byte("SF_NEARBY"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_fm"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
+		},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_fm"), []byte("-122.4200"), []byte("37.7750"), []byte("SF_NEARBY"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	// GEOSEARCH FROMMEMBER SF BYRADIUS 1km — should find both
-	resp := handler.executeCommand(state, "GEOSEARCH", [][]byte{
-		[]byte("geo_fm"), []byte("FROMMEMBER"), []byte("SF"),
-		[]byte("BYRADIUS"), []byte("1"), []byte("km"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEOSEARCH",
+		[][]byte{
+			[]byte("geo_fm"), []byte("FROMMEMBER"), []byte("SF"),
+			[]byte("BYRADIUS"), []byte("1"), []byte("km"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.True(t, len(arr.Args) >= 2)
 
 	// GEOSEARCH FROMMEMBER SF BYRADIUS 0.001km — should find only SF
-	resp = handler.executeCommand(state, "GEOSEARCH", [][]byte{
-		[]byte("geo_fm"), []byte("FROMMEMBER"), []byte("SF"),
-		[]byte("BYRADIUS"), []byte("0.001"), []byte("km"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEOSEARCH",
+		[][]byte{
+			[]byte("geo_fm"), []byte("FROMMEMBER"), []byte("SF"),
+			[]byte("BYRADIUS"), []byte("0.001"), []byte("km"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
@@ -157,27 +207,47 @@ func TestGeoMutationKill_GeosearchBybox(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("geo_box"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
-	}, "127.0.0.1:12345")
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("geo_box"), []byte("-74.0060"), []byte("40.7128"), []byte("NYC"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_box"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
+		},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_box"), []byte("-74.0060"), []byte("40.7128"), []byte("NYC"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	// BYBOX 10000 km from SF center — should find both
-	resp := handler.executeCommand(state, "GEOSEARCH", [][]byte{
-		[]byte("geo_box"), []byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
-		[]byte("BYBOX"), []byte("10000"), []byte("10000"), []byte("km"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEOSEARCH",
+		[][]byte{
+			[]byte("geo_box"), []byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
+			[]byte("BYBOX"), []byte("10000"), []byte("10000"), []byte("km"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.True(t, len(arr.Args) >= 2)
 
 	// BYBOX 10 km from SF center — should find only SF
-	resp = handler.executeCommand(state, "GEOSEARCH", [][]byte{
-		[]byte("geo_box"), []byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
-		[]byte("BYBOX"), []byte("10"), []byte("10"), []byte("km"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEOSEARCH",
+		[][]byte{
+			[]byte("geo_box"), []byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
+			[]byte("BYBOX"), []byte("10"), []byte("10"), []byte("km"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
@@ -205,9 +275,14 @@ func TestGeoSearchBybox_RectangularSemantics(t *testing.T) {
 	defer handler.Db.Close()
 
 	geoAdd := func(lon, lat, member string) {
-		handler.executeCommand(state, "GEOADD", [][]byte{
-			[]byte("bybox"), []byte(lon), []byte(lat), []byte(member),
-		}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"GEOADD",
+			[][]byte{
+				[]byte("bybox"), []byte(lon), []byte(lat), []byte(member),
+			},
+			"127.0.0.1:12345",
+		)
 	}
 	geoAdd("-122.4194", "37.7749", "SF")
 	geoAdd("-118.2437", "34.0522", "LA")
@@ -218,10 +293,15 @@ func TestGeoSearchBybox_RectangularSemantics(t *testing.T) {
 	geoAdd("115.1390", "-8.8028", "Bali")   // 13453km away
 
 	search := func(width, height string) map[string]bool {
-		resp := handler.executeCommand(state, "GEOSEARCH", [][]byte{
-			[]byte("bybox"), []byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
-			[]byte("BYBOX"), []byte(width), []byte(height), []byte("km"),
-		}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"GEOSEARCH",
+			[][]byte{
+				[]byte("bybox"), []byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
+				[]byte("BYBOX"), []byte(width), []byte(height), []byte("km"),
+			},
+			"127.0.0.1:12345",
+		)
 		arr, ok := resp.(*proto.Array)
 		assert.True(t, ok)
 		names := make(map[string]bool, len(arr.Args))
@@ -280,10 +360,15 @@ func TestGeoSearchBybox_RectangularSemantics(t *testing.T) {
 	assert.True(t, names["SF"])
 
 	// Non-positive width or height → empty array (Redis accepts it).
-	resp := handler.executeCommand(state, "GEOSEARCH", [][]byte{
-		[]byte("bybox"), []byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
-		[]byte("BYBOX"), []byte("0"), []byte("1000"), []byte("km"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEOSEARCH",
+		[][]byte{
+			[]byte("bybox"), []byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
+			[]byte("BYBOX"), []byte("0"), []byte("1000"), []byte("km"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -298,9 +383,14 @@ func TestGeoSearchBybox_FromMemberAndOptions(t *testing.T) {
 	defer handler.Db.Close()
 
 	geoAdd := func(lon, lat, member string) {
-		handler.executeCommand(state, "GEOADD", [][]byte{
-			[]byte("bybox_fm"), []byte(lon), []byte(lat), []byte(member),
-		}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"GEOADD",
+			[][]byte{
+				[]byte("bybox_fm"), []byte(lon), []byte(lat), []byte(member),
+			},
+			"127.0.0.1:12345",
+		)
 	}
 	geoAdd("-122.4194", "37.7749", "SF")
 	geoAdd("-118.2437", "34.0522", "LA")
@@ -308,11 +398,16 @@ func TestGeoSearchBybox_FromMemberAndOptions(t *testing.T) {
 
 	// FROMMEMBER SF + BYBOX 5000x1000km → {SF, LA, East-less set}; the box
 	// half-height is ~500km so North (1113km north) is excluded.
-	resp := handler.executeCommand(state, "GEOSEARCH", [][]byte{
-		[]byte("bybox_fm"), []byte("FROMMEMBER"), []byte("SF"),
-		[]byte("BYBOX"), []byte("5000"), []byte("1000"), []byte("km"),
-		[]byte("WITHDIST"), []byte("WITHCOORD"), []byte("COUNT"), []byte("10"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEOSEARCH",
+		[][]byte{
+			[]byte("bybox_fm"), []byte("FROMMEMBER"), []byte("SF"),
+			[]byte("BYBOX"), []byte("5000"), []byte("1000"), []byte("km"),
+			[]byte("WITHDIST"), []byte("WITHCOORD"), []byte("COUNT"), []byte("10"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Elems)) // SF, LA
@@ -347,9 +442,14 @@ func TestGeoSearchStore_Bybox(t *testing.T) {
 	defer handler.Db.Close()
 
 	geoAdd := func(lon, lat, member string) {
-		handler.executeCommand(state, "GEOADD", [][]byte{
-			[]byte("bybox_src"), []byte(lon), []byte(lat), []byte(member),
-		}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"GEOADD",
+			[][]byte{
+				[]byte("bybox_src"), []byte(lon), []byte(lat), []byte(member),
+			},
+			"127.0.0.1:12345",
+		)
 	}
 	geoAdd("-122.4194", "37.7749", "SF")
 	geoAdd("-118.2437", "34.0522", "LA")
@@ -357,19 +457,29 @@ func TestGeoSearchStore_Bybox(t *testing.T) {
 	geoAdd("-124.4194", "56.2749", "NW")
 
 	// 1000km wide × 5000km tall → {SF, LA, North, NW}.
-	resp := handler.executeCommand(state, "GEOSEARCHSTORE", [][]byte{
-		[]byte("bybox_dst"), []byte("bybox_src"),
-		[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
-		[]byte("BYBOX"), []byte("1000"), []byte("5000"), []byte("km"),
-		[]byte("STOREDIST"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEOSEARCHSTORE",
+		[][]byte{
+			[]byte("bybox_dst"), []byte("bybox_src"),
+			[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
+			[]byte("BYBOX"), []byte("1000"), []byte("5000"), []byte("km"),
+			[]byte("STOREDIST"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(4), int64(*integer))
 
-	zresp := handler.executeCommand(state, "ZRANGE", [][]byte{
-		[]byte("bybox_dst"), []byte("0"), []byte("-1"), []byte("WITHSCORES"),
-	}, "127.0.0.1:12345")
+	zresp := handler.executeCommand(
+		state,
+		"ZRANGE",
+		[][]byte{
+			[]byte("bybox_dst"), []byte("0"), []byte("-1"), []byte("WITHSCORES"),
+		},
+		"127.0.0.1:12345",
+	)
 	zarr, ok := zresp.(*proto.Array)
 	assert.True(t, ok)
 	scores := make(map[string]float64)
@@ -393,34 +503,59 @@ func TestGeoMutationKill_GeosearchstoreOptions(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("geo_src"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
-	}, "127.0.0.1:12345")
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("geo_src"), []byte("-118.2437"), []byte("34.0522"), []byte("LA"),
-	}, "127.0.0.1:12345")
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("geo_src"), []byte("-74.0060"), []byte("40.7128"), []byte("NYC"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_src"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
+		},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_src"), []byte("-118.2437"), []byte("34.0522"), []byte("LA"),
+		},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("geo_src"), []byte("-74.0060"), []byte("40.7128"), []byte("NYC"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	// GEOSEARCHSTORE with COUNT 2
-	resp := handler.executeCommand(state, "GEOSEARCHSTORE", [][]byte{
-		[]byte("geo_dst1"), []byte("geo_src"),
-		[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
-		[]byte("BYRADIUS"), []byte("1000"), []byte("km"),
-		[]byte("COUNT"), []byte("2"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEOSEARCHSTORE",
+		[][]byte{
+			[]byte("geo_dst1"), []byte("geo_src"),
+			[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
+			[]byte("BYRADIUS"), []byte("1000"), []byte("km"),
+			[]byte("COUNT"), []byte("2"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
 	// GEOSEARCHSTORE with STOREDIST
-	resp = handler.executeCommand(state, "GEOSEARCHSTORE", [][]byte{
-		[]byte("geo_dst2"), []byte("geo_src"),
-		[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
-		[]byte("BYRADIUS"), []byte("1000"), []byte("km"),
-		[]byte("STOREDIST"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GEOSEARCHSTORE",
+		[][]byte{
+			[]byte("geo_dst2"), []byte("geo_src"),
+			[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
+			[]byte("BYRADIUS"), []byte("1000"), []byte("km"),
+			[]byte("STOREDIST"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.True(t, int64(*integer) >= 2)
@@ -448,21 +583,36 @@ func TestRestoreMutationKill_Absttl(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Create a key to dump
-	handler.executeCommand(state, "SET", [][]byte{[]byte("rkey"), []byte("hello")}, "127.0.0.1:12345")
-	dumpResp := handler.executeCommand(state, "DUMP", [][]byte{[]byte("rkey")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("rkey"), []byte("hello")},
+		"127.0.0.1:12345",
+	)
+	dumpResp := handler.executeCommand(
+		state,
+		"DUMP",
+		[][]byte{[]byte("rkey")},
+		"127.0.0.1:12345",
+	)
 	dumpBS, ok := dumpResp.(*proto.BulkString)
 	assert.True(t, ok)
 	dumpData := string(*dumpBS)
 
 	// --- ABSTTL with future timestamp: key should survive ---
 	futureMs := time.Now().UnixMilli() + 60000 // 60s from now
-	resp := handler.executeCommand(state, "RESTORE", [][]byte{
-		[]byte("rkey_future"),
-		[]byte(strconv.FormatInt(futureMs, 10)),
-		[]byte(dumpData),
-		[]byte("REPLACE"),
-		[]byte("ABSTTL"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"RESTORE",
+		[][]byte{
+			[]byte("rkey_future"),
+			[]byte(strconv.FormatInt(futureMs, 10)),
+			[]byte(dumpData),
+			[]byte("REPLACE"),
+			[]byte("ABSTTL"),
+		},
+		"127.0.0.1:12345",
+	)
 	_, isOK := resp.(*proto.SimpleString)
 	assert.True(t, isOK)
 
@@ -472,40 +622,65 @@ func TestRestoreMutationKill_Absttl(t *testing.T) {
 	assert.Equal(t, "hello", val)
 
 	// Verify TTL is positive (not expired)
-	ttlResp := handler.executeCommand(state, "TTL", [][]byte{[]byte("rkey_future")}, "127.0.0.1:12345")
+	ttlResp := handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("rkey_future")},
+		"127.0.0.1:12345",
+	)
 	ttlInt, ok := ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.True(t, int64(*ttlInt) > 0)
 
 	// --- ABSTTL with past timestamp: key should be immediately expired ---
 	pastMs := time.Now().UnixMilli() - 60000 // 60s ago
-	resp = handler.executeCommand(state, "RESTORE", [][]byte{
-		[]byte("rkey_past"),
-		[]byte(strconv.FormatInt(pastMs, 10)),
-		[]byte(dumpData),
-		[]byte("REPLACE"),
-		[]byte("ABSTTL"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"RESTORE",
+		[][]byte{
+			[]byte("rkey_past"),
+			[]byte(strconv.FormatInt(pastMs, 10)),
+			[]byte(dumpData),
+			[]byte("REPLACE"),
+			[]byte("ABSTTL"),
+		},
+		"127.0.0.1:12345",
+	)
 	_, isOK = resp.(*proto.SimpleString)
 	assert.True(t, isOK)
 
 	// Past ABSTTL means ttlMS < now, so handler sets ttl=0
-	ttlResp = handler.executeCommand(state, "TTL", [][]byte{[]byte("rkey_past")}, "127.0.0.1:12345")
+	ttlResp = handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("rkey_past")},
+		"127.0.0.1:12345",
+	)
 	ttlInt, ok = ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.True(t, int64(*ttlInt) <= 0)
 
 	// --- Non-ABSTTL: TTL should be the relative milliseconds ---
-	resp = handler.executeCommand(state, "RESTORE", [][]byte{
-		[]byte("rkey_rel"),
-		[]byte("30000"), // 30 seconds
-		[]byte(dumpData),
-		[]byte("REPLACE"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"RESTORE",
+		[][]byte{
+			[]byte("rkey_rel"),
+			[]byte("30000"), // 30 seconds
+			[]byte(dumpData),
+			[]byte("REPLACE"),
+		},
+		"127.0.0.1:12345",
+	)
 	_, isOK = resp.(*proto.SimpleString)
 	assert.True(t, isOK)
 
-	ttlResp = handler.executeCommand(state, "TTL", [][]byte{[]byte("rkey_rel")}, "127.0.0.1:12345")
+	ttlResp = handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("rkey_rel")},
+		"127.0.0.1:12345",
+	)
 	ttlInt, ok = ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	ttlVal := int64(*ttlInt)
@@ -533,10 +708,15 @@ func TestSortMutationKill_Combinations(t *testing.T) {
 	handler.Db.Set("name_c", "Charlie")
 
 	// --- BY + GET combo: sort by weight, retrieve name ---
-	resp := handler.executeCommand(state, "SORT", [][]byte{
-		[]byte("sort_combo"), []byte("BY"), []byte("weight_*"),
-		[]byte("GET"), []byte("name_*"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{
+			[]byte("sort_combo"), []byte("BY"), []byte("weight_*"),
+			[]byte("GET"), []byte("name_*"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -547,10 +727,15 @@ func TestSortMutationKill_Combinations(t *testing.T) {
 	}
 
 	// --- BY + GET + DESC combo ---
-	resp = handler.executeCommand(state, "SORT", [][]byte{
-		[]byte("sort_combo"), []byte("BY"), []byte("weight_*"),
-		[]byte("GET"), []byte("name_*"), []byte("DESC"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{
+			[]byte("sort_combo"), []byte("BY"), []byte("weight_*"),
+			[]byte("GET"), []byte("name_*"), []byte("DESC"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -561,10 +746,15 @@ func TestSortMutationKill_Combinations(t *testing.T) {
 	}
 
 	// --- BY + LIMIT combo ---
-	resp = handler.executeCommand(state, "SORT", [][]byte{
-		[]byte("sort_combo"), []byte("BY"), []byte("weight_*"),
-		[]byte("LIMIT"), []byte("1"), []byte("2"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{
+			[]byte("sort_combo"), []byte("BY"), []byte("weight_*"),
+			[]byte("LIMIT"), []byte("1"), []byte("2"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -574,10 +764,15 @@ func TestSortMutationKill_Combinations(t *testing.T) {
 	}
 
 	// --- STORE: verify stored list ---
-	resp = handler.executeCommand(state, "SORT", [][]byte{
-		[]byte("sort_combo"), []byte("BY"), []byte("weight_*"),
-		[]byte("STORE"), []byte("sort_stored"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{
+			[]byte("sort_combo"), []byte("BY"), []byte("weight_*"),
+			[]byte("STORE"), []byte("sort_stored"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
@@ -600,9 +795,14 @@ func TestSortMutationKill_LimitBoundaries(t *testing.T) {
 	handler.Db.LPush("sort_lim", "2")
 
 	// LIMIT 0 3 → first 3 elements
-	resp := handler.executeCommand(state, "SORT", [][]byte{
-		[]byte("sort_lim"), []byte("LIMIT"), []byte("0"), []byte("3"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{
+			[]byte("sort_lim"), []byte("LIMIT"), []byte("0"), []byte("3"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -613,9 +813,14 @@ func TestSortMutationKill_LimitBoundaries(t *testing.T) {
 	}
 
 	// LIMIT 4 10 → only 1 element left
-	resp = handler.executeCommand(state, "SORT", [][]byte{
-		[]byte("sort_lim"), []byte("LIMIT"), []byte("4"), []byte("10"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{
+			[]byte("sort_lim"), []byte("LIMIT"), []byte("4"), []byte("10"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
@@ -624,17 +829,27 @@ func TestSortMutationKill_LimitBoundaries(t *testing.T) {
 	}
 
 	// LIMIT 0 0 → empty result
-	resp = handler.executeCommand(state, "SORT", [][]byte{
-		[]byte("sort_lim"), []byte("LIMIT"), []byte("0"), []byte("0"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{
+			[]byte("sort_lim"), []byte("LIMIT"), []byte("0"), []byte("0"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
 
 	// LIMIT 10 5 → offset past end → empty
-	resp = handler.executeCommand(state, "SORT", [][]byte{
-		[]byte("sort_lim"), []byte("LIMIT"), []byte("10"), []byte("5"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{
+			[]byte("sort_lim"), []byte("LIMIT"), []byte("10"), []byte("5"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
@@ -659,7 +874,12 @@ func TestClientMutationKill_InfoOptions(t *testing.T) {
 	defer handler.unregisterConnection(state)
 
 	// CLIENT INFO returns bulk string with connection info
-	resp := handler.executeCommand(state, "CLIENT", [][]byte{[]byte("INFO")}, "127.0.0.1:9999")
+	resp := handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("INFO")},
+		"127.0.0.1:9999",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	info := string(*bs)
@@ -677,7 +897,12 @@ func TestInfoMutationKill_StatsFields(t *testing.T) {
 	defer handler.Db.Close()
 
 	// INFO with no section returns all sections
-	resp := handler.executeCommand(state, "INFO", [][]byte{}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"INFO",
+		[][]byte{},
+		"127.0.0.1:12345",
+	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	info := string(*bs)
@@ -697,30 +922,55 @@ func TestBitmapMutationKill_BitposEdgeCases(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SET a byte: 10000000 (0x80)
-	handler.executeCommand(state, "SET", [][]byte{[]byte("bmp"), {0x80}}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("bmp"), {0x80}},
+		"127.0.0.1:12345",
+	)
 
 	// BITPOS 1 — should find bit 0
-	resp := handler.executeCommand(state, "BITPOS", [][]byte{[]byte("bmp"), []byte("1")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"BITPOS",
+		[][]byte{[]byte("bmp"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
 
 	// BITPOS 0 — should find bit at position 1
-	resp = handler.executeCommand(state, "BITPOS", [][]byte{[]byte("bmp"), []byte("0")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BITPOS",
+		[][]byte{[]byte("bmp"), []byte("0")},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// BITPOS with range: BITPOS key 1 0 0 (byte 0 only)
-	resp = handler.executeCommand(state, "BITPOS", [][]byte{
-		[]byte("bmp"), []byte("1"), []byte("0"), []byte("0"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BITPOS",
+		[][]byte{
+			[]byte("bmp"), []byte("1"), []byte("0"), []byte("0"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), int64(*integer))
 
 	// Non-existent key: BITPOS should return -1 for bit 1
-	resp = handler.executeCommand(state, "BITPOS", [][]byte{[]byte("bmp_empty"), []byte("1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"BITPOS",
+		[][]byte{[]byte("bmp_empty"), []byte("1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(-1), int64(*integer))
@@ -734,14 +984,34 @@ func TestHashMutationKill_HrandfieldEdgeCases(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "HSET", [][]byte{[]byte("hrng"), []byte("f1"), []byte("v1")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "HSET", [][]byte{[]byte("hrng"), []byte("f2"), []byte("v2")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "HSET", [][]byte{[]byte("hrng"), []byte("f3"), []byte("v3")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte("hrng"), []byte("f1"), []byte("v1")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte("hrng"), []byte("f2"), []byte("v2")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte("hrng"), []byte("f3"), []byte("v3")},
+		"127.0.0.1:12345",
+	)
 
 	// HRANDFIELD with positive count returns distinct fields
-	resp := handler.executeCommand(state, "HRANDFIELD", [][]byte{
-		[]byte("hrng"), []byte("2"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HRANDFIELD",
+		[][]byte{
+			[]byte("hrng"), []byte("2"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -751,9 +1021,14 @@ func TestHashMutationKill_HrandfieldEdgeCases(t *testing.T) {
 	}
 
 	// HRANDFIELD with negative count allows duplicates, capped by field count
-	resp = handler.executeCommand(state, "HRANDFIELD", [][]byte{
-		[]byte("hrng"), []byte("-5"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"HRANDFIELD",
+		[][]byte{
+			[]byte("hrng"), []byte("-5"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.True(t, len(arr.Args) >= 3)
@@ -769,9 +1044,14 @@ func TestReplicaofMutationKill_ErrorPath(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 	// No replication manager set — should return error
-	resp := handler.executeCommand(state, "REPLICAOF", [][]byte{
-		[]byte("127.0.0.1"), []byte("6379"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"REPLICAOF",
+		[][]byte{
+			[]byte("127.0.0.1"), []byte("6379"),
+		},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "replication not enabled"))
@@ -785,19 +1065,34 @@ func TestGensearchstoreMutationKill_Fromlonlat(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("gs_src"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
-	}, "127.0.0.1:12345")
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("gs_src"), []byte("-118.2437"), []byte("34.0522"), []byte("LA"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("gs_src"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
+		},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("gs_src"), []byte("-118.2437"), []byte("34.0522"), []byte("LA"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	// GEOSEARCHSTORE with FROMLONLAT — within 100km should find only SF
-	resp := handler.executeCommand(state, "GEOSEARCHSTORE", [][]byte{
-		[]byte("gs_dst"), []byte("gs_src"),
-		[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
-		[]byte("BYRADIUS"), []byte("100"), []byte("km"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEOSEARCHSTORE",
+		[][]byte{
+			[]byte("gs_dst"), []byte("gs_src"),
+			[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
+			[]byte("BYRADIUS"), []byte("100"), []byte("km"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -817,34 +1112,64 @@ func TestExpireMutationKill_PexpireatConversion(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "SET", [][]byte{[]byte("exp_key"), []byte("val")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("exp_key"), []byte("val")},
+		"127.0.0.1:12345",
+	)
 
 	// EXPIRE with 60 seconds
-	resp := handler.executeCommand(state, "EXPIRE", [][]byte{
-		[]byte("exp_key"), []byte("60"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"EXPIRE",
+		[][]byte{
+			[]byte("exp_key"), []byte("60"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// TTL should be between 0 and 60
-	ttlResp := handler.executeCommand(state, "TTL", [][]byte{[]byte("exp_key")}, "127.0.0.1:12345")
+	ttlResp := handler.executeCommand(
+		state,
+		"TTL",
+		[][]byte{[]byte("exp_key")},
+		"127.0.0.1:12345",
+	)
 	ttlInt, ok := ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	ttl := int64(*ttlInt)
 	assert.True(t, ttl > 0 && ttl <= 60)
 
 	// PEXPIRE with 30000 ms
-	handler.executeCommand(state, "SET", [][]byte{[]byte("pexp_key"), []byte("val")}, "127.0.0.1:12345")
-	resp = handler.executeCommand(state, "PEXPIRE", [][]byte{
-		[]byte("pexp_key"), []byte("30000"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("pexp_key"), []byte("val")},
+		"127.0.0.1:12345",
+	)
+	resp = handler.executeCommand(
+		state,
+		"PEXPIRE",
+		[][]byte{
+			[]byte("pexp_key"), []byte("30000"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// PTTL should be between 0 and 30000
-	pttlResp := handler.executeCommand(state, "PTTL", [][]byte{[]byte("pexp_key")}, "127.0.0.1:12345")
+	pttlResp := handler.executeCommand(
+		state,
+		"PTTL",
+		[][]byte{[]byte("pexp_key")},
+		"127.0.0.1:12345",
+	)
 	pttlInt, ok := pttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	pttl := int64(*pttlInt)
@@ -859,7 +1184,12 @@ func TestSortMutationKill_EmptyKey(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SORT on non-existent key — store returns empty type, handler returns error
-	resp := handler.executeCommand(state, "SORT", [][]byte{[]byte("no_such_key")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SORT",
+		[][]byte{[]byte("no_such_key")},
+		"127.0.0.1:12345",
+	)
 	_, isArray := resp.(*proto.Array)
 	_, isErr := resp.(*proto.Error)
 	assert.True(t, isArray || isErr)
@@ -872,17 +1202,27 @@ func TestGensearchstoreMutationKill_CountZero(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "GEOADD", [][]byte{
-		[]byte("gs_z"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"GEOADD",
+		[][]byte{
+			[]byte("gs_z"), []byte("-122.4194"), []byte("37.7749"), []byte("SF"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	// COUNT 0 is rejected by Redis ("COUNT must be > 0").
-	resp := handler.executeCommand(state, "GEOSEARCHSTORE", [][]byte{
-		[]byte("gs_zd"), []byte("gs_z"),
-		[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
-		[]byte("BYRADIUS"), []byte("1000"), []byte("km"),
-		[]byte("COUNT"), []byte("0"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"GEOSEARCHSTORE",
+		[][]byte{
+			[]byte("gs_zd"), []byte("gs_z"),
+			[]byte("FROMLONLAT"), []byte("-122.4194"), []byte("37.7749"),
+			[]byte("BYRADIUS"), []byte("1000"), []byte("km"),
+			[]byte("COUNT"), []byte("0"),
+		},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "COUNT must be > 0"))

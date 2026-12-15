@@ -32,7 +32,12 @@ func TestRegressionRetryStorm(t *testing.T) {
 
 	// Phase 1: high write concurrency to stress L0
 	t.Log("retry-storm: phase 1 — high write load (30s)")
-	srv.RunLoad(ctx, 20, 30*time.Second, errCh)
+	srv.RunLoad(
+		ctx,
+		20,
+		30*time.Second,
+		errCh,
+	)
 
 	// Brief pause to let baseline stabilize
 	time.Sleep(2 * time.Second)
@@ -42,7 +47,12 @@ func TestRegressionRetryStorm(t *testing.T) {
 
 	// Phase 2: sustained load with backpressure active
 	t.Log("retry-storm: phase 2 — sustained load with backpressure (30s)")
-	srv.RunLoad(ctx, 20, 30*time.Second, errCh)
+	srv.RunLoad(
+		ctx,
+		20,
+		30*time.Second,
+		errCh,
+	)
 
 	// Phase 3: drain — let L0 recover
 	t.Log("retry-storm: phase 3 — drain (20s)")

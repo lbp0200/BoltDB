@@ -30,7 +30,12 @@ func TestRDBLengthRoundtripSmall(t *testing.T) {
 	assert.NotNil(t, data)
 
 	s.Del("rdb_s63")
-	err = s.Restore("rdb_s63_restored", data, 0, false)
+	err = s.Restore(
+		"rdb_s63_restored",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.Get("rdb_s63_restored")
@@ -48,7 +53,12 @@ func TestRDBLengthRoundtrip14BitP6(t *testing.T) {
 	assert.NoError(t, err)
 
 	s.Del("rdb_64p")
-	err = s.Restore("rdb_64p_r", data, 0, false)
+	err = s.Restore(
+		"rdb_64p_r",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.Get("rdb_64p_r")
@@ -66,7 +76,12 @@ func TestRDBLengthRoundtripLarge32BitP6(t *testing.T) {
 	assert.NoError(t, err)
 
 	s.Del("rdb_lg")
-	err = s.Restore("rdb_lg_r", data, 0, false)
+	err = s.Restore(
+		"rdb_lg_r",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.Get("rdb_lg_r")
@@ -177,7 +192,12 @@ func TestDumpRestoreWithTTL(t *testing.T) {
 	assert.NoError(t, err)
 
 	s.Del("dr_ttl")
-	err = s.Restore("dr_ttl_r", data, 5*time.Second, false)
+	err = s.Restore(
+		"dr_ttl_r",
+		data,
+		5*time.Second,
+		false,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.Get("dr_ttl_r")
@@ -194,7 +214,12 @@ func TestDumpRestoreStringAllTypes(t *testing.T) {
 	data, err := s.Dump("dr_str")
 	assert.NoError(t, err)
 	s.Del("dr_str")
-	err = s.Restore("dr_str_r", data, 0, false)
+	err = s.Restore(
+		"dr_str_r",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 	val, _ := s.Get("dr_str_r")
 	assert.Equal(t, "test_value", val)
@@ -204,11 +229,21 @@ func TestDumpRestoreList(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("dr_list", "c", "b", "a")
+	s.LPush(
+		"dr_list",
+		"c",
+		"b",
+		"a",
+	)
 	data, err := s.Dump("dr_list")
 	assert.NoError(t, err)
 	s.Del("dr_list")
-	err = s.Restore("dr_list_r", data, 0, false)
+	err = s.Restore(
+		"dr_list_r",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 	items, _ := s.LRange("dr_list_r", 0, -1)
 	assert.Equal(t, 3, len(items))
@@ -223,7 +258,12 @@ func TestDumpRestoreHash(t *testing.T) {
 	data, err := s.Dump("dr_hash")
 	assert.NoError(t, err)
 	s.Del("dr_hash")
-	err = s.Restore("dr_hash_r", data, 0, false)
+	err = s.Restore(
+		"dr_hash_r",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 	fields, _ := s.HGetAll("dr_hash_r")
 	assert.Equal(t, 2, len(fields))
@@ -233,11 +273,21 @@ func TestDumpRestoreSet(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.SAdd("dr_set", "x", "y", "z")
+	s.SAdd(
+		"dr_set",
+		"x",
+		"y",
+		"z",
+	)
 	data, err := s.Dump("dr_set")
 	assert.NoError(t, err)
 	s.Del("dr_set")
-	err = s.Restore("dr_set_r", data, 0, false)
+	err = s.Restore(
+		"dr_set_r",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 	card, _ := s.SCard("dr_set_r")
 	assert.Equal(t, uint64(3), card)
@@ -255,7 +305,12 @@ func TestDumpRestoreSortedSet(t *testing.T) {
 	data, err := s.Dump("dr_zset")
 	assert.NoError(t, err)
 	s.Del("dr_zset")
-	err = s.Restore("dr_zset_r", data, 0, false)
+	err = s.Restore(
+		"dr_zset_r",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 	card, _ := s.ZCard("dr_zset_r")
 	assert.Equal(t, int64(3), card)
@@ -278,7 +333,12 @@ func TestDumpEmptyString(t *testing.T) {
 	data, err := s.Dump("dr_es")
 	assert.NoError(t, err)
 	s.Del("dr_es")
-	err = s.Restore("dr_es_r", data, 0, false)
+	err = s.Restore(
+		"dr_es_r",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 	val, _ := s.Get("dr_es_r")
 	assert.Equal(t, "", val)
@@ -292,7 +352,12 @@ func TestRestoreWithTTL0NoExpiry(t *testing.T) {
 	data, err := s.Dump("r_ttl0")
 	assert.NoError(t, err)
 	s.Del("r_ttl0")
-	err = s.Restore("r_ttl0_r", data, 0, false)
+	err = s.Restore(
+		"r_ttl0_r",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	ttl, _ := s.TTL("r_ttl0_r")
@@ -408,7 +473,12 @@ func TestMemoryUsageList(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.LPush("mu_list", "a", "b", "c")
+	s.LPush(
+		"mu_list",
+		"a",
+		"b",
+		"c",
+	)
 	usage, err := s.MemoryUsage("mu_list")
 	assert.NoError(t, err)
 	assert.True(t, usage > 0)
@@ -852,7 +922,12 @@ func TestZUnionStoreAggMax(t *testing.T) {
 	s.ZAdd("zus_max1", []ZSetMember{{Member: "a", Score: 1.0}})
 	s.ZAdd("zus_max2", []ZSetMember{{Member: "a", Score: 5.0}})
 
-	count, err := s.ZUnionStore("zus_max_d", []string{"zus_max1", "zus_max2"}, nil, "MAX")
+	count, err := s.ZUnionStore(
+		"zus_max_d",
+		[]string{"zus_max1", "zus_max2"},
+		nil,
+		"MAX",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 
@@ -867,7 +942,12 @@ func TestZUnionStoreAggMin(t *testing.T) {
 	s.ZAdd("zus_min1", []ZSetMember{{Member: "a", Score: 1.0}})
 	s.ZAdd("zus_min2", []ZSetMember{{Member: "a", Score: 5.0}})
 
-	count, err := s.ZUnionStore("zus_min_d", []string{"zus_min1", "zus_min2"}, nil, "MIN")
+	count, err := s.ZUnionStore(
+		"zus_min_d",
+		[]string{"zus_min1", "zus_min2"},
+		nil,
+		"MIN",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 
@@ -882,7 +962,12 @@ func TestZUnionStoreAggSum(t *testing.T) {
 	s.ZAdd("zus_sum1", []ZSetMember{{Member: "a", Score: 1.0}})
 	s.ZAdd("zus_sum2", []ZSetMember{{Member: "a", Score: 5.0}})
 
-	count, err := s.ZUnionStore("zus_sum_d", []string{"zus_sum1", "zus_sum2"}, nil, "SUM")
+	count, err := s.ZUnionStore(
+		"zus_sum_d",
+		[]string{"zus_sum1", "zus_sum2"},
+		nil,
+		"SUM",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 
@@ -905,7 +990,12 @@ func TestZInterStoreSum(t *testing.T) {
 		{Member: "c", Score: 4.0},
 	})
 
-	count, err := s.ZInterStore("zis_s_d", []string{"zis_s1", "zis_s2"}, nil, "SUM")
+	count, err := s.ZInterStore(
+		"zis_s_d",
+		[]string{"zis_s1", "zis_s2"},
+		nil,
+		"SUM",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count) // only b
 

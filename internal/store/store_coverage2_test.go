@@ -10,7 +10,12 @@ import (
 func TestExpire_TTL_Persist_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "k1", "v1")
+	mustSet(
+		t,
+		s,
+		"k1",
+		"v1",
+	)
 
 	ok, err := s.Expire("k1", 100)
 	assert.NoError(t, err)
@@ -36,7 +41,12 @@ func TestExpire_TTL_Persist_Coverage(t *testing.T) {
 func TestExpire_PExpire_ExpireAt_PExpireAt_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "k2", "v2")
+	mustSet(
+		t,
+		s,
+		"k2",
+		"v2",
+	)
 
 	ok, err := s.ExpireAt("k2", time.Now().Unix()+50)
 	assert.NoError(t, err)
@@ -45,7 +55,12 @@ func TestExpire_PExpire_ExpireAt_PExpireAt_Coverage(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, ttl > 0 && ttl <= 50)
 
-	mustSet(t, s, "k3", "v3")
+	mustSet(
+		t,
+		s,
+		"k3",
+		"v3",
+	)
 	ok, err = s.PExpire("k3", 50000)
 	assert.NoError(t, err)
 	assert.True(t, ok)
@@ -53,7 +68,12 @@ func TestExpire_PExpire_ExpireAt_PExpireAt_Coverage(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, pttl > 0 && pttl <= 50000)
 
-	mustSet(t, s, "k4", "v4")
+	mustSet(
+		t,
+		s,
+		"k4",
+		"v4",
+	)
 	ok, err = s.PExpireAt("k4", time.Now().UnixMilli()+50000)
 	assert.NoError(t, err)
 	assert.True(t, ok)
@@ -82,7 +102,12 @@ func TestExpire_TTL_NonexistentKey_Coverage(t *testing.T) {
 func TestPersist_NoExpiry_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "k5", "v5")
+	mustSet(
+		t,
+		s,
+		"k5",
+		"v5",
+	)
 
 	ok, err := s.Persist("k5")
 	assert.NoError(t, err)
@@ -92,7 +117,12 @@ func TestPersist_NoExpiry_Coverage(t *testing.T) {
 func TestRename_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "old", "value1")
+	mustSet(
+		t,
+		s,
+		"old",
+		"value1",
+	)
 
 	err := s.Rename("old", "new")
 	assert.NoError(t, err)
@@ -109,8 +139,18 @@ func TestRename_Coverage(t *testing.T) {
 func TestRenameNX_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "a", "va")
-	mustSet(t, s, "b", "vb")
+	mustSet(
+		t,
+		s,
+		"a",
+		"va",
+	)
+	mustSet(
+		t,
+		s,
+		"b",
+		"vb",
+	)
 
 	ok, err := s.RenameNX("a", "b")
 	assert.NoError(t, err)
@@ -138,7 +178,12 @@ func TestRenameNX_Coverage(t *testing.T) {
 func TestRename_WithTTL(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "old_ttl", "value_ttl")
+	mustSet(
+		t,
+		s,
+		"old_ttl",
+		"value_ttl",
+	)
 
 	// 设置 2 小时 TTL
 	ok, err := s.Expire("old_ttl", 7200)
@@ -175,7 +220,12 @@ func TestRename_WithTTL(t *testing.T) {
 func TestRename_WithExpiredTTL(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "old_exp", "value_exp")
+	mustSet(
+		t,
+		s,
+		"old_exp",
+		"value_exp",
+	)
 
 	// 设置 1 秒 TTL
 	ok, err := s.Expire("old_exp", 1)
@@ -209,7 +259,12 @@ func TestRename_WithExpiredTTL(t *testing.T) {
 func TestDelString_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "ds1", "v1")
+	mustSet(
+		t,
+		s,
+		"ds1",
+		"v1",
+	)
 
 	err := s.DelString("ds1")
 	assert.NoError(t, err)
@@ -222,9 +277,24 @@ func TestDelString_Coverage(t *testing.T) {
 func TestKeys_Scan_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "ks:a", "1")
-	mustSet(t, s, "ks:b", "2")
-	mustSet(t, s, "other", "3")
+	mustSet(
+		t,
+		s,
+		"ks:a",
+		"1",
+	)
+	mustSet(
+		t,
+		s,
+		"ks:b",
+		"2",
+	)
+	mustSet(
+		t,
+		s,
+		"other",
+		"3",
+	)
 
 	keys, err := s.Keys("ks:*")
 	assert.NoError(t, err)
@@ -239,7 +309,12 @@ func TestKeys_Scan_Coverage(t *testing.T) {
 func TestRandomKey_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "rk1", "v1")
+	mustSet(
+		t,
+		s,
+		"rk1",
+		"v1",
+	)
 
 	key, err := s.RandomKey()
 	assert.NoError(t, err)
@@ -269,7 +344,12 @@ func TestTime_Coverage(t *testing.T) {
 func TestMemoryUsage_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "mu1", "hello world")
+	mustSet(
+		t,
+		s,
+		"mu1",
+		"hello world",
+	)
 
 	usage, err := s.MemoryUsage("mu1")
 	assert.NoError(t, err)
@@ -287,7 +367,12 @@ func TestMemoryUsage_Nonexistent_Coverage(t *testing.T) {
 func TestObjectRefCount_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "orc1", "v1")
+	mustSet(
+		t,
+		s,
+		"orc1",
+		"v1",
+	)
 
 	refcnt, err := s.ObjectRefCount("orc1")
 	assert.NoError(t, err)
@@ -297,7 +382,12 @@ func TestObjectRefCount_Coverage(t *testing.T) {
 func TestObjectEncoding_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "oe1", "v1")
+	mustSet(
+		t,
+		s,
+		"oe1",
+		"v1",
+	)
 
 	enc, err := s.ObjectEncoding("oe1")
 	assert.NoError(t, err)
@@ -307,7 +397,12 @@ func TestObjectEncoding_Coverage(t *testing.T) {
 func TestObjectIdleTime_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "oit1", "v1")
+	mustSet(
+		t,
+		s,
+		"oit1",
+		"v1",
+	)
 
 	idle, err := s.ObjectIdleTime("oit1")
 	assert.NoError(t, err)
@@ -326,7 +421,12 @@ func TestCloseWithTimeout_Coverage(t *testing.T) {
 func TestFlushDB_ClearCaches_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "fdb1", "v1")
+	mustSet(
+		t,
+		s,
+		"fdb1",
+		"v1",
+	)
 
 	err := s.FlushDB()
 	assert.NoError(t, err)
@@ -335,7 +435,12 @@ func TestFlushDB_ClearCaches_Coverage(t *testing.T) {
 	assert.NoError(t, err)
 	assert.False(t, exists)
 
-	mustSet(t, s, "fdb2", "v2")
+	mustSet(
+		t,
+		s,
+		"fdb2",
+		"v2",
+	)
 	s.ClearCaches()
 
 	val, err := s.Get("fdb2")
@@ -346,7 +451,12 @@ func TestFlushDB_ClearCaches_Coverage(t *testing.T) {
 func TestClearAllData_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "cad1", "v1")
+	mustSet(
+		t,
+		s,
+		"cad1",
+		"v1",
+	)
 
 	err := s.ClearAllData()
 	assert.NoError(t, err)
@@ -355,7 +465,12 @@ func TestClearAllData_Coverage(t *testing.T) {
 	assert.NoError(t, err)
 	assert.False(t, exists)
 
-	mustSet(t, s, "cad2", "v2")
+	mustSet(
+		t,
+		s,
+		"cad2",
+		"v2",
+	)
 	val, err := s.Get("cad2")
 	assert.NoError(t, err)
 	assert.Equal(t, "v2", val)
@@ -364,7 +479,12 @@ func TestClearAllData_Coverage(t *testing.T) {
 func TestDump_Restore_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "dump1", "hello dump")
+	mustSet(
+		t,
+		s,
+		"dump1",
+		"hello dump",
+	)
 
 	data, err := s.Dump("dump1")
 	assert.NoError(t, err)
@@ -373,7 +493,12 @@ func TestDump_Restore_Coverage(t *testing.T) {
 	_, err = s.Del("dump1")
 	assert.NoError(t, err)
 
-	err = s.Restore("dump1", data, 0, false)
+	err = s.Restore(
+		"dump1",
+		data,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.Get("dump1")
@@ -384,11 +509,21 @@ func TestDump_Restore_Coverage(t *testing.T) {
 func TestRestore_Replace_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "r1", "original")
+	mustSet(
+		t,
+		s,
+		"r1",
+		"original",
+	)
 	data, err := s.Dump("r1")
 	assert.NoError(t, err)
 
-	err = s.Restore("r1", data, 0, true)
+	err = s.Restore(
+		"r1",
+		data,
+		0,
+		true,
+	)
 	assert.NoError(t, err)
 
 	val, err := s.Get("r1")
@@ -440,7 +575,12 @@ func TestGetDB_Coverage(t *testing.T) {
 func TestIterateRawKeys_Coverage(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	mustSet(t, s, "irk1", "v1")
+	mustSet(
+		t,
+		s,
+		"irk1",
+		"v1",
+	)
 
 	var count int
 	err := s.IterateRawKeys(func(rawKey string) bool {

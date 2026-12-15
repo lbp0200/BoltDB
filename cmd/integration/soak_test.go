@@ -79,9 +79,19 @@ func soakBaseline(t *testing.T) (goroutines int) {
 func soakCheckNoLeak(t *testing.T, baseline, final int) {
 	t.Helper()
 	leak := final - baseline
-	t.Logf("soak goroutine delta: %d (baseline=%d, final=%d)", leak, baseline, final)
+	t.Logf(
+		"soak goroutine delta: %d (baseline=%d, final=%d)",
+		leak,
+		baseline,
+		final,
+	)
 	if leak > 10 {
-		t.Errorf("goroutine leak after soak: %d (baseline=%d, final=%d)", leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after soak: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 }
 
@@ -101,7 +111,12 @@ func TestSoak(t *testing.T) {
 	concurrency := getSoakConcurrency()
 	dataDir := getSoakDataDir()
 
-	t.Logf("soak: duration=%v, clients=%d, data=%s", duration, concurrency, dataDir)
+	t.Logf(
+		"soak: duration=%v, clients=%d, data=%s",
+		duration,
+		concurrency,
+		dataDir,
+	)
 	t.Logf("soak: set SOAK_DURATION (e.g. SOAK_DURATION=3h) to extend")
 	t.Logf("soak: set SOAK_CLIENTS (default=50, max=200) to change concurrency")
 	t.Logf("soak: set SOAK_DATA_DIR to change data path")
@@ -180,7 +195,12 @@ func TestSoak(t *testing.T) {
 					errCh <- fmt.Errorf("soak client %d panicked: %v", id, r)
 				}
 			}()
-			runSoakClient(soakCtx, addr, id, errCh)
+			runSoakClient(
+				soakCtx,
+				addr,
+				id,
+				errCh,
+			)
 		})
 	}
 
@@ -259,7 +279,13 @@ func runSoakClient(ctx context.Context, addr string, id int, errCh chan<- error)
 		connectWeight  = 5
 		pipelineWeight = 12
 		normalWeight   = 45
-		totalWeight    = pubsubWeight + blockingWeight + txnWeight + killWeight + connectWeight + pipelineWeight + normalWeight
+		totalWeight    = pubsubWeight +
+			blockingWeight +
+			txnWeight +
+			killWeight +
+			connectWeight +
+			pipelineWeight +
+			normalWeight
 	)
 
 	for ctx.Err() == nil {
@@ -267,25 +293,55 @@ func runSoakClient(ctx context.Context, addr string, id int, errCh chan<- error)
 
 		switch {
 		case roll < pubsubWeight:
-			runSoakPubSub(ctx, addr, rng, errCh)
+			runSoakPubSub(
+				ctx,
+				addr,
+				rng,
+				errCh,
+			)
 
 		case roll < pubsubWeight+blockingWeight:
-			runSoakBlocking(ctx, addr, rng, errCh)
+			runSoakBlocking(
+				ctx,
+				addr,
+				rng,
+				errCh,
+			)
 
 		case roll < pubsubWeight+blockingWeight+txnWeight:
-			runSoakTransaction(ctx, addr, rng, errCh)
+			runSoakTransaction(
+				ctx,
+				addr,
+				rng,
+				errCh,
+			)
 
 		case roll < pubsubWeight+blockingWeight+txnWeight+killWeight:
-			runSoakClientKill(ctx, addr, rng, errCh)
+			runSoakClientKill(
+				ctx,
+				addr,
+				rng,
+				errCh,
+			)
 
 		case roll < pubsubWeight+blockingWeight+txnWeight+killWeight+connectWeight:
 			runSoakConnectDisconnect(ctx, addr, rng)
 
 		case roll < pubsubWeight+blockingWeight+txnWeight+killWeight+connectWeight+pipelineWeight:
-			runSoakPipeline(ctx, addr, rng, errCh)
+			runSoakPipeline(
+				ctx,
+				addr,
+				rng,
+				errCh,
+			)
 
 		default:
-			runSoakNormal(ctx, addr, rng, errCh)
+			runSoakNormal(
+				ctx,
+				addr,
+				rng,
+				errCh,
+			)
 		}
 
 		// small random pause between iterations
@@ -337,7 +393,13 @@ func runSoakPubSub(ctx context.Context, addr string, rng *rand.Rand, errCh chan<
 	if err == nil {
 		for i := 0; i < rng.IntN(3)+1; i++ {
 			msg := fmt.Sprintf("soak_msg_%d", rng.IntN(1000))
-			_ = sendRESPLine(conn2, fmt.Sprintf("*3\r\n$7\r\nPUBLISH\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(ch), ch, len(msg), msg))
+			_ = sendRESPLine(conn2, fmt.Sprintf(
+				"*3\r\n$7\r\nPUBLISH\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+				len(ch),
+				ch,
+				len(msg),
+				msg,
+			))
 			_, _ = proto.ReadRESP(reader2)
 		}
 		conn2.Close()
@@ -363,7 +425,12 @@ func runSoakBlocking(ctx context.Context, addr string, rng *rand.Rand, errCh cha
 	timeout := rng.IntN(3)
 
 	// BLPOP with short timeout
-	_ = sendRESPLine(conn, fmt.Sprintf("*3\r\n$5\r\nBLPOP\r\n$%d\r\n%s\r\n$1\r\n%d\r\n", len(key), key, timeout))
+	_ = sendRESPLine(conn, fmt.Sprintf(
+		"*3\r\n$5\r\nBLPOP\r\n$%d\r\n%s\r\n$1\r\n%d\r\n",
+		len(key),
+		key,
+		timeout,
+	))
 	resp, err := proto.ReadRESP(reader)
 	if err != nil {
 		return
@@ -394,7 +461,13 @@ func runSoakTransaction(ctx context.Context, addr string, rng *rand.Rand, errCh 
 	}
 
 	// SET key value (queued)
-	_ = sendRESPLine(conn, fmt.Sprintf("*3\r\n$3\r\nSET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(key), key, len(val), val))
+	_ = sendRESPLine(conn, fmt.Sprintf(
+		"*3\r\n$3\r\nSET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+		len(key),
+		key,
+		len(val),
+		val,
+	))
 	if _, err := proto.ReadRESP(reader); err != nil {
 		return
 	}
@@ -419,7 +492,13 @@ func runSoakClientKill(ctx context.Context, addr string, rng *rand.Rand, errCh c
 	}
 	defer killClient.Close()
 
-	if err := killClient.Do(ctx, "CLIENT", "KILL", "TYPE", "normal").Err(); err != nil {
+	if err := killClient.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"TYPE",
+		"normal",
+	).Err(); err != nil {
 		return
 	}
 }
@@ -458,7 +537,13 @@ func runSoakPipeline(ctx context.Context, addr string, rng *rand.Rand, errCh cha
 	for range cmds {
 		key := fmt.Sprintf("soak:pipe:%d", rng.IntN(20))
 		val := fmt.Sprintf("pv%d", rng.IntN(1000))
-		buf = append(buf, []byte(fmt.Sprintf("*3\r\n$3\r\nSET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(key), key, len(val), val))...)
+		buf = append(buf, []byte(fmt.Sprintf(
+			"*3\r\n$3\r\nSET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+			len(key),
+			key,
+			len(val),
+			val,
+		))...)
 	}
 	if err := sendRESPLine(conn, string(buf)); err != nil {
 		return
@@ -498,7 +583,13 @@ func runSoakNormal(ctx context.Context, addr string, rng *rand.Rand, errCh chan<
 		// rng 是 per-client 的，rng.Int64() 在 2^63 空间内无碰撞风险。
 		key := fmt.Sprintf("soak:set:%d", rng.Int64())
 		val := fmt.Sprintf("v:%d", rng.IntN(10000))
-		_ = sendRESPLine(conn, fmt.Sprintf("*3\r\n$3\r\nSET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(key), key, len(val), val))
+		_ = sendRESPLine(conn, fmt.Sprintf(
+			"*3\r\n$3\r\nSET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+			len(key),
+			key,
+			len(val),
+			val,
+		))
 		if _, err := proto.ReadRESP(reader); err != nil {
 			return
 		}
@@ -513,7 +604,12 @@ func runSoakNormal(ctx context.Context, addr string, rng *rand.Rand, errCh chan<
 		} else if len(getResp.Args) > 0 {
 			got := string(getResp.Args[0])
 			if got != val {
-				trySendErr(errCh, fmt.Errorf("soak SET/GET mismatch: key=%s expected=%s got=%s", key, val, got))
+				trySendErr(errCh, fmt.Errorf(
+					"soak SET/GET mismatch: key=%s expected=%s got=%s",
+					key,
+					val,
+					got,
+				))
 			}
 		}
 	case 1: // GET
@@ -525,7 +621,13 @@ func runSoakNormal(ctx context.Context, addr string, rng *rand.Rand, errCh chan<
 	case 2: // LPUSH/LPOP
 		key := fmt.Sprintf("soak:list:%d", rng.IntN(20))
 		val := fmt.Sprintf("lv%d", rng.IntN(1000))
-		_ = sendRESPLine(conn, fmt.Sprintf("*3\r\n$5\r\nLPUSH\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(key), key, len(val), val))
+		_ = sendRESPLine(conn, fmt.Sprintf(
+			"*3\r\n$5\r\nLPUSH\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+			len(key),
+			key,
+			len(val),
+			val,
+		))
 		if _, err := proto.ReadRESP(reader); err != nil {
 			return
 		}
@@ -536,11 +638,23 @@ func runSoakNormal(ctx context.Context, addr string, rng *rand.Rand, errCh chan<
 	case 3: // SADD/SREM
 		key := fmt.Sprintf("soak:sadd:%d", rng.IntN(20))
 		member := fmt.Sprintf("m%d", rng.IntN(100))
-		_ = sendRESPLine(conn, fmt.Sprintf("*3\r\n$4\r\nSADD\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(key), key, len(member), member))
+		_ = sendRESPLine(conn, fmt.Sprintf(
+			"*3\r\n$4\r\nSADD\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+			len(key),
+			key,
+			len(member),
+			member,
+		))
 		if _, err := proto.ReadRESP(reader); err != nil {
 			return
 		}
-		_ = sendRESPLine(conn, fmt.Sprintf("*3\r\n$4\r\nSREM\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n", len(key), key, len(member), member))
+		_ = sendRESPLine(conn, fmt.Sprintf(
+			"*3\r\n$4\r\nSREM\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+			len(key),
+			key,
+			len(member),
+			member,
+		))
 		if _, err := proto.ReadRESP(reader); err != nil {
 			return
 		}

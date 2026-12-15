@@ -106,7 +106,12 @@ func main() {
 	// If -dir points to the report dir itself, append /history
 	info, err := os.Stat(*historyDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: cannot access %s: %v\n", *historyDir, err)
+		fmt.Fprintf(
+			os.Stderr,
+			"error: cannot access %s: %v\n",
+			*historyDir,
+			err,
+		)
 		os.Exit(1)
 	}
 	if !info.IsDir() {
@@ -135,7 +140,12 @@ func main() {
 			}
 			_ = json.NewEncoder(os.Stdout).Encode(g)
 		} else {
-			fmt.Fprintf(os.Stderr, "no history files found for prefix %q in %s\n", *prefix, checkDir)
+			fmt.Fprintf(
+				os.Stderr,
+				"no history files found for prefix %q in %s\n",
+				*prefix,
+				checkDir,
+			)
 		}
 		os.Exit(0)
 	}

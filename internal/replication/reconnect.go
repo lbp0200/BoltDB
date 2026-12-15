@@ -423,43 +423,12 @@ func (sr *SlaveReconnector) readCommandLoop(mc *MasterConnection) error {
 	// （§1c 捕获轮 2026-09-01：5,731 缺失值 + send_drop=1）。
 	sr.lastConvergedTime.Store(0)
 
-	go func() {
-		select {
-		case <-sr.stopCh:
-			replCancel()
-		case <-replCtx.Done():
-		}
-	}()
-
-	// 周期向主节点发 REPLCONF GETACK *，主节点以 REPLCONF ACK <offset>
-	// 回复（见 replication_handler.go handleSlaveReplicationConnection 的
-	// GETACK 分支）。readCommandLoop 用该回复检测投递停滞的尾巴缺口。
-	// replCtx 取消（readCommandLoop 返回 / shutdown）时本 goroutine 退出。
-	//
-	// 阶段 1（a4 §10 附8——WAIT ts 判据数据面）：每周期**先主动上报** REPLCONF
-	// ACK <lastOffset> <lastAppliedTS>（真实 Redis 从侧语义）——此前从侧只在
-	// 主侧 GETACK 请求时回复 ACK，而主侧从不发 GETACK → 主侧 UpdateSlaveAckTS
-	// 永不触发 → WAIT 判据（GetReplAckTS >= master ts）恒 0（既有缺口——无测试
-	// 暴露——阶段 1 语义守卫 TestRegressionFeedModeTSSemantics 首次覆盖）。
-	go func() {
-		ticker := time.NewTicker(1 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				ackOffset := sr.lastOffset.Load()
-				ackTS := sr.lastAppliedTS.Load()
-				if err := sr.writeRespToMaster(mc, EncodeReplconfAck(ackOffset, ackTS)); err != nil {
-					return
-				}
-				if err := sr.writeRespToMaster(mc, []byte("*3\r\n$8\r\nREPLCONF\r\n$6\r\nGETACK\r\n$1\r\n*\r\n")); err != nil {
-					return
-				}
-			case <-replCtx.Done():
-				return
-			}
-		}
-	}()
+	startReadLoopHelpers(
+		replCtx,
+		replCancel,
+		sr,
+		mc,
+	)
 
 	for {
 		select {
@@ -514,69 +483,8 @@ func (sr *SlaveReconnector) readCommandLoop(mc *MasterConnection) error {
 		// 会从 lastOffset 重放缺失区间。
 		if cmd == "REPLCONF" && len(req.Args) >= 3 &&
 			strings.EqualFold(string(req.Args[1]), "ACK") {
-			if masterOffset, err := strconv.ParseInt(string(req.Args[2]), 10, 64); err == nil {
-				sr.masterWater.Store(masterOffset)
-				// S2 ACK-ts 双轨（向后兼容 len 判定）：第 4 参为主侧 currentTS。
-				if len(req.Args) >= 4 {
-					if masterTS, tsErr := strconv.ParseUint(string(req.Args[3]), 10, 64); tsErr == nil {
-						sr.masterWaterTS.Store(masterTS)
-					}
-				}
-				slaveOffset := sr.lastOffset.Load()
-				slaveTS := sr.lastAppliedTS.Load()
-				masterTS := sr.masterWaterTS.Load()
-				lastData := time.Unix(0, sr.lastDataTime.Load())
-				stall := sr.stallTimeout
-				if stall <= 0 {
-					stall = replStallTimeout
-				}
-				// 双轨收敛：字节（offset）与 ts（主侧水位 <= 已应用 ts）同时收敛。
-				// masterTS==0 = 旧主节点无 ts 携带——仅字节判据（向后兼容）。
-				tsConverged := masterTS == 0 || masterTS <= slaveTS
-				if masterOffset <= slaveOffset && tsConverged {
-					// 已收敛：记录收敛时刻（停滞检测的武装前提）。
-					sr.lastConvergedTime.Store(time.Now().UnixNano())
-				} else {
-					idle := time.Since(lastData)
-					armed := time.Since(time.Unix(0, sr.lastConvergedTime.Load())) < replStallArmWindow
-					drainStall := sr.drainStallTimeout
-					if drainStall <= 0 {
-						drainStall = replDrainStallTimeout
-					}
-					// B2 应用停滞补充触发（1c §7 判据翻转——盲区补充）：现判据
-					// （data idle）在数据持续到达（lastDataTime 刷新）但应用停滞
-					// （lastApplyTime 不推进）时不触发——补充条件：主节点水位高于
-					// 已应用 offset 且应用空闲超过 applyStall 阈值（默认 30s——
-					// 与排水冻结同量级）即强制重连自愈。
-					applyIdle := time.Since(time.Unix(0, sr.lastApplyTime.Load()))
-					applyStall := sr.applyStallTimeout
-					if applyStall <= 0 {
-						applyStall = replApplyStallTimeout
-					}
-					// 已武装（本连接近期曾收敛）：短暂空闲即判定尾巴缺口；
-					// 未武装（追赶排水期）：仅超长空闲才判定排水冻结——瞬态
-					// 发送停顿（捕获轮 idle=2.55s）不误判，真冻结（lag=162
-					// 停 40s）触发强制重连自愈（TODO §1c）。
-					if (armed && idle > stall) || (!armed && idle > drainStall) ||
-						(masterOffset > slaveOffset && applyIdle > applyStall) {
-						logger.Logger.Warn().
-							Int64("master_offset", masterOffset).
-							Int64("slave_offset", slaveOffset).
-							Uint64("master_ts", masterTS).
-							Uint64("slave_ts", slaveTS).
-							Dur("idle", idle).
-							Dur("apply_idle", applyIdle).
-							Bool("armed", armed).
-							Msg("复制流停滞：主节点水位高于已应用水位且数据流空闲/应用停滞，强制重连")
-						return fmt.Errorf(
-							"replication stalled: master at %d, slave at %d "+"(master ts %d, slave ts %d)",
-							masterOffset,
-							slaveOffset,
-							masterTS,
-							slaveTS,
-						)
-					}
-				}
+			if ackErr := sr.handleReplconfAck(req); ackErr != nil {
+				return ackErr
 			}
 			continue
 		}
@@ -590,54 +498,9 @@ func (sr *SlaveReconnector) readCommandLoop(mc *MasterConnection) error {
 		// wire 形态 REPLLOG <ts> <cmd> <arg>...——拆出 ts + 全命令 → apply →
 		// lastAppliedTS 推进（字节 lastOffset 同步推进——backlog 影子双轨对齐）。
 		if cmd == feedEntryCommand {
-			ts, feedCmd, err := feedEntryParse(req.Args)
-			if err != nil {
-				return fmt.Errorf("invalid %s feed entry: %w", feedEntryCommand, err)
+			if feedErr := sr.handleFeedEntry(replCtx, req); feedErr != nil {
+				return feedErr
 			}
-			// 帧 ts 连续性检测（lost 定论修复——2026-09-06——KVrocks「迭代器离散
-			// 即断开」模式从侧版）：漏收帧（中间 ts 空洞）后的下一帧到达时——ts !=
-			// lastAppliedTS+1——立即断开重连（此时 lastAppliedTS 未追平——PSYNC
-			// 补发 [lastAppliedTS+1, ...] 覆盖空洞——而非静默 apply 跳过导致追平后
-			// 中间漏帧永久丢失）。首帧（lastAppliedTS==0——初始/字节模式）跳过检查
-			// （logStartTS 边界合法 gap——如 EARLY ts=3 起）。
-			if err := checkFeedTSGap(sr.lastAppliedTS.Load(), ts); err != nil {
-				return err
-			}
-			sr.lastDataTime.Store(time.Now().UnixNano())
-			cmdBytes := serializeCommand(req.Args)
-			feedCmdBytes := make([][]byte, len(feedCmd))
-			for i, c := range feedCmd {
-				feedCmdBytes[i] = []byte(c)
-			}
-			// NOOP 墓碑帧：无数据语义——跳过执行，但必须推进水位
-			// （lastAppliedTS/lastOffset/lastApplyTime）——否则下一帧触发
-			// checkFeedTSGap 误判空洞而断开（墓碑的存在意义就是占住本 ts）。
-			if len(feedCmd) > 0 && strings.EqualFold(feedCmd[0], "NOOP") {
-				sr.lastAppliedTS.Store(ts)
-				sr.lastOffset.Add(int64(len(cmdBytes)))
-				sr.lastApplyTime.Store(time.Now().UnixNano())
-				continue
-			}
-			if err := executeReplicatedCommand(replCtx, sr.store, feedCmdBytes); err != nil {
-				currentOffset := sr.lastOffset.Load()
-				if isTransientReplicationError(err, feedCmd[0], currentOffset) {
-					sr.rm.applySkipCount.Add(1)
-					logger.Logger.Warn().Err(err).
-						Str("cmd", feedCmd[0]).
-						Uint64("ts", ts).
-						Msg("feed 命令暂时失败，跳过（已推进 offset 保持字节级对齐）")
-					sr.lastOffset.Add(int64(len(cmdBytes)))
-					continue
-				}
-				logger.Logger.Error().Err(err).
-					Str("cmd", feedCmd[0]).
-					Uint64("ts", ts).
-					Msg("执行 feed 命令失败，重新同步")
-				return fmt.Errorf("execute feed command failed: %w", err)
-			}
-			sr.lastAppliedTS.Store(ts)
-			sr.lastOffset.Add(int64(len(cmdBytes)))
-			sr.lastApplyTime.Store(time.Now().UnixNano())
 			continue
 		}
 
@@ -686,7 +549,12 @@ func dialMaster(addr string, tlsCfg *tls.Config) (*MasterConnection, error) {
 	var conn net.Conn
 	var err error
 	if tlsCfg != nil {
-		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", addr, tlsCfg)
+		conn, err = tls.DialWithDialer(
+			&net.Dialer{Timeout: 5 * time.Second},
+			"tcp",
+			addr,
+			tlsCfg,
+		)
 	} else {
 		conn, err = net.DialTimeout("tcp", addr, 5*time.Second)
 	}
@@ -744,4 +612,173 @@ func isTransientReplicationError(err error, cmd string, offset int64) bool {
 		return true
 	}
 	return false
+}
+
+func startReadLoopHelpers(
+	replCtx context.Context,
+	replCancel context.CancelFunc,
+	sr *SlaveReconnector,
+	mc *MasterConnection,
+) {
+	go func() {
+		select {
+		case <-sr.stopCh:
+			replCancel()
+		case <-replCtx.Done():
+		}
+	}()
+
+	// 周期向主节点发 REPLCONF GETACK *，主节点以 REPLCONF ACK <offset>
+	// 回复（见 replication_handler.go handleSlaveReplicationConnection 的
+	// GETACK 分支）。readCommandLoop 用该回复检测投递停滞的尾巴缺口。
+	// replCtx 取消（readCommandLoop 返回 / shutdown）时本 goroutine 退出。
+	//
+	// 阶段 1（a4 §10 附8——WAIT ts 判据数据面）：每周期**先主动上报** REPLCONF
+	// ACK <lastOffset> <lastAppliedTS>（真实 Redis 从侧语义）——此前从侧只在
+	// 主侧 GETACK 请求时回复 ACK，而主侧从不发 GETACK → 主侧 UpdateSlaveAckTS
+	// 永不触发 → WAIT 判据（GetReplAckTS >= master ts）恒 0（既有缺口——无测试
+	// 暴露——阶段 1 语义守卫 TestRegressionFeedModeTSSemantics 首次覆盖）。
+	go func() {
+		ticker := time.NewTicker(1 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				ackOffset := sr.lastOffset.Load()
+				ackTS := sr.lastAppliedTS.Load()
+				if err := sr.writeRespToMaster(mc, EncodeReplconfAck(ackOffset, ackTS)); err != nil {
+					return
+				}
+				if err := sr.writeRespToMaster(mc, []byte("*3\r\n$8\r\nREPLCONF\r\n$6\r\nGETACK\r\n$1\r\n*\r\n")); err != nil {
+					return
+				}
+			case <-replCtx.Done():
+				return
+			}
+		}
+	}()
+}
+
+func (sr *SlaveReconnector) handleReplconfAck(req *proto.Array) error {
+
+	if masterOffset, err := strconv.ParseInt(string(req.Args[2]), 10, 64); err == nil {
+		sr.masterWater.Store(masterOffset)
+		// S2 ACK-ts 双轨（向后兼容 len 判定）：第 4 参为主侧 currentTS。
+		if len(req.Args) >= 4 {
+			if masterTS, tsErr := strconv.ParseUint(string(req.Args[3]), 10, 64); tsErr == nil {
+				sr.masterWaterTS.Store(masterTS)
+			}
+		}
+		slaveOffset := sr.lastOffset.Load()
+		slaveTS := sr.lastAppliedTS.Load()
+		masterTS := sr.masterWaterTS.Load()
+		lastData := time.Unix(0, sr.lastDataTime.Load())
+		stall := sr.stallTimeout
+		if stall <= 0 {
+			stall = replStallTimeout
+		}
+		// 双轨收敛：字节（offset）与 ts（主侧水位 <= 已应用 ts）同时收敛。
+		// masterTS==0 = 旧主节点无 ts 携带——仅字节判据（向后兼容）。
+		tsConverged := masterTS == 0 || masterTS <= slaveTS
+		if masterOffset <= slaveOffset && tsConverged {
+			// 已收敛：记录收敛时刻（停滞检测的武装前提）。
+			sr.lastConvergedTime.Store(time.Now().UnixNano())
+		} else {
+			idle := time.Since(lastData)
+			armed := time.Since(time.Unix(0, sr.lastConvergedTime.Load())) < replStallArmWindow
+			drainStall := sr.drainStallTimeout
+			if drainStall <= 0 {
+				drainStall = replDrainStallTimeout
+			}
+			// B2 应用停滞补充触发（1c §7 判据翻转——盲区补充）：现判据
+			// （data idle）在数据持续到达（lastDataTime 刷新）但应用停滞
+			// （lastApplyTime 不推进）时不触发——补充条件：主节点水位高于
+			// 已应用 offset 且应用空闲超过 applyStall 阈值（默认 30s——
+			// 与排水冻结同量级）即强制重连自愈。
+			applyIdle := time.Since(time.Unix(0, sr.lastApplyTime.Load()))
+			applyStall := sr.applyStallTimeout
+			if applyStall <= 0 {
+				applyStall = replApplyStallTimeout
+			}
+			// 已武装（本连接近期曾收敛）：短暂空闲即判定尾巴缺口；
+			// 未武装（追赶排水期）：仅超长空闲才判定排水冻结——瞬态
+			// 发送停顿（捕获轮 idle=2.55s）不误判，真冻结（lag=162
+			// 停 40s）触发强制重连自愈（TODO §1c）。
+			if (armed && idle > stall) || (!armed && idle > drainStall) ||
+				(masterOffset > slaveOffset && applyIdle > applyStall) {
+				logger.Logger.Warn().
+					Int64("master_offset", masterOffset).
+					Int64("slave_offset", slaveOffset).
+					Uint64("master_ts", masterTS).
+					Uint64("slave_ts", slaveTS).
+					Dur("idle", idle).
+					Dur("apply_idle", applyIdle).
+					Bool("armed", armed).
+					Msg("复制流停滞：主节点水位高于已应用水位且数据流空闲/应用停滞，强制重连")
+				return fmt.Errorf(
+					"replication stalled: master at %d, slave at %d "+"(master ts %d, slave ts %d)",
+					masterOffset,
+					slaveOffset,
+					masterTS,
+					slaveTS,
+				)
+			}
+		}
+	}
+	return nil
+
+}
+
+func (sr *SlaveReconnector) handleFeedEntry(replCtx context.Context, req *proto.Array) error {
+
+	ts, feedCmd, err := feedEntryParse(req.Args)
+	if err != nil {
+		return fmt.Errorf("invalid %s feed entry: %w", feedEntryCommand, err)
+	}
+	// 帧 ts 连续性检测（lost 定论修复——2026-09-06——KVrocks「迭代器离散
+	// 即断开」模式从侧版）：漏收帧（中间 ts 空洞）后的下一帧到达时——ts !=
+	// lastAppliedTS+1——立即断开重连（此时 lastAppliedTS 未追平——PSYNC
+	// 补发 [lastAppliedTS+1, ...] 覆盖空洞——而非静默 apply 跳过导致追平后
+	// 中间漏帧永久丢失）。首帧（lastAppliedTS==0——初始/字节模式）跳过检查
+	// （logStartTS 边界合法 gap——如 EARLY ts=3 起）。
+	if err := checkFeedTSGap(sr.lastAppliedTS.Load(), ts); err != nil {
+		return err
+	}
+	sr.lastDataTime.Store(time.Now().UnixNano())
+	cmdBytes := serializeCommand(req.Args)
+	feedCmdBytes := make([][]byte, len(feedCmd))
+	for i, c := range feedCmd {
+		feedCmdBytes[i] = []byte(c)
+	}
+	// NOOP 墓碑帧：无数据语义——跳过执行，但必须推进水位
+	// （lastAppliedTS/lastOffset/lastApplyTime）——否则下一帧触发
+	// checkFeedTSGap 误判空洞而断开（墓碑的存在意义就是占住本 ts）。
+	if len(feedCmd) > 0 && strings.EqualFold(feedCmd[0], "NOOP") {
+		sr.lastAppliedTS.Store(ts)
+		sr.lastOffset.Add(int64(len(cmdBytes)))
+		sr.lastApplyTime.Store(time.Now().UnixNano())
+		return nil
+	}
+	if err := executeReplicatedCommand(replCtx, sr.store, feedCmdBytes); err != nil {
+		currentOffset := sr.lastOffset.Load()
+		if isTransientReplicationError(err, feedCmd[0], currentOffset) {
+			sr.rm.applySkipCount.Add(1)
+			logger.Logger.Warn().Err(err).
+				Str("cmd", feedCmd[0]).
+				Uint64("ts", ts).
+				Msg("feed 命令暂时失败，跳过（已推进 offset 保持字节级对齐）")
+			sr.lastOffset.Add(int64(len(cmdBytes)))
+			return nil
+		}
+		logger.Logger.Error().Err(err).
+			Str("cmd", feedCmd[0]).
+			Uint64("ts", ts).
+			Msg("执行 feed 命令失败，重新同步")
+		return fmt.Errorf("execute feed command failed: %w", err)
+	}
+	sr.lastAppliedTS.Store(ts)
+	sr.lastOffset.Add(int64(len(cmdBytes)))
+	sr.lastApplyTime.Store(time.Now().UnixNano())
+	return nil
+
 }

@@ -2,6 +2,7 @@ package sentinel
 
 import (
 	"bufio"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net"
@@ -215,6 +216,8 @@ func (gp *GossipProtocol) handleMessage(conn net.Conn, line string) {
 		gp.handleSdown(conn, parts[1:])
 	case "MASTERS":
 		gp.handleMasters(conn)
+	case "CONFIG":
+		gp.handleConfig(conn, parts[1:])
 	}
 }
 
@@ -322,6 +325,52 @@ func (gp *GossipProtocol) handleSdown(conn net.Conn, parts []string) {
 	}
 }
 
+type gossipConfigPayload struct {
+	Epoch   int64                `json:"epoch"`
+	Masters []gossipMasterConfig `json:"masters"`
+}
+
+type gossipMasterConfig struct {
+	Name string `json:"name"`
+	Addr string `json:"addr"`
+}
+
+// formatConfig serializes current master addresses with the config epoch.
+func (gp *GossipProtocol) formatConfig() string {
+	masters := gp.sentinel.GetAllMasters()
+	entries := make([]gossipMasterConfig, 0, len(masters))
+	for name, m := range masters {
+		entries = append(entries, gossipMasterConfig{Name: name, Addr: m.GetAddr()})
+	}
+	payload := gossipConfigPayload{Epoch: gp.sentinel.GetConfigEpoch(), Masters: entries}
+	data, _ := json.Marshal(payload)
+	return "CONFIG " + base64.StdEncoding.EncodeToString(data) + "\n"
+}
+
+// handleConfig applies a newer master configuration received via gossip.
+func (gp *GossipProtocol) handleConfig(conn net.Conn, parts []string) {
+	if len(parts) < 1 {
+		return
+	}
+	raw, err := base64.StdEncoding.DecodeString(parts[0])
+	if err != nil {
+		return
+	}
+	var payload gossipConfigPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return
+	}
+	if payload.Epoch <= gp.sentinel.GetConfigEpoch() {
+		return
+	}
+	for _, m := range payload.Masters {
+		if master := gp.sentinel.GetMaster(m.Name); master != nil {
+			master.ApplyConfigUpdate(m.Addr)
+		}
+	}
+	gp.sentinel.SetConfigEpoch(payload.Epoch)
+}
+
 // handleMasters 处理MASTERS消息
 func (gp *GossipProtocol) handleMasters(conn net.Conn) {
 	masters := gp.sentinel.GetAllMasters()
@@ -404,7 +453,10 @@ func (gp *GossipProtocol) sendHello(addr string) error {
 	}()
 
 	response := gp.formatHello()
-	return gp.sendMessage(conn, response)
+	if err := gp.sendMessage(conn, response); err != nil {
+		return err
+	}
+	return gp.sendMessage(conn, gp.formatConfig())
 }
 
 // formatHello 格式化HELLO消息

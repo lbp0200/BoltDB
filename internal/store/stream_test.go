@@ -15,12 +15,22 @@ func TestStreamXAdd(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entry to stream
-	id, err := store.XAdd("mystream", StreamXAddOptions{}, "*", map[string]string{"field1": "value1"})
+	id, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"field1": "value1"},
+	)
 	assert.NoError(t, err)
 	assert.True(t, len(id) > 0)
 
 	// Add another entry
-	id2, err := store.XAdd("mystream", StreamXAddOptions{}, "*", map[string]string{"field2": "value2"})
+	id2, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"field2": "value2"},
+	)
 	assert.NoError(t, err)
 	assert.True(t, len(id2) > 0)
 }
@@ -31,7 +41,12 @@ func TestStreamXAdd_WithID(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entry with specific ID
-	id, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	id, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 	assert.NoError(t, err)
 	// ID might be returned without the -0 suffix when sequence is 0
 	assert.True(t, len(id) > 0)
@@ -43,9 +58,24 @@ func TestStreamXLen(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "*", map[string]string{"field1": "value1"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "*", map[string]string{"field2": "value2"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "*", map[string]string{"field3": "value3"})
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"field1": "value1"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"field2": "value2"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"field3": "value3"},
+	)
 
 	// Get length
 	length, err := store.XLen("mystream")
@@ -64,12 +94,32 @@ func TestStreamXRANGE(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000001-0", map[string]string{"field2": "value2"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000002-0", map[string]string{"field3": "value3"})
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000001-0",
+		map[string]string{"field2": "value2"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000002-0",
+		map[string]string{"field3": "value3"},
+	)
 
 	// Get range
-	entries, err := store.XRange("mystream", "1000000000000-0", "+", 10)
+	entries, err := store.XRange(
+		"mystream",
+		"1000000000000-0",
+		"+",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(entries))
 }
@@ -80,12 +130,32 @@ func TestStreamXREVRANGE(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000001-0", map[string]string{"field2": "value2"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000002-0", map[string]string{"field3": "value3"})
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000001-0",
+		map[string]string{"field2": "value2"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000002-0",
+		map[string]string{"field3": "value3"},
+	)
 
 	// Get reverse range
-	entries, err := store.XRevRange("mystream", "+", "1000000000000-0", 10)
+	entries, err := store.XRevRange(
+		"mystream",
+		"+",
+		"1000000000000-0",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(entries))
 }
@@ -96,8 +166,18 @@ func TestStreamXDel(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	id1, _ := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000001-0", map[string]string{"field2": "value2"})
+	id1, _ := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000001-0",
+		map[string]string{"field2": "value2"},
+	)
 
 	// Delete entry
 	deleted, err := store.XDel("mystream", id1)
@@ -115,11 +195,22 @@ func TestStreamXRead(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	id1, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	id1, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 	assert.NoError(t, err)
 
 	// Read from stream
-	result, err := store.XRead(t.Context(), 10, 0, "mystream", "0")
+	result, err := store.XRead(
+		t.Context(),
+		10,
+		0,
+		"mystream",
+		"0",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(result))
 	assert.Equal(t, 1, len(result[0]["mystream"]))
@@ -134,7 +225,13 @@ func TestStreamXReadBlocking(t *testing.T) {
 	done := make(chan []map[string][]StreamEntry, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		result, err := store.XRead(t.Context(), 10, 1000, "mystream", "$")
+		result, err := store.XRead(
+			t.Context(),
+			10,
+			1000,
+			"mystream",
+			"$",
+		)
 		if err != nil {
 			errCh <- err
 			return
@@ -144,7 +241,12 @@ func TestStreamXReadBlocking(t *testing.T) {
 
 	// Wait for goroutine to register, then XAdd
 	time.Sleep(50 * time.Millisecond)
-	id, err := store.XAdd("mystream", StreamXAddOptions{}, "*", map[string]string{"field": "value"})
+	id, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"field": "value"},
+	)
 	assert.NoError(t, err)
 
 	select {
@@ -163,11 +265,22 @@ func TestStreamXReadBlockingAlreadyHasData(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add data first
-	id, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	id, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	assert.NoError(t, err)
 
 	// Blocking read should return immediately via xReadImmediate
-	result, err := store.XRead(t.Context(), 10, 1000, "mystream", "0")
+	result, err := store.XRead(
+		t.Context(),
+		10,
+		1000,
+		"mystream",
+		"0",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(result))
 	assert.Equal(t, id, result[0]["mystream"][0].ID)
@@ -178,7 +291,13 @@ func TestStreamXReadBlockingTimeout(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Block on non-existent stream with short timeout
-	result, err := store.XRead(t.Context(), 10, 100, "ghoststream", "$")
+	result, err := store.XRead(
+		t.Context(),
+		10,
+		100,
+		"ghoststream",
+		"$",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result))
 
@@ -199,7 +318,13 @@ func TestStreamXReadBlockingConcurrent(t *testing.T) {
 	for i := range numReaders {
 		go func(id int) {
 			key := fmt.Sprintf("stream_%d", id)
-			result, err := store.XRead(t.Context(), 10, 2000, key, "$")
+			result, err := store.XRead(
+				t.Context(),
+				10,
+				2000,
+				key,
+				"$",
+			)
 			if err == nil && len(result) > 0 {
 				done <- id
 			}
@@ -211,7 +336,12 @@ func TestStreamXReadBlockingConcurrent(t *testing.T) {
 	// Push data for each stream
 	for i := range numReaders {
 		key := fmt.Sprintf("stream_%d", i)
-		_, err := store.XAdd(key, StreamXAddOptions{}, "*", map[string]string{"data": "hello"})
+		_, err := store.XAdd(
+			key,
+			StreamXAddOptions{},
+			"*",
+			map[string]string{"data": "hello"},
+		)
 		assert.NoError(t, err)
 	}
 
@@ -231,8 +361,18 @@ func TestStreamInfo(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000001-0", map[string]string{"field2": "value2"})
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000001-0",
+		map[string]string{"field2": "value2"},
+	)
 
 	// Get stream info
 	info, err := store.XInfo("mystream")
@@ -246,7 +386,12 @@ func TestStreamXGroupCreate(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries first
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 
 	// Create group
 	err := store.XGroupCreate("mystream", "mygroup", "0")
@@ -283,7 +428,12 @@ func TestStreamXReadGroupBlocking(t *testing.T) {
 	}()
 
 	time.Sleep(50 * time.Millisecond)
-	id, err := store.XAdd("mystream", StreamXAddOptions{}, "*", map[string]string{"field": "value"})
+	id, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"field": "value"},
+	)
 	assert.NoError(t, err)
 
 	select {
@@ -327,7 +477,12 @@ func TestStreamXReadGroup(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	id, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	id, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "1000000000000-0", id)
 
@@ -353,7 +508,12 @@ func TestStreamXPending(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	id, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	id, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "1000000000000-0", id)
 
@@ -383,7 +543,12 @@ func TestStreamXClaim(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	id, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	id, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "1000000000000-0", id)
 
@@ -400,7 +565,13 @@ func TestStreamXClaim(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Claim for another consumer
-	claimed, err := store.XClaim("mystream", "mygroup", "consumer2", XClaimOptions{}, "1000000000000-0")
+	claimed, err := store.XClaim(
+		"mystream",
+		"mygroup",
+		"consumer2",
+		XClaimOptions{},
+		"1000000000000-0",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(claimed))
 }
@@ -413,9 +584,19 @@ func TestStreamXClaimForce(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	_, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	_, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 	assert.NoError(t, err)
-	_, err = store.XAdd("mystream", StreamXAddOptions{}, "1000000000001-0", map[string]string{"field2": "value2"})
+	_, err = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000001-0",
+		map[string]string{"field2": "value2"},
+	)
 	assert.NoError(t, err)
 
 	// Create group WITHOUT reading (PEL is empty)
@@ -423,18 +604,36 @@ func TestStreamXClaimForce(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Without FORCE: id not in PEL → not claimed
-	claimed, err := store.XClaim("mystream", "mygroup", "consumer1", XClaimOptions{}, "1000000000000-0")
+	claimed, err := store.XClaim(
+		"mystream",
+		"mygroup",
+		"consumer1",
+		XClaimOptions{},
+		"1000000000000-0",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(claimed))
 
 	// With FORCE: id not in PEL → claimed and added to PEL
-	claimed, err = store.XClaim("mystream", "mygroup", "consumer1", XClaimOptions{Force: true}, "1000000000000-0")
+	claimed, err = store.XClaim(
+		"mystream",
+		"mygroup",
+		"consumer1",
+		XClaimOptions{Force: true},
+		"1000000000000-0",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(claimed))
 	assert.Equal(t, "1000000000000-0", claimed[0])
 
 	// Now it exists in PEL: a normal claim also works
-	claimed, err = store.XClaim("mystream", "mygroup", "consumer2", XClaimOptions{}, "1000000000000-0")
+	claimed, err = store.XClaim(
+		"mystream",
+		"mygroup",
+		"consumer2",
+		XClaimOptions{},
+		"1000000000000-0",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(claimed))
 }
@@ -445,7 +644,12 @@ func TestStreamXClaimOptions(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	_, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("mystream", "mygroup", "0")
 	assert.NoError(t, err)
@@ -460,10 +664,16 @@ func TestStreamXClaimOptions(t *testing.T) {
 
 	// Claim with RETRYCOUNT=5 and IDLE=60000: DeliveryCount set to 5,
 	// LastDelivery backdated by 60s.
-	_, err = store.XClaim("mystream", "mygroup", "consumer2", XClaimOptions{
-		RetryCount: 5,
-		IdleMS:     60000,
-	}, "1000000000000-0")
+	_, err = store.XClaim(
+		"mystream",
+		"mygroup",
+		"consumer2",
+		XClaimOptions{
+			RetryCount: 5,
+			IdleMS:     60000,
+		},
+		"1000000000000-0",
+	)
 	assert.NoError(t, err)
 
 	pending, err := store.XPending("mystream", "mygroup")
@@ -486,7 +696,12 @@ func TestStreamXClaimLastID(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	_, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("mystream", "mygroup", "0")
 	assert.NoError(t, err)
@@ -500,9 +715,15 @@ func TestStreamXClaimLastID(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Claim with LASTID 2000000000000-0
-	_, err = store.XClaim("mystream", "mygroup", "consumer2", XClaimOptions{
-		LastID: "2000000000000-0",
-	}, "1000000000000-0")
+	_, err = store.XClaim(
+		"mystream",
+		"mygroup",
+		"consumer2",
+		XClaimOptions{
+			LastID: "2000000000000-0",
+		},
+		"1000000000000-0",
+	)
 	assert.NoError(t, err)
 
 	// Group's LastDeliveredID must be updated
@@ -518,9 +739,24 @@ func TestStreamXTrim(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000001-0", map[string]string{"field2": "value2"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000002-0", map[string]string{"field3": "value3"})
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000001-0",
+		map[string]string{"field2": "value2"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000002-0",
+		map[string]string{"field3": "value3"},
+	)
 
 	// Trim to maxlen 2
 	trimmed, err := store.XTrim("mystream", 2, "")
@@ -538,7 +774,12 @@ func TestStreamXAutoClaim(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 
 	// Create group
 	_ = store.XGroupCreate("mystream", "mygroup", "0")
@@ -553,7 +794,14 @@ func TestStreamXAutoClaim(t *testing.T) {
 	})
 
 	// Auto claim
-	result, err := store.XAutoClaim("mystream", "mygroup", "consumer2", 0, ">", XAutoClaimOptions{})
+	result, err := store.XAutoClaim(
+		"mystream",
+		"mygroup",
+		"consumer2",
+		0,
+		">",
+		XAutoClaimOptions{},
+	)
 	assert.NoError(t, err)
 	assert.True(t, result != nil)
 }
@@ -565,29 +813,60 @@ func TestStreamXAutoClaimOptions(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000001-0", map[string]string{"field2": "value2"})
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000001-0",
+		map[string]string{"field2": "value2"},
+	)
 
 	// Create group WITHOUT reading (PEL empty)
 	_ = store.XGroupCreate("mystream", "mygroup", "0")
 
 	// Without FORCE: PEL is empty, nothing claimed
-	result, err := store.XAutoClaim("mystream", "mygroup", "consumer1", 0, "0-0", XAutoClaimOptions{})
+	result, err := store.XAutoClaim(
+		"mystream",
+		"mygroup",
+		"consumer1",
+		0,
+		"0-0",
+		XAutoClaimOptions{},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result.ClaimedIDs))
 
 	// With FORCE: claim entries not in the PEL (both stream entries)
-	result, err = store.XAutoClaim("mystream", "mygroup", "consumer2", 0, "0-0", XAutoClaimOptions{
-		Force: true,
-	})
+	result, err = store.XAutoClaim(
+		"mystream",
+		"mygroup",
+		"consumer2",
+		0,
+		"0-0",
+		XAutoClaimOptions{
+			Force: true,
+		},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(result.ClaimedIDs))
 
 	// RETRYCOUNT + IDLE apply to the claimed PEL entries
-	result, err = store.XAutoClaim("mystream", "mygroup", "consumer3", 0, "0-0", XAutoClaimOptions{
-		RetryCount: 5,
-		IdleMS:     60000,
-	})
+	result, err = store.XAutoClaim(
+		"mystream",
+		"mygroup",
+		"consumer3",
+		0,
+		"0-0",
+		XAutoClaimOptions{
+			RetryCount: 5,
+			IdleMS:     60000,
+		},
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(result.ClaimedIDs))
 
@@ -612,7 +891,12 @@ func TestStreamXAck(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries
-	_, _ = store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field1": "value1"})
+	_, _ = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field1": "value1"},
+	)
 
 	// Ack on non-existent group should return 0
 	acked, err := store.XAck("mystream", "mygroup", "1000000000000-0")
@@ -626,7 +910,12 @@ func TestStreamXGroupDelConsumer(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries and create group
-	store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	store.XGroupCreate("mystream", "mygroup", "0")
 
 	// Delete consumer (function takes key, group, consumer)
@@ -642,7 +931,12 @@ func TestStreamXGroupDestroy(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Create group
-	store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	store.XGroupCreate("mystream", "mygroup", "0")
 
 	// Destroy group
@@ -656,7 +950,12 @@ func TestStreamXGroupSetID(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Add entries and create group
-	store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	store.XGroupCreate("mystream", "mygroup", "0")
 
 	// Set new ID
@@ -671,7 +970,12 @@ func TestWriteCommandXGroupCreateConsumer(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	_, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("mystream", "mygroup", "0")
 	assert.NoError(t, err)
@@ -705,9 +1009,19 @@ func TestWriteCommandXAutoClaimOptions(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	_, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	assert.NoError(t, err)
-	_, err = store.XAdd("mystream", StreamXAddOptions{}, "1000000000001-0", map[string]string{"field": "value"})
+	_, err = store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000001-0",
+		map[string]string{"field": "value"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("mystream", "mygroup", "0")
 	assert.NoError(t, err)
@@ -746,7 +1060,12 @@ func TestWriteCommandXReadGroupNoAck(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	_, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("mystream", "mygroup", "0")
 	assert.NoError(t, err)
@@ -793,7 +1112,12 @@ func TestWriteCommandXAddMaxLen(t *testing.T) {
 	assert.Equal(t, int64(2), length)
 
 	// No garbage fields from the MAXLEN option
-	entries, err := store.XRange("mystream", "-", "+", -1)
+	entries, err := store.XRange(
+		"mystream",
+		"-",
+		"+",
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(entries))
 	for _, e := range entries {
@@ -815,7 +1139,12 @@ func TestStreamXInfoGroups(t *testing.T) {
 	assert.Equal(t, 0, len(groups))
 
 	// Create stream with group
-	store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	store.XGroupCreate("mystream", "mygroup", "0")
 
 	// Get info
@@ -835,7 +1164,12 @@ func TestStreamXInfoConsumers(t *testing.T) {
 	assert.Equal(t, 0, len(consumers))
 
 	// Create stream with group
-	store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	store.XGroupCreate("mystream", "mygroup", "0")
 
 	// Get info (no consumers yet)
@@ -855,7 +1189,12 @@ func TestStreamType(t *testing.T) {
 	assert.False(t, exists)
 
 	// Create a stream
-	store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 
 	// Get type
 	exists, err = store.StreamType("mystream")
@@ -873,7 +1212,12 @@ func TestGetStreamEntry(t *testing.T) {
 	assert.Error(t, err)
 
 	// Add entry
-	id, err := store.XAdd("mystream", StreamXAddOptions{}, "1000000000000-0", map[string]string{"field": "value"})
+	id, err := store.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"field": "value"},
+	)
 	assert.NoError(t, err)
 
 	// Get entry
@@ -899,7 +1243,12 @@ func TestXAckDelRemoveRefs(t *testing.T) {
 	stream := "xackdel_delref_test"
 
 	// 添加 entry
-	id, err := store.XAdd(stream, StreamXAddOptions{}, "1000000000000-0", map[string]string{"f": "v"})
+	id, err := store.XAdd(
+		stream,
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 
 	// 创建两个 consumer group
@@ -983,7 +1332,12 @@ func TestXIsAckedByAllGroups(t *testing.T) {
 	stream := "xackdel_acked_test"
 
 	// 添加一个 entry
-	id, err := store.XAdd(stream, StreamXAddOptions{}, "1000000000000-0", map[string]string{"f": "v"})
+	id, err := store.XAdd(
+		stream,
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 
 	// 边缘场景 1: 0 个 group → vacuous truth, 应返回 true
@@ -1082,7 +1436,12 @@ func TestXIsAckedByAllGroups_EntryDeleted(t *testing.T) {
 	stream := "xackdel_deleted_entry"
 
 	// 添加 entry 并创建 group，产生 PEL
-	id, err := store.XAdd(stream, StreamXAddOptions{}, "1000000000000-0", map[string]string{"f": "v"})
+	id, err := store.XAdd(
+		stream,
+		StreamXAddOptions{},
+		"1000000000000-0",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate(stream, "g1", "0")
 	assert.NoError(t, err)
@@ -1103,7 +1462,12 @@ func TestXIsAckedByAllGroups_EntryDeleted(t *testing.T) {
 	assert.Equal(t, int64(1), del)
 
 	// 验证 entry 确实已从 stream 中删除
-	entries, err := store.XRange(stream, "-", "+", 0)
+	entries, err := store.XRange(
+		stream,
+		"-",
+		"+",
+		0,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(entries))
 
@@ -1331,17 +1695,32 @@ func TestStreamXAddNoMkStream(t *testing.T) {
 	store := setupTestStore(t)
 
 	// NOMKSTREAM on a missing stream → error
-	_, err := store.XAdd("missing_stream", StreamXAddOptions{NoMkStream: true}, "*", map[string]string{"f": "v"})
+	_, err := store.XAdd(
+		"missing_stream",
+		StreamXAddOptions{NoMkStream: true},
+		"*",
+		map[string]string{"f": "v"},
+	)
 	assert.Error(t, err)
 	assert.Equal(t, ErrStreamNotFound, err)
 
 	// Without NOMKSTREAM, the stream is auto-created
-	id, err := store.XAdd("auto_stream", StreamXAddOptions{}, "*", map[string]string{"f": "v"})
+	id, err := store.XAdd(
+		"auto_stream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	assert.NotEqual(t, "", id)
 
 	// NOMKSTREAM on an existing stream → works fine
-	id2, err := store.XAdd("auto_stream", StreamXAddOptions{NoMkStream: true}, "*", map[string]string{"f": "v"})
+	id2, err := store.XAdd(
+		"auto_stream",
+		StreamXAddOptions{NoMkStream: true},
+		"*",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	assert.NotEqual(t, "", id2)
 }
@@ -1352,7 +1731,12 @@ func TestWriteCommandLMPop(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.RPush("l1", "a", "b", "c")
+	_, err := store.RPush(
+		"l1",
+		"a",
+		"b",
+		"c",
+	)
 	assert.NoError(t, err)
 
 	// Replay: LMPOP 1 l1 LEFT COUNT 2
@@ -1963,9 +2347,19 @@ func TestWriteCommandSInterStore(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.SAdd("set1", "a", "b", "c")
+	_, err := store.SAdd(
+		"set1",
+		"a",
+		"b",
+		"c",
+	)
 	assert.NoError(t, err)
-	_, err = store.SAdd("set2", "b", "c", "d")
+	_, err = store.SAdd(
+		"set2",
+		"b",
+		"c",
+		"d",
+	)
 	assert.NoError(t, err)
 
 	// Replay: SINTERSTORE dst set1 set2
@@ -2017,7 +2411,12 @@ func TestWriteCommandSDiffStore(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.SAdd("set1", "a", "b", "c")
+	_, err := store.SAdd(
+		"set1",
+		"a",
+		"b",
+		"c",
+	)
 	assert.NoError(t, err)
 	_, err = store.SAdd("set2", "b")
 	assert.NoError(t, err)
@@ -2123,7 +2522,13 @@ func TestWriteCommandLRem(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.RPush("l1", "a", "b", "a", "c")
+	_, err := store.RPush(
+		"l1",
+		"a",
+		"b",
+		"a",
+		"c",
+	)
 	assert.NoError(t, err)
 
 	// Replay: LREM l1 2 a (remove 2 occurrences from head)
@@ -2149,7 +2554,13 @@ func TestWriteCommandLTrim(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.RPush("l1", "a", "b", "c", "d")
+	_, err := store.RPush(
+		"l1",
+		"a",
+		"b",
+		"c",
+		"d",
+	)
 	assert.NoError(t, err)
 
 	// Replay: LTRIM l1 1 2 (keep indexes 1..2)
@@ -2808,9 +3219,19 @@ func TestWriteCommandXDel(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	id1, err := store.XAdd("s", StreamXAddOptions{}, "1-1", map[string]string{"f": "v1"})
+	id1, err := store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"1-1",
+		map[string]string{"f": "v1"},
+	)
 	assert.NoError(t, err)
-	_, err = store.XAdd("s", StreamXAddOptions{}, "2-1", map[string]string{"f": "v2"})
+	_, err = store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"2-1",
+		map[string]string{"f": "v2"},
+	)
 	assert.NoError(t, err)
 
 	// Replay: XDEL s 1-1
@@ -2824,7 +3245,12 @@ func TestWriteCommandXDel(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Only entry 2-1 remains
-	entries, err := store.XRange("s", "-", "+", -1)
+	entries, err := store.XRange(
+		"s",
+		"-",
+		"+",
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(entries))
 	assert.Equal(t, "2-1", entries[0].ID)
@@ -2836,7 +3262,12 @@ func TestWriteCommandXAck(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	id, err := store.XAdd("s", StreamXAddOptions{}, "1-1", map[string]string{"f": "v"})
+	id, err := store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"1-1",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("s", "g", "0")
 	assert.NoError(t, err)
@@ -2875,7 +3306,12 @@ func TestWriteCommandXSetID(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("s", StreamXAddOptions{}, "1-1", map[string]string{"f": "v"})
+	_, err := store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"1-1",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 
 	// Replay: XSETID s 5-5 (advance last id)
@@ -3051,7 +3487,12 @@ func TestWriteCommandTSIncrBy(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.TSAdd("ts", 1000, 10.0, TSAddOptions{})
+	_, err := store.TSAdd(
+		"ts",
+		1000,
+		10.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
 	// Replay: TS.INCRBY ts 5.5
@@ -3079,9 +3520,19 @@ func TestWriteCommandTSCreateRule(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.TSAdd("src", 1000, 1.0, TSAddOptions{})
+	_, err := store.TSAdd(
+		"src",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
-	_, err = store.TSAdd("src", 2000, 2.0, TSAddOptions{})
+	_, err = store.TSAdd(
+		"src",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
 	// Replay: TS.CREATERULE src dst AGGREGATION sum 1000
@@ -3106,9 +3557,19 @@ func TestWriteCommandTSDeleteRule(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.TSAdd("src", 1000, 1.0, TSAddOptions{})
+	_, err := store.TSAdd(
+		"src",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
-	err = store.TSAddRule("src", "dst", "sum", 1000)
+	err = store.TSAddRule(
+		"src",
+		"dst",
+		"sum",
+		1000,
+	)
 	assert.NoError(t, err)
 
 	// Replay: TS.DELETERULE src dst AGGREGATION sum 1000
@@ -3122,7 +3583,12 @@ func TestWriteCommandTSDeleteRule(t *testing.T) {
 	assert.NoError(t, err)
 
 	// The rule must be gone: re-adding the same rule must succeed
-	err = store.TSAddRule("src", "dst", "sum", 1000)
+	err = store.TSAddRule(
+		"src",
+		"dst",
+		"sum",
+		1000,
+	)
 	assert.NoError(t, err)
 }
 
@@ -3132,11 +3598,26 @@ func TestWriteCommandTSDel(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.TSAdd("ts", 1000, 1.0, TSAddOptions{})
+	_, err := store.TSAdd(
+		"ts",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
-	_, err = store.TSAdd("ts", 2000, 2.0, TSAddOptions{})
+	_, err = store.TSAdd(
+		"ts",
+		2000,
+		2.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
-	_, err = store.TSAdd("ts", 3000, 3.0, TSAddOptions{})
+	_, err = store.TSAdd(
+		"ts",
+		3000,
+		3.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 
 	// Replay: TS.DEL ts 1500 2500 (delete the middle sample)
@@ -3150,7 +3631,12 @@ func TestWriteCommandTSDel(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Only 1000 and 3000 remain
-	pts, err := store.TSRange("ts", "-", "+", -1)
+	pts, err := store.TSRange(
+		"ts",
+		"-",
+		"+",
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(pts))
 }
@@ -3215,7 +3701,12 @@ func TestWriteCommandXGroupDestroy(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("s", StreamXAddOptions{}, "1-1", map[string]string{"f": "v"})
+	_, err := store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"1-1",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("s", "g", "0")
 	assert.NoError(t, err)
@@ -3242,7 +3733,12 @@ func TestWriteCommandXGroupDelConsumer(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("s", StreamXAddOptions{}, "1-1", map[string]string{"f": "v"})
+	_, err := store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"1-1",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("s", "g", "0")
 	assert.NoError(t, err)
@@ -3277,7 +3773,12 @@ func TestWriteCommandXGroupSetID(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("s", StreamXAddOptions{}, "1-1", map[string]string{"f": "v"})
+	_, err := store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"1-1",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("s", "g", "0")
 	assert.NoError(t, err)
@@ -3304,11 +3805,26 @@ func TestWriteCommandXTrim(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("s", StreamXAddOptions{}, "1-1", map[string]string{"f": "v1"})
+	_, err := store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"1-1",
+		map[string]string{"f": "v1"},
+	)
 	assert.NoError(t, err)
-	_, err = store.XAdd("s", StreamXAddOptions{}, "2-1", map[string]string{"f": "v2"})
+	_, err = store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"2-1",
+		map[string]string{"f": "v2"},
+	)
 	assert.NoError(t, err)
-	_, err = store.XAdd("s", StreamXAddOptions{}, "3-1", map[string]string{"f": "v3"})
+	_, err = store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"3-1",
+		map[string]string{"f": "v3"},
+	)
 	assert.NoError(t, err)
 
 	// Replay: XTRIM s 2 (keep newest 2 entries)
@@ -3321,7 +3837,12 @@ func TestWriteCommandXTrim(t *testing.T) {
 	)
 	assert.NoError(t, err)
 
-	entries, err := store.XRange("s", "-", "+", -1)
+	entries, err := store.XRange(
+		"s",
+		"-",
+		"+",
+		-1,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(entries))
 	assert.Equal(t, "2-1", entries[0].ID)
@@ -3333,7 +3854,12 @@ func TestWriteCommandXClaim(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	id, err := store.XAdd("s", StreamXAddOptions{}, "1-1", map[string]string{"f": "v"})
+	id, err := store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"1-1",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("s", "g", "0")
 	assert.NoError(t, err)
@@ -3371,7 +3897,12 @@ func TestWriteCommandXReadGroup(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.XAdd("s", StreamXAddOptions{}, "1-1", map[string]string{"f": "v"})
+	_, err := store.XAdd(
+		"s",
+		StreamXAddOptions{},
+		"1-1",
+		map[string]string{"f": "v"},
+	)
 	assert.NoError(t, err)
 	err = store.XGroupCreate("s", "g", "0")
 	assert.NoError(t, err)
@@ -3461,7 +3992,12 @@ func TestWriteCommandSortStore(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	_, err := store.RPush("mylist", "3", "1", "2")
+	_, err := store.RPush(
+		"mylist",
+		"3",
+		"1",
+		"2",
+	)
 	assert.NoError(t, err)
 
 	// Replay: SORT mylist STORE out (numeric ascending)

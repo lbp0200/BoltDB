@@ -43,11 +43,21 @@ func TestRegressionFeedModeTSSemantics(t *testing.T) {
 
 	// 预置写入（currentTS > 0）+ 数据面同步标记键
 	for i := range 5 {
-		if err := master.Client.Set(ctx, fmt.Sprintf("sem:k:%d", i), "v", 0).Err(); err != nil {
+		if err := master.Client.Set(
+			ctx,
+			fmt.Sprintf("sem:k:%d", i),
+			"v",
+			0,
+		).Err(); err != nil {
 			t.Fatalf("sem: seed: %v", err)
 		}
 	}
-	if err := master.Client.Set(ctx, "sem:sync", "probe", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		"sem:sync",
+		"probe",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("sem: sync marker: %v", err)
 	}
 

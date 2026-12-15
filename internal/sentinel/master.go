@@ -33,7 +33,12 @@ type MasterInstance struct {
 
 // NewMasterInstance 创建新的主节点实例
 func NewMasterInstance(name, addr string, quorum int) *MasterInstance {
-	return NewMasterInstanceWithDownAfter(name, addr, quorum, 30*time.Second)
+	return NewMasterInstanceWithDownAfter(
+		name,
+		addr,
+		quorum,
+		30*time.Second,
+	)
 }
 
 // NewMasterInstanceWithDownAfter 创建新的主节点实例，可指定 downAfter
@@ -238,6 +243,23 @@ func (mi *MasterInstance) SetAddr(addr string) {
 	mi.mu.Lock()
 	defer mi.mu.Unlock()
 	mi.addr = addr
+}
+
+// ApplyConfigUpdate applies a newer master configuration learned via gossip.
+func (mi *MasterInstance) ApplyConfigUpdate(addr string) {
+	mi.mu.Lock()
+	defer mi.mu.Unlock()
+	if addr == "" || addr == mi.addr {
+		if mi.state == "sdown" {
+			mi.state = "ok"
+			mi.sdownReporters = make(map[string]bool)
+		}
+		return
+	}
+	mi.addr = addr
+	mi.state = "ok"
+	mi.sdownReporters = make(map[string]bool)
+	mi.lastPongTime = time.Now()
 }
 
 // GetQuorum 获取quorum数量

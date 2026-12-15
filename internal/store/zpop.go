@@ -22,7 +22,12 @@ func (s *BotreonStore) ZPopMax(zSetName string, count int) ([]ZSetMember, error)
 		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
 			return err
 		}
-		members, err := zRevRangeMembersByRankInTxn(txn, zSetName, 0, int64(count-1))
+		members, err := zRevRangeMembersByRankInTxn(
+			txn,
+			zSetName,
+			0,
+			int64(count-1),
+		)
 		if err != nil {
 			return err
 		}
@@ -55,7 +60,12 @@ func (s *BotreonStore) ZPopMin(zSetName string, count int) ([]ZSetMember, error)
 		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
 			return err
 		}
-		members, err := zRangeMembersByRankInTxn(txn, zSetName, 0, int64(count-1))
+		members, err := zRangeMembersByRankInTxn(
+			txn,
+			zSetName,
+			0,
+			int64(count-1),
+		)
 		if err != nil {
 			return err
 		}

@@ -59,8 +59,18 @@ type mockMasterConn struct {
 
 func newMockMasterConn() *mockMasterConn {
 	return &mockMasterConn{
-		localAddr:  &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 6380},
-		remoteAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 6379},
+		localAddr: &net.TCPAddr{IP: net.IPv4(
+			127,
+			0,
+			0,
+			1,
+		), Port: 6380},
+		remoteAddr: &net.TCPAddr{IP: net.IPv4(
+			127,
+			0,
+			0,
+			1,
+		), Port: 6379},
 	}
 }
 
@@ -425,7 +435,8 @@ func TestMasterConnection_readUntilEOF_ReadError(t *testing.T) {
 
 	_, err := mc.readUntilEOF()
 	assert.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "connection reset") || strings.Contains(err.Error(), "read RDB data failed"))
+	assert.True(t, strings.Contains(err.Error(), "connection reset") ||
+		strings.Contains(err.Error(), "read RDB data failed"))
 }
 
 func TestMasterConnection_ReadResponse_BulkString(t *testing.T) {

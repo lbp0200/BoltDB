@@ -23,19 +23,34 @@ func TestErrorInjection_MultiExecErrorPropagation(t *testing.T) {
 	injector.Set("Set", errors.New("store error: disk full"))
 
 	// MULTI
-	resp := handler.executeCommand(state, "MULTI", nil, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"MULTI",
+		nil,
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "OK", string(*ss))
 
 	// SET inside transaction → QUEUED
-	resp = handler.executeCommand(state, "SET", [][]byte{[]byte("k"), []byte("v")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	ss, ok = resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "QUEUED", string(*ss))
 
 	// EXEC → should return NestedArray containing one Error
-	resp = handler.executeCommand(state, "EXEC", nil, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"EXEC",
+		nil,
+		"127.0.0.1:12345",
+	)
 	na, ok := resp.(*proto.NestedArray)
 	if !ok {
 		t.Fatalf("EXEC should return *proto.NestedArray, got %T", resp)
@@ -60,26 +75,46 @@ func TestErrorInjection_MultiExecGetErrorPropagation(t *testing.T) {
 	defer handler.Db.SetErrorInjector(nil)
 
 	// 先写入一个正常 key
-	resp := handler.executeCommand(state, "SET", [][]byte{[]byte("k"), []byte("v")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("k"), []byte("v")},
+		"127.0.0.1:12345",
+	)
 	assert.Equal(t, proto.OK, resp)
 
 	// 注入 store.Get 错误
 	injector.Set("Get", errors.New("store error: read failed"))
 
 	// MULTI
-	resp = handler.executeCommand(state, "MULTI", nil, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"MULTI",
+		nil,
+		"127.0.0.1:12345",
+	)
 	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "OK", string(*ss))
 
 	// GET inside transaction → QUEUED
-	resp = handler.executeCommand(state, "GET", [][]byte{[]byte("k")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"GET",
+		[][]byte{[]byte("k")},
+		"127.0.0.1:12345",
+	)
 	ss, ok = resp.(*proto.SimpleString)
 	assert.True(t, ok)
 	assert.Equal(t, "QUEUED", string(*ss))
 
 	// EXEC
-	resp = handler.executeCommand(state, "EXEC", nil, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"EXEC",
+		nil,
+		"127.0.0.1:12345",
+	)
 	na, ok := resp.(*proto.NestedArray)
 	if !ok {
 		t.Fatalf("EXEC should return *proto.NestedArray, got %T", resp)

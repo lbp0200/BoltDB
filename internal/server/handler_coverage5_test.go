@@ -393,7 +393,12 @@ func TestRunMonitorLoop_NilChannel_Coverage(t *testing.T) {
 	defer handler.Db.Close()
 
 	state.monitorCh = nil
-	handler.runMonitorLoop(nil, nil, state, "127.0.0.1:12345")
+	handler.runMonitorLoop(
+		nil,
+		nil,
+		state,
+		"127.0.0.1:12345",
+	)
 }
 
 // processRequest coverage: 56.2% — test MONITOR command path (broadcast filter)
@@ -608,7 +613,12 @@ func TestProcessPubSubCommand_PUBSUB_SHARDCHANNELS(t *testing.T) {
 	handler.PubSub.Subscribe(state.subscriber, "plain_ch")
 	handler.PubSub.SSubscribe(state.subscriber, "{s}one", "{s}two")
 
-	resp := handler.executeCommand(state, "PUBSUB", [][]byte{[]byte("SHARDCHANNELS")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"PUBSUB",
+		[][]byte{[]byte("SHARDCHANNELS")},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr.Args))
@@ -621,7 +631,12 @@ func TestProcessPubSubCommand_PUBSUB_SHARDCHANNELS(t *testing.T) {
 	assert.True(t, !names["plain_ch"])
 
 	// Pattern filter
-	resp = handler.executeCommand(state, "PUBSUB", [][]byte{[]byte("SHARDCHANNELS"), []byte("{s}o*")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"PUBSUB",
+		[][]byte{[]byte("SHARDCHANNELS"), []byte("{s}o*")},
+		"127.0.0.1:12345",
+	)
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))

@@ -28,7 +28,8 @@ func TestParseBlockTimeoutSeconds(t *testing.T) {
 		{"5.", 5000, ""},
 		{"1e3", 1000000, ""},
 		{"0.01", 10, ""},
-		{"92233720368.5", -2, "ERR timeout is out of range"}, // ms overflow → blocked in redis (huge), here capped as out of range? see note below
+		// ms overflow → blocked in redis (huge), here capped as out of range? see note below
+		{"92233720368.5", -2, "ERR timeout is out of range"},
 		{"-1", -1, "ERR timeout is negative"},
 		{"-0.01", -1, "ERR timeout is negative"},
 		{"-inf", -1, "ERR timeout is negative"},
@@ -52,7 +53,12 @@ func TestParseBlockTimeoutSeconds(t *testing.T) {
 		}
 		if c.wantErr != "" {
 			if ok {
-				t.Errorf("%q: expected error %q, got ms=%d", c.in, c.wantErr, ms)
+				t.Errorf(
+					"%q: expected error %q, got ms=%d",
+					c.in,
+					c.wantErr,
+					ms,
+				)
 				continue
 			}
 			assert.Equal(t, c.wantErr, string(*(errReply.(*proto.Error))))
@@ -84,7 +90,12 @@ func TestParseXreadBlockMs(t *testing.T) {
 	t.Parallel()
 
 	if ms, resp, ok := parseXreadBlockMs([]byte("500")); !ok || ms != 500 {
-		t.Fatalf("500: ok=%v ms=%d resp=%v", ok, ms, resp)
+		t.Fatalf(
+			"500: ok=%v ms=%d resp=%v",
+			ok,
+			ms,
+			resp,
+		)
 	}
 	if ms, _, ok := parseXreadBlockMs([]byte("0")); !ok || ms != 0 {
 		t.Fatalf("0: ok=%v ms=%d", ok, ms)
@@ -112,14 +123,28 @@ func TestBlockingCommand_FloatTimeouts(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := execCmd(t, handler, state, "BLPOP", "nk", "-1")
+	resp := execCmd(
+		t,
+		handler,
+		state,
+		"BLPOP",
+		"nk",
+		"-1",
+	)
 	errResp, ok := resp.(*proto.Error)
 	if !ok {
 		t.Fatalf("expected error for negative timeout, got %T", resp)
 	}
 	assert.Equal(t, "ERR timeout is negative", string(*errResp))
 
-	resp = execCmd(t, handler, state, "BZPOPMIN", "nk", "inf")
+	resp = execCmd(
+		t,
+		handler,
+		state,
+		"BZPOPMIN",
+		"nk",
+		"inf",
+	)
 	errResp, ok = resp.(*proto.Error)
 	if !ok {
 		t.Fatalf("expected error for inf timeout, got %T", resp)
@@ -127,8 +152,23 @@ func TestBlockingCommand_FloatTimeouts(t *testing.T) {
 	assert.Equal(t, "ERR timeout is out of range", string(*errResp))
 
 	// Validation happens even when data is available (redis checks first).
-	execCmd(t, handler, state, "ZADD", "bz", "1", "m")
-	resp = execCmd(t, handler, state, "BZPOPMIN", "bz", "-0.01")
+	execCmd(
+		t,
+		handler,
+		state,
+		"ZADD",
+		"bz",
+		"1",
+		"m",
+	)
+	resp = execCmd(
+		t,
+		handler,
+		state,
+		"BZPOPMIN",
+		"bz",
+		"-0.01",
+	)
 	errResp, ok = resp.(*proto.Error)
 	if !ok {
 		t.Fatalf("expected error despite available data, got %T", resp)
@@ -137,7 +177,14 @@ func TestBlockingCommand_FloatTimeouts(t *testing.T) {
 
 	done := make(chan proto.RESP, 1)
 	go func() {
-		done <- execCmd(t, handler, state, "BLPOP", "nk", "0.01")
+		done <- execCmd(
+			t,
+			handler,
+			state,
+			"BLPOP",
+			"nk",
+			"0.01",
+		)
 	}()
 	select {
 	case r := <-done:
@@ -154,14 +201,34 @@ func TestXREAD_BlockValidation(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := execCmd(t, handler, state, "XREAD", "BLOCK", "-1", "STREAMS", "st", "$")
+	resp := execCmd(
+		t,
+		handler,
+		state,
+		"XREAD",
+		"BLOCK",
+		"-1",
+		"STREAMS",
+		"st",
+		"$",
+	)
 	errResp, ok := resp.(*proto.Error)
 	if !ok {
 		t.Fatalf("BLOCK -1 must error, got %T", resp)
 	}
 	assert.Equal(t, "ERR timeout is negative", string(*errResp))
 
-	resp = execCmd(t, handler, state, "XREAD", "BLOCK", "0.5", "STREAMS", "st", "$")
+	resp = execCmd(
+		t,
+		handler,
+		state,
+		"XREAD",
+		"BLOCK",
+		"0.5",
+		"STREAMS",
+		"st",
+		"$",
+	)
 	errResp, ok = resp.(*proto.Error)
 	if !ok {
 		t.Fatalf("BLOCK 0.5 must error, got %T", resp)
@@ -174,14 +241,30 @@ func TestSETEX_InvalidSecondsMessage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := execCmd(t, handler, state, "SETEX", "k", "abc", "v")
+	resp := execCmd(
+		t,
+		handler,
+		state,
+		"SETEX",
+		"k",
+		"abc",
+		"v",
+	)
 	errResp, ok := resp.(*proto.Error)
 	if !ok {
 		t.Fatalf("expected error, got %T", resp)
 	}
 	assert.Equal(t, "ERR value is not an integer or out of range", string(*errResp))
 
-	resp = execCmd(t, handler, state, "PSETEX", "k", "abc", "v")
+	resp = execCmd(
+		t,
+		handler,
+		state,
+		"PSETEX",
+		"k",
+		"abc",
+		"v",
+	)
 	errResp, ok = resp.(*proto.Error)
 	if !ok {
 		t.Fatalf("expected error, got %T", resp)

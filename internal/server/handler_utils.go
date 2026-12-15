@@ -235,7 +235,12 @@ func formatScore(f float64) string {
 	case math.IsNaN(f):
 		return "nan"
 	}
-	return strconv.FormatFloat(f, 'f', -1, 64)
+	return strconv.FormatFloat(
+		f,
+		'f',
+		-1,
+		64,
+	)
 }
 
 // markDirtyKeys 标记键为脏（被修改）

@@ -111,7 +111,12 @@ func (ot *oscillationTracker) sample(pm *monitor.PressureMonitor) {
 	}
 
 	if pm != nil {
-		pm.SetClusterHealth(total, agreed, leaderChanges, fragmented)
+		pm.SetClusterHealth(
+			total,
+			agreed,
+			leaderChanges,
+			fragmented,
+		)
 	}
 }
 
@@ -309,7 +314,12 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 
 	// Wait for initial replication
 	time.Sleep(2 * time.Second)
-	t.Logf("setup: master=%s slaveA=%s slaveB=%s", master.Addr, slaveA.Addr, slaveB.Addr)
+	t.Logf(
+		"setup: master=%s slaveA=%s slaveB=%s",
+		master.Addr,
+		slaveA.Addr,
+		slaveB.Addr,
+	)
 
 	downAfter := 3 * time.Second
 	q := 2
@@ -401,7 +411,12 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 
 	views := tracker.CurrentViews()
 	for i, v := range views {
-		t.Logf("  Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"  Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 		assert.Equal(t, "ok", v.State)
 	}
 	if !tracker.IsConverged() {
@@ -444,7 +459,12 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 		// Log progress periodically
 		if wait%6 == 0 {
 			for i, v := range views {
-				t.Logf("    S%d: addr=%s state=%s", i+1, v.Addr, v.State)
+				t.Logf(
+					"    S%d: addr=%s state=%s",
+					i+1,
+					v.Addr,
+					v.State,
+				)
 			}
 		}
 		// Track failover attempts
@@ -459,7 +479,12 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	views = tracker.CurrentViews()
 	t.Logf("  Post-failover views:")
 	for i, v := range views {
-		t.Logf("    Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"    Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 	}
 
 	totalFailoversA := int64(0)
@@ -511,8 +536,12 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	}
 
 	t.Logf("  Scenario A metrics:")
-	t.Logf("    SuccessfulFailovers=%d FailoverStarted=%d ODownReached=%d",
-		failoverCountA, failoverStartedA, odownA)
+	t.Logf(
+		"    SuccessfulFailovers=%d FailoverStarted=%d ODownReached=%d",
+		failoverCountA,
+		failoverStartedA,
+		odownA,
+	)
 	t.Logf("    LeaderChanges=%d", leaderChurnA)
 	tracker.logMetrics(t)
 
@@ -582,7 +611,12 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	views = tracker.CurrentViews()
 	t.Logf("  Post-second-failover views:")
 	for i, v := range views {
-		t.Logf("    Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"    Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 	}
 
 	failoverCountB := int64(0)
@@ -604,15 +638,23 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	chainStarted := failoverStartedB - failoverStartedA
 
 	t.Logf("  Scenario B metrics (delta from A):")
-	t.Logf("    SuccessfulFailovers=%d FailoverStarted=%d Failed=%d",
-		chainFailovers, chainStarted, failedFailoversB)
+	t.Logf(
+		"    SuccessfulFailovers=%d FailoverStarted=%d Failed=%d",
+		chainFailovers,
+		chainStarted,
+		failedFailoversB,
+	)
 	t.Logf("    ODownReached=%d LeaderChanges=%d", chainODown, chainLeaderChurn)
 	ratio := float64(0.0)
 	if chainFailovers > 0 {
 		ratio = float64(chainStarted) / float64(chainFailovers)
 	}
-	t.Logf("    Circuit: attempted=%d succeeded=%d ratio=%.1f",
-		chainStarted, chainFailovers, ratio)
+	t.Logf(
+		"    Circuit: attempted=%d succeeded=%d ratio=%.1f",
+		chainStarted,
+		chainFailovers,
+		ratio,
+	)
 
 	// Phase B3: Convergence verification
 	t.Logf("=== Phase B3: Final convergence ===")
@@ -671,8 +713,12 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	}
 	t.Logf("  Scenario A (master→slave): leaderChanges=%d failovers=%d",
 		leaderChurnA, failoverCountA)
-	t.Logf("  Scenario B (chain):        leaderChanges=%d failovers=%d (%s)",
-		chainLeaderChurn, chainFailovers, scenarioBResult)
+	t.Logf(
+		"  Scenario B (chain):        leaderChanges=%d failovers=%d (%s)",
+		chainLeaderChurn,
+		chainFailovers,
+		scenarioBResult,
+	)
 	t.Logf("  Failure ratio: %d/%d (Failed/Started)",
 		failedFailoversB, failoverStartedB)
 }
@@ -715,7 +761,13 @@ func TestRegressionFailoverOscillationScenarioC(t *testing.T) {
 	err = slaveC.MakeSlave(master.Addr)
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
-	t.Logf("setup: master=%s slaveA=%s slaveB=%s slaveC=%s", master.Addr, slaveA.Addr, slaveB.Addr, slaveC.Addr)
+	t.Logf(
+		"setup: master=%s slaveA=%s slaveB=%s slaveC=%s",
+		master.Addr,
+		slaveA.Addr,
+		slaveB.Addr,
+		slaveC.Addr,
+	)
 
 	downAfter := 2 * time.Second
 	q := 1
@@ -768,8 +820,12 @@ func TestRegressionFailoverOscillationScenarioC(t *testing.T) {
 			state := m.GetState()
 			if addr != previousAddr && state == "ok" {
 				promotedAddr = addr
-				t.Logf("  Failover completed at t=%.1fs: addr=%s state=%s",
-					float64(wait)*0.5, addr, state)
+				t.Logf(
+					"  Failover completed at t=%.1fs: addr=%s state=%s",
+					float64(wait)*0.5,
+					addr,
+					state,
+				)
 				break
 			}
 			if wait%6 == 0 {
@@ -779,8 +835,12 @@ func TestRegressionFailoverOscillationScenarioC(t *testing.T) {
 
 		if promotedAddr == "" {
 			m := s1.GetMaster("mymaster")
-			t.Fatalf("cycle %d: failover did not complete within timeout (addr=%s state=%s)",
-				cycle, m.GetAddr(), m.GetState())
+			t.Fatalf(
+				"cycle %d: failover did not complete within timeout (addr=%s state=%s)",
+				cycle,
+				m.GetAddr(),
+				m.GetState(),
+			)
 		}
 		t.Logf("  Cycle %d promoted: %s", cycle, promotedAddr)
 
@@ -803,8 +863,12 @@ func TestRegressionFailoverOscillationScenarioC(t *testing.T) {
 		cycleDelta := cycleFailovers - cumulativeFailovers
 		cumulativeFailovers = cycleFailovers
 
-		t.Logf("  Cycle %d metrics: failovers=%d leaderChanges=%d",
-			cycle, cycleDelta, s1.Metrics.GetLeaderChanges())
+		t.Logf(
+			"  Cycle %d metrics: failovers=%d leaderChanges=%d",
+			cycle,
+			cycleDelta,
+			s1.Metrics.GetLeaderChanges(),
+		)
 
 		if cycleDelta == 0 {
 			t.Errorf("FAIL cycle %d: no failover occurred", cycle)
@@ -855,7 +919,12 @@ func TestRegressionFailoverOscillationScenarioD(t *testing.T) {
 	err = slaveB.MakeSlave(master.Addr)
 	assert.NoError(t, err)
 	time.Sleep(2 * time.Second)
-	t.Logf("setup: master=%s slaveA=%s slaveB=%s", master.Addr, slaveA.Addr, slaveB.Addr)
+	t.Logf(
+		"setup: master=%s slaveA=%s slaveB=%s",
+		master.Addr,
+		slaveA.Addr,
+		slaveB.Addr,
+	)
 
 	downAfter := 2 * time.Second
 	q := 2
@@ -930,7 +999,12 @@ func TestRegressionFailoverOscillationScenarioD(t *testing.T) {
 	time.Sleep(3 * time.Second)
 	views := tracker.CurrentViews()
 	for i, v := range views {
-		t.Logf("  Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"  Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 		assert.Equal(t, "ok", v.State)
 	}
 	if !tracker.IsConverged() {
@@ -975,7 +1049,12 @@ func TestRegressionFailoverOscillationScenarioD(t *testing.T) {
 	views = tracker.CurrentViews()
 	t.Logf("  Post-failover views:")
 	for i, v := range views {
-		t.Logf("    Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"    Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 	}
 
 	totalFailovers := int64(0)

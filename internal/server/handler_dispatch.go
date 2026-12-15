@@ -52,66 +52,57 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 		return proto.NewError("ERR internal error: nil connState")
 	}
 	start := time.Now()
-	defer func() {
-		h.recordOps()
-		h.incrementCmdCounter(cmd)
-		if isWriteCommand(cmd) {
-			h.bumpRdbChanges()
-		}
-		if cmd == "SLOWLOG" {
-			return
-		}
-		h.maybeSlowlog(maybeSlowlogOptions{
-			Start:      start,
-			State:      state,
-			Cmd:        cmd,
-			Args:       args,
-			RemoteAddr: remoteAddr,
-		})
-	}()
-
-	// CLIENT PAUSE 窗口：暂停期间除豁免命令（CLIENT/QUIT/AUTH/HELLO/
-	// COMMAND/PING 等）外，所有命令在入口等待直到 UNPAUSE 或暂停超时。
-	// 这是 Redis CLIENT PAUSE 的语义：故障转移期间停止处理客户端命令。
-	if !h.pauseExempt(cmd) {
-		h.waitPauseWindow(state)
+	finish := h.trackCommandExecution(
+		cmd,
+		start,
+		state,
+		args,
+		remoteAddr,
+	)
+	defer finish()
+	resp, reset, rejected := h.prepareCommandExecution(state, cmd, args)
+	if rejected {
+		return resp
 	}
+	defer reset()
 
-	state.mu.Lock()
-	// 如果配置了密码，检查是否已认证（authPassword 启动时缓存，避免每命令 os.Getenv）
-	if password := h.authPassword; password != "" && !state.authenticated {
-		switch cmd {
-		case "AUTH", "PING", "QUIT", "COMMAND", "HELLO":
-			// 这些命令可以绕过认证
-		default:
-			state.mu.Unlock()
-			return proto.NewError("NOAUTH Authentication required.")
-		}
+	if resp, ok := h.dispatchCommandGroupA(
+		state,
+		cmd,
+		args,
+		remoteAddr,
+	); ok {
+		return resp
 	}
-
-	// 如果在事务中（且不是事务控制命令），将命令加入队列
-	if state.inTransaction {
-		switch cmd {
-		case "MULTI", "EXEC", "DISCARD", "WATCH", "UNWATCH", "PING", "QUIT", "RESET":
-			// 事务控制/连接命令不排队
-		default:
-			state.commands = append(state.commands, TransactionCommand{
-				Command: cmd,
-				Args:    args,
-			})
-			state.mu.Unlock()
-			return proto.NewSimpleString("QUEUED")
-		}
+	if resp, ok := h.dispatchCommandGroupB(
+		state,
+		cmd,
+		args,
+		remoteAddr,
+	); ok {
+		return resp
 	}
-	// Expose current command to redirect/fence helpers for the duration of dispatch.
-	state.currentCmd = cmd
-	state.mu.Unlock()
-	defer func() {
-		state.mu.Lock()
-		state.currentCmd = ""
-		state.mu.Unlock()
-	}()
+	if resp, ok := h.dispatchCommandGroupC(
+		state,
+		cmd,
+		args,
+		remoteAddr,
+	); ok {
+		return resp
+	}
+	if resp, ok := h.dispatchCommandGroupD(
+		state,
+		cmd,
+		args,
+		remoteAddr,
+	); ok {
+		return resp
+	}
+	return h.handleUnknownCommand(state, cmd, args)
+}
 
+// dispatchConnection dispatches a family of client commands.
+func (h *Handler) dispatchConnection(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
 	switch cmd {
 	// 连接命令
 	case "PING":
@@ -138,6 +129,258 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	case "CLIENT":
 		return h.handleCLIENT(state, args, remoteAddr)
+	case "HELLO":
+		return h.handleHELLO(state, args, remoteAddr)
+
+	case "AUTH":
+		return h.handleAUTH(state, args, remoteAddr)
+	case "RESET":
+		return h.handleRESET(state, args, remoteAddr)
+
+	case "SELECT":
+		return h.handleSELECT(state, args, remoteAddr)
+
+	case "ASKING":
+		state.clusterAsking = true
+		logger.Logger.Debug().Msg("收到 ASKING 命令")
+		return proto.OK
+
+	// ==================== READONLY ====================
+	case "READONLY":
+		// READONLY - enter read-only mode (for replicas in read-write splitting scenarios)
+		// This is primarily used in Redis Cluster for replica nodes
+		return proto.NewSimpleString("OK")
+
+	// ==================== READWRITE ====================
+	case "READWRITE":
+		// READWRITE - exit read-only mode
+		return proto.NewSimpleString("OK")
+
+	}
+	return nil
+}
+
+// dispatchDiagnostics dispatches a family of client commands.
+func (h *Handler) dispatchDiagnostics(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
+	// ==================== LOLWUT ====================
+	case "LOLWUT":
+		// LOLWUT [VERSION version] - Redis version sanity check
+		version := "redis.bolt." + Version
+		if len(args) > 0 && strings.EqualFold(string(args[0]), "VERSION") && len(args) > 1 {
+			version = string(args[1])
+		}
+		// Return a simple artistic pattern
+		result := fmt.Sprintf("BoltDB %s - A disk-persistent Redis-compatible database", version)
+		return proto.NewBulkString([]byte(result))
+
+	// ==================== LATENCY ====================
+	case "LATENCY":
+		if len(args) < 1 {
+			return proto.NewError("ERR wrong number of arguments for 'LATENCY' command")
+		}
+		subCmd := strings.ToUpper(string(args[0]))
+		switch subCmd {
+		case "LATEST":
+			// LATENCY LATEST - return latest latency samples
+			return &proto.Array{Args: [][]byte{}}
+		case "RESET":
+			// LATENCY RESET [EVENT ...] - reset latency data
+			return proto.NewInteger(0)
+		case "HELP":
+			return &proto.Array{Args: [][]byte{
+				[]byte("LATENCY LATEST - returns the latest latency samples"),
+				[]byte("LATENCY RESET [EVENT ...] - reset latency data for events"),
+				[]byte("LATENCY DOCTOR - analyzes latency issues"),
+				[]byte("LATENCY HELP - shows this help message"),
+			}}
+		case "DOCTOR":
+			// Return a diagnostic message
+			return &proto.Array{Args: [][]byte{
+				[]byte("Latency doctor report:"),
+				[]byte("- No latency issues detected"),
+				[]byte("- BoltDB uses BadgerDB for disk-based storage"),
+				[]byte("- Expected latency < 5ms for SSD, < 50ms for HDD"),
+			}}
+		case "GRAPH":
+			// LATENCY GRAPH <event> - ASCII graph; BoltDB records no
+			// samples, so every event errors exactly like Redis does.
+			event := "event"
+			if len(args) >= 2 {
+				event = string(args[1])
+			}
+			return proto.NewError(fmt.Sprintf("No samples available for event '%s'", event))
+		case "HISTORY":
+			// LATENCY HISTORY <event> - time series; no samples recorded.
+			return &proto.Array{Args: [][]byte{}}
+		case "HISTOGRAM":
+			// LATENCY HISTOGRAM [event ...] - latency percentiles;
+			// RESP3 wire is a Map (like Redis 8.2), RESP2 an array.
+			// No samples recorded, so both are empty.
+			if state.respVersion == 3 {
+				return &proto.Map{Elems: []proto.RESP{}}
+			}
+			return &proto.Array{Args: [][]byte{}}
+		default:
+			return proto.NewError("ERR unknown subcommand for 'LATENCY'")
+		}
+
+	case "MODULE":
+		if len(args) < 1 {
+			return proto.NewError("ERR wrong number of arguments for 'MODULE' command")
+		}
+		subCommand := strings.ToUpper(string(args[0]))
+		switch subCommand {
+		case "LIST":
+			// Return empty array - no modules loaded
+			return &proto.Array{Args: [][]byte{}}
+		case "LOAD", "LOADEX":
+			// BoltDB has no module system — same error Redis gives when
+			// the module file cannot be loaded.
+			return proto.NewError("ERR Error loading the extension. Please check the server logs.")
+		case "UNLOAD":
+			return proto.NewError("ERR Error unloading module: no such module with that name")
+		case "HELP":
+			return &proto.Array{Args: [][]byte{
+				[]byte("MODULE LIST - list loaded modules"),
+				[]byte("MODULE HELP - shows this help message"),
+			}}
+		default:
+			return proto.NewError("ERR unknown subcommand for 'MODULE'")
+		}
+
+	case "DEBUG":
+		return h.handleDEBUG(state, args, remoteAddr)
+
+	case "MONITOR":
+		if len(args) > 0 {
+			return proto.NewError("ERR wrong number of arguments for 'MONITOR' command")
+		}
+		state.mu.Lock()
+		state.monitoring = true
+		state.mu.Unlock()
+		h.registerMonitorClient(state)
+		return proto.OK
+
+	case "SLOWLOG":
+		return h.handleSLOWLOG(state, args, remoteAddr)
+
+	case "MEMORY":
+		return h.handleMEMORY(state, args, remoteAddr)
+	case "INFO":
+		section := ""
+		if len(args) >= 1 {
+			section = strings.ToUpper(string(args[0]))
+		}
+		info := h.buildInfoResponse(section)
+		// 注意：Redis 8.2 的 INFO 在 RESP3 下仍是 bulk string
+		// （实测 wire 确认，非 Map）——保持字符串返回。
+		return proto.NewBulkString([]byte(info))
+
+	}
+	return nil
+}
+
+// dispatchAdmin dispatches a family of client commands.
+func (h *Handler) dispatchAdmin(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
+	// 备份命令
+	case "SAVE":
+		return h.handleSAVE(state, args, remoteAddr)
+
+	case "BGSAVE":
+		return h.handleBGSAVE(state, args, remoteAddr)
+
+	case "BGREWRITEAOF":
+		return h.handleBGREWRITEAOF(state, args, remoteAddr)
+
+	case "WAITAOF":
+		return h.handleWAITAOF(state, args, remoteAddr)
+
+	case "LASTSAVE":
+		return h.handleLASTSAVE(state, args, remoteAddr)
+
+	case "DBSIZE":
+		return h.handleDBSIZE(state, args, remoteAddr)
+
+	case "TIME":
+		return h.handleTIME(state, args, remoteAddr)
+
+	case "FLUSHDB":
+		return h.handleFLUSHDB(state, args, remoteAddr)
+
+	case "FLUSHALL":
+		return h.handleFLUSHALL(state, args, remoteAddr)
+
+	case "MOVE":
+		return h.handleMOVE(state, args, remoteAddr)
+
+	case "WAIT":
+		return h.handleWAIT(state, args, remoteAddr)
+
+	case "SHUTDOWN":
+		return h.handleSHUTDOWN(state, args, remoteAddr)
+
+	case "MIGRATE":
+		return h.handleMIGRATE(state, args, remoteAddr)
+
+	case "CONFIG":
+		return h.handleCONFIG(state, args, remoteAddr)
+
+	// Cluster命令
+	case "CLUSTER":
+		return h.handleCLUSTER(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchReplication dispatches a family of client commands.
+func (h *Handler) dispatchReplication(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
+	// 复制命令
+	case "REPLICAOF", "SLAVEOF":
+		if h.Replication == nil {
+			return proto.NewError("ERR replication not enabled")
+		}
+		if len(args) < 2 {
+			return proto.NewError("ERR wrong number of arguments for 'REPLICAOF' command")
+		}
+		host := string(args[0])
+		port := string(args[1])
+		if host == "NO" && port == "ONE" {
+			// 停止复制
+			replication.StopSlaveReplication(h.Replication)
+			return proto.OK
+		}
+		// 启动复制
+		masterAddr := fmt.Sprintf("%s:%s", host, port)
+		if err := replication.StartSlaveReplication(h.Replication, h.Db, masterAddr); err != nil {
+			return wrapLogError(err)
+		}
+		return proto.OK
+
+	// 注意：PSYNC 命令由 processRequest 中的 handlePSyncWithRDB 特殊处理
+	// 这里不需要处理，master 节点会在收到 PSYNC 时直接发送 RDB 数据
+
+	case "FAILOVER":
+		return h.handleFAILOVER(state, args, remoteAddr)
+
+	case "PSYNC", "SYNC":
+		if h.Replication == nil {
+			return proto.NewError("ERR replication not enabled")
+		}
+		return proto.NewError("ERR PSYNC is handled by the replication layer")
+
+	case "REPLCONF":
+		return h.handleREPLCONF(state, args, remoteAddr)
+
+	}
+	return nil
+}
+
+// dispatchString dispatches a family of client commands.
+func (h *Handler) dispatchString(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "SET":
 		return h.handleSET(state, args, remoteAddr)
 
@@ -192,6 +435,19 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	case "STRLEN":
 		return h.handleSTRLEN(state, args, remoteAddr)
 
+	case "GETRANGE", "SUBSTR":
+		return h.handleGETRANGE(state, args, remoteAddr)
+
+	case "SETRANGE":
+		return h.handleSETRANGE(state, args, remoteAddr)
+
+	}
+	return nil
+}
+
+// dispatchBit dispatches a family of client commands.
+func (h *Handler) dispatchBit(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "SETBIT":
 		return h.handleSETBIT(state, args, remoteAddr)
 
@@ -216,12 +472,13 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	case "BITLEN":
 		return h.handleBITLEN(state, args, remoteAddr)
 
-	case "GETRANGE", "SUBSTR":
-		return h.handleGETRANGE(state, args, remoteAddr)
+	}
+	return nil
+}
 
-	case "SETRANGE":
-		return h.handleSETRANGE(state, args, remoteAddr)
-
+// dispatchKey dispatches a family of client commands.
+func (h *Handler) dispatchKey(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	// 通用键管理命令
 	case "UNLINK":
 		return h.handleUNLINK(state, args, remoteAddr)
@@ -301,9 +558,6 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	case "TOUCH":
 		return h.handleTOUCH(state, args, remoteAddr)
 
-	case "SHUTDOWN":
-		return h.handleSHUTDOWN(state, args, remoteAddr)
-
 	case "KEYS":
 		return h.handleKEYS(state, args, remoteAddr)
 
@@ -312,6 +566,13 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	case "RANDOMKEY":
 		return h.handleRANDOMKEY(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchList dispatches a family of client commands.
+func (h *Handler) dispatchList(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "LPUSH":
 		return h.handleLPUSH(state, args, remoteAddr)
 
@@ -377,6 +638,13 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	case "BLMPOP":
 		return h.handleBLMPOP(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchHash dispatches a family of client commands.
+func (h *Handler) dispatchHash(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "HSET":
 		return h.handleHSET(state, args, remoteAddr)
 
@@ -385,9 +653,6 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	case "HDEL":
 		return h.handleHDEL(state, args, remoteAddr)
-
-	case "HELLO":
-		return h.handleHELLO(state, args, remoteAddr)
 
 	case "HLEN":
 		return h.handleHLEN(state, args, remoteAddr)
@@ -424,6 +689,18 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	case "HRANDFIELD":
 		return h.handleHRANDFIELD(state, args, remoteAddr)
+	case "HRANDMEMBER":
+		return h.handleHRANDMEMBER(state, args, remoteAddr)
+
+	case "HSCAN":
+		return h.handleHSCAN(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchSet dispatches a family of client commands.
+func (h *Handler) dispatchSet(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "SADD":
 		return h.handleSADD(state, args, remoteAddr)
 
@@ -474,8 +751,13 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	case "SSCAN":
 		return h.handleSSCAN(state, args, remoteAddr)
-	case "HSCAN":
-		return h.handleHSCAN(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchZSet dispatches a family of client commands.
+func (h *Handler) dispatchZSet(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "ZADD":
 		return h.handleZADD(state, args, remoteAddr)
 
@@ -533,9 +815,6 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	case "ZINCRBY":
 		return h.handleZINCRBY(state, args, remoteAddr)
 
-	case "HRANDMEMBER":
-		return h.handleHRANDMEMBER(state, args, remoteAddr)
-
 	case "ZRANDMEMBER":
 		return h.handleZRANDMEMBER(state, args, remoteAddr)
 
@@ -584,209 +863,16 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	case "ZSCAN":
 		return h.handleZSCAN(state, args, remoteAddr)
 
-	case "ASKING":
-		state.clusterAsking = true
-		logger.Logger.Debug().Msg("收到 ASKING 命令")
-		return proto.OK
-
-	// Cluster命令
-	case "CLUSTER":
-		return h.handleCLUSTER(state, args, remoteAddr)
-	case "CONFIG":
-		return h.handleCONFIG(state, args, remoteAddr)
-
-	// 复制命令
-	case "REPLICAOF", "SLAVEOF":
-		if h.Replication == nil {
-			return proto.NewError("ERR replication not enabled")
-		}
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'REPLICAOF' command")
-		}
-		host := string(args[0])
-		port := string(args[1])
-		if host == "NO" && port == "ONE" {
-			// 停止复制
-			replication.StopSlaveReplication(h.Replication)
-			return proto.OK
-		}
-		// 启动复制
-		masterAddr := fmt.Sprintf("%s:%s", host, port)
-		if err := replication.StartSlaveReplication(h.Replication, h.Db, masterAddr); err != nil {
-			return wrapLogError(err)
-		}
-		return proto.OK
-
-	// 注意：PSYNC 命令由 processRequest 中的 handlePSyncWithRDB 特殊处理
-	// 这里不需要处理，master 节点会在收到 PSYNC 时直接发送 RDB 数据
-
-	case "FAILOVER":
-		return h.handleFAILOVER(state, args, remoteAddr)
-
-	case "PSYNC", "SYNC":
-		if h.Replication == nil {
-			return proto.NewError("ERR replication not enabled")
-		}
-		return proto.NewError("ERR PSYNC is handled by the replication layer")
-
-	case "REPLCONF":
-		return h.handleREPLCONF(state, args, remoteAddr)
-
-	case "INFO":
-		section := ""
-		if len(args) >= 1 {
-			section = strings.ToUpper(string(args[0]))
-		}
-		info := h.buildInfoResponse(section)
-		// 注意：Redis 8.2 的 INFO 在 RESP3 下仍是 bulk string
-		// （实测 wire 确认，非 Map）——保持字符串返回。
-		return proto.NewBulkString([]byte(info))
-
-	// 备份命令
-	case "SAVE":
-		return h.handleSAVE(state, args, remoteAddr)
-
-	case "BGSAVE":
-		return h.handleBGSAVE(state, args, remoteAddr)
-
-	case "BGREWRITEAOF":
-		return h.handleBGREWRITEAOF(state, args, remoteAddr)
-
-	case "RESET":
-		return h.handleRESET(state, args, remoteAddr)
-
-	case "WAITAOF":
-		return h.handleWAITAOF(state, args, remoteAddr)
-
-	case "LASTSAVE":
-		return h.handleLASTSAVE(state, args, remoteAddr)
-
-	case "DBSIZE":
-		return h.handleDBSIZE(state, args, remoteAddr)
-
-	case "TIME":
-		return h.handleTIME(state, args, remoteAddr)
-
-	case "FLUSHDB":
-		return h.handleFLUSHDB(state, args, remoteAddr)
-
-	case "FLUSHALL":
-		return h.handleFLUSHALL(state, args, remoteAddr)
-
-	case "SELECT":
-		return h.handleSELECT(state, args, remoteAddr)
-
-	case "MOVE":
-		return h.handleMOVE(state, args, remoteAddr)
-
-	case "WAIT":
-		return h.handleWAIT(state, args, remoteAddr)
-
-	case "SLOWLOG":
-		return h.handleSLOWLOG(state, args, remoteAddr)
-
-	case "MEMORY":
-		return h.handleMEMORY(state, args, remoteAddr)
-	case "MODULE":
-		if len(args) < 1 {
-			return proto.NewError("ERR wrong number of arguments for 'MODULE' command")
-		}
-		subCommand := strings.ToUpper(string(args[0]))
-		switch subCommand {
-		case "LIST":
-			// Return empty array - no modules loaded
-			return &proto.Array{Args: [][]byte{}}
-		case "LOAD", "LOADEX":
-			// BoltDB has no module system — same error Redis gives when
-			// the module file cannot be loaded.
-			return proto.NewError("ERR Error loading the extension. Please check the server logs.")
-		case "UNLOAD":
-			return proto.NewError("ERR Error unloading module: no such module with that name")
-		case "HELP":
-			return &proto.Array{Args: [][]byte{
-				[]byte("MODULE LIST - list loaded modules"),
-				[]byte("MODULE HELP - shows this help message"),
-			}}
-		default:
-			return proto.NewError("ERR unknown subcommand for 'MODULE'")
-		}
-
-	// ==================== LOLWUT ====================
-	case "LOLWUT":
-		// LOLWUT [VERSION version] - Redis version sanity check
-		version := "redis.bolt." + Version
-		if len(args) > 0 && strings.EqualFold(string(args[0]), "VERSION") && len(args) > 1 {
-			version = string(args[1])
-		}
-		// Return a simple artistic pattern
-		result := fmt.Sprintf("BoltDB %s - A disk-persistent Redis-compatible database", version)
-		return proto.NewBulkString([]byte(result))
-
-	// ==================== LATENCY ====================
-	case "LATENCY":
-		if len(args) < 1 {
-			return proto.NewError("ERR wrong number of arguments for 'LATENCY' command")
-		}
-		subCmd := strings.ToUpper(string(args[0]))
-		switch subCmd {
-		case "LATEST":
-			// LATENCY LATEST - return latest latency samples
-			return &proto.Array{Args: [][]byte{}}
-		case "RESET":
-			// LATENCY RESET [EVENT ...] - reset latency data
-			return proto.NewInteger(0)
-		case "HELP":
-			return &proto.Array{Args: [][]byte{
-				[]byte("LATENCY LATEST - returns the latest latency samples"),
-				[]byte("LATENCY RESET [EVENT ...] - reset latency data for events"),
-				[]byte("LATENCY DOCTOR - analyzes latency issues"),
-				[]byte("LATENCY HELP - shows this help message"),
-			}}
-		case "DOCTOR":
-			// Return a diagnostic message
-			return &proto.Array{Args: [][]byte{
-				[]byte("Latency doctor report:"),
-				[]byte("- No latency issues detected"),
-				[]byte("- BoltDB uses BadgerDB for disk-based storage"),
-				[]byte("- Expected latency < 5ms for SSD, < 50ms for HDD"),
-			}}
-		case "GRAPH":
-			// LATENCY GRAPH <event> - ASCII graph; BoltDB records no
-			// samples, so every event errors exactly like Redis does.
-			event := "event"
-			if len(args) >= 2 {
-				event = string(args[1])
-			}
-			return proto.NewError(fmt.Sprintf("No samples available for event '%s'", event))
-		case "HISTORY":
-			// LATENCY HISTORY <event> - time series; no samples recorded.
-			return &proto.Array{Args: [][]byte{}}
-		case "HISTOGRAM":
-			// LATENCY HISTOGRAM [event ...] - latency percentiles;
-			// RESP3 wire is a Map (like Redis 8.2), RESP2 an array.
-			// No samples recorded, so both are empty.
-			if state.respVersion == 3 {
-				return &proto.Map{Elems: []proto.RESP{}}
-			}
-			return &proto.Array{Args: [][]byte{}}
-		default:
-			return proto.NewError("ERR unknown subcommand for 'LATENCY'")
-		}
-
-	// ==================== READONLY ====================
-	case "READONLY":
-		// READONLY - enter read-only mode (for replicas in read-write splitting scenarios)
-		// This is primarily used in Redis Cluster for replica nodes
-		return proto.NewSimpleString("OK")
-
-	// ==================== READWRITE ====================
-	case "READWRITE":
-		// READWRITE - exit read-only mode
-		return proto.NewSimpleString("OK")
-
 	// ==================== ZRANGESTORE ====================
 	case "ZRANGESTORE":
 		return h.handleZRANGESTORE(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchPubSub dispatches a family of client commands.
+func (h *Handler) dispatchPubSub(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "PUBLISH":
 		return h.handlePUBLISH(state, args, remoteAddr)
 
@@ -813,6 +899,13 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	case "PUBSUB":
 		return h.handlePUBSUB(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchTransaction dispatches a family of client commands.
+func (h *Handler) dispatchTransaction(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "MULTI":
 		return h.handleMULTI(state, args, remoteAddr)
 
@@ -827,6 +920,13 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	case "UNWATCH":
 		return h.handleUNWATCH(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchGeo dispatches a family of client commands.
+func (h *Handler) dispatchGeo(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "GEOADD":
 		return h.handleGEOADD(state, args, remoteAddr)
 
@@ -857,6 +957,13 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	case "GEOSEARCHSTORE":
 		return h.handleGEOSEARCHSTORE(state, args, remoteAddr)
 
+	}
+	return nil
+}
+
+// dispatchStream dispatches a family of client commands.
+func (h *Handler) dispatchStream(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	// ==================== Stream commands ====================
 	case "XADD":
 		return h.handleXADD(state, args, remoteAddr)
@@ -915,14 +1022,26 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	case "XTRIM":
 		return h.handleXTRIM(state, args, remoteAddr)
 
+	}
+	return nil
+}
+
+// dispatchSort dispatches a family of client commands.
+func (h *Handler) dispatchSort(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	// ==================== SORT ====================
 	case "SORT":
 		return h.handleSORT(state, args, remoteAddr)
 
 	case "SORT_RO":
 		return h.handleSORT_RO(state, args, remoteAddr)
-	case "AUTH":
-		return h.handleAUTH(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchJSON dispatches a family of client commands.
+func (h *Handler) dispatchJSON(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "JSON.SET":
 		return h.handleJSON_SET(state, args, remoteAddr)
 
@@ -958,6 +1077,13 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	case "JSON.DEBUG":
 		return h.handleJSON_DEBUG(state, args, remoteAddr)
+	}
+	return nil
+}
+
+// dispatchTS dispatches a family of client commands.
+func (h *Handler) dispatchTS(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
 	case "TS.CREATE":
 		return h.handleTS_CREATE(state, args, remoteAddr)
 
@@ -1006,35 +1132,482 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	case "TS.DELETERULE":
 		return h.handleTS_DELETERULE(state, args, remoteAddr)
 
-	case "MIGRATE":
-		return h.handleMIGRATE(state, args, remoteAddr)
+	}
+	return nil
+}
 
-	case "DEBUG":
-		return h.handleDEBUG(state, args, remoteAddr)
-
-	case "MONITOR":
-		if len(args) > 0 {
-			return proto.NewError("ERR wrong number of arguments for 'MONITOR' command")
+func (h *Handler) trackCommandExecution(
+	cmd string,
+	start time.Time,
+	state *connState,
+	args [][]byte,
+	remoteAddr string,
+) func() {
+	return func() {
+		h.recordOps()
+		h.incrementCmdCounter(cmd)
+		if isWriteCommand(cmd) {
+			h.bumpRdbChanges()
 		}
-		state.mu.Lock()
-		state.monitoring = true
-		state.mu.Unlock()
-		h.registerMonitorClient(state)
-		return proto.OK
+		if cmd == "SLOWLOG" {
+			return
+		}
+		h.maybeSlowlog(maybeSlowlogOptions{
+			Start:      start,
+			State:      state,
+			Cmd:        cmd,
+			Args:       args,
+			RemoteAddr: remoteAddr,
+		})
+	}
+}
 
-	default:
-		state.mu.Lock()
-		inTx := state.inTransaction
-		if inTx {
+func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][]byte) (proto.RESP, func(), bool) {
+	if !h.pauseExempt(cmd) {
+		h.waitPauseWindow(state)
+	}
+	state.mu.Lock()
+	if password := h.authPassword; password != "" && !state.authenticated {
+		switch cmd {
+		case "AUTH", "PING", "QUIT", "COMMAND", "HELLO":
+			// 这些命令可以绕过认证
+		default:
+			state.mu.Unlock()
+			return proto.NewError("NOAUTH Authentication required."), func() {}, true
+		}
+	}
+	if state.inTransaction {
+		switch cmd {
+		case "MULTI", "EXEC", "DISCARD", "WATCH", "UNWATCH", "PING", "QUIT", "RESET":
+			// 事务控制/连接命令不排队
+		default:
 			state.commands = append(state.commands, TransactionCommand{
 				Command: cmd,
 				Args:    args,
 			})
+			state.mu.Unlock()
+			return proto.NewSimpleString("QUEUED"), func() {}, true
 		}
-		state.mu.Unlock()
-		if inTx {
-			return proto.NewSimpleString("QUEUED")
-		}
-		return proto.NewError(fmt.Sprintf("ERR unknown command '%s'", cmd))
 	}
+	state.currentCmd = cmd
+	state.mu.Unlock()
+	return nil, func() {
+		state.mu.Lock()
+		state.currentCmd = ""
+		state.mu.Unlock()
+	}, false
+}
+
+func (h *Handler) handleUnknownCommand(state *connState, cmd string, args [][]byte) proto.RESP {
+	state.mu.Lock()
+	inTx := state.inTransaction
+	if inTx {
+		state.commands = append(state.commands, TransactionCommand{
+			Command: cmd,
+			Args:    args,
+		})
+	}
+	state.mu.Unlock()
+	if inTx {
+		return proto.NewSimpleString("QUEUED")
+	}
+	return proto.NewError(fmt.Sprintf("ERR unknown command '%s'", cmd))
+}
+
+func (h *Handler) dispatchCommandGroupA(
+	state *connState,
+	cmd string,
+	args [][]byte,
+	remoteAddr string) (proto.RESP,
+	bool,
+) {
+	switch cmd {
+	case "PING",
+		"COMMAND",
+		"QUIT",
+		"ROLE",
+		"ECHO",
+		"ACL",
+		"CLIENT",
+		"HELLO",
+		"AUTH",
+		"RESET",
+		"SELECT",
+		"ASKING",
+		"READONLY",
+		"READWRITE":
+		return h.dispatchConnection(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "LOLWUT", "LATENCY", "MODULE", "DEBUG", "MONITOR", "SLOWLOG", "MEMORY", "INFO":
+		return h.dispatchDiagnostics(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "SAVE",
+		"BGSAVE",
+		"BGREWRITEAOF",
+		"WAITAOF",
+		"LASTSAVE",
+		"DBSIZE",
+		"TIME",
+		"FLUSHDB",
+		"FLUSHALL",
+		"MOVE",
+		"WAIT",
+		"SHUTDOWN",
+		"MIGRATE",
+		"CONFIG",
+		"CLUSTER":
+		return h.dispatchAdmin(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "REPLICAOF", "SLAVEOF", "FAILOVER", "PSYNC", "SYNC", "REPLCONF":
+		return h.dispatchReplication(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "SET",
+		"GET",
+		"GETDEL",
+		"GETEX",
+		"SETEX",
+		"PSETEX",
+		"SETNX",
+		"GETSET",
+		"MGET",
+		"MSET",
+		"MSETNX",
+		"INCR",
+		"INCRBY",
+		"DECR",
+		"DECRBY",
+		"INCRBYFLOAT",
+		"APPEND",
+		"STRLEN",
+		"GETRANGE",
+		"SUBSTR",
+		"SETRANGE":
+		return h.dispatchString(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "SETBIT", "GETBIT", "BITCOUNT", "BITOP", "BITFIELD", "BITFIELD_RO", "BITPOS", "BITLEN":
+		return h.dispatchBit(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	}
+	return nil, false
+}
+
+func (h *Handler) dispatchCommandGroupB(
+	state *connState,
+	cmd string,
+	args [][]byte,
+	remoteAddr string) (proto.RESP,
+	bool,
+) {
+	switch cmd {
+	case "UNLINK",
+		"DEL",
+		"EXISTS",
+		"PFADD",
+		"PFCOUNT",
+		"PFMERGE",
+		"PFINFO",
+		"TYPE",
+		"DUMP",
+		"RESTORE",
+		"RESTORE-ASKING",
+		"OBJECT",
+		"EXPIRE",
+		"EXPIREAT",
+		"PEXPIRE",
+		"PEXPIREAT",
+		"TTL",
+		"PTTL",
+		"EXPIRETIME",
+		"PEXPIRETIME",
+		"PERSIST",
+		"RENAME",
+		"RENAMENX",
+		"COPY",
+		"SWAPDB",
+		"TOUCH",
+		"KEYS",
+		"SCAN",
+		"RANDOMKEY":
+		return h.dispatchKey(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "LPUSH",
+		"RPUSH",
+		"LPOP",
+		"RPOP",
+		"LLEN",
+		"LINDEX",
+		"LRANGE",
+		"LSET",
+		"LTRIM",
+		"LINSERT",
+		"LPOS",
+		"LCS",
+		"LREM",
+		"RPOPLPUSH",
+		"LMOVE",
+		"BLMOVE",
+		"LPUSHX",
+		"RPUSHX",
+		"BLPOP",
+		"BRPOP",
+		"BRPOPLPUSH",
+		"BLMPOP":
+		return h.dispatchList(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "HSET",
+		"HGET",
+		"HDEL",
+		"HLEN",
+		"HGETALL",
+		"HEXISTS",
+		"HKEYS",
+		"HVALS",
+		"HMSET",
+		"HMGET",
+		"HSETNX",
+		"HINCRBY",
+		"HINCRBYFLOAT",
+		"HSTRLEN",
+		"HRANDFIELD",
+		"HRANDMEMBER",
+		"HSCAN":
+		return h.dispatchHash(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "SADD",
+		"SREM",
+		"SCARD",
+		"SISMEMBER",
+		"SMEMBERS",
+		"SPOP",
+		"SRANDMEMBER",
+		"SMOVE",
+		"SINTER",
+		"SUNION",
+		"SDIFF",
+		"SINTERSTORE",
+		"SMISMEMBER",
+		"SINTERCARD",
+		"SUNIONSTORE",
+		"SDIFFSTORE",
+		"SSCAN":
+		return h.dispatchSet(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	}
+	return nil, false
+}
+
+func (h *Handler) dispatchCommandGroupD(
+	state *connState,
+	cmd string,
+	args [][]byte,
+	remoteAddr string) (proto.RESP,
+	bool,
+) {
+	switch cmd {
+	case "ZADD",
+		"ZREM",
+		"ZREMRANGEBYRANK",
+		"ZREMRANGEBYSCORE",
+		"ZPOPMAX",
+		"ZPOPMIN",
+		"BZPOPMAX",
+		"BZPOPMIN",
+		"ZCARD",
+		"ZSCORE",
+		"ZRANK",
+		"ZREVRANK",
+		"ZCOUNT",
+		"ZMSCORE",
+		"ZRANGE",
+		"ZREVRANGE",
+		"ZRANGEBYSCORE",
+		"ZREVRANGEBYSCORE",
+		"ZINCRBY",
+		"ZRANDMEMBER",
+		"LMPOP",
+		"ZMPOP",
+		"BZMPOP",
+		"ZUNIONSTORE",
+		"ZINTERSTORE",
+		"ZDIFFSTORE",
+		"ZDIFF",
+		"ZINTER",
+		"ZINTERCARD",
+		"ZUNION",
+		"ZLEXCOUNT",
+		"ZRANGEBYLEX",
+		"ZREVRANGEBYLEX",
+		"ZREMRANGEBYLEX",
+		"ZSCAN",
+		"ZRANGESTORE":
+		return h.dispatchZSet(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "PUBLISH",
+		"SPUBLISH",
+		"SUBSCRIBE",
+		"SSUBSCRIBE",
+		"PSUBSCRIBE",
+		"UNSUBSCRIBE",
+		"SUNSUBSCRIBE",
+		"PUNSUBSCRIBE",
+		"PUBSUB":
+		return h.dispatchPubSub(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	}
+	return nil, false
+}
+
+func (h *Handler) dispatchCommandGroupC(
+	state *connState,
+	cmd string,
+	args [][]byte,
+	remoteAddr string) (proto.RESP,
+	bool,
+) {
+	switch cmd {
+	case "MULTI", "EXEC", "DISCARD", "WATCH", "UNWATCH":
+		return h.dispatchTransaction(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "GEOADD",
+		"GEOPOS",
+		"GEOHASH",
+		"GEODIST",
+		"GEORADIUS",
+		"GEORADIUS_RO",
+		"GEORADIUSBYMEMBER",
+		"GEORADIUSBYMEMBER_RO",
+		"GEOSEARCH",
+		"GEOSEARCHSTORE":
+		return h.dispatchGeo(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "XADD",
+		"XLEN",
+		"XREAD",
+		"XRANGE",
+		"XREVRANGE",
+		"XDEL",
+		"XACK",
+		"XACKDEL",
+		"XDELEX",
+		"XNACK",
+		"XSETID",
+		"XCFGSET",
+		"XGROUP",
+		"XREADGROUP",
+		"XCLAIM",
+		"XAUTOCLAIM",
+		"XPENDING",
+		"XINFO",
+		"XTRIM":
+		return h.dispatchStream(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "SORT", "SORT_RO":
+		return h.dispatchSort(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "JSON.SET",
+		"JSON.GET",
+		"JSON.DEL",
+		"JSON.TYPE",
+		"JSON.MGET",
+		"JSON.ARRAPPEND",
+		"JSON.ARRLEN",
+		"JSON.OBJKEYS",
+		"JSON.NUMINCRBY",
+		"JSON.NUMMULTBY",
+		"JSON.CLEAR",
+		"JSON.DEBUG":
+		return h.dispatchJSON(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "TS.CREATE",
+		"TS.ADD",
+		"TS.GET",
+		"TS.RANGE",
+		"TS.DEL",
+		"TS.INFO",
+		"TS.LEN",
+		"TS.MGET",
+		"TS.REVRANGE",
+		"TS.MRANGE",
+		"TS.MREVRANGE",
+		"TS.QUERYINDEX",
+		"TS.MADD",
+		"TS.INCRBY",
+		"TS.CREATERULE",
+		"TS.DELETERULE":
+		return h.dispatchTS(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	}
+	return nil, false
 }

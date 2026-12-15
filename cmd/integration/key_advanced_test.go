@@ -16,7 +16,12 @@ func TestScan(t *testing.T) {
 
 	// 添加测试数据
 	for i := range 20 {
-		_ = sharedClient.Set(ctx, "scankey:"+string(rune('a'+i)), "value", 0).Err()
+		_ = sharedClient.Set(
+			ctx,
+			"scankey:"+string(rune('a'+i)),
+			"value",
+			0,
+		).Err()
 	}
 
 	// SCAN - 基本迭代（使用原始命令）
@@ -45,12 +50,28 @@ func TestScanMatch(t *testing.T) {
 
 	// 添加测试数据
 	for i := range 10 {
-		_ = sharedClient.Set(ctx, "test:scan:match:"+string(rune('a'+i)), "value", 0).Err()
-		_ = sharedClient.Set(ctx, "other:scan:match:"+string(rune('a'+i)), "value", 0).Err()
+		_ = sharedClient.Set(
+			ctx,
+			"test:scan:match:"+string(rune('a'+i)),
+			"value",
+			0,
+		).Err()
+		_ = sharedClient.Set(
+			ctx,
+			"other:scan:match:"+string(rune('a'+i)),
+			"value",
+			0,
+		).Err()
 	}
 
 	// SCAN with MATCH
-	result, err := sharedClient.Do(ctx, "SCAN", "0", "MATCH", "test:*").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"SCAN",
+		"0",
+		"MATCH",
+		"test:*",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -75,11 +96,22 @@ func TestScanCount(t *testing.T) {
 
 	// 添加测试数据
 	for i := range 50 {
-		_ = sharedClient.Set(ctx, "countkey:"+string(rune('a'+i%26)), "value", 0).Err()
+		_ = sharedClient.Set(
+			ctx,
+			"countkey:"+string(rune('a'+i%26)),
+			"value",
+			0,
+		).Err()
 	}
 
 	// SCAN with COUNT
-	result, err := sharedClient.Do(ctx, "SCAN", "0", "COUNT", "20").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"SCAN",
+		"0",
+		"COUNT",
+		"20",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -99,14 +131,30 @@ func TestScanType(t *testing.T) {
 	ctx := t.Context()
 
 	// 添加不同类型的键
-	_ = sharedClient.Set(ctx, "stringkey", "value", 0).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"stringkey",
+		"value",
+		0,
+	).Err()
 	_ = sharedClient.LPush(ctx, "listkey", "value").Err()
-	_ = sharedClient.HSet(ctx, "hashkey", "field", "value").Err()
+	_ = sharedClient.HSet(
+		ctx,
+		"hashkey",
+		"field",
+		"value",
+	).Err()
 	_ = sharedClient.SAdd(ctx, "setkey", "value").Err()
 	_ = sharedClient.ZAdd(ctx, "zsetkey", redis.Z{Score: 1, Member: "value"}).Err()
 
 	// SCAN with TYPE - 只扫描string类型
-	result, err := sharedClient.Do(ctx, "SCAN", "0", "TYPE", "string").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"SCAN",
+		"0",
+		"TYPE",
+		"string",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -133,7 +181,12 @@ func TestDump(t *testing.T) {
 	ctx := t.Context()
 
 	// 测试 String 类型
-	err := sharedClient.Set(ctx, "dump:string", "hello world", 0).Err()
+	err := sharedClient.Set(
+		ctx,
+		"dump:string",
+		"hello world",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	// 使用 Do() 直接获取原始 RESP 响应
@@ -153,7 +206,13 @@ func TestDump(t *testing.T) {
 	assert.Equal(t, byte('S'), dumpData[4])
 
 	// 测试 List 类型
-	err = sharedClient.RPush(ctx, "dump:list", "a", "b", "c").Err()
+	err = sharedClient.RPush(
+		ctx,
+		"dump:list",
+		"a",
+		"b",
+		"c",
+	).Err()
 	assert.NoError(t, err)
 
 	result, err = sharedClient.Do(ctx, "DUMP", "dump:list").Result()
@@ -163,7 +222,14 @@ func TestDump(t *testing.T) {
 	assert.Equal(t, true, len(dumpData) > 10)
 
 	// 测试 Hash 类型
-	err = sharedClient.HSet(ctx, "dump:hash", "field1", "value1", "field2", "value2").Err()
+	err = sharedClient.HSet(
+		ctx,
+		"dump:hash",
+		"field1",
+		"value1",
+		"field2",
+		"value2",
+	).Err()
 	assert.NoError(t, err)
 
 	result, err = sharedClient.Do(ctx, "DUMP", "dump:hash").Result()
@@ -173,7 +239,12 @@ func TestDump(t *testing.T) {
 	assert.Equal(t, true, len(dumpData) > 10)
 
 	// 测试 Set 类型
-	err = sharedClient.SAdd(ctx, "dump:set", "member1", "member2").Err()
+	err = sharedClient.SAdd(
+		ctx,
+		"dump:set",
+		"member1",
+		"member2",
+	).Err()
 	assert.NoError(t, err)
 
 	result, err = sharedClient.Do(ctx, "DUMP", "dump:set").Result()
@@ -183,7 +254,12 @@ func TestDump(t *testing.T) {
 	assert.Equal(t, true, len(dumpData) > 10)
 
 	// 测试 ZSet 类型
-	err = sharedClient.ZAdd(ctx, "dump:zset", redis.Z{Score: 1, Member: "m1"}, redis.Z{Score: 2, Member: "m2"}).Err()
+	err = sharedClient.ZAdd(
+		ctx,
+		"dump:zset",
+		redis.Z{Score: 1, Member: "m1"},
+		redis.Z{Score: 2, Member: "m2"},
+	).Err()
 	assert.NoError(t, err)
 
 	result, err = sharedClient.Do(ctx, "DUMP", "dump:zset").Result()
@@ -211,7 +287,12 @@ func TestRestore(t *testing.T) {
 
 	// 测试 String 类型的 DUMP/RESTORE
 	t.Run("String", func(t *testing.T) {
-		err := sharedClient.Set(ctx, "restore:string", "hello world", 0).Err()
+		err := sharedClient.Set(
+			ctx,
+			"restore:string",
+			"hello world",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		dumpResult, err := sharedClient.Do(ctx, "DUMP", "restore:string").Result()
@@ -221,7 +302,12 @@ func TestRestore(t *testing.T) {
 		err = sharedClient.Del(ctx, "restore:string").Err()
 		assert.NoError(t, err)
 
-		restoreResult, err := sharedClient.Do(ctx, "RESTORE", "restored:string", dumpData).Result()
+		restoreResult, err := sharedClient.Do(
+			ctx,
+			"RESTORE",
+			"restored:string",
+			dumpData,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, "OK", restoreResult)
 
@@ -232,7 +318,13 @@ func TestRestore(t *testing.T) {
 
 	// 测试 List 类型的 DUMP/RESTORE
 	t.Run("List", func(t *testing.T) {
-		err := sharedClient.RPush(ctx, "restore:list", "a", "b", "c").Err()
+		err := sharedClient.RPush(
+			ctx,
+			"restore:list",
+			"a",
+			"b",
+			"c",
+		).Err()
 		assert.NoError(t, err)
 
 		dumpResult, err := sharedClient.Do(ctx, "DUMP", "restore:list").Result()
@@ -242,18 +334,35 @@ func TestRestore(t *testing.T) {
 		err = sharedClient.Del(ctx, "restore:list").Err()
 		assert.NoError(t, err)
 
-		restoreResult, err := sharedClient.Do(ctx, "RESTORE", "restored:list", dumpData).Result()
+		restoreResult, err := sharedClient.Do(
+			ctx,
+			"RESTORE",
+			"restored:list",
+			dumpData,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, "OK", restoreResult)
 
-		values, err := sharedClient.LRange(ctx, "restored:list", 0, -1).Result()
+		values, err := sharedClient.LRange(
+			ctx,
+			"restored:list",
+			0,
+			-1,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, []string{"a", "b", "c"}, values)
 	})
 
 	// 测试 Hash 类型的 DUMP/RESTORE
 	t.Run("Hash", func(t *testing.T) {
-		err := sharedClient.HSet(ctx, "restore:hash", "field1", "value1", "field2", "value2").Err()
+		err := sharedClient.HSet(
+			ctx,
+			"restore:hash",
+			"field1",
+			"value1",
+			"field2",
+			"value2",
+		).Err()
 		assert.NoError(t, err)
 
 		dumpResult, err := sharedClient.Do(ctx, "DUMP", "restore:hash").Result()
@@ -263,7 +372,12 @@ func TestRestore(t *testing.T) {
 		err = sharedClient.Del(ctx, "restore:hash").Err()
 		assert.NoError(t, err)
 
-		restoreResult, err := sharedClient.Do(ctx, "RESTORE", "restored:hash", dumpData).Result()
+		restoreResult, err := sharedClient.Do(
+			ctx,
+			"RESTORE",
+			"restored:hash",
+			dumpData,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, "OK", restoreResult)
 
@@ -278,7 +392,13 @@ func TestRestore(t *testing.T) {
 
 	// 测试 Set 类型的 DUMP/RESTORE
 	t.Run("Set", func(t *testing.T) {
-		err := sharedClient.SAdd(ctx, "restore:set", "member1", "member2", "member3").Err()
+		err := sharedClient.SAdd(
+			ctx,
+			"restore:set",
+			"member1",
+			"member2",
+			"member3",
+		).Err()
 		assert.NoError(t, err)
 
 		dumpResult, err := sharedClient.Do(ctx, "DUMP", "restore:set").Result()
@@ -288,7 +408,12 @@ func TestRestore(t *testing.T) {
 		err = sharedClient.Del(ctx, "restore:set").Err()
 		assert.NoError(t, err)
 
-		restoreResult, err := sharedClient.Do(ctx, "RESTORE", "restored:set", dumpData).Result()
+		restoreResult, err := sharedClient.Do(
+			ctx,
+			"RESTORE",
+			"restored:set",
+			dumpData,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, "OK", restoreResult)
 
@@ -300,20 +425,31 @@ func TestRestore(t *testing.T) {
 	// 测试 ZSet 类型的 DUMP/RESTORE
 	t.Run("ZSet", func(t *testing.T) {
 		// 添加有序集合成员
-		err := sharedClient.ZAdd(ctx, "zsettest", redis.Z{
-			Score:  1.0,
-			Member: "member1",
-		}, redis.Z{
-			Score:  2.0,
-			Member: "member2",
-		}, redis.Z{
-			Score:  3.0,
-			Member: "member3",
-		}).Err()
+		err := sharedClient.ZAdd(
+			ctx,
+			"zsettest",
+			redis.Z{
+				Score:  1.0,
+				Member: "member1",
+			},
+			redis.Z{
+				Score:  2.0,
+				Member: "member2",
+			},
+			redis.Z{
+				Score:  3.0,
+				Member: "member3",
+			},
+		).Err()
 		assert.NoError(t, err)
 
 		// 验证原始数据存在
-		originalMembers, err := sharedClient.ZRangeWithScores(ctx, "zsettest", 0, -1).Result()
+		originalMembers, err := sharedClient.ZRangeWithScores(
+			ctx,
+			"zsettest",
+			0,
+			-1,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, 3, len(originalMembers))
 
@@ -325,12 +461,22 @@ func TestRestore(t *testing.T) {
 		err = sharedClient.Del(ctx, "zsettest").Err()
 		assert.NoError(t, err)
 
-		restoreResult, err := sharedClient.Do(ctx, "RESTORE", "zsetsaved", dumpData).Result()
+		restoreResult, err := sharedClient.Do(
+			ctx,
+			"RESTORE",
+			"zsetsaved",
+			dumpData,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, "OK", restoreResult)
 
 		// 验证恢复的数据
-		members, err := sharedClient.ZRangeWithScores(ctx, "zsetsaved", 0, -1).Result()
+		members, err := sharedClient.ZRangeWithScores(
+			ctx,
+			"zsetsaved",
+			0,
+			-1,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, 3, len(members))
 		assert.Equal(t, "member1", members[0].Member)
@@ -343,11 +489,21 @@ func TestRestore(t *testing.T) {
 
 	// 测试 REPLACE 选项
 	t.Run("Replace", func(t *testing.T) {
-		err := sharedClient.Set(ctx, "replace:key", "original", 0).Err()
+		err := sharedClient.Set(
+			ctx,
+			"replace:key",
+			"original",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		// 创建另一个键并 DUMP
-		err = sharedClient.Set(ctx, "replace:source", "newvalue", 0).Err()
+		err = sharedClient.Set(
+			ctx,
+			"replace:source",
+			"newvalue",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		dumpResult, err := sharedClient.Do(ctx, "DUMP", "replace:source").Result()
@@ -355,7 +511,13 @@ func TestRestore(t *testing.T) {
 		dumpData := dumpResult.(string)
 
 		// 使用 REPLACE 恢复
-		restoreResult, err := sharedClient.Do(ctx, "RESTORE", "replace:key", dumpData, "REPLACE").Result()
+		restoreResult, err := sharedClient.Do(
+			ctx,
+			"RESTORE",
+			"replace:key",
+			dumpData,
+			"REPLACE",
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, "OK", restoreResult)
 
@@ -366,7 +528,12 @@ func TestRestore(t *testing.T) {
 
 	// 测试 REPLACE 时不存在的键报错
 	t.Run("ReplaceError", func(t *testing.T) {
-		err := sharedClient.Set(ctx, "noreplace:source", "value", 0).Err()
+		err := sharedClient.Set(
+			ctx,
+			"noreplace:source",
+			"value",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		dumpResult, err := sharedClient.Do(ctx, "DUMP", "noreplace:source").Result()
@@ -374,7 +541,12 @@ func TestRestore(t *testing.T) {
 		dumpData := dumpResult.(string)
 
 		// 尝试恢复到一个不存在的键（不需要 REPLACE）
-		restoreResult, err := sharedClient.Do(ctx, "RESTORE", "noreplace:newkey", dumpData).Result()
+		restoreResult, err := sharedClient.Do(
+			ctx,
+			"RESTORE",
+			"noreplace:newkey",
+			dumpData,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, "OK", restoreResult)
 	})
@@ -388,7 +560,15 @@ func TestSortBasic(t *testing.T) {
 	ctx := t.Context()
 
 	// 添加测试数据
-	_ = sharedClient.RPush(ctx, "sortlist", "3", "1", "2", "5", "4").Err()
+	_ = sharedClient.RPush(
+		ctx,
+		"sortlist",
+		"3",
+		"1",
+		"2",
+		"5",
+		"4",
+	).Err()
 
 	// SORT - 基本排序（使用原始命令）
 	result, err := sharedClient.Do(ctx, "SORT", "sortlist").Result()
@@ -407,10 +587,23 @@ func TestSortAlpha(t *testing.T) {
 	ctx := t.Context()
 
 	// 添加测试数据（字母）
-	_ = sharedClient.RPush(ctx, "sortalpha", "c", "a", "b", "e", "d").Err()
+	_ = sharedClient.RPush(
+		ctx,
+		"sortalpha",
+		"c",
+		"a",
+		"b",
+		"e",
+		"d",
+	).Err()
 
 	// SORT ALPHA - 字母排序
-	result, err := sharedClient.Do(ctx, "SORT", "sortalpha", "ALPHA").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"SORT",
+		"sortalpha",
+		"ALPHA",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -426,13 +619,40 @@ func TestSortBy(t *testing.T) {
 	ctx := t.Context()
 
 	// 添加测试数据
-	_ = sharedClient.RPush(ctx, "sortby", "a", "b", "c").Err()
-	_ = sharedClient.Set(ctx, "weight_a", "30", 0).Err()
-	_ = sharedClient.Set(ctx, "weight_b", "10", 0).Err()
-	_ = sharedClient.Set(ctx, "weight_c", "20", 0).Err()
+	_ = sharedClient.RPush(
+		ctx,
+		"sortby",
+		"a",
+		"b",
+		"c",
+	).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"weight_a",
+		"30",
+		0,
+	).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"weight_b",
+		"10",
+		0,
+	).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"weight_c",
+		"20",
+		0,
+	).Err()
 
 	// SORT BY - 按外部键排序
-	result, err := sharedClient.Do(ctx, "SORT", "sortby", "BY", "weight_*").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"SORT",
+		"sortby",
+		"BY",
+		"weight_*",
+	).Result()
 	assert.NoError(t, err)
 	// 按weight排序: b(10), c(20), a(30)
 	arr, ok := result.([]any)
@@ -448,12 +668,33 @@ func TestSortGet(t *testing.T) {
 	ctx := t.Context()
 
 	// 添加测试数据
-	_ = sharedClient.RPush(ctx, "sortget", "a", "b").Err()
-	_ = sharedClient.Set(ctx, "data_a", "value_a", 0).Err()
-	_ = sharedClient.Set(ctx, "data_b", "value_b", 0).Err()
+	_ = sharedClient.RPush(
+		ctx,
+		"sortget",
+		"a",
+		"b",
+	).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"data_a",
+		"value_a",
+		0,
+	).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"data_b",
+		"value_b",
+		0,
+	).Err()
 
 	// SORT GET - 获取外部键
-	result, err := sharedClient.Do(ctx, "SORT", "sortget", "GET", "data_*").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"SORT",
+		"sortget",
+		"GET",
+		"data_*",
+	).Result()
 	assert.NoError(t, err)
 
 	arr, ok := result.([]any)
@@ -469,15 +710,32 @@ func TestSortStore(t *testing.T) {
 	ctx := t.Context()
 
 	// 添加测试数据
-	_ = sharedClient.RPush(ctx, "sortstore", "3", "1", "2").Err()
+	_ = sharedClient.RPush(
+		ctx,
+		"sortstore",
+		"3",
+		"1",
+		"2",
+	).Err()
 
 	// SORT STORE - 存储排序结果
-	result, err := sharedClient.Do(ctx, "SORT", "sortstore", "STORE", "sortedresult").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"SORT",
+		"sortstore",
+		"STORE",
+		"sortedresult",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), result)
 
 	// 验证结果
-	members, _ := sharedClient.LRange(ctx, "sortedresult", 0, -1).Result()
+	members, _ := sharedClient.LRange(
+		ctx,
+		"sortedresult",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"1", "2", "3"}, members)
 }
 
@@ -489,10 +747,20 @@ func TestObjectRefCount(t *testing.T) {
 	ctx := t.Context()
 
 	// 设置测试数据
-	_ = sharedClient.Set(ctx, "objkey", "value", 0).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"objkey",
+		"value",
+		0,
+	).Err()
 
 	// OBJECT REFCOUNT
-	result, err := sharedClient.Do(ctx, "OBJECT", "REFCOUNT", "objkey").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"OBJECT",
+		"REFCOUNT",
+		"objkey",
+	).Result()
 	assert.NoError(t, err)
 	refcount, ok := result.(int64)
 	assert.True(t, ok)
@@ -507,10 +775,20 @@ func TestObjectEncoding(t *testing.T) {
 	ctx := t.Context()
 
 	// 设置测试数据
-	_ = sharedClient.Set(ctx, "encodestring", "value", 0).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"encodestring",
+		"value",
+		0,
+	).Err()
 
 	// OBJECT ENCODING
-	result, err := sharedClient.Do(ctx, "OBJECT", "ENCODING", "encodestring").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"OBJECT",
+		"ENCODING",
+		"encodestring",
+	).Result()
 	assert.NoError(t, err)
 
 	encoding, ok := result.(string)
@@ -519,7 +797,12 @@ func TestObjectEncoding(t *testing.T) {
 
 	// OBJECT ENCODING - 不存在的键
 	// 注意：go-redis 将 nil 响应转换为错误 "redis: nil"，需要特殊处理
-	result, err = sharedClient.Do(ctx, "OBJECT", "ENCODING", "nonexistent").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"OBJECT",
+		"ENCODING",
+		"nonexistent",
+	).Result()
 	if err != nil {
 		assert.Equal(t, "redis: nil", err.Error())
 	}
@@ -534,10 +817,20 @@ func TestObjectIdleTime(t *testing.T) {
 	ctx := t.Context()
 
 	// 设置测试数据
-	_ = sharedClient.Set(ctx, "idletime", "value", 0).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"idletime",
+		"value",
+		0,
+	).Err()
 
 	// OBJECT IDLETIME
-	result, err := sharedClient.Do(ctx, "OBJECT", "IDLETIME", "idletime").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"OBJECT",
+		"IDLETIME",
+		"idletime",
+	).Result()
 	assert.NoError(t, err)
 
 	idletime, ok := result.(int64)
@@ -553,10 +846,20 @@ func TestObjectFreq(t *testing.T) {
 	ctx := t.Context()
 
 	// 设置测试数据
-	_ = sharedClient.Set(ctx, "freqkey", "value", 0).Err()
+	_ = sharedClient.Set(
+		ctx,
+		"freqkey",
+		"value",
+		0,
+	).Err()
 
 	// OBJECT FREQ
-	result, err := sharedClient.Do(ctx, "OBJECT", "FREQ", "freqkey").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"OBJECT",
+		"FREQ",
+		"freqkey",
+	).Result()
 	assert.NoError(t, err)
 	// LFU频率应该是0（刚创建）
 	assert.Equal(t, int64(0), result)

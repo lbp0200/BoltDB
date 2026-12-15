@@ -80,7 +80,12 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 	}
 	// XGROUP 族/XREADGROUP 确定性重放（2026-09-06 第三批修复——XGROUP 参数序
 	// 错位 + XReadGroup 传播缺失——修复后窄版常驻回归守卫——stream 消费组状态）
-	id1, err := src.XAdd("eq:xg", store.StreamXAddOptions{}, "*", map[string]string{"f1": "v1"})
+	id1, err := src.XAdd(
+		"eq:xg",
+		store.StreamXAddOptions{},
+		"*",
+		map[string]string{"f1": "v1"},
+	)
 	if err != nil {
 		t.Fatalf("XAdd: %v", err)
 	}
@@ -96,7 +101,12 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("XReadGroup: %v", err)
 	}
-	if _, err := src.XNack("eq:xg", "g1", "c1", id1); err != nil {
+	if _, err := src.XNack(
+		"eq:xg",
+		"g1",
+		"c1",
+		id1,
+	); err != nil {
 		t.Fatalf("XNack: %v", err)
 	}
 
@@ -135,7 +145,12 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 		}
 		args, err := parseReplLogValue(e.Value)
 		if err != nil {
-			t.Errorf("帧 ts=%d 解析失败（value=%q）: %v", e.TS, string(e.Value), err)
+			t.Errorf(
+				"帧 ts=%d 解析失败（value=%q）: %v",
+				e.TS,
+				string(e.Value),
+				err,
+			)
 			continue
 		}
 		cmdArgs := make([][]byte, len(args))
@@ -143,12 +158,23 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 			cmdArgs[i] = []byte(a)
 		}
 		if err := executeReplicatedCommand(ctx, replayed, cmdArgs); err != nil {
-			t.Errorf("帧 ts=%d 重放失败 %s: %v", e.TS, args[0], err)
+			t.Errorf(
+				"帧 ts=%d 重放失败 %s: %v",
+				e.TS,
+				args[0],
+				err,
+			)
 			continue
 		}
 		applied++
 	}
-	t.Logf("区间 ts<=%d：log 帧共 %d，重放 %d，区间外 %d", snapshotTS, len(entries), applied, skipped)
+	t.Logf(
+		"区间 ts<=%d：log 帧共 %d，重放 %d，区间外 %d",
+		snapshotTS,
+		len(entries),
+		applied,
+		skipped,
+	)
 
 	// ---- 比对 A vs B ----
 	want := stateDigest(t, src)
@@ -284,7 +310,13 @@ func diffDigest(who string, want, got map[string]string) []string {
 	slices.Sort(keys)
 	for _, k := range keys {
 		if want[k] != got[k] {
-			out = append(out, fmt.Sprintf("[%s] %s: 期望 %q 实得 %q", who, k, want[k], got[k]))
+			out = append(out, fmt.Sprintf(
+				"[%s] %s: 期望 %q 实得 %q",
+				who,
+				k,
+				want[k],
+				got[k],
+			))
 		}
 	}
 	return out
@@ -370,7 +402,13 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"RPUSH/LPUSH/LSET/LTRIM", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.RPush("sw:l", "a", "b", "c", "d"); err != nil {
+			if _, err := s.RPush(
+				"sw:l",
+				"a",
+				"b",
+				"c",
+				"d",
+			); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.LPush("sw:l", "z"); err != nil {
@@ -388,16 +426,31 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"LINSERT/LMOVE", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.RPush("sw:la", "1", "2", "3"); err != nil {
+			if _, err := s.RPush(
+				"sw:la",
+				"1",
+				"2",
+				"3",
+			); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.LInsert("sw:la", "BEFORE", "2", "1.5"); err != nil {
+			if _, err := s.LInsert(
+				"sw:la",
+				"BEFORE",
+				"2",
+				"1.5",
+			); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.RPush("sw:lb", "x"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.LMove("sw:la", "sw:lb", "LEFT", "RIGHT"); err != nil {
+			if _, err := s.LMove(
+				"sw:la",
+				"sw:lb",
+				"LEFT",
+				"RIGHT",
+			); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -444,7 +497,12 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"SADD/SREM/SMOVE", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.SAdd("sw:set", "a", "b", "c"); err != nil {
+			if _, err := s.SAdd(
+				"sw:set",
+				"a",
+				"b",
+				"c",
+			); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.SRem("sw:set", "b"); err != nil {
@@ -490,10 +548,20 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if err := s.ZAdd("sw:zb", []store.ZSetMember{{Member: "m2", Score: 3}, {Member: "m3", Score: 4}}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.ZUnionStore("sw:zu", []string{"sw:za", "sw:zb"}, []float64{1, 2}, "SUM"); err != nil {
+			if _, err := s.ZUnionStore(
+				"sw:zu",
+				[]string{"sw:za", "sw:zb"},
+				[]float64{1, 2},
+				"SUM",
+			); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.ZInterStore("sw:zi", []string{"sw:za", "sw:zb"}, []float64{1, 1}, "SUM"); err != nil {
+			if _, err := s.ZInterStore(
+				"sw:zi",
+				[]string{"sw:za", "sw:zb"},
+				[]float64{1, 1},
+				"SUM",
+			); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -551,10 +619,20 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XADD/XTRIM", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.XAdd("sw:x", store.StreamXAddOptions{}, "*", map[string]string{"f1": "v1"}); err != nil {
+			if _, err := s.XAdd(
+				"sw:x",
+				store.StreamXAddOptions{},
+				"*",
+				map[string]string{"f1": "v1"},
+			); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XAdd("sw:x", store.StreamXAddOptions{}, "*", map[string]string{"f2": "v2"}); err != nil {
+			if _, err := s.XAdd(
+				"sw:x",
+				store.StreamXAddOptions{},
+				"*",
+				map[string]string{"f2": "v2"},
+			); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.XTrim("sw:x", 1, ""); err != nil {
@@ -577,10 +655,20 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"MSET/MSETNX", func(t *testing.T, s *store.BotreonStore) {
-			if err := s.MSet("sw:m1", "1", "sw:m2", "2"); err != nil {
+			if err := s.MSet(
+				"sw:m1",
+				"1",
+				"sw:m2",
+				"2",
+			); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.MSetNX("sw:m2", "nope", "sw:m3", "3"); err != nil {
+			if _, err := s.MSetNX(
+				"sw:m2",
+				"nope",
+				"sw:m3",
+				"3",
+			); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -651,7 +739,14 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"LREM", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.RPush("sw:lrem", "a", "b", "a", "c", "a"); err != nil {
+			if _, err := s.RPush(
+				"sw:lrem",
+				"a",
+				"b",
+				"a",
+				"c",
+				"a",
+			); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.LRem("sw:lrem", 2, "a"); err != nil {
@@ -663,11 +758,21 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XACKDEL", func(t *testing.T, s *store.BotreonStore) {
-			id1, err := s.XAdd("sw:xack", store.StreamXAddOptions{}, "*", map[string]string{"f1": "v1"})
+			id1, err := s.XAdd(
+				"sw:xack",
+				store.StreamXAddOptions{},
+				"*",
+				map[string]string{"f1": "v1"},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XAdd("sw:xack", store.StreamXAddOptions{}, "*", map[string]string{"f2": "v2"}); err != nil {
+			if _, err := s.XAdd(
+				"sw:xack",
+				store.StreamXAddOptions{},
+				"*",
+				map[string]string{"f2": "v2"},
+			); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.XGroupCreate("sw:xack", "g1", "0"); err != nil {
@@ -688,7 +793,10 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"GEOADD/GEOSEARCHSTORE", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.GeoAdd("sw:gs", []store.GeoMember{{Member: "p1", Lat: 38.11, Lon: 13.36}, {Member: "p2", Lat: 38.71, Lon: 15.52}}); err != nil {
+			if _, err := s.GeoAdd(
+				"sw:gs",
+				[]store.GeoMember{{Member: "p1", Lat: 38.11, Lon: 13.36}, {Member: "p2", Lat: 38.71, Lon: 15.52}},
+			); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.GeoSearchStore(store.GeoSearchStoreOptions{
@@ -716,7 +824,12 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XGROUP/XGROUP SETID/CREATECONSUMER/DESTROY", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.XAdd("sw:xg", store.StreamXAddOptions{}, "*", map[string]string{"f1": "v1"}); err != nil {
+			if _, err := s.XAdd(
+				"sw:xg",
+				store.StreamXAddOptions{},
+				"*",
+				map[string]string{"f1": "v1"},
+			); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.XGroupCreate("sw:xg", "g1", "0"); err != nil {
@@ -743,11 +856,21 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XREADGROUP/XNACK", func(t *testing.T, s *store.BotreonStore) {
-			id1, err := s.XAdd("sw:xn", store.StreamXAddOptions{}, "*", map[string]string{"f1": "v1"})
+			id1, err := s.XAdd(
+				"sw:xn",
+				store.StreamXAddOptions{},
+				"*",
+				map[string]string{"f1": "v1"},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XAdd("sw:xn", store.StreamXAddOptions{}, "*", map[string]string{"f2": "v2"}); err != nil {
+			if _, err := s.XAdd(
+				"sw:xn",
+				store.StreamXAddOptions{},
+				"*",
+				map[string]string{"f2": "v2"},
+			); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.XGroupCreate("sw:xn", "g1", "0"); err != nil {
@@ -762,7 +885,12 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XNack("sw:xn", "g1", "c1", id1); err != nil {
+			if _, err := s.XNack(
+				"sw:xn",
+				"g1",
+				"c1",
+				id1,
+			); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -775,7 +903,12 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XCLAIM", func(t *testing.T, s *store.BotreonStore) {
-			id1, err := s.XAdd("sw:xc", store.StreamXAddOptions{}, "*", map[string]string{"f1": "v1"})
+			id1, err := s.XAdd(
+				"sw:xc",
+				store.StreamXAddOptions{},
+				"*",
+				map[string]string{"f1": "v1"},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -791,7 +924,13 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XClaim("sw:xc", "g1", "c2", store.XClaimOptions{}, id1); err != nil {
+			if _, err := s.XClaim(
+				"sw:xc",
+				"g1",
+				"c2",
+				store.XClaimOptions{},
+				id1,
+			); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -807,10 +946,20 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XSETID", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.XAdd("sw:xsi", store.StreamXAddOptions{}, "*", map[string]string{"f1": "v1"}); err != nil {
+			if _, err := s.XAdd(
+				"sw:xsi",
+				store.StreamXAddOptions{},
+				"*",
+				map[string]string{"f1": "v1"},
+			); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.XSetID("sw:xsi", "1-0", 1, ""); err != nil {
+			if err := s.XSetID(
+				"sw:xsi",
+				"1-0",
+				1,
+				"",
+			); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -832,10 +981,20 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"MSET/MSETNX", func(t *testing.T, s *store.BotreonStore) {
-			if err := s.MSet("sw:ms1", "v1", "sw:ms2", "v2"); err != nil {
+			if err := s.MSet(
+				"sw:ms1",
+				"v1",
+				"sw:ms2",
+				"v2",
+			); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.MSetNX("sw:mn1", "n1", "sw:mn2", "n2"); err != nil {
+			if _, err := s.MSetNX(
+				"sw:mn1",
+				"n1",
+				"sw:mn2",
+				"n2",
+			); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -847,10 +1006,20 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"SINTERSTORE/SUNIONSTORE/SDIFFSTORE", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.SAdd("sw:sa", "a", "b", "c"); err != nil {
+			if _, err := s.SAdd(
+				"sw:sa",
+				"a",
+				"b",
+				"c",
+			); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.SAdd("sw:sb", "b", "c", "d"); err != nil {
+			if _, err := s.SAdd(
+				"sw:sb",
+				"b",
+				"c",
+				"d",
+			); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.SInterStore("sw:si", "sw:sa", "sw:sb"); err != nil {
@@ -867,7 +1036,12 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"RPOPLPUSH/LMOVE", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.RPush("sw:rs", "a", "b", "c"); err != nil {
+			if _, err := s.RPush(
+				"sw:rs",
+				"a",
+				"b",
+				"c",
+			); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.RPush("sw:rd", "x"); err != nil {
@@ -876,7 +1050,12 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if _, err := s.RPopLPush("sw:rs", "sw:rd"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.LMove("sw:rd", "sw:rs", "LEFT", "RIGHT"); err != nil {
+			if _, err := s.LMove(
+				"sw:rd",
+				"sw:rs",
+				"LEFT",
+				"RIGHT",
+			); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -886,7 +1065,12 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"LMPOP", func(t *testing.T, s *store.BotreonStore) {
-			if _, err := s.RPush("sw:lm", "a", "b", "c"); err != nil {
+			if _, err := s.RPush(
+				"sw:lm",
+				"a",
+				"b",
+				"c",
+			); err != nil {
 				t.Fatal(err)
 			}
 			if _, _, err := s.LMPop([]string{"sw:lm"}, "LEFT", 2); err != nil {
@@ -945,20 +1129,46 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 
 			replayed := setupTestStore(t)
 			defer replayed.Close()
-			n := replayFrames(t, src, replayed, snapshotTS)
+			n := replayFrames(
+				t,
+				src,
+				replayed,
+				snapshotTS,
+			)
 
 			want := tc.digest(src)
 			gotA := tc.digest(rebuild)
 			gotB := tc.digest(replayed)
-			t.Logf("frames=%d 主侧=%q A(RDB重建)=%q B(帧重放)=%q", n, want, gotA, gotB)
+			t.Logf(
+				"frames=%d 主侧=%q A(RDB重建)=%q B(帧重放)=%q",
+				n,
+				want,
+				gotA,
+				gotB,
+			)
 			if want != gotA {
-				t.Errorf("%s：RDB 重建态与主侧不等（%q vs %q）", tc.name, want, gotA)
+				t.Errorf(
+					"%s：RDB 重建态与主侧不等（%q vs %q）",
+					tc.name,
+					want,
+					gotA,
+				)
 			}
 			if want != gotB {
-				t.Errorf("%s：帧重放态与主侧不等（%q vs %q）——该族 log 值参数不全或语义不可重放", tc.name, want, gotB)
+				t.Errorf(
+					"%s：帧重放态与主侧不等（%q vs %q）——该族 log 值参数不全或语义不可重放",
+					tc.name,
+					want,
+					gotB,
+				)
 			}
 			if gotA != gotB {
-				t.Errorf("%s：两同步路径互不等（A=%q B=%q）——同一历史按接入方式得出不同数据", tc.name, gotA, gotB)
+				t.Errorf(
+					"%s：两同步路径互不等（A=%q B=%q）——同一历史按接入方式得出不同数据",
+					tc.name,
+					gotA,
+					gotB,
+				)
 			}
 		})
 	}
@@ -979,7 +1189,12 @@ func replayFrames(t *testing.T, src, dst *store.BotreonStore, until uint64) int 
 		}
 		args, err := parseReplLogValue(e.Value)
 		if err != nil {
-			t.Errorf("帧 ts=%d 解析失败 value=%q: %v", e.TS, string(e.Value), err)
+			t.Errorf(
+				"帧 ts=%d 解析失败 value=%q: %v",
+				e.TS,
+				string(e.Value),
+				err,
+			)
 			continue
 		}
 		cmdArgs := make([][]byte, len(args))
@@ -987,7 +1202,12 @@ func replayFrames(t *testing.T, src, dst *store.BotreonStore, until uint64) int 
 			cmdArgs[i] = []byte(a)
 		}
 		if err := executeReplicatedCommand(ctx, dst, cmdArgs); err != nil {
-			t.Errorf("帧 ts=%d 重放失败 %v: %v", e.TS, args, err)
+			t.Errorf(
+				"帧 ts=%d 重放失败 %v: %v",
+				e.TS,
+				args,
+				err,
+			)
 			continue
 		}
 		n++

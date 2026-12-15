@@ -525,7 +525,12 @@ func (h *Handler) handleSSCAN(state *connState, args [][]byte, remoteAddr string
 			}
 		}
 	}
-	result, err := h.Db.SScan(key, cursor, pattern, count)
+	result, err := h.Db.SScan(
+		key,
+		cursor,
+		pattern,
+		count,
+	)
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -583,7 +588,12 @@ func (h *Handler) handleHSCAN(state *connState, args [][]byte, remoteAddr string
 			}
 		}
 	}
-	hscanResult, err := h.Db.HScan(hscanKey, hscanCursor, hscanPattern, hscanCount)
+	hscanResult, err := h.Db.HScan(
+		hscanKey,
+		hscanCursor,
+		hscanPattern,
+		hscanCount,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")

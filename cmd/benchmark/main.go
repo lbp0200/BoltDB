@@ -30,7 +30,13 @@ func main() {
 	boltBinary := "./build/boltDB"
 	if _, err := os.Stat(boltBinary); err != nil {
 		fmt.Println("Building BoltDB server...")
-		cmd := exec.Command("go", "build", "-o", boltBinary, "./cmd/boltDB/")
+		cmd := exec.Command(
+			"go",
+			"build",
+			"-o",
+			boltBinary,
+			"./cmd/boltDB/",
+		)
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
 			fmt.Printf("Failed to build BoltDB: %v\n", err)
@@ -39,10 +45,14 @@ func main() {
 	}
 
 	fmt.Println("Starting BoltDB server...")
-	boltCmd := exec.Command(boltBinary,
-		"-addr", ":"+*port,
-		"-dir", *dbPath,
-		"-log-level", *logLevel,
+	boltCmd := exec.Command(
+		boltBinary,
+		"-addr",
+		":"+*port,
+		"-dir",
+		*dbPath,
+		"-log-level",
+		*logLevel,
 	)
 
 	var boltStdout, boltStderr bytes.Buffer
@@ -70,7 +80,12 @@ func main() {
 
 	time.Sleep(2 * time.Second)
 
-	cmd := exec.Command("redis-cli", "-p", *port, "PING")
+	cmd := exec.Command(
+		"redis-cli",
+		"-p",
+		*port,
+		"PING",
+	)
 	if err := cmd.Run(); err != nil {
 		fmt.Printf("Failed to connect to BoltDB on port %s: %v\n", *port, err)
 		fmt.Printf("BoltDB stdout: %s\n", boltStdout.String())
@@ -80,10 +95,64 @@ func main() {
 	}
 
 	fmt.Printf("Server: BoltDB 127.0.0.1:%s\n", *port)
-	fmt.Printf("Clients: %d | Data Size: %d bytes | Requests: %d\n", *clients, *dataSize, *requests)
+	fmt.Printf(
+		"Clients: %d | Data Size: %d bytes | Requests: %d\n",
+		*clients,
+		*dataSize,
+		*requests,
+	)
 	fmt.Println("==============================================")
 	fmt.Println()
 
+	totalRequests, totalTime := runBenchmarks(
+		*port,
+		*clients,
+		*requests,
+		*dataSize,
+	)
+
+	fmt.Println("==============================================")
+	fmt.Println("Benchmark Summary:")
+	fmt.Println("----------------------------------------------")
+
+	if totalRequests > 0 && totalTime > 0 {
+		opsPerSec := float64(totalRequests) / totalTime.Seconds()
+		fmt.Printf("Total requests: %d\n", totalRequests)
+		fmt.Printf("Total time: %v\n", totalTime)
+		fmt.Printf("Overall throughput: %.2f ops/sec\n", opsPerSec)
+	}
+
+	fmt.Println("\nShutting down BoltDB...")
+	_ = exec.Command(
+		"redis-cli",
+		"-p",
+		*port,
+		"SHUTDOWN",
+	).Run()
+
+	shutdownCh := make(chan struct{})
+	go func() {
+		_, _ = boltCmd.Process.Wait()
+		close(shutdownCh)
+	}()
+	select {
+	case <-shutdownCh:
+	case <-time.After(5 * time.Second):
+		fmt.Println("Server did not shut down gracefully, killing...")
+		_ = boltCmd.Process.Kill()
+	}
+
+	fmt.Println("\n==============================================")
+	fmt.Println("Benchmark completed successfully!")
+	fmt.Println("==============================================")
+
+	if runtime.GOOS == "darwin" {
+		fmt.Println("\nTip: Close 'Terminal' or 'iTerm' to avoid lingering processes.")
+	}
+}
+
+// runBenchmarks runs redis-benchmark for each command and returns totals.
+func runBenchmarks(port string, clients, requests, dataSize int) (int64, time.Duration) {
 	testCommands := []string{"PING", "SET", "GET"}
 	var totalRequests int64
 	var totalTime time.Duration
@@ -91,13 +160,20 @@ func main() {
 	for _, testCmd := range testCommands {
 		fmt.Printf("Testing %s...\n", testCmd)
 
-		benchmarkCmd := exec.Command("redis-benchmark",
-			"-h", "127.0.0.1",
-			"-p", *port,
-			"-t", testCmd,
-			"-c", strconv.Itoa(*clients),
-			"-d", strconv.Itoa(*dataSize),
-			"-n", strconv.Itoa(*requests),
+		benchmarkCmd := exec.Command(
+			"redis-benchmark",
+			"-h",
+			"127.0.0.1",
+			"-p",
+			port,
+			"-t",
+			testCmd,
+			"-c",
+			strconv.Itoa(clients),
+			"-d",
+			strconv.Itoa(dataSize),
+			"-n",
+			strconv.Itoa(requests),
 		)
 
 		var benchStdout, benchStderr bytes.Buffer
@@ -138,37 +214,5 @@ func main() {
 		fmt.Println()
 	}
 
-	fmt.Println("==============================================")
-	fmt.Println("Benchmark Summary:")
-	fmt.Println("----------------------------------------------")
-
-	if totalRequests > 0 && totalTime > 0 {
-		opsPerSec := float64(totalRequests) / totalTime.Seconds()
-		fmt.Printf("Total requests: %d\n", totalRequests)
-		fmt.Printf("Total time: %v\n", totalTime)
-		fmt.Printf("Overall throughput: %.2f ops/sec\n", opsPerSec)
-	}
-
-	fmt.Println("\nShutting down BoltDB...")
-	_ = exec.Command("redis-cli", "-p", *port, "SHUTDOWN").Run()
-
-	shutdownCh := make(chan struct{})
-	go func() {
-		_, _ = boltCmd.Process.Wait()
-		close(shutdownCh)
-	}()
-	select {
-	case <-shutdownCh:
-	case <-time.After(5 * time.Second):
-		fmt.Println("Server did not shut down gracefully, killing...")
-		_ = boltCmd.Process.Kill()
-	}
-
-	fmt.Println("\n==============================================")
-	fmt.Println("Benchmark completed successfully!")
-	fmt.Println("==============================================")
-
-	if runtime.GOOS == "darwin" {
-		fmt.Println("\nTip: Close 'Terminal' or 'iTerm' to avoid lingering processes.")
-	}
+	return totalRequests, totalTime
 }

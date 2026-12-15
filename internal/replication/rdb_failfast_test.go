@@ -25,7 +25,12 @@ func TestLoadRDBFailFast_UnknownTypeByte(t *testing.T) {
 	// 解码路径：readExpireTime peek 0x0A（非 0xFC/0xFD）→ UnreadByte 还原 → (0,nil)；
 	// typeByte=ReadByte()=0x0A；key=readString()="k"；switch 0x0A → default。
 	stream := []byte("REDIS0009") // = RDBMagicString + RDBVersion（9 字节）
-	stream = append(stream, 0x0A, 0x01, 'k')
+	stream = append(
+		stream,
+		0x0A,
+		0x01,
+		'k',
+	)
 
 	err := LoadRDBWithStore(stream, s)
 	assert.Error(t, err) // post-fix：未知类型 fail-fast；pre-fix（b26523e^）此处为 nil → RED

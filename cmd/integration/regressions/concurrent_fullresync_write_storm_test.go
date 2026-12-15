@@ -38,7 +38,12 @@ func TestRegressionConcurrentFullresyncWriteStorm(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second)
 
-	if !master.WaitForReplicaSync(ctx, master, slave, 10*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		10*time.Second,
+	) {
 		t.Fatal("concurrent-fr-write: slave did not complete initial sync")
 	}
 	t.Logf("concurrent-fr-write: sync ok (mo=%d so=%d)",
@@ -52,20 +57,37 @@ func TestRegressionConcurrentFullresyncWriteStorm(t *testing.T) {
 	errCh := make(chan error, 200)
 	loadDone := make(chan struct{})
 	go func() {
-		master.RunLoad(ctx, 12, 90*time.Second, errCh)
+		master.RunLoad(
+			ctx,
+			12,
+			90*time.Second,
+			errCh,
+		)
 		close(loadDone)
 	}()
 
 	for i := range 3 {
 		time.Sleep(10 * time.Second)
-		if err := master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave").Err(); err != nil {
+		if err := master.Client.Do(
+			ctx,
+			"CLIENT",
+			"KILL",
+			"TYPE",
+			"slave",
+		).Err(); err != nil {
 			t.Logf("concurrent-fr-write: CLIENT KILL %d error (expected): %v", i+1, err)
 		}
 		recon := slave.GetReconnectCount()
 		mOff := master.GetMasterOffset()
 		sOff := int64(slave.GetSlaveAppliedTS())
-		t.Logf("concurrent-fr-write: cycle %d — recon=%d mo=%d so=%d lag=%d",
-			i+1, recon, mOff, sOff, mOff-sOff)
+		t.Logf(
+			"concurrent-fr-write: cycle %d — recon=%d mo=%d so=%d lag=%d",
+			i+1,
+			recon,
+			mOff,
+			sOff,
+			mOff-sOff,
+		)
 	}
 
 	// Phase 3: convergence
@@ -101,7 +123,12 @@ func TestRegressionConcurrentFullresyncWriteStorm(t *testing.T) {
 		moff := master.GetMasterOffset()
 		lag := moff - l.SlaveOffset
 		if l.ConnectedSlaves > 0 && lag < 10000 {
-			t.Logf("concurrent-fr-write: monitor captured (mo=%d so=%d lag=%d)", moff, l.SlaveOffset, lag)
+			t.Logf(
+				"concurrent-fr-write: monitor captured (mo=%d so=%d lag=%d)",
+				moff,
+				l.SlaveOffset,
+				lag,
+			)
 			barrierOk = true
 			break
 		}
@@ -126,7 +153,13 @@ func TestRegressionConcurrentFullresyncWriteStorm(t *testing.T) {
 	assertion.L0DegradedThreshold = 20
 	level := pm.CheckDegradation(t, assertion, baseline)
 
-	t.Logf("concurrent-fr-write: degradation=%s recon=%d lag=%d errors=%d", level, recon, lag, errCount)
+	t.Logf(
+		"concurrent-fr-write: degradation=%s recon=%d lag=%d errors=%d",
+		level,
+		recon,
+		lag,
+		errCount,
+	)
 
 	if recon > 10 {
 		t.Errorf("concurrent-fr-write: reconnect count too high (%d > 10)", recon)

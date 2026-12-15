@@ -452,7 +452,12 @@ func (h *Handler) handleDEBUG(state *connState, args [][]byte, remoteAddr string
 		if err != nil {
 			return wrapStoreError(err)
 		}
-		info := fmt.Sprintf("Key: %s; Type: %s; TTL: %ds", key, keyType, ttl)
+		info := fmt.Sprintf(
+			"Key: %s; Type: %s; TTL: %ds",
+			key,
+			keyType,
+			ttl,
+		)
 		return proto.NewBulkString([]byte(info))
 	case "SEGFAULT":
 		return proto.NewError("ERR DEBUG SEGFAULT requested (simulated)")

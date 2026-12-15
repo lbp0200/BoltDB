@@ -43,12 +43,22 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	// --- STRING ---
 	stringKeys := []string{"s:alpha", "s:beta", "s:数字", "s:emoji:🔥"}
 	for _, k := range stringKeys {
-		master.Client.Set(ctx, k, "value:"+k, 0)
+		master.Client.Set(
+			ctx,
+			k,
+			"value:"+k,
+			0,
+		)
 		expected = append(expected, expectedKey{key: k, typeStr: "string"})
 	}
 
 	// --- STRING with TTL ---
-	master.Client.Set(ctx, "s:ttl", "will-expire", 10*time.Minute)
+	master.Client.Set(
+		ctx,
+		"s:ttl",
+		"will-expire",
+		10*time.Minute,
+	)
 	expected = append(expected, expectedKey{key: "s:ttl", typeStr: "string"})
 
 	// --- HASH ---
@@ -59,7 +69,20 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	})
 	expected = append(expected, expectedKey{key: "h:user", typeStr: "hash"})
 
-	master.Client.HSet(ctx, "h:large", "f1", "v1", "f2", "v2", "f3", "v3", "f4", "v4", "f5", "v5")
+	master.Client.HSet(
+		ctx,
+		"h:large",
+		"f1",
+		"v1",
+		"f2",
+		"v2",
+		"f3",
+		"v3",
+		"f4",
+		"v4",
+		"f5",
+		"v5",
+	)
 	expected = append(expected, expectedKey{key: "h:large", typeStr: "hash"})
 
 	// --- LIST ---
@@ -75,7 +98,13 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	expected = append(expected, expectedKey{key: "set:coords", typeStr: "set"})
 
 	// --- ZSET ---
-	master.Client.ZAdd(ctx, "z:scores", redis.Z{Score: 95.5, Member: "alice"}, redis.Z{Score: 88.0, Member: "bob"}, redis.Z{Score: 72.3, Member: "carol"})
+	master.Client.ZAdd(
+		ctx,
+		"z:scores",
+		redis.Z{Score: 95.5, Member: "alice"},
+		redis.Z{Score: 88.0, Member: "bob"},
+		redis.Z{Score: 72.3, Member: "carol"},
+	)
 	expected = append(expected, expectedKey{key: "z:scores", typeStr: "zset"})
 
 	// --- STREAM ---
@@ -95,12 +124,27 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 
 	// --- EMPTY data type corner cases ---
 	// Write and then delete a key (should NOT appear on either side)
-	master.Client.Set(ctx, "s:deleted", "gone", 0)
+	master.Client.Set(
+		ctx,
+		"s:deleted",
+		"gone",
+		0,
+	)
 	master.Client.Del(ctx, "s:deleted")
 
 	// Write a key then overwrite its value
-	master.Client.Set(ctx, "s:overwritten", "old", 0)
-	master.Client.Set(ctx, "s:overwritten", "new", 0)
+	master.Client.Set(
+		ctx,
+		"s:overwritten",
+		"old",
+		0,
+	)
+	master.Client.Set(
+		ctx,
+		"s:overwritten",
+		"new",
+		0,
+	)
 	expected = append(expected, expectedKey{key: "s:overwritten", typeStr: "string"})
 
 	t.Logf("Wrote %d expected keys to master", len(expected))
@@ -114,7 +158,12 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 60*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		60*time.Second,
+	) {
 		t.Fatalf("slave did not sync within timeout")
 	}
 
@@ -207,11 +256,21 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 			}
 
 		case "list":
-			masterVal, readErr = master.Client.LRange(ctx, ek.key, 0, -1).Result()
+			masterVal, readErr = master.Client.LRange(
+				ctx,
+				ek.key,
+				0,
+				-1,
+			).Result()
 			if readErr != nil {
 				t.Fatalf("master LRANGE %s failed: %v", ek.key, readErr)
 			}
-			slaveVal, readErr = slave.Client.LRange(ctx, ek.key, 0, -1).Result()
+			slaveVal, readErr = slave.Client.LRange(
+				ctx,
+				ek.key,
+				0,
+				-1,
+			).Result()
 			if readErr != nil {
 				diffs = append(diffs, keyDiff{
 					key:   ek.key,
@@ -238,11 +297,21 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 			// Use ZRANGE (members only) + ZSCORE for each member.
 			// ZRangeWithScores output can differ by go-redis version,
 			// so we compare members and individual scores separately.
-			mMembers, mErr := master.Client.ZRange(ctx, ek.key, 0, -1).Result()
+			mMembers, mErr := master.Client.ZRange(
+				ctx,
+				ek.key,
+				0,
+				-1,
+			).Result()
 			if mErr != nil {
 				t.Fatalf("master ZRANGE %s failed: %v", ek.key, mErr)
 			}
-			sMembers, sErr := slave.Client.ZRange(ctx, ek.key, 0, -1).Result()
+			sMembers, sErr := slave.Client.ZRange(
+				ctx,
+				ek.key,
+				0,
+				-1,
+			).Result()
 			if sErr != nil {
 				diffs = append(diffs, keyDiff{
 					key:   ek.key,
@@ -263,7 +332,12 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 			for _, member := range mMembers {
 				mScore, mErr := master.Client.ZScore(ctx, ek.key, member).Result()
 				if mErr != nil {
-					t.Fatalf("master ZSCORE %s %s failed: %v", ek.key, member, mErr)
+					t.Fatalf(
+						"master ZSCORE %s %s failed: %v",
+						ek.key,
+						member,
+						mErr,
+					)
 				}
 				sScore, sErr := slave.Client.ZScore(ctx, ek.key, member).Result()
 				if sErr != nil {
@@ -286,11 +360,21 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 			continue
 
 		case "stream":
-			masterVal, readErr = master.Client.XRange(ctx, ek.key, "-", "+").Result()
+			masterVal, readErr = master.Client.XRange(
+				ctx,
+				ek.key,
+				"-",
+				"+",
+			).Result()
 			if readErr != nil {
 				t.Fatalf("master XRANGE %s failed: %v", ek.key, readErr)
 			}
-			slaveVal, readErr = slave.Client.XRange(ctx, ek.key, "-", "+").Result()
+			slaveVal, readErr = slave.Client.XRange(
+				ctx,
+				ek.key,
+				"-",
+				"+",
+			).Result()
 			if readErr != nil {
 				diffs = append(diffs, keyDiff{
 					key:   ek.key,
@@ -368,8 +452,18 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 
 	// This catches unexpected keys (orphan data) and also verifies SCAN
 	// consistency under replication.
-	masterKeys := scanAllKeys(ctx, t, master.Client, "master")
-	slaveKeys := scanAllKeys(ctx, t, slave.Client, "slave")
+	masterKeys := scanAllKeys(
+		ctx,
+		t,
+		master.Client,
+		"master",
+	)
+	slaveKeys := scanAllKeys(
+		ctx,
+		t,
+		slave.Client,
+		"slave",
+	)
 
 	// Build a set of expected key names
 	expectedSet := make(map[string]bool, len(expected))
@@ -406,7 +500,12 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 	if len(diffs) > 0 {
 		t.Errorf("Found %d difference(s) between master and slave after FULLRESYNC:", len(diffs))
 		for i, d := range diffs {
-			t.Errorf("  [%d] key=%q issue=%s", i+1, d.key, d.issue)
+			t.Errorf(
+				"  [%d] key=%q issue=%s",
+				i+1,
+				d.key,
+				d.issue,
+			)
 			if d.masterVal != nil {
 				t.Errorf("       master=%v", d.masterVal)
 			}
@@ -423,7 +522,12 @@ func TestRegressionFullresyncKeyLoss(t *testing.T) {
 func scanAllKeys(ctx context.Context, t *testing.T, client *redis.Client, label string) map[string]bool {
 	t.Helper()
 	keys := make(map[string]bool)
-	iter := client.Scan(ctx, 0, "*", 10000).Iterator()
+	iter := client.Scan(
+		ctx,
+		0,
+		"*",
+		10000,
+	).Iterator()
 	count := 0
 	for iter.Next(ctx) {
 		keys[iter.Val()] = true

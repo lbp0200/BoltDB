@@ -44,11 +44,21 @@ func (s *BotreonStore) LPush(key string, values ...string) (int, error) {
 			if length == 0 {
 				start = nodeID
 				end = nodeID
-				if err := s.linkNodes(txn, key, nodeID, nodeID); err != nil {
+				if err := s.linkNodes(
+					txn,
+					key,
+					nodeID,
+					nodeID,
+				); err != nil {
 					return err
 				}
 			} else {
-				if err := s.linkNodes(txn, key, nodeID, start); err != nil {
+				if err := s.linkNodes(
+					txn,
+					key,
+					nodeID,
+					start,
+				); err != nil {
 					return err
 				}
 				if err := txn.Set([]byte(s.listKey(key, start, "prev")), []byte(nodeID)); err != nil {
@@ -108,11 +118,21 @@ func (s *BotreonStore) RPush(key string, values ...string) (int, error) {
 			if length == 0 {
 				start = nodeID
 				end = nodeID
-				if err := s.linkNodes(txn, key, nodeID, nodeID); err != nil {
+				if err := s.linkNodes(
+					txn,
+					key,
+					nodeID,
+					nodeID,
+				); err != nil {
 					return err
 				}
 			} else {
-				if err := s.linkNodes(txn, key, end, nodeID); err != nil {
+				if err := s.linkNodes(
+					txn,
+					key,
+					end,
+					nodeID,
+				); err != nil {
 					return err
 				}
 				if err := txn.Set([]byte(s.listKey(key, end, "next")), []byte(nodeID)); err != nil {
@@ -187,7 +207,12 @@ func (s *BotreonStore) RPop(key string) (string, error) {
 		}
 
 		if length > 1 {
-			if err := s.linkNodes(txn, key, newEnd, start); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				newEnd,
+				start,
+			); err != nil {
 				return err
 			}
 		}
@@ -263,7 +288,12 @@ func (s *BotreonStore) LPop(key string) (string, error) {
 		}
 
 		if length > 1 {
-			if err := s.linkNodes(txn, key, end, newStart); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				end,
+				newStart,
+			); err != nil {
 				return err
 			}
 		}
@@ -297,7 +327,12 @@ func (s *BotreonStore) LPUSHX(key string, values ...string) (int, error) {
 	var finalLength uint64
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		finalLength = 0
-		length, pushErr := s.listPushXInTxn(txn, key, values, true)
+		length, pushErr := s.listPushXInTxn(
+			txn,
+			key,
+			values,
+			true,
+		)
 		if pushErr != nil {
 			return pushErr
 		}
@@ -318,7 +353,12 @@ func (s *BotreonStore) RPUSHX(key string, values ...string) (int, error) {
 	var finalLength uint64
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		finalLength = 0
-		length, pushErr := s.listPushXInTxn(txn, key, values, false)
+		length, pushErr := s.listPushXInTxn(
+			txn,
+			key,
+			values,
+			false,
+		)
 		if pushErr != nil {
 			return pushErr
 		}
@@ -347,7 +387,12 @@ func (s *BotreonStore) RPopLPush(source, destination string) (string, error) {
 			return nil
 		}
 		value = popped
-		return s.listPushInTxn(txn, destination, value, true)
+		return s.listPushInTxn(
+			txn,
+			destination,
+			value,
+			true,
+		)
 	}, 30, encodePropagateCommand([]byte("RPOPLPUSH"), []byte(source), []byte(destination)))
 	return value, err
 }
@@ -428,7 +473,12 @@ func (s *BotreonStore) LMPop(keys []string, modifier string, count int) (string,
 				if modifier == "LEFT" {
 					currentStart = nextNodeID
 					if currentLength > 1 {
-						if err := s.linkNodes(txn, key, end, currentStart); err != nil {
+						if err := s.linkNodes(
+							txn,
+							key,
+							end,
+							currentStart,
+						); err != nil {
 							return err
 						}
 					} else {
@@ -438,7 +488,12 @@ func (s *BotreonStore) LMPop(keys []string, modifier string, count int) (string,
 				} else {
 					currentEnd = nextNodeID
 					if currentLength > 1 {
-						if err := s.linkNodes(txn, key, currentEnd, start); err != nil {
+						if err := s.linkNodes(
+							txn,
+							key,
+							currentEnd,
+							start,
+						); err != nil {
 							return err
 						}
 					} else {
@@ -463,7 +518,12 @@ func (s *BotreonStore) LMPop(keys []string, modifier string, count int) (string,
 			for _, k := range keys {
 				args = append(args, []byte(k))
 			}
-			args = append(args, []byte(modifier), []byte("COUNT"), []byte(strconv.Itoa(count)))
+			args = append(
+				args,
+				[]byte(modifier),
+				[]byte("COUNT"),
+				[]byte(strconv.Itoa(count)),
+			)
 			return encodePropagateCommand(args...)
 		}())
 		s.keyLockMgr.Unlock(key)

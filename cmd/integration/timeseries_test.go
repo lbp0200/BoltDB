@@ -24,23 +24,49 @@ func TestTimeSeries(t *testing.T) {
 	assert.Equal(t, "ts", keyType)
 
 	// Test TS.CREATE with options
-	err = sharedClient.Do(ctx, "TS.CREATE", "humidity", "RETENTION", 3600000, "ENCODING", "compressed").Err()
+	err = sharedClient.Do(
+		ctx,
+		"TS.CREATE",
+		"humidity",
+		"RETENTION",
+		3600000,
+		"ENCODING",
+		"compressed",
+	).Err()
 	assert.NoError(t, err)
 
 	// Test TS.ADD
 	timestamp1 := time.Now().UnixNano() / int64(time.Millisecond)
-	result, err := sharedClient.Do(ctx, "TS.ADD", "temperature", timestamp1, 25.5).Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"temperature",
+		timestamp1,
+		25.5,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, timestamp1, result)
 
 	// Add more data points
 	timestamp2 := timestamp1 + 1000
-	result, err = sharedClient.Do(ctx, "TS.ADD", "temperature", timestamp2, 26.0).Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"temperature",
+		timestamp2,
+		26.0,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, timestamp2, result)
 
 	timestamp3 := timestamp1 + 2000
-	result, err = sharedClient.Do(ctx, "TS.ADD", "temperature", timestamp3, 27.5).Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"temperature",
+		timestamp3,
+		27.5,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, timestamp3, result)
 
@@ -61,7 +87,13 @@ func TestTimeSeries(t *testing.T) {
 	}
 
 	// Test TS.RANGE
-	rangeResult, err := sharedClient.Do(ctx, "TS.RANGE", "temperature", "-", "+").Result()
+	rangeResult, err := sharedClient.Do(
+		ctx,
+		"TS.RANGE",
+		"temperature",
+		"-",
+		"+",
+	).Result()
 	assert.NoError(t, err)
 	rangeArr, ok := rangeResult.([]any)
 	assert.True(t, ok)
@@ -69,14 +101,28 @@ func TestTimeSeries(t *testing.T) {
 	assert.Equal(t, 6, len(rangeArr))
 
 	// Test TS.RANGE with count
-	rangeResult, err = sharedClient.Do(ctx, "TS.RANGE", "temperature", "-", "+", "COUNT", 2).Result()
+	rangeResult, err = sharedClient.Do(
+		ctx,
+		"TS.RANGE",
+		"temperature",
+		"-",
+		"+",
+		"COUNT",
+		2,
+	).Result()
 	assert.NoError(t, err)
 	rangeArr, ok = rangeResult.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 4, len(rangeArr)) // 2 data points * 2 elements
 
 	// Test TS.RANGE with specific range
-	rangeResult, err = sharedClient.Do(ctx, "TS.RANGE", "temperature", strconv.FormatInt(timestamp1, 10), strconv.FormatInt(timestamp2, 10)).Result()
+	rangeResult, err = sharedClient.Do(
+		ctx,
+		"TS.RANGE",
+		"temperature",
+		strconv.FormatInt(timestamp1, 10),
+		strconv.FormatInt(timestamp2, 10),
+	).Result()
 	assert.NoError(t, err)
 	rangeArr, ok = rangeResult.([]any)
 	assert.True(t, ok)
@@ -95,7 +141,13 @@ func TestTimeSeries(t *testing.T) {
 	assert.Equal(t, int64(3), length)
 
 	// Test TS.DEL
-	deleted, err := sharedClient.Do(ctx, "TS.DEL", "temperature", timestamp1, timestamp2).Result()
+	deleted, err := sharedClient.Do(
+		ctx,
+		"TS.DEL",
+		"temperature",
+		timestamp1,
+		timestamp2,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), deleted)
 
@@ -106,10 +158,28 @@ func TestTimeSeries(t *testing.T) {
 
 	// Test TSMGET
 	// Create another time series
-	sharedClient.Do(ctx, "TS.ADD", "humidity", timestamp1, 60.0)
-	sharedClient.Do(ctx, "TS.ADD", "humidity", timestamp2, 65.0)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"humidity",
+		timestamp1,
+		60.0,
+	)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"humidity",
+		timestamp2,
+		65.0,
+	)
 
-	mgetResult, err := sharedClient.Do(ctx, "TS.MGET", "*", "temperature", "humidity").Result()
+	mgetResult, err := sharedClient.Do(
+		ctx,
+		"TS.MGET",
+		"*",
+		"temperature",
+		"humidity",
+	).Result()
 	assert.NoError(t, err)
 	mgetArr, ok := mgetResult.([]any)
 	assert.True(t, ok)
@@ -119,9 +189,23 @@ func TestTimeSeries(t *testing.T) {
 
 	// Test TS.ADD with ON_DUPLICATE
 	timestamp4 := timestamp1 + 3000
-	sharedClient.Do(ctx, "TS.ADD", "testdup", timestamp4, 10.0)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"testdup",
+		timestamp4,
+		10.0,
+	)
 	// Add duplicate with skip
-	result, err = sharedClient.Do(ctx, "TS.ADD", "testdup", timestamp4, 20.0, "ON_DUPLICATE", "skip").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"testdup",
+		timestamp4,
+		20.0,
+		"ON_DUPLICATE",
+		"skip",
+	).Result()
 	assert.NoError(t, err)
 
 	// Verify value wasn't changed
@@ -158,7 +242,13 @@ func TestTimeSeriesWithAutoTimestamp(t *testing.T) {
 	ctx := t.Context()
 
 	// Test TS.ADD with auto timestamp (*)
-	result, err := sharedClient.Do(ctx, "TS.ADD", "metric", "*", 100.0).Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"metric",
+		"*",
+		100.0,
+	).Result()
 	assert.NoError(t, err)
 	assert.NotEqual(t, nil, result)
 
@@ -177,14 +267,36 @@ func TestTimeSeriesDuplicatePolicy(t *testing.T) {
 	timestamp := time.Now().UnixNano() / int64(time.Millisecond)
 
 	// Add initial value
-	sharedClient.Do(ctx, "TS.ADD", "ts1", timestamp, 10.0)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"ts1",
+		timestamp,
+		10.0,
+	)
 
 	// Test ON_DUPLICATE block
-	err := sharedClient.Do(ctx, "TS.ADD", "ts1", timestamp, 20.0, "ON_DUPLICATE", "block").Err()
+	err := sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"ts1",
+		timestamp,
+		20.0,
+		"ON_DUPLICATE",
+		"block",
+	).Err()
 	assert.Error(t, err)
 
 	// Test ON_DUPLICATE update
-	_, err = sharedClient.Do(ctx, "TS.ADD", "ts1", timestamp, 30.0, "ON_DUPLICATE", "update").Result()
+	_, err = sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"ts1",
+		timestamp,
+		30.0,
+		"ON_DUPLICATE",
+		"update",
+	).Result()
 	assert.NoError(t, err)
 
 	// Verify value was updated

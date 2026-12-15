@@ -209,7 +209,12 @@ func (h *Handler) handleGEODIST(state *connState, args [][]byte, remoteAddr stri
 			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
 		}
 	}
-	dist, err := h.Db.GeoDist(key, member1, member2, unit)
+	dist, err := h.Db.GeoDist(
+		key,
+		member1,
+		member2,
+		unit,
+	)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
@@ -335,130 +340,161 @@ type geoRadiusCommonOptions struct {
 	Opts   [][]byte
 }
 
-// geoRadiusCommon 执行 GEORADIUS 系列的公共逻辑（选项解析 + 搜索 + 响应组装）。
-// 支持 STORE key / STOREDIST key（Redis 语义：结果写入 zset，返回写入数量）。
-func (h *Handler) geoRadiusCommon(options geoRadiusCommonOptions) proto.RESP {
-	state := options.State
-	key := options.Key
-	lon := options.Lon
-	lat := options.Lat
-	radius := options.Radius
-	unit := options.Unit
-	opts := options.Opts
-	var count int
+type geoRadiusOptions struct {
+	count     int
+	withDist  bool
+	withHash  bool
+	withCoord bool
+	storeKey  string
+	storeDist bool
+}
+
+// parseGeoRadiusOptions parses GEORADIUS/GEORADIUSBYMEMBER trailing options.
+func parseGeoRadiusOptions(opts [][]byte) (geoRadiusOptions, proto.RESP) {
+	var out geoRadiusOptions
 	var countGiven bool
-	var withDist, withHash, withCoord bool
-	var storeKey string
-	storeDist := false
 	i := 0
 	for i < len(opts) {
 		opt := strings.ToUpper(string(opts[i]))
 		switch opt {
 		case "WITHCOORD":
-			withCoord = true
+			out.withCoord = true
 			i++
 		case "WITHDIST":
-			withDist = true
+			out.withDist = true
 			i++
 		case "WITHHASH":
-			withHash = true
+			out.withHash = true
 			i++
 		case "COUNT":
 			if i+1 >= len(opts) {
-				return proto.NewError("ERR syntax error")
+				return out, proto.NewError("ERR syntax error")
 			}
 			c, err := strconv.Atoi(string(opts[i+1]))
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return out, proto.NewError("ERR value is not an integer")
 			}
 			if c < 1 {
-				return proto.NewError("ERR COUNT must be > 0")
+				return out, proto.NewError("ERR COUNT must be > 0")
 			}
-			count = c
+			out.count = c
 			countGiven = true
 			i += 2
 		case "ANY":
 			if !countGiven {
-				return proto.NewError("ERR syntax error")
+				return out, proto.NewError("ERR syntax error")
 			}
 			i++
 		case "ASC", "DESC":
 			i++
 		case "STORE":
 			if i+1 >= len(opts) {
-				return proto.NewError("ERR syntax error")
+				return out, proto.NewError("ERR syntax error")
 			}
-			storeKey = string(opts[i+1])
-			storeDist = false
+			out.storeKey = string(opts[i+1])
+			out.storeDist = false
 			i += 2
 		case "STOREDIST":
 			if i+1 >= len(opts) {
-				return proto.NewError("ERR syntax error")
+				return out, proto.NewError("ERR syntax error")
 			}
-			storeKey = string(opts[i+1])
-			storeDist = true
+			out.storeKey = string(opts[i+1])
+			out.storeDist = true
 			i += 2
 		default:
-			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+			return out, proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
 		}
 	}
+	return out, nil
+}
 
+// geoRadiusStoreSearch handles the STORE/STOREDIST variant of GEORADIUS.
+func (h *Handler) geoRadiusStoreSearch(
+	state *connState,
+	key string,
+	lon,
+	lat,
+	radius float64,
+	unit string,
+	parsed geoRadiusOptions,
+) proto.RESP {
 	// STORE/STOREDIST 路径：结果写入 zset，返回写入数量（Redis 语义）。
-	if storeKey != "" {
-		if resp := h.checkAndHandleMultiKeyRedirect([]string{key, storeKey}); resp != nil {
-			return resp
+	h.markDirtyKeys(state, parsed.storeKey)
+	added, err := h.Db.GeoSearchStore(store.GeoSearchStoreOptions{
+		DstKey:    parsed.storeKey,
+		SrcKey:    key,
+		CenterLon: lon,
+		CenterLat: lat,
+		Radius:    radius,
+		Unit:      unit,
+		Count:     parsed.count,
+		StoreDist: parsed.storeDist,
+		Shape:     "RADIUS",
+		BoxHeight: 0,
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		h.markDirtyKeys(state, storeKey)
-		added, err := h.Db.GeoSearchStore(store.GeoSearchStoreOptions{
-			DstKey:    storeKey,
-			SrcKey:    key,
-			CenterLon: lon,
-			CenterLat: lat,
-			Radius:    radius,
-			Unit:      unit,
-			Count:     count,
-			StoreDist: storeDist,
-			Shape:     "RADIUS",
-			BoxHeight: 0,
-		})
-		if err != nil {
-			if errors.Is(err, store.ErrWrongType) {
-				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-			}
-			return wrapLogError(err)
-		}
-		// GEORADIUS 是只读标志命令，通用传播不触发；这里按规范化命令
-		// （GEORADIUS key lon lat radius unit [COUNT n] STORE|STOREDIST dst）
-		// 显式传播，保证 replica 与 master 的 zset 结果一致。
-		if h.Replication != nil && h.Replication.IsMaster() {
-			propArgs := [][]byte{[]byte("GEORADIUS"), []byte(key),
-				[]byte(strconv.FormatFloat(lon, 'f', -1, 64)),
-				[]byte(strconv.FormatFloat(lat, 'f', -1, 64)),
-				[]byte(strconv.FormatFloat(radius, 'f', -1, 64)),
-				[]byte(unit)}
-			if count > 0 {
-				propArgs = append(propArgs, []byte("COUNT"), []byte(strconv.Itoa(count)))
-			}
-			if storeDist {
-				propArgs = append(propArgs, []byte("STOREDIST"), []byte(storeKey))
-			} else {
-				propArgs = append(propArgs, []byte("STORE"), []byte(storeKey))
-			}
-			h.Replication.PropagateCommand(propArgs)
-		}
-		return proto.NewInteger(added)
+		return wrapLogError(err)
 	}
+	// GEORADIUS 是只读标志命令，通用传播不触发；这里按规范化命令
+	// （GEORADIUS key lon lat radius unit [COUNT n] STORE|STOREDIST dst）
+	// 显式传播，保证 replica 与 master 的 zset 结果一致。
+	if h.Replication != nil && h.Replication.IsMaster() {
+		propArgs := [][]byte{[]byte("GEORADIUS"), []byte(key),
+			[]byte(strconv.FormatFloat(
+				lon,
+				'f',
+				-1,
+				64,
+			)),
+			[]byte(strconv.FormatFloat(
+				lat,
+				'f',
+				-1,
+				64,
+			)),
+			[]byte(strconv.FormatFloat(
+				radius,
+				'f',
+				-1,
+				64,
+			)),
+			[]byte(unit)}
+		if parsed.count > 0 {
+			propArgs = append(propArgs, []byte("COUNT"), []byte(strconv.Itoa(parsed.count)))
+		}
+		if parsed.storeDist {
+			propArgs = append(propArgs, []byte("STOREDIST"), []byte(parsed.storeKey))
+		} else {
+			propArgs = append(propArgs, []byte("STORE"), []byte(parsed.storeKey))
+		}
+		h.Replication.PropagateCommand(propArgs)
+	}
+	return proto.NewInteger(added)
+}
 
+// geoRadiusSearch runs the read-only GEORADIUS query and formats its reply.
+func (h *Handler) geoRadiusSearch(
+	state *connState,
+	key string,
+	lon,
+	lat,
+	radius float64,
+	unit string,
+	parsed geoRadiusOptions,
+) proto.RESP {
 	results, err := h.Db.GeoRadius(store.GeoRadiusOptions{
 		Key:       key,
 		Lon:       lon,
 		Lat:       lat,
 		Radius:    radius,
 		Unit:      unit,
-		Count:     count,
-		WithDist:  withDist,
-		WithHash:  withHash,
-		WithCoord: withCoord,
+		Count:     parsed.count,
+		WithDist:  parsed.withDist,
+		WithHash:  parsed.withHash,
+		WithCoord: parsed.withCoord,
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
@@ -475,25 +511,260 @@ func (h *Handler) geoRadiusCommon(options geoRadiusCommonOptions) proto.RESP {
 	} else {
 		h.recordKeyspaceHit()
 	}
-
-	if !withCoord && !withDist && !withHash {
+	if !parsed.withCoord && !parsed.withDist && !parsed.withHash {
 		resp := make([][]byte, len(results))
 		for i, r := range results {
 			resp[i] = []byte(r.Member)
 		}
 		return &proto.Array{Args: resp}
 	}
-
 	resp := make([]proto.RESP, len(results))
 	for i, r := range results {
 		elems := []proto.RESP{proto.NewBulkString([]byte(r.Member))}
-		if withDist {
+		if parsed.withDist {
 			elems = append(elems, proto.NewBulkString([]byte(fmt.Sprintf("%.4f", r.Dist))))
 		}
-		if withHash {
+		if parsed.withHash {
 			elems = append(elems, proto.NewBulkString([]byte(r.Hash)))
 		}
-		if withCoord {
+		if parsed.withCoord {
+			elems = append(elems, &proto.NestedArray{
+				Elems: []proto.RESP{
+					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", r.Lon))),
+					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", r.Lat))),
+				},
+			})
+		}
+		resp[i] = &proto.NestedArray{Elems: elems}
+	}
+	return &proto.NestedArray{Elems: resp}
+}
+
+func (h *Handler) geoRadiusCommon(options geoRadiusCommonOptions) proto.RESP {
+	state := options.State
+	key := options.Key
+	lon := options.Lon
+	lat := options.Lat
+	radius := options.Radius
+	unit := options.Unit
+	parsed, errResp := parseGeoRadiusOptions(options.Opts)
+	if errResp != nil {
+		return errResp
+	}
+	if parsed.storeKey != "" {
+		if resp := h.checkAndHandleMultiKeyRedirect([]string{key, parsed.storeKey}); resp != nil {
+			return resp
+		}
+		return h.geoRadiusStoreSearch(
+			state,
+			key,
+			lon,
+			lat,
+			radius,
+			unit,
+			parsed,
+		)
+	}
+	return h.geoRadiusSearch(
+		state,
+		key,
+		lon,
+		lat,
+		radius,
+		unit,
+		parsed,
+	)
+}
+
+type geoSearchArgs struct {
+	key                                                 string
+	centerLon, centerLat, radius, boxHeight             float64
+	unit                                                string
+	count                                               int
+	withDist, withHash, withCoord, searchByBox, zeroBox bool
+}
+
+// parseGeoSearchArgs parses GEOSEARCH query and options.
+func (h *Handler) parseGeoSearchArgs(args [][]byte) (geoSearchArgs, proto.RESP) {
+	out := geoSearchArgs{key: string(args[0])}
+	var countGiven bool
+	i := 1
+	if strings.EqualFold(string(args[i]), "FROMMEMBER") {
+		if i+1 >= len(args) {
+			return out, proto.NewError("ERR syntax error")
+		}
+		member := string(args[i+1])
+		positions, err := h.Db.GeoPos(out.key, member)
+		if err != nil || len(positions) == 0 || (positions[0][0] == 0 && positions[0][1] == 0) {
+			return out, proto.NewError("ERR could not decode query zset member")
+		}
+		out.centerLon = positions[0][1]
+		out.centerLat = positions[0][0]
+		i += 2
+	} else if strings.EqualFold(string(args[i]), "FROMLONLAT") {
+		if i+2 >= len(args) {
+			return out, proto.NewError("ERR syntax error")
+		}
+		var coordErr string
+		out.centerLon, out.centerLat, coordErr = parseGeoCoord(string(args[i+1]), string(args[i+2]))
+		if coordErr != "" {
+			return out, proto.NewError(coordErr)
+		}
+		i += 3
+	} else {
+		return out, proto.NewError("ERR syntax error")
+	}
+
+	if i >= len(args) {
+		return out, proto.NewError("ERR syntax error")
+	}
+	if strings.EqualFold(string(args[i]), "BYRADIUS") {
+		if i+2 >= len(args) {
+			return out, proto.NewError("ERR syntax error")
+		}
+		var distErr string
+		out.radius, distErr = parseGeoDistance(string(args[i+1]))
+		if distErr != "" {
+			return out, proto.NewError(distErr)
+		}
+		var unitOK bool
+		out.unit, unitOK = normalizeGeoUnit(string(args[i+2]))
+		if !unitOK {
+			return out, proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
+		}
+		i += 3
+	} else if strings.EqualFold(string(args[i]), "BYBOX") {
+		if i+3 >= len(args) {
+			return out, proto.NewError("ERR syntax error")
+		}
+		width, wErr := parseGeoDistance(string(args[i+1]))
+		if wErr != "" {
+			return out, proto.NewError(wErr)
+		}
+		height, hErr := parseGeoDistance(string(args[i+2]))
+		if hErr != "" {
+			return out, proto.NewError(hErr)
+		}
+		var unitOK bool
+		out.unit, unitOK = normalizeGeoUnit(string(args[i+3]))
+		if !unitOK {
+			return out, proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
+		}
+		// Redis accepts 0 width/height for BYBOX (empty result).
+		if width == 0 || height == 0 {
+			out.zeroBox = true
+			return out, nil
+		}
+		out.radius = width
+		out.boxHeight = height
+		out.searchByBox = true
+		i += 4
+	} else {
+		return out, proto.NewError("ERR syntax error")
+	}
+
+	for i < len(args) {
+		opt := strings.ToUpper(string(args[i]))
+		switch opt {
+		case "ASC", "DESC":
+			i++
+		case "COUNT":
+			if i+1 >= len(args) {
+				return out, proto.NewError("ERR syntax error")
+			}
+			c, err := strconv.Atoi(string(args[i+1]))
+			if err != nil {
+				return out, proto.NewError("ERR value is not an integer")
+			}
+			if c < 1 {
+				return out, proto.NewError("ERR COUNT must be > 0")
+			}
+			out.count = c
+			countGiven = true
+			i += 2
+		case "ANY":
+			if !countGiven {
+				return out, proto.NewError("ERR syntax error")
+			}
+			i++
+		case "WITHCOORD":
+			out.withCoord = true
+			i++
+		case "WITHDIST":
+			out.withDist = true
+			i++
+		case "WITHHASH":
+			out.withHash = true
+			i++
+		default:
+			return out, proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+		}
+	}
+	return out, nil
+}
+
+// execGeoSearch runs the GEOSEARCH query and formats its reply.
+func (h *Handler) execGeoSearch(state *connState, query geoSearchArgs) proto.RESP {
+	var results []store.GeoSearchResult
+	var err error
+	if query.searchByBox {
+		results, err = h.Db.GeoSearchBox(store.GeoSearchBoxOptions{
+			Key:       query.key,
+			CenterLon: query.centerLon,
+			CenterLat: query.centerLat,
+			Width:     query.radius,
+			Height:    query.boxHeight,
+			Unit:      query.unit,
+			Count:     query.count,
+			WithDist:  query.withDist,
+			WithHash:  query.withHash,
+			WithCoord: query.withCoord,
+		})
+	} else {
+		results, err = h.Db.GeoSearch(store.GeoSearchOptions{
+			Key:       query.key,
+			CenterLon: query.centerLon,
+			CenterLat: query.centerLat,
+			Radius:    query.radius,
+			Unit:      query.unit,
+			Count:     query.count,
+			WithDist:  query.withDist,
+			WithHash:  query.withHash,
+			WithCoord: query.withCoord,
+		})
+	}
+	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+		}
+		return wrapStoreError(err)
+	}
+	if len(results) == 0 {
+		if exists, err := h.Db.Exists(query.key); err == nil && !exists {
+			h.recordKeyspaceMiss()
+		} else if err == nil && exists {
+			h.recordKeyspaceHit()
+		}
+	} else {
+		h.recordKeyspaceHit()
+	}
+	if !query.withCoord && !query.withDist && !query.withHash {
+		resp := make([][]byte, len(results))
+		for i, r := range results {
+			resp[i] = []byte(r.Member)
+		}
+		return &proto.Array{Args: resp}
+	}
+	resp := make([]proto.RESP, len(results))
+	for i, r := range results {
+		elems := []proto.RESP{proto.NewBulkString([]byte(r.Member))}
+		if query.withDist {
+			elems = append(elems, proto.NewBulkString([]byte(fmt.Sprintf("%.4f", r.Dist))))
+		}
+		if query.withHash {
+			elems = append(elems, proto.NewBulkString([]byte(r.Hash)))
+		}
+		if query.withCoord {
 			elems = append(elems, &proto.NestedArray{
 				Elems: []proto.RESP{
 					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", r.Lon))),
@@ -511,202 +782,17 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 	if len(args) < 4 {
 		return proto.NewError("ERR wrong number of arguments for 'GEOSEARCH' command")
 	}
-	key := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
+	if resp := h.checkAndHandleRedirect(state, string(args[0])); resp != nil {
 		return resp
 	}
-	var centerLon, centerLat float64
-	var radius, boxHeight float64
-	var unit string
-	var count int
-	var countGiven bool
-	var withDist, withHash, withCoord bool
-	searchByBox := false
-
-	i := 1
-	if strings.EqualFold(string(args[i]), "FROMMEMBER") {
-		if i+1 >= len(args) {
-			return proto.NewError("ERR syntax error")
-		}
-		member := string(args[i+1])
-		positions, err := h.Db.GeoPos(key, member)
-		if err != nil || len(positions) == 0 || (positions[0][0] == 0 && positions[0][1] == 0) {
-			return proto.NewError("ERR could not decode query zset member")
-		}
-		centerLon = positions[0][1]
-		centerLat = positions[0][0]
-		i += 2
-	} else if strings.EqualFold(string(args[i]), "FROMLONLAT") {
-		if i+2 >= len(args) {
-			return proto.NewError("ERR syntax error")
-		}
-		var coordErr string
-		centerLon, centerLat, coordErr = parseGeoCoord(string(args[i+1]), string(args[i+2]))
-		if coordErr != "" {
-			return proto.NewError(coordErr)
-		}
-		i += 3
-	} else {
-		return proto.NewError("ERR syntax error")
+	query, errResp := h.parseGeoSearchArgs(args)
+	if errResp != nil {
+		return errResp
 	}
-
-	if i >= len(args) {
-		return proto.NewError("ERR syntax error")
+	if query.zeroBox {
+		return &proto.Array{Args: [][]byte{}}
 	}
-	if strings.EqualFold(string(args[i]), "BYRADIUS") {
-		if i+2 >= len(args) {
-			return proto.NewError("ERR syntax error")
-		}
-		var distErr string
-		radius, distErr = parseGeoDistance(string(args[i+1]))
-		if distErr != "" {
-			return proto.NewError(distErr)
-		}
-		var unitOK bool
-		unit, unitOK = normalizeGeoUnit(string(args[i+2]))
-		if !unitOK {
-			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
-		}
-		i += 3
-	} else if strings.EqualFold(string(args[i]), "BYBOX") {
-		if i+3 >= len(args) {
-			return proto.NewError("ERR syntax error")
-		}
-		width, wErr := parseGeoDistance(string(args[i+1]))
-		if wErr != "" {
-			return proto.NewError(wErr)
-		}
-		height, hErr := parseGeoDistance(string(args[i+2]))
-		if hErr != "" {
-			return proto.NewError(hErr)
-		}
-		var unitOK bool
-		unit, unitOK = normalizeGeoUnit(string(args[i+3]))
-		if !unitOK {
-			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
-		}
-		// Redis accepts 0 width/height for BYBOX (empty result).
-		if width == 0 || height == 0 {
-			return &proto.Array{Args: [][]byte{}}
-		}
-		radius = width
-		boxHeight = height
-		searchByBox = true
-		i += 4
-	} else {
-		return proto.NewError("ERR syntax error")
-	}
-
-	for i < len(args) {
-		opt := strings.ToUpper(string(args[i]))
-		switch opt {
-		case "ASC", "DESC":
-			i++
-		case "COUNT":
-			if i+1 >= len(args) {
-				return proto.NewError("ERR syntax error")
-			}
-			c, err := strconv.Atoi(string(args[i+1]))
-			if err != nil {
-				return proto.NewError("ERR value is not an integer")
-			}
-			if c < 1 {
-				return proto.NewError("ERR COUNT must be > 0")
-			}
-			count = c
-			countGiven = true
-			i += 2
-		case "ANY":
-			if !countGiven {
-				return proto.NewError("ERR syntax error")
-			}
-			i++
-		case "WITHCOORD":
-			withCoord = true
-			i++
-		case "WITHDIST":
-			withDist = true
-			i++
-		case "WITHHASH":
-			withHash = true
-			i++
-		default:
-			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
-		}
-	}
-
-	var results []store.GeoSearchResult
-	var err error
-	if searchByBox {
-		results, err = h.Db.GeoSearchBox(store.GeoSearchBoxOptions{
-			Key:       key,
-			CenterLon: centerLon,
-			CenterLat: centerLat,
-			Width:     radius,
-			Height:    boxHeight,
-			Unit:      unit,
-			Count:     count,
-			WithDist:  withDist,
-			WithHash:  withHash,
-			WithCoord: withCoord,
-		})
-	} else {
-		results, err = h.Db.GeoSearch(store.GeoSearchOptions{
-			Key:       key,
-			CenterLon: centerLon,
-			CenterLat: centerLat,
-			Radius:    radius,
-			Unit:      unit,
-			Count:     count,
-			WithDist:  withDist,
-			WithHash:  withHash,
-			WithCoord: withCoord,
-		})
-	}
-	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapStoreError(err)
-	}
-	if len(results) == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
-			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
-			h.recordKeyspaceHit()
-		}
-	} else {
-		h.recordKeyspaceHit()
-	}
-
-	if !withCoord && !withDist && !withHash {
-		resp := make([][]byte, len(results))
-		for i, r := range results {
-			resp[i] = []byte(r.Member)
-		}
-		return &proto.Array{Args: resp}
-	}
-
-	resp := make([]proto.RESP, len(results))
-	for i, r := range results {
-		elems := []proto.RESP{proto.NewBulkString([]byte(r.Member))}
-		if withDist {
-			elems = append(elems, proto.NewBulkString([]byte(fmt.Sprintf("%.4f", r.Dist))))
-		}
-		if withHash {
-			elems = append(elems, proto.NewBulkString([]byte(r.Hash)))
-		}
-		if withCoord {
-			elems = append(elems, &proto.NestedArray{
-				Elems: []proto.RESP{
-					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", r.Lon))),
-					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", r.Lat))),
-				},
-			})
-		}
-		resp[i] = &proto.NestedArray{Elems: elems}
-	}
-	return &proto.NestedArray{Elems: resp}
+	return h.execGeoSearch(state, query)
 }
 
 // handleGEOSEARCHSTORE 实现 GEOSEARCHSTORE 命令

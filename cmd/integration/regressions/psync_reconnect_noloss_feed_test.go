@@ -51,18 +51,32 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 	t.Log("psync-loss-feed: phase 1 — seed + initial sync")
 
 	// Seed unique keys before slave connects
-	seedUniqueTokens(ctx, t, master.Client, 50)
+	seedUniqueTokens(
+		ctx,
+		t,
+		master.Client,
+		50,
+	)
 
 	// Connect slave, initial sync
 	if err := slave.MakeSlave(master.Addr); err != nil {
 		t.Fatalf("failed to start slave replication: %v", err)
 	}
-	if !master.WaitForReplicaSync(ctx, master, slave, 5*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		5*time.Second,
+	) {
 		t.Fatal("psync-loss-feed: initial sync failed")
 	}
 	baseline := runtime.NumGoroutine()
-	t.Logf("psync-loss-feed: initial sync ok (go=%d mo=%d so=%d)",
-		baseline, master.GetMasterOffset(), int64(slave.GetSlaveAppliedTS()))
+	t.Logf(
+		"psync-loss-feed: initial sync ok (go=%d mo=%d so=%d)",
+		baseline,
+		master.GetMasterOffset(),
+		int64(slave.GetSlaveAppliedTS()),
+	)
 
 	// Phase 2: unique writes + partition cycles
 	t.Log("psync-loss-feed: phase 2 — writes + partition cycles")
@@ -74,7 +88,15 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 	writeWg.Add(3)
 	for i := range 3 {
 		id := i
-		go writeUniqueToken(ctx, &writeWg, stop, &writeCounter, id, master.Client, errCh)
+		go writeUniqueToken(
+			ctx,
+			&writeWg,
+			stop,
+			&writeCounter,
+			id,
+			master.Client,
+			errCh,
+		)
 	}
 
 	// Let writes accumulate before first kill
@@ -82,14 +104,26 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 
 	// 5 partition cycles: kill slave → wait reconnect → CONTINUE/FULLRESYNC
 	for i := range 5 {
-		_ = master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave")
+		_ = master.Client.Do(
+			ctx,
+			"CLIENT",
+			"KILL",
+			"TYPE",
+			"slave",
+		)
 		time.Sleep(3 * time.Second) // allow reconnect + sync
 		if i%2 == 0 {
 			recon := slave.GetReconnectCount()
 			mOff := master.GetMasterOffset()
 			sOff := int64(slave.GetSlaveAppliedTS())
-			t.Logf("psync-loss-feed: cycle %d — recon=%d mo=%d so=%d lag=%d",
-				i+1, recon, mOff, sOff, mOff-sOff)
+			t.Logf(
+				"psync-loss-feed: cycle %d — recon=%d mo=%d so=%d lag=%d",
+				i+1,
+				recon,
+				mOff,
+				sOff,
+				mOff-sOff,
+			)
 		}
 	}
 
@@ -113,8 +147,13 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 		sOff := int64(slave.GetSlaveAppliedTS())
 		lag := mOff - sOff
 		if lag <= 200 && lag >= -200 {
-			t.Logf("psync-loss-feed: converged at iter %d (mo=%d so=%d lag=%d)",
-				i, mOff, sOff, lag)
+			t.Logf(
+				"psync-loss-feed: converged at iter %d (mo=%d so=%d lag=%d)",
+				i,
+				mOff,
+				sOff,
+				lag,
+			)
 			converged = true
 			break
 		}
@@ -125,15 +164,23 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 		if sOff-mOff > 50000 {
 			t.Logf("psync-loss-feed: WARN — slave offset ahead by %d (non-critical drift)", sOff-mOff)
 		} else {
-			t.Fatalf("psync-loss-feed: slave failed to converge: mo=%d so=%d lag=%d",
-				mOff, sOff, mOff-sOff)
+			t.Fatalf(
+				"psync-loss-feed: slave failed to converge: mo=%d so=%d lag=%d",
+				mOff,
+				sOff,
+				mOff-sOff,
+			)
 		}
 	}
 
 	time.Sleep(2 * time.Second) // settle in-flight
 
-	t.Logf("psync-loss-feed: convergence ok — tokens=%d recon=%d go=%d",
-		writeCounter.Load(), slave.GetReconnectCount(), runtime.NumGoroutine())
+	t.Logf(
+		"psync-loss-feed: convergence ok — tokens=%d recon=%d go=%d",
+		writeCounter.Load(),
+		slave.GetReconnectCount(),
+		runtime.NumGoroutine(),
+	)
 
 	// Phase 4: verify ALL master keys exist on slave
 	t.Log("psync-loss-feed: phase 4 — key-set verification")
@@ -143,7 +190,13 @@ func TestRegressionPsyncReconnectNoLossFeed(t *testing.T) {
 	sc := redis.NewClient(&redis.Options{Addr: slave.Addr, DialTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second})
 	defer sc.Close()
 
-	verifyUniqueTokenSet(ctx, t, mc, sc, writeCounter.Load())
+	verifyUniqueTokenSet(
+		ctx,
+		t,
+		mc,
+		sc,
+		writeCounter.Load(),
+	)
 
 	// ts 双轨（S2——④）：master 的传播日志键覆盖全部写入（commit 即记日志——日志键
 	// 计数 >= 写入数——无丢失的 ts 透镜验证）。

@@ -79,7 +79,12 @@ func TestSRem(t *testing.T) {
 	key := "myset"
 
 	// 准备数据
-	store.SAdd(key, "apple", "banana", "cherry")
+	store.SAdd(
+		key,
+		"apple",
+		"banana",
+		"cherry",
+	)
 
 	// 删除单个成员
 	removed, err := store.SRem(key, "banana")
@@ -113,7 +118,12 @@ func TestSCard(t *testing.T) {
 	assert.Equal(t, uint64(0), count)
 
 	// 添加成员后
-	store.SAdd(key, "apple", "banana", "cherry")
+	store.SAdd(
+		key,
+		"apple",
+		"banana",
+		"cherry",
+	)
 	count, err = store.SCard(key)
 	assert.NoError(t, err)
 	assert.Equal(t, uint64(3), count)
@@ -156,7 +166,12 @@ func TestSMembers(t *testing.T) {
 	assert.Equal(t, 0, len(members))
 
 	// 添加成员
-	store.SAdd(key, "apple", "banana", "cherry")
+	store.SAdd(
+		key,
+		"apple",
+		"banana",
+		"cherry",
+	)
 	members, err = store.SMembers(key)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
@@ -183,7 +198,12 @@ func TestSPop(t *testing.T) {
 	assert.Equal(t, "", member)
 
 	// 添加成员
-	store.SAdd(key, "apple", "banana", "cherry")
+	store.SAdd(
+		key,
+		"apple",
+		"banana",
+		"cherry",
+	)
 
 	// 弹出成员
 	member, err = store.SPop(key)
@@ -206,7 +226,13 @@ func TestSPopN(t *testing.T) {
 	key := "myset"
 
 	// 添加成员
-	store.SAdd(key, "apple", "banana", "cherry", "date")
+	store.SAdd(
+		key,
+		"apple",
+		"banana",
+		"cherry",
+		"date",
+	)
 
 	// 弹出2个成员
 	members, err := store.SPopN(key, 2)
@@ -245,7 +271,12 @@ func TestSRandMember(t *testing.T) {
 	assert.Equal(t, "", member)
 
 	// 添加成员
-	store.SAdd(key, "apple", "banana", "cherry")
+	store.SAdd(
+		key,
+		"apple",
+		"banana",
+		"cherry",
+	)
 
 	// 随机获取成员（不删除）
 	member, err = store.SRandMember(key)
@@ -268,7 +299,12 @@ func TestSRandMemberN(t *testing.T) {
 	key := "myset"
 
 	// 添加成员
-	store.SAdd(key, "apple", "banana", "cherry")
+	store.SAdd(
+		key,
+		"apple",
+		"banana",
+		"cherry",
+	)
 
 	// 获取2个随机成员（不重复）
 	members, err := store.SRandMemberN(key, 2)
@@ -341,9 +377,24 @@ func TestSInter(t *testing.T) {
 	key3 := "set3"
 
 	// 准备数据
-	store.SAdd(key1, "apple", "banana", "cherry")
-	store.SAdd(key2, "banana", "cherry", "date")
-	store.SAdd(key3, "cherry", "date", "elderberry")
+	store.SAdd(
+		key1,
+		"apple",
+		"banana",
+		"cherry",
+	)
+	store.SAdd(
+		key2,
+		"banana",
+		"cherry",
+		"date",
+	)
+	store.SAdd(
+		key3,
+		"cherry",
+		"date",
+		"elderberry",
+	)
 
 	// 计算两个集合的交集
 	result, err := store.SInter(key1, key2)
@@ -423,7 +474,12 @@ func TestSDiff(t *testing.T) {
 	key3 := "set3"
 
 	// 准备数据
-	store.SAdd(key1, "apple", "banana", "cherry")
+	store.SAdd(
+		key1,
+		"apple",
+		"banana",
+		"cherry",
+	)
 	store.SAdd(key2, "banana", "cherry")
 	store.SAdd(key3, "cherry")
 
@@ -459,8 +515,18 @@ func TestSInterStore(t *testing.T) {
 	dest := "dest"
 
 	// 准备数据
-	store.SAdd(key1, "apple", "banana", "cherry")
-	store.SAdd(key2, "banana", "cherry", "date")
+	store.SAdd(
+		key1,
+		"apple",
+		"banana",
+		"cherry",
+	)
+	store.SAdd(
+		key2,
+		"banana",
+		"cherry",
+		"date",
+	)
 
 	// 计算交集并存储
 	count, err := store.SInterStore(dest, key1, key2)
@@ -536,7 +602,12 @@ func TestSDiffStore(t *testing.T) {
 	dest := "dest"
 
 	// 准备数据
-	store.SAdd(key1, "apple", "banana", "cherry")
+	store.SAdd(
+		key1,
+		"apple",
+		"banana",
+		"cherry",
+	)
 	store.SAdd(key2, "banana", "cherry")
 
 	// 计算差集并存储
@@ -585,7 +656,12 @@ func TestSetEdgeCases(t *testing.T) {
 	assert.Equal(t, uint64(100), count)
 
 	// 测试特殊字符
-	store.SAdd("special", "a:b", "c,d", "e f")
+	store.SAdd(
+		"special",
+		"a:b",
+		"c,d",
+		"e f",
+	)
 	members, _ = store.SMembers("special")
 	assert.Equal(t, 3, len(members))
 }
@@ -596,10 +672,20 @@ func TestSMIsMember(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Create a set
-	store.SAdd("myset", "a", "b", "c")
+	store.SAdd(
+		"myset",
+		"a",
+		"b",
+		"c",
+	)
 
 	// Test SMIsMember with existing members
-	results, err := store.SMIsMember("myset", "a", "b", "d")
+	results, err := store.SMIsMember(
+		"myset",
+		"a",
+		"b",
+		"d",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(results))
 	assert.Equal(t, int64(1), results[0]) // "a" exists
@@ -618,8 +704,18 @@ func TestSInterCard(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Create sets
-	store.SAdd("set1", "a", "b", "c")
-	store.SAdd("set2", "b", "c", "d")
+	store.SAdd(
+		"set1",
+		"a",
+		"b",
+		"c",
+	)
+	store.SAdd(
+		"set2",
+		"b",
+		"c",
+		"d",
+	)
 
 	// Test SInterCard
 	count, err := store.SInterCard("set1", "set2")
@@ -627,7 +723,12 @@ func TestSInterCard(t *testing.T) {
 	assert.Equal(t, uint64(2), count) // b, c
 
 	// Test with no overlap
-	store.SAdd("set3", "x", "y", "z")
+	store.SAdd(
+		"set3",
+		"x",
+		"y",
+		"z",
+	)
 	count, err = store.SInterCard("set1", "set3")
 	assert.NoError(t, err)
 	assert.Equal(t, uint64(0), count)
@@ -645,8 +746,18 @@ func TestSInterCardLimit(t *testing.T) {
 	store := setupTestStore(t)
 
 	// Create sets with 3 common members
-	store.SAdd("set1", "a", "b", "c")
-	store.SAdd("set2", "b", "c", "d")
+	store.SAdd(
+		"set1",
+		"a",
+		"b",
+		"c",
+	)
+	store.SAdd(
+		"set2",
+		"b",
+		"c",
+		"d",
+	)
 
 	// Without limit: full intersection cardinality
 	count, err := store.SInterCardWithLimit(0, "set1", "set2")
@@ -670,14 +781,24 @@ func TestSScan(t *testing.T) {
 	}
 
 	// Test SScan - should return some members matching pattern
-	result, err := store.SScan("myset", 0, "*member5*", 10)
+	result, err := store.SScan(
+		"myset",
+		0,
+		"*member5*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.True(t, len(result.Members) > 0)
 	found := slices.Contains(result.Members, "member5")
 	assert.True(t, found)
 
 	// Test with non-existent key
-	result, err = store.SScan("nonexistent", 0, "*", 10)
+	result, err = store.SScan(
+		"nonexistent",
+		0,
+		"*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result.Members))
 }

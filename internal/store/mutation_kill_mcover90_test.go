@@ -115,7 +115,14 @@ func TestLPosExtremeNegativeRank(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	s.LPush("lpos_neg", "a", "b", "c", "d", "e") // length=5, order: e,d,c,b,a (head to tail)
+	s.LPush(
+		"lpos_neg",
+		"a",
+		"b",
+		"c",
+		"d",
+		"e",
+	) // length=5, order: e,d,c,b,a (head to tail)
 
 	// rank=-100, length=5, startIdx = 5 + (-100) = -95 < 0 → clamped to 0
 	results, err := s.LPos(LPosOptions{
@@ -138,7 +145,12 @@ func TestLPosNegativeRankExactBoundary(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	s.LPush("lpos_bound", "x", "y", "z") // length=3
+	s.LPush(
+		"lpos_bound",
+		"x",
+		"y",
+		"z",
+	) // length=3
 
 	// rank=-3, length=3, startIdx = 3 + (-3) = 0 → NOT < 0, so no clamping
 	// This tests the boundary condition at list.go:808
@@ -217,7 +229,12 @@ func TestExtractRawKeyStreamData(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	_, err := s.XAdd("mystream", StreamXAddOptions{}, "*", map[string]string{"k": "v"})
+	_, err := s.XAdd(
+		"mystream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"k": "v"},
+	)
 	assert.NoError(t, err)
 	length, err := s.XLen("mystream")
 	assert.NoError(t, err)
@@ -240,7 +257,12 @@ func TestExtractRawKeyHLL(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	s.PFAdd("myhll", "a", "b", "c")
+	s.PFAdd(
+		"myhll",
+		"a",
+		"b",
+		"c",
+	)
 	count, err := s.PFCount("myhll")
 	assert.NoError(t, err)
 	assert.True(t, count >= 3)
@@ -253,7 +275,12 @@ func TestExtractRawKeyTS(t *testing.T) {
 
 	err := s.TSCreate("myts", TSCreateOptions{})
 	assert.NoError(t, err)
-	_, err = s.TSAdd("myts", 1000, 1.0, TSAddOptions{})
+	_, err = s.TSAdd(
+		"myts",
+		1000,
+		1.0,
+		TSAddOptions{},
+	)
 	assert.NoError(t, err)
 }
 
@@ -352,7 +379,12 @@ func TestLRangeNegativeStartBeyondLength(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	s.LPush("lrange_neg", "a", "b", "c")
+	s.LPush(
+		"lrange_neg",
+		"a",
+		"b",
+		"c",
+	)
 	vals, err := s.LRange("lrange_neg", -100, 2)
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"c", "b", "a"}, vals)
@@ -363,7 +395,12 @@ func TestLRangeStartEqualsStop(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	s.LPush("lrange_eq", "a", "b", "c")
+	s.LPush(
+		"lrange_eq",
+		"a",
+		"b",
+		"c",
+	)
 	vals, err := s.LRange("lrange_eq", 1, 1)
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"b"}, vals)
@@ -376,7 +413,12 @@ func TestSMembersAfterRemove(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	s.SAdd("smem_rm", "a", "b", "c")
+	s.SAdd(
+		"smem_rm",
+		"a",
+		"b",
+		"c",
+	)
 	s.SRem("smem_rm", "b")
 	members, err := s.SMembers("smem_rm")
 	assert.NoError(t, err)
@@ -429,7 +471,12 @@ func TestDumpRestoreHashMcover90(t *testing.T) {
 
 	// Delete and restore
 	s.Del("drh_key")
-	err = s.Restore("drh_key", dump, 0, false)
+	err = s.Restore(
+		"drh_key",
+		dump,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 	val, err := s.HGet("drh_key", "f1")
 	assert.NoError(t, err)
@@ -441,13 +488,23 @@ func TestDumpRestoreSetMcover90(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	s.SAdd("drs_key", "a", "b", "c")
+	s.SAdd(
+		"drs_key",
+		"a",
+		"b",
+		"c",
+	)
 	dump, err := s.Dump("drs_key")
 	assert.NoError(t, err)
 	assert.NotEmpty(t, dump)
 
 	s.Del("drs_key")
-	err = s.Restore("drs_key", dump, 0, false)
+	err = s.Restore(
+		"drs_key",
+		dump,
+		0,
+		false,
+	)
 	assert.NoError(t, err)
 	members, err := s.SMembers("drs_key")
 	assert.NoError(t, err)
@@ -687,15 +744,34 @@ func TestCheckDataExistsAllTypes(t *testing.T) {
 	s.LPush("cde_list", "v")
 	s.SAdd("cde_set", "v")
 	s.ZAdd("cde_zset", []ZSetMember{{Member: "v", Score: 1.0}})
-	s.XAdd("cde_stream", StreamXAddOptions{}, "*", map[string]string{"k": "v"})
+	s.XAdd(
+		"cde_stream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"k": "v"},
+	)
 	s.TSCreate("cde_ts", TSCreateOptions{})
 	s.PFAdd("cde_hll", "a")
 
 	// Verify all types exist
-	for _, key := range []string{"cde_str", "cde_hash", "cde_list", "cde_set", "cde_zset", "cde_stream", "cde_ts", "cde_hll"} {
+	for _, key := range []string{
+		"cde_str",
+		"cde_hash",
+		"cde_list",
+		"cde_set",
+		"cde_zset",
+		"cde_stream",
+		"cde_ts",
+		"cde_hll",
+	} {
 		exists, err := s.Exists(key)
 		assert.NoError(t, err)
-		assert.True(t, exists, "key %s should exist", key)
+		assert.True(
+			t,
+			exists,
+			"key %s should exist",
+			key,
+		)
 	}
 }
 

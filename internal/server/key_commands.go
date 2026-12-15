@@ -184,7 +184,12 @@ func (h *Handler) handleRESTORE(state *connState, args [][]byte, remoteAddr stri
 				ttl = time.Duration(ttlMS) * time.Millisecond
 			}
 			serializedData := string(args[2])
-			err := h.Db.Restore(key, []byte(serializedData), ttl, replace)
+			err := h.Db.Restore(
+				key,
+				[]byte(serializedData),
+				ttl,
+				replace,
+			)
 			if err != nil {
 				return wrapStoreError(err)
 			}
@@ -200,7 +205,12 @@ func (h *Handler) handleRESTORE(state *connState, args [][]byte, remoteAddr stri
 			break
 		}
 	}
-	err := h.Db.Restore(key, []byte(serializedData), ttl, replace)
+	err := h.Db.Restore(
+		key,
+		[]byte(serializedData),
+		ttl,
+		replace,
+	)
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -813,132 +823,84 @@ func (h *Handler) handleSORT_RO(state *connState, args [][]byte, remoteAddr stri
 	return h.handleSORT(state, args, remoteAddr)
 }
 
-// handleSORT 实现 SORT 命令
-func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'SORT' command")
-	}
-	key := string(args[0])
-	// Defer redirect until STORE target is known — SORT may write to destKey,
-	// so both keys must be co-located (Redis CROSSSLOT).
-	// We do a provisional single-key check here and re-check with all keys
-	// after parsing STORE below.
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
+type sortCommandOptions struct {
+	key         string
+	offset      int64
+	count       int64
+	asc         bool
+	alpha       bool
+	destKey     string
+	byPattern   string
+	getPatterns []string
+}
 
-	// Parse options
-	var offset, count int64 = 0, -1
-	getPatterns := []string{}
-	var asc = true
-	var alpha bool
-	var destKey string
-	var byPattern string
-
+// parseSortCommandOptions parses SORT options after the key.
+func parseSortCommandOptions(args [][]byte) (sortCommandOptions, proto.RESP) {
+	opts := sortCommandOptions{
+		key:         string(args[0]),
+		count:       -1,
+		asc:         true,
+		getPatterns: []string{},
+	}
 	i := 1
 	for i < len(args) {
 		opt := strings.ToUpper(string(args[i]))
 		switch opt {
 		case "BY":
 			if i+1 >= len(args) {
-				return proto.NewError("ERR syntax error")
+				return opts, proto.NewError("ERR syntax error")
 			}
-			byPattern = string(args[i+1])
+			opts.byPattern = string(args[i+1])
 			i += 2
 		case "LIMIT":
 			if i+2 >= len(args) {
-				return proto.NewError("ERR syntax error")
+				return opts, proto.NewError("ERR syntax error")
 			}
 			parseResult, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return opts, proto.NewError("ERR value is not an integer")
 			}
-			offset = parseResult
-			count, err = strconv.ParseInt(string(args[i+2]), 10, 64)
+			opts.offset = parseResult
+			opts.count, err = strconv.ParseInt(string(args[i+2]), 10, 64)
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return opts, proto.NewError("ERR value is not an integer")
 			}
 			i += 3
 		case "GET":
 			if i+1 >= len(args) {
-				return proto.NewError("ERR syntax error")
+				return opts, proto.NewError("ERR syntax error")
 			}
-			getPatterns = append(getPatterns, string(args[i+1]))
+			opts.getPatterns = append(opts.getPatterns, string(args[i+1]))
 			i += 2
 		case "ASC":
-			asc = true
+			opts.asc = true
 			i++
 		case "DESC":
-			asc = false
+			opts.asc = false
 			i++
 		case "ALPHA":
-			alpha = true
+			opts.alpha = true
 			i++
 		case "STORE":
 			if i+1 >= len(args) {
-				return proto.NewError("ERR syntax error")
+				return opts, proto.NewError("ERR syntax error")
 			}
-			destKey = string(args[i+1])
+			opts.destKey = string(args[i+1])
 			i += 2
 		default:
 			i++
 		}
 	}
+	return opts, nil
+}
 
-	if destKey != "" {
-		if resp := h.checkAndHandleMultiKeyRedirect([]string{key, destKey}); resp != nil {
-			return resp
-		}
-	}
-	// Get source type
-	keyType, err := h.Db.Type(key)
-	if err != nil {
-		return wrapStoreError(err)
-	}
-	// Redis: SORT on non-existent key returns empty array
-	if keyType == "none" {
-		h.recordKeyspaceMiss()
-		if destKey != "" {
-			_, _ = h.Db.Del(destKey)
-		}
-		return &proto.Array{Args: [][]byte{}}
-	}
-	h.recordKeyspaceHit()
-	values := []string{}
-	scores := []float64{}
-
-	switch keyType {
-	case "list":
-		listValues, err := h.Db.LRange(key, 0, -1)
-		if err != nil {
-			return wrapStoreError(err)
-		}
-		values = listValues
-	case "set":
-		setValues, err := h.Db.SMembers(key)
-		if err != nil {
-			return wrapStoreError(err)
-		}
-		values = setValues
-	case "string":
-		val, err := h.Db.Get(key)
-		if err != nil {
-			return wrapStoreError(err)
-		}
-		values = []string{val}
-	case "zset":
-		members, err := h.Db.ZRange(key, 0, -1)
-		if err != nil {
-			return wrapStoreError(err)
-		}
-		for _, m := range members {
-			values = append(values, m.Member)
-			scores = append(scores, m.Score)
-		}
-	default:
-		return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-	}
-
+// applySortCommand executes BY/LIMIT/GET/STORE and builds the SORT reply.
+func (h *Handler) applySortCommand(
+	state *connState,
+	opts sortCommandOptions,
+	values []string,
+	scores []float64,
+) proto.RESP {
 	// Apply BY pattern - get weights from external keys
 	// Note: BY pattern keys are per-element external lookups; they are not
 	// required to be on the same slot as the source key (cross-slot SORT BY
@@ -946,10 +908,15 @@ func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string)
 	// Redis requires caller to ensure hash-tag grouping; we document the
 	// limitation and keep the fetch best-effort. Each lookup contributes a
 	// keyspace hit/miss for observability parity.
-	if byPattern != "" && len(values) > 0 {
+	if opts.byPattern != "" && len(values) > 0 {
 		weights := make([]float64, len(values))
 		for idx, val := range values {
-			targetKey := strings.Replace(byPattern, "*", val, 1)
+			targetKey := strings.Replace(
+				opts.byPattern,
+				"*",
+				val,
+				1,
+			)
 			weightVal, err := h.Db.Get(targetKey)
 			if err != nil {
 				h.recordKeyspaceMiss()
@@ -970,11 +937,11 @@ func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string)
 		}
 		scores = weights
 		// When using BY, sort by scores (numeric)
-		alpha = false
+		opts.alpha = false
 	}
 
 	// Sort values
-	if len(scores) == 0 && !alpha && len(values) > 0 {
+	if len(scores) == 0 && !opts.alpha && len(values) > 0 {
 		// Numeric sort
 		scores = make([]float64, len(values))
 		for idx, v := range values {
@@ -1000,13 +967,13 @@ func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string)
 		}
 	}
 	slices.SortFunc(items, func(a, b sortItem) int {
-		if alpha {
-			if asc {
+		if opts.alpha {
+			if opts.asc {
 				return cmp.Compare(a.value, b.value)
 			}
 			return cmp.Compare(b.value, a.value)
 		}
-		if asc {
+		if opts.asc {
 			return cmp.Compare(a.score, b.score)
 		}
 		return cmp.Compare(b.score, a.score)
@@ -1022,23 +989,28 @@ func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string)
 	}
 
 	// Apply LIMIT
-	if offset > 0 {
-		if offset >= int64(len(values)) {
+	if opts.offset > 0 {
+		if opts.offset >= int64(len(values)) {
 			values = []string{}
-		} else if offset < int64(len(values)) {
-			values = values[offset:]
+		} else if opts.offset < int64(len(values)) {
+			values = values[opts.offset:]
 		}
 	}
-	if count >= 0 && int64(len(values)) > count {
-		values = values[:count]
+	if opts.count >= 0 && int64(len(values)) > opts.count {
+		values = values[:opts.count]
 	}
 
 	// Apply GET patterns
-	if len(getPatterns) > 0 {
+	if len(opts.getPatterns) > 0 {
 		finalValues := make([]string, 0)
-		for _, pattern := range getPatterns {
+		for _, pattern := range opts.getPatterns {
 			for _, val := range values {
-				targetKey := strings.Replace(pattern, "*", val, 1)
+				targetKey := strings.Replace(
+					pattern,
+					"*",
+					val,
+					1,
+				)
 				targetVal, err := h.Db.Get(targetKey)
 				if err != nil {
 					h.recordKeyspaceMiss()
@@ -1053,23 +1025,8 @@ func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string)
 		values = finalValues
 	}
 
-	// STORE
-	if destKey != "" {
-		h.markDirtyKeys(state, destKey)
-		// Store as a list
-		for idx, v := range values {
-			if idx == 0 {
-				if _, err := h.Db.Del(destKey); err != nil {
-					return wrapStoreError(err)
-				}
-			}
-			if _, err := h.Db.RPush(destKey, v); err != nil {
-				return wrapStoreError(err)
-			}
-		}
-		// SORT STORE is propagated once via processRequest (full command args).
-		// Do not PropagateCommand here — that double-fired and grew offset twice.
-		return proto.NewInteger(int64(len(values)))
+	if opts.destKey != "" {
+		return h.storeSortedResult(state, opts.destKey, values)
 	}
 
 	// Return result
@@ -1078,6 +1035,100 @@ func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string)
 		results[idx] = []byte(v)
 	}
 	return &proto.Array{Args: results}
+}
 
-	// ==================== AUTH ====================
+// handleSORT 实现 SORT 命令
+func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) < 1 {
+		return proto.NewError("ERR wrong number of arguments for 'SORT' command")
+	}
+	// Defer redirect until STORE target is known — SORT may write to destKey,
+	// so both keys must be co-located (Redis CROSSSLOT).
+	// We do a provisional single-key check here and re-check with all keys
+	// after parsing STORE below.
+	if resp := h.checkAndHandleRedirect(state, string(args[0])); resp != nil {
+		return resp
+	}
+	opts, errResp := parseSortCommandOptions(args)
+	if errResp != nil {
+		return errResp
+	}
+	if opts.destKey != "" {
+		if resp := h.checkAndHandleMultiKeyRedirect([]string{opts.key, opts.destKey}); resp != nil {
+			return resp
+		}
+	}
+	// Get source type
+	keyType, err := h.Db.Type(opts.key)
+	if err != nil {
+		return wrapStoreError(err)
+	}
+	// Redis: SORT on non-existent key returns empty array
+	if keyType == "none" {
+		h.recordKeyspaceMiss()
+		if opts.destKey != "" {
+			_, _ = h.Db.Del(opts.destKey)
+		}
+		return &proto.Array{Args: [][]byte{}}
+	}
+	h.recordKeyspaceHit()
+	values := []string{}
+	scores := []float64{}
+	switch keyType {
+	case "list":
+		listValues, err := h.Db.LRange(opts.key, 0, -1)
+		if err != nil {
+			return wrapStoreError(err)
+		}
+		values = listValues
+	case "set":
+		setValues, err := h.Db.SMembers(opts.key)
+		if err != nil {
+			return wrapStoreError(err)
+		}
+		values = setValues
+	case "string":
+		val, err := h.Db.Get(opts.key)
+		if err != nil {
+			return wrapStoreError(err)
+		}
+		values = []string{val}
+	case "zset":
+		members, err := h.Db.ZRange(opts.key, 0, -1)
+		if err != nil {
+			return wrapStoreError(err)
+		}
+		for _, m := range members {
+			values = append(values, m.Member)
+			scores = append(scores, m.Score)
+		}
+	default:
+		return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+	}
+	return h.applySortCommand(
+		state,
+		opts,
+		values,
+		scores,
+	)
+}
+
+// ==================== AUTH ====================
+
+func (h *Handler) storeSortedResult(state *connState, destKey string, values []string) proto.RESP {
+	h.markDirtyKeys(state, destKey)
+	// Store as a list
+	for idx, v := range values {
+		if idx == 0 {
+			if _, err := h.Db.Del(destKey); err != nil {
+				return wrapStoreError(err)
+			}
+		}
+		if _, err := h.Db.RPush(destKey, v); err != nil {
+			return wrapStoreError(err)
+		}
+	}
+	// SORT STORE is propagated once via processRequest (full command args).
+	// Do not PropagateCommand here — that double-fired and grew offset twice.
+	return proto.NewInteger(int64(len(values)))
 }

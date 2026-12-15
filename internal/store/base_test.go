@@ -65,7 +65,12 @@ func mustRPush(t *testing.T, store *BotreonStore, key string, values ...string) 
 func mustHSet(t *testing.T, store *BotreonStore, key, field string, value any) {
 	t.Helper()
 	if err := store.HSet(key, field, value); err != nil {
-		t.Fatalf("failed to hset %q:%q: %v", key, field, err)
+		t.Fatalf(
+			"failed to hset %q:%q: %v",
+			key,
+			field,
+			err,
+		)
 	}
 }
 

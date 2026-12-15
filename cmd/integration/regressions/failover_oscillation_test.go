@@ -46,14 +46,24 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second)
 
-	if !master.WaitForReplicaSync(ctx, master, slave, 10*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		10*time.Second,
+	) {
 		t.Fatal("failover-osc: slave did not complete initial sync")
 	}
 
 	// Seed data so we can verify data integrity later
 	for i := range 100 {
 		key := "osc:pre-failover:" + string(rune('A'+i%26))
-		master.Client.Set(ctx, key, "val", 10*time.Second)
+		master.Client.Set(
+			ctx,
+			key,
+			"val",
+			10*time.Second,
+		)
 	}
 
 	t.Logf("failover-osc: phase 1 — setup complete (master=%s slave=%s)",
@@ -66,7 +76,12 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	errCh := make(chan error, 100)
 	loadDone := make(chan struct{})
 	go func() {
-		master.RunLoad(ctx, 4, 90*time.Second, errCh)
+		master.RunLoad(
+			ctx,
+			4,
+			90*time.Second,
+			errCh,
+		)
 		close(loadDone)
 	}()
 
@@ -101,7 +116,12 @@ func TestRegressionFailoverOscillation(t *testing.T) {
 	defer recoveredMaster.Close()
 
 	// The recovered master starts fresh — write some data to verify it's alive
-	recoveredMaster.Client.Set(ctx, "osc:recovered", "alive", 0)
+	recoveredMaster.Client.Set(
+		ctx,
+		"osc:recovered",
+		"alive",
+		0,
+	)
 	val, err := recoveredMaster.Client.Get(ctx, "osc:recovered").Result()
 	if err != nil || val != "alive" {
 		t.Fatalf("failover-osc: recovered master not healthy: %v", err)

@@ -93,7 +93,12 @@ func (s *Sentinel) AddMaster(name, addr string, quorum int) error {
 		return fmt.Errorf("master %s already exists", name)
 	}
 
-	master := NewMasterInstanceWithDownAfter(name, addr, quorum, s.downAfter)
+	master := NewMasterInstanceWithDownAfter(
+		name,
+		addr,
+		quorum,
+		s.downAfter,
+	)
 	s.masters[name] = master
 	s.mu.Unlock()
 
@@ -225,6 +230,15 @@ func (s *Sentinel) IncrementConfigEpoch() int64 {
 	defer s.mu.Unlock()
 	s.configEpoch++
 	return s.configEpoch
+}
+
+// SetConfigEpoch updates the local configuration epoch learned from gossip.
+func (s *Sentinel) SetConfigEpoch(epoch int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if epoch > s.configEpoch {
+		s.configEpoch = epoch
+	}
 }
 
 // BroadcastSdown 广播主观下线消息到其他哨兵

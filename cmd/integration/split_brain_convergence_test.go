@@ -93,7 +93,12 @@ func (ct *convergenceTracker) sample(pm *monitor.PressureMonitor) {
 	}
 
 	if pm != nil {
-		pm.SetClusterHealth(total, agreed, leaderChanges, fragmented)
+		pm.SetClusterHealth(
+			total,
+			agreed,
+			leaderChanges,
+			fragmented,
+		)
 	}
 }
 
@@ -251,7 +256,12 @@ func TestSplitBrainConvergenceReplay(t *testing.T) {
 
 	views := tracker.CurrentViews()
 	for i, v := range views {
-		t.Logf("  Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"  Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 		assert.Equal(t, "ok", v.State)
 	}
 	if !tracker.IsConverged() {
@@ -284,11 +294,18 @@ func TestSplitBrainConvergenceReplay(t *testing.T) {
 
 	views = tracker.CurrentViews()
 	for i, v := range views {
-		t.Logf("  Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"  Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 	}
 
 	totalDetections := s1.Metrics.GetDetectionCount() + s2.Metrics.GetDetectionCount() + s3.Metrics.GetDetectionCount()
-	totalFailovers := s1.Metrics.GetSuccessfulFailovers() + s2.Metrics.GetSuccessfulFailovers() + s3.Metrics.GetSuccessfulFailovers()
+	totalFailovers := s1.Metrics.GetSuccessfulFailovers() +
+		s2.Metrics.GetSuccessfulFailovers() +
+		s3.Metrics.GetSuccessfulFailovers()
 	leaderChurn := s1.Metrics.GetLeaderChanges() + s2.Metrics.GetLeaderChanges() + s3.Metrics.GetLeaderChanges()
 	t.Logf("  Total detections:  %d", totalDetections)
 	t.Logf("  Total failovers:   %d", totalFailovers)
@@ -324,11 +341,18 @@ func TestSplitBrainConvergenceReplay(t *testing.T) {
 
 	views = tracker.CurrentViews()
 	for i, v := range views {
-		t.Logf("  Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"  Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 	}
 
 	finalDetections := s1.Metrics.GetDetectionCount() + s2.Metrics.GetDetectionCount() + s3.Metrics.GetDetectionCount()
-	finalFailovers := s1.Metrics.GetSuccessfulFailovers() + s2.Metrics.GetSuccessfulFailovers() + s3.Metrics.GetSuccessfulFailovers()
+	finalFailovers := s1.Metrics.GetSuccessfulFailovers() +
+		s2.Metrics.GetSuccessfulFailovers() +
+		s3.Metrics.GetSuccessfulFailovers()
 	finalLeaderChurn := s1.Metrics.GetLeaderChanges() + s2.Metrics.GetLeaderChanges() + s3.Metrics.GetLeaderChanges()
 	t.Logf("  Final detections:  %d", finalDetections)
 	t.Logf("  Final failovers:   %d", finalFailovers)

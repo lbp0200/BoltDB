@@ -84,7 +84,12 @@ func TestStringToGeoHash(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			hash, err := stringToGeoHash(tt.input)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("stringToGeoHash(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
+				t.Errorf(
+					"stringToGeoHash(%q) error = %v, wantErr %v",
+					tt.input,
+					err,
+					tt.wantErr,
+				)
 				return
 			}
 			if !tt.wantErr && tt.checkHash != nil && !tt.checkHash(hash) {
@@ -100,7 +105,12 @@ func TestGeoMembersKey(t *testing.T) {
 	key := geoMembersKey("mykey")
 	expected := "geo:mykey:members:"
 	if string(key) != expected {
-		t.Errorf("geoMembersKey(%q) = %q, want %q", "mykey", string(key), expected)
+		t.Errorf(
+			"geoMembersKey(%q) = %q, want %q",
+			"mykey",
+			string(key),
+			expected,
+		)
 	}
 }
 
@@ -169,8 +179,14 @@ func TestGeoHashRoundTrip(t *testing.T) {
 
 			// Allow small floating point error
 			if abs(tt.lat-decodedLat) > 0.01 || abs(tt.lon-decodedLon) > 0.01 {
-				t.Errorf("round trip failed: (%f,%f) -> %d -> (%f,%f)",
-					tt.lat, tt.lon, hash, decodedLat, decodedLon)
+				t.Errorf(
+					"round trip failed: (%f,%f) -> %d -> (%f,%f)",
+					tt.lat,
+					tt.lon,
+					hash,
+					decodedLat,
+					decodedLon,
+				)
 			}
 		})
 	}
@@ -337,10 +353,19 @@ func TestCalculateDistance(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dist := calculateDistance(tt.lat1, tt.lon1, tt.lat2, tt.lon2)
+			dist := calculateDistance(
+				tt.lat1,
+				tt.lon1,
+				tt.lat2,
+				tt.lon2,
+			)
 			if dist < tt.minExpected || dist > tt.maxExpected {
-				t.Errorf("calculateDistance() = %f, want between %f and %f",
-					dist, tt.minExpected, tt.maxExpected)
+				t.Errorf(
+					"calculateDistance() = %f, want between %f and %f",
+					dist,
+					tt.minExpected,
+					tt.maxExpected,
+				)
 			}
 		})
 	}

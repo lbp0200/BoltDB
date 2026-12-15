@@ -41,7 +41,12 @@ func TestFullresyncTsDomainInvariant(t *testing.T) {
 	}
 
 	// [1] FULLRESYNC 响应（psync.go:122 锁外读 currentTS）
-	full, err := HandlePSync(rm, "?", 0, 0)
+	full, err := HandlePSync(
+		rm,
+		"?",
+		0,
+		0,
+	)
 	if err != nil {
 		t.Fatalf("HandlePSync: %v", err)
 	}

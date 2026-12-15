@@ -11,7 +11,16 @@ import (
 
 func TestSnapshot_JSON(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 6, 16, 10, 0, 0, 0, time.UTC)
+	now := time.Date(
+		2026,
+		6,
+		16,
+		10,
+		0,
+		0,
+		0,
+		time.UTC,
+	)
 	s := Snapshot{
 		Time:             now,
 		ActiveRetries:    1,
@@ -37,7 +46,16 @@ func TestSnapshot_JSON(t *testing.T) {
 func TestSnapshot_String(t *testing.T) {
 	t.Parallel()
 	s := Snapshot{
-		Time:             time.Date(2026, 6, 16, 10, 0, 0, 0, time.UTC),
+		Time: time.Date(
+			2026,
+			6,
+			16,
+			10,
+			0,
+			0,
+			0,
+			time.UTC,
+		),
 		L0Score:          1.5,
 		ActiveRetries:    2,
 		TotalRetries:     10,
@@ -109,7 +127,16 @@ func TestFormatLastGC_Valid(t *testing.T) {
 	t.Parallel()
 	// formatLastGC uses time.Unix which returns local time.
 	// Use local time to match the implementation.
-	tm := time.Date(2026, 6, 16, 10, 30, 45, 123000000, time.Local)
+	tm := time.Date(
+		2026,
+		6,
+		16,
+		10,
+		30,
+		45,
+		123000000,
+		time.Local,
+	)
 	result := formatLastGC(uint64(tm.UnixNano()))
 	assert.Equal(t, "10:30:45.123", result)
 }

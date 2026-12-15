@@ -82,7 +82,13 @@ func TestConnectionInterrupt_DuringCommand(t *testing.T) {
 	for range iterations {
 		conn, _ := dial(t, srv.Addr)
 		// Send a valid SET command, then immediately close
-		sendRespCmd(t, conn, "SET", "interrupt:key", "value")
+		sendRespCmd(
+			t,
+			conn,
+			"SET",
+			"interrupt:key",
+			"value",
+		)
 		conn.Close()
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -91,8 +97,12 @@ func TestConnectionInterrupt_DuringCommand(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after interrupt-during-command: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after interrupt-during-command: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server is still functional after interrupt-during-command
@@ -120,7 +130,14 @@ func TestConnectionInterrupt_DuringBigResponse(t *testing.T) {
 	for i := range iterations {
 		conn, reader := dial(t, srv.Addr)
 		// Send LRANGE for 1000 elements
-		sendRespCmd(t, conn, "LRANGE", "biglist", "0", "-1")
+		sendRespCmd(
+			t,
+			conn,
+			"LRANGE",
+			"biglist",
+			"0",
+			"-1",
+		)
 
 		// Read partial response then close
 		buf := make([]byte, 4096)
@@ -135,8 +152,12 @@ func TestConnectionInterrupt_DuringBigResponse(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after big-response interrupt: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after big-response interrupt: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify list data is still intact after interrupted reads
@@ -173,8 +194,12 @@ func TestConnectionInterrupt_GarbageData(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after garbage data: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after garbage data: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server is still functional after garbage data
@@ -201,8 +226,12 @@ func TestConnectionInterrupt_PartialRESP(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after partial RESP: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after partial RESP: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server is still functional after partial RESP
@@ -220,7 +249,13 @@ func TestConnectionInterrupt_PipelinedCommands(t *testing.T) {
 		conn, _ := dial(t, srv.Addr)
 		// Pipeline 5 commands
 		for range 5 {
-			sendRespCmd(t, conn, "SET", "pipe:key", "val")
+			sendRespCmd(
+				t,
+				conn,
+				"SET",
+				"pipe:key",
+				"val",
+			)
 		}
 		conn.Close()
 		time.Sleep(50 * time.Millisecond)
@@ -230,8 +265,12 @@ func TestConnectionInterrupt_PipelinedCommands(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after pipelined interrupt: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after pipelined interrupt: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server is functional; pipelined SETs may or may not have persisted
@@ -257,8 +296,12 @@ func TestConnectionInterrupt_RapidConnectDisconnect(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after rapid connect/disconnect: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after rapid connect/disconnect: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server is functional after rapid connect/disconnect
@@ -274,12 +317,23 @@ func TestConnectionInterrupt_ServerSurvivesAndServesNewClients(t *testing.T) {
 	// Phase 1: interrupt many connections
 	for range 30 {
 		conn, _ := dial(t, srv.Addr)
-		sendRespCmd(t, conn, "SET", "interrupted", "yes")
+		sendRespCmd(
+			t,
+			conn,
+			"SET",
+			"interrupted",
+			"yes",
+		)
 		conn.Close()
 	}
 
 	// Phase 2: verify server still works with go-redis client
-	err := srv.Client.Set(ctx, "after:interrupt", "works", 0).Err()
+	err := srv.Client.Set(
+		ctx,
+		"after:interrupt",
+		"works",
+		0,
+	).Err()
 	if err != nil {
 		t.Fatalf("SET after interrupts: %v", err)
 	}
@@ -315,14 +369,25 @@ func TestConnectionInterrupt_ServerSurvivesAfterGarbageAndInterruption(t *testin
 	// Mid-response disconnect
 	for range 10 {
 		conn, _ := dial(t, srv.Addr)
-		sendRespCmd(t, conn, "SET", "key", strings.Repeat("v", 10000))
+		sendRespCmd(
+			t,
+			conn,
+			"SET",
+			"key",
+			strings.Repeat("v", 10000),
+		)
 		// Read a little then close
 		conn.Read(make([]byte, 100))
 		conn.Close()
 	}
 
 	// Verify server is still functional
-	err := srv.Client.Set(ctx, "survival:check", "ok", 0).Err()
+	err := srv.Client.Set(
+		ctx,
+		"survival:check",
+		"ok",
+		0,
+	).Err()
 	if err != nil {
 		t.Fatalf("SET after mixed disruptions: %v", err)
 	}
@@ -351,7 +416,13 @@ func TestConnectionInterrupt_ConcurrentInterrupts(t *testing.T) {
 				t.Errorf("goroutine %d dial: %v", idx, err)
 				return
 			}
-			sendRespCmd(t, conn, "SET", "conc:key", "val")
+			sendRespCmd(
+				t,
+				conn,
+				"SET",
+				"conc:key",
+				"val",
+			)
 			conn.Close()
 		}(i)
 	}
@@ -364,8 +435,12 @@ func TestConnectionInterrupt_ConcurrentInterrupts(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after concurrent interrupts: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after concurrent interrupts: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server is functional after concurrent interrupts
@@ -391,8 +466,12 @@ func TestConnectionInterrupt_EmptyConnection(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after empty connections: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after empty connections: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server is functional after empty connections
@@ -417,8 +496,12 @@ func TestConnectionInterrupt_BlankLineThenClose(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after blank lines: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after blank lines: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server is functional after blank lines
@@ -435,9 +518,25 @@ func TestConnectionInterrupt_MultipleCmdThenClose(t *testing.T) {
 	const iterations = 20
 	for range iterations {
 		conn, reader := dial(t, srv.Addr)
-		sendRespCmd(t, conn, "SET", "multi:cmd", "v")
-		sendRespCmd(t, conn, "GET", "multi:cmd")
-		sendRespCmd(t, conn, "DEL", "multi:cmd")
+		sendRespCmd(
+			t,
+			conn,
+			"SET",
+			"multi:cmd",
+			"v",
+		)
+		sendRespCmd(
+			t,
+			conn,
+			"GET",
+			"multi:cmd",
+		)
+		sendRespCmd(
+			t,
+			conn,
+			"DEL",
+			"multi:cmd",
+		)
 
 		// Read only the first response
 		_ = readPubSubResp(t, reader)
@@ -449,12 +548,21 @@ func TestConnectionInterrupt_MultipleCmdThenClose(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after multi-cmd interrupt: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after multi-cmd interrupt: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server works
-	err := srv.Client.Set(ctx, "after:multi", "ok", 0).Err()
+	err := srv.Client.Set(
+		ctx,
+		"after:multi",
+		"ok",
+		0,
+	).Err()
 	if err != nil {
 		t.Fatalf("SET after multi-cmd interrupt: %v", err)
 	}
@@ -480,7 +588,14 @@ func TestConnectionInterrupt_SlowReadDuringResponse(t *testing.T) {
 	const iterations = 10
 	for range iterations {
 		conn, _ := dial(t, srv.Addr)
-		sendRespCmd(t, conn, "LRANGE", "slowlist", "0", "-1")
+		sendRespCmd(
+			t,
+			conn,
+			"LRANGE",
+			"slowlist",
+			"0",
+			"-1",
+		)
 
 		// Read byte-by-byte for a bit, then close
 		buf := make([]byte, 1)
@@ -497,8 +612,12 @@ func TestConnectionInterrupt_SlowReadDuringResponse(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance {
-		t.Errorf("goroutine leak after slow read: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after slow read: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify list data is still intact after slow-read interruption
@@ -547,8 +666,12 @@ func TestConnectionInterrupt_MassiveConcurrentStress(t *testing.T) {
 	final := runtime.NumGoroutine()
 	leak := final - baseline
 	if leak > goroutineTolerance*2 { // higher tolerance for stress test
-		t.Errorf("goroutine leak after massive stress: %d (baseline=%d, final=%d)",
-			leak, baseline, final)
+		t.Errorf(
+			"goroutine leak after massive stress: %d (baseline=%d, final=%d)",
+			leak,
+			baseline,
+			final,
+		)
 	}
 
 	// Verify server is functional and data persisted after massive stress

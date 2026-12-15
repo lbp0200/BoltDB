@@ -251,7 +251,13 @@ func parseInt64(data []byte) int64 {
 
 // waitForReplication polls until master and slave offsets match (replication caught up).
 // Returns true if replication caught up within timeout, false if timed out.
-func waitForReplication(t *testing.T, masterClient, slaveClient *redis.Client, timeout time.Duration, minOffset int64) bool {
+func waitForReplication(
+	t *testing.T,
+	masterClient,
+	slaveClient *redis.Client,
+	timeout time.Duration,
+	minOffset int64,
+) bool {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -387,26 +393,47 @@ func TestReplicationCompleteness_String(t *testing.T) {
 	p := "replcomp:string:"
 
 	// SET
-	masterClient.Set(ctx, p+"set1", "hello", 0)
+	masterClient.Set(
+		ctx,
+		p+"set1",
+		"hello",
+		0,
+	)
 	time.Sleep(200 * time.Millisecond)
 	val, err := slaveClient.Get(ctx, p+"set1").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "hello", val)
 
 	// SETNX — key exists, should return 0
-	masterClient.SetNX(ctx, p+"set1", "world", 0)
+	masterClient.SetNX(
+		ctx,
+		p+"set1",
+		"world",
+		0,
+	)
 	time.Sleep(200 * time.Millisecond)
 	val, _ = slaveClient.Get(ctx, p+"set1").Result()
 	assert.Equal(t, "hello", val) // unchanged
 
 	// SETNX — new key
-	masterClient.SetNX(ctx, p+"setnx1", "new", 0)
+	masterClient.SetNX(
+		ctx,
+		p+"setnx1",
+		"new",
+		0,
+	)
 	time.Sleep(200 * time.Millisecond)
 	val, _ = slaveClient.Get(ctx, p+"setnx1").Result()
 	assert.Equal(t, "new", val)
 
 	// MSET
-	masterClient.MSet(ctx, p+"mset1", "a", p+"mset2", "b")
+	masterClient.MSet(
+		ctx,
+		p+"mset1",
+		"a",
+		p+"mset2",
+		"b",
+	)
 	time.Sleep(200 * time.Millisecond)
 	v1, _ := slaveClient.Get(ctx, p+"mset1").Result()
 	v2, _ := slaveClient.Get(ctx, p+"mset2").Result()
@@ -451,7 +478,12 @@ func TestReplicationCompleteness_String(t *testing.T) {
 	assert.Equal(t, "6", incrVal)
 
 	// SETEX
-	masterClient.SetEx(ctx, p+"setex1", "ttlval", 3600*time.Second)
+	masterClient.SetEx(
+		ctx,
+		p+"setex1",
+		"ttlval",
+		3600*time.Second,
+	)
 	time.Sleep(200 * time.Millisecond)
 	val, _ = slaveClient.Get(ctx, p+"setex1").Result()
 	assert.Equal(t, "ttlval", val)
@@ -459,7 +491,13 @@ func TestReplicationCompleteness_String(t *testing.T) {
 	assert.True(t, ttl > 0 && ttl <= 3600*time.Second)
 
 	// MSETNX — both new
-	masterClient.MSetNX(ctx, p+"msetnx1", "x", p+"msetnx2", "y")
+	masterClient.MSetNX(
+		ctx,
+		p+"msetnx1",
+		"x",
+		p+"msetnx2",
+		"y",
+	)
 	time.Sleep(200 * time.Millisecond)
 	v1, _ = slaveClient.Get(ctx, p+"msetnx1").Result()
 	v2, _ = slaveClient.Get(ctx, p+"msetnx2").Result()
@@ -475,9 +513,20 @@ func TestReplicationCompleteness_String(t *testing.T) {
 	assert.Equal(t, int64(0), exists)
 
 	// Raw RESP: GETDEL
-	replicationDo(t, masterAddr, "SET", p+"gd1", "gdval")
+	replicationDo(
+		t,
+		masterAddr,
+		"SET",
+		p+"gd1",
+		"gdval",
+	)
 	time.Sleep(100 * time.Millisecond)
-	replicationDo(t, masterAddr, "GETDEL", p+"gd1")
+	replicationDo(
+		t,
+		masterAddr,
+		"GETDEL",
+		p+"gd1",
+	)
 	time.Sleep(200 * time.Millisecond)
 	exists, _ = slaveClient.Exists(ctx, p+"gd1").Result()
 	assert.Equal(t, int64(0), exists)
@@ -493,12 +542,22 @@ func TestReplicationCompleteness_Key(t *testing.T) {
 	p := "replcomp:key:"
 
 	// RENAME
-	masterClient.Set(ctx, p+"rename1", "val1", 0)
+	masterClient.Set(
+		ctx,
+		p+"rename1",
+		"val1",
+		0,
+	)
 	masterClient.Rename(ctx, p+"rename1", p+"rename2")
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		_, err := slaveClient.Get(ctx, p+"rename2").Result()
-		return err == nil
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			_, err := slaveClient.Get(ctx, p+"rename2").Result()
+			return err == nil
+		},
+	)
 	val, err := slaveClient.Get(ctx, p+"rename2").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "val1", val)
@@ -506,7 +565,12 @@ func TestReplicationCompleteness_Key(t *testing.T) {
 	assert.Equal(t, int64(0), exists)
 
 	// EXPIRE via SetEX
-	masterClient.SetEx(ctx, p+"expire1", "temp", 3600*time.Second)
+	masterClient.SetEx(
+		ctx,
+		p+"expire1",
+		"temp",
+		3600*time.Second,
+	)
 	time.Sleep(500 * time.Millisecond)
 	ttl, err := slaveClient.TTL(ctx, p+"expire1").Result()
 	assert.NoError(t, err)
@@ -514,59 +578,136 @@ func TestReplicationCompleteness_Key(t *testing.T) {
 
 	// PERSIST
 	masterClient.Persist(ctx, p+"expire1")
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		ttl, _ := slaveClient.TTL(ctx, p+"expire1").Result()
-		return ttl == -1 || ttl == -2
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			ttl, _ := slaveClient.TTL(ctx, p+"expire1").Result()
+			return ttl == -1 || ttl == -2
+		},
+	)
 
 	// DEL
 	masterClient.Del(ctx, p+"expire1", p+"rename2")
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		n, _ := slaveClient.Exists(ctx, p+"expire1").Result()
-		return n == 0
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			n, _ := slaveClient.Exists(ctx, p+"expire1").Result()
+			return n == 0
+		},
+	)
 
 	// UNLINK
-	masterClient.Set(ctx, p+"unlink1", "ulval", 0)
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		n, _ := slaveClient.Exists(ctx, p+"unlink1").Result()
-		return n == 1
-	})
+	masterClient.Set(
+		ctx,
+		p+"unlink1",
+		"ulval",
+		0,
+	)
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			n, _ := slaveClient.Exists(ctx, p+"unlink1").Result()
+			return n == 1
+		},
+	)
 	masterClient.Unlink(ctx, p+"unlink1")
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		n, _ := slaveClient.Exists(ctx, p+"unlink1").Result()
-		return n == 0
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			n, _ := slaveClient.Exists(ctx, p+"unlink1").Result()
+			return n == 0
+		},
+	)
 
 	// SORT with STORE — wait for source list first, then STORE, then ordered dest
-	masterClient.RPush(ctx, p+"sort1", "3", "1", "2")
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		list, _ := slaveClient.LRange(ctx, p+"sort1", 0, -1).Result()
-		return len(list) == 3
-	})
-	if err := masterClient.Do(ctx, "SORT", p+"sort1", "STORE", p+"sort_out").Err(); err != nil {
+	masterClient.RPush(
+		ctx,
+		p+"sort1",
+		"3",
+		"1",
+		"2",
+	)
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			list, _ := slaveClient.LRange(
+				ctx,
+				p+"sort1",
+				0,
+				-1,
+			).Result()
+			return len(list) == 3
+		},
+	)
+	if err := masterClient.Do(
+		ctx,
+		"SORT",
+		p+"sort1",
+		"STORE",
+		p+"sort_out",
+	).Err(); err != nil {
 		t.Fatalf("SORT STORE: %v", err)
 	}
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		list, _ := slaveClient.LRange(ctx, p+"sort_out", 0, -1).Result()
-		return len(list) == 3 && list[0] == "1"
-	})
-	listVal, err := slaveClient.LRange(ctx, p+"sort_out", 0, -1).Result()
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			list, _ := slaveClient.LRange(
+				ctx,
+				p+"sort_out",
+				0,
+				-1,
+			).Result()
+			return len(list) == 3 && list[0] == "1"
+		},
+	)
+	listVal, err := slaveClient.LRange(
+		ctx,
+		p+"sort_out",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, []string{"1", "2", "3"}, listVal)
 	// Master and slave dest must match (double-prop / non-determinism guard)
-	masterList, err := masterClient.LRange(ctx, p+"sort_out", 0, -1).Result()
+	masterList, err := masterClient.LRange(
+		ctx,
+		p+"sort_out",
+		0,
+		-1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, masterList, listVal)
 
 	// FLUSHDB
-	masterClient.Set(ctx, p+"flush1", "gone", 0)
+	masterClient.Set(
+		ctx,
+		p+"flush1",
+		"gone",
+		0,
+	)
 	time.Sleep(300 * time.Millisecond)
 	masterClient.FlushDB(ctx)
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		n, _ := slaveClient.Exists(ctx, p+"flush1").Result()
-		return n == 0
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			n, _ := slaveClient.Exists(ctx, p+"flush1").Result()
+			return n == 0
+		},
+	)
 }
 
 // TestReplicationCompleteness_List tests list write commands propagation
@@ -579,50 +720,127 @@ func TestReplicationCompleteness_List(t *testing.T) {
 	p := "replcomp:list:"
 
 	// LPUSH + RPUSH
-	masterClient.LPush(ctx, p+"l1", "a", "b")
-	masterClient.RPush(ctx, p+"l1", "c", "d")
+	masterClient.LPush(
+		ctx,
+		p+"l1",
+		"a",
+		"b",
+	)
+	masterClient.RPush(
+		ctx,
+		p+"l1",
+		"c",
+		"d",
+	)
 	time.Sleep(200 * time.Millisecond)
-	list, _ := slaveClient.LRange(ctx, p+"l1", 0, -1).Result()
+	list, _ := slaveClient.LRange(
+		ctx,
+		p+"l1",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"b", "a", "c", "d"}, list)
 
 	// LPUSHX / RPUSHX
 	masterClient.LPushX(ctx, p+"l1", "x")
 	masterClient.RPushX(ctx, p+"l1", "z")
 	time.Sleep(200 * time.Millisecond)
-	list, _ = slaveClient.LRange(ctx, p+"l1", 0, -1).Result()
+	list, _ = slaveClient.LRange(
+		ctx,
+		p+"l1",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"x", "b", "a", "c", "d", "z"}, list)
 
 	// LSET
-	masterClient.LSet(ctx, p+"l1", 0, "X0")
+	masterClient.LSet(
+		ctx,
+		p+"l1",
+		0,
+		"X0",
+	)
 	time.Sleep(200 * time.Millisecond)
 	val, _ := slaveClient.LIndex(ctx, p+"l1", 0).Result()
 	assert.Equal(t, "X0", val)
 
 	// LREM
-	masterClient.LRem(ctx, p+"l1", 1, "a")
+	masterClient.LRem(
+		ctx,
+		p+"l1",
+		1,
+		"a",
+	)
 	time.Sleep(200 * time.Millisecond)
-	list, _ = slaveClient.LRange(ctx, p+"l1", 0, -1).Result()
+	list, _ = slaveClient.LRange(
+		ctx,
+		p+"l1",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"X0", "b", "c", "d", "z"}, list)
 
 	// LINSERT
-	masterClient.LInsert(ctx, p+"l1", "BEFORE", "c", "c_before")
+	masterClient.LInsert(
+		ctx,
+		p+"l1",
+		"BEFORE",
+		"c",
+		"c_before",
+	)
 	time.Sleep(200 * time.Millisecond)
-	list, _ = slaveClient.LRange(ctx, p+"l1", 0, -1).Result()
+	list, _ = slaveClient.LRange(
+		ctx,
+		p+"l1",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"X0", "b", "c_before", "c", "d", "z"}, list)
 
 	// LTRIM
-	masterClient.LTrim(ctx, p+"l1", 1, 3)
+	masterClient.LTrim(
+		ctx,
+		p+"l1",
+		1,
+		3,
+	)
 	time.Sleep(200 * time.Millisecond)
-	list, _ = slaveClient.LRange(ctx, p+"l1", 0, -1).Result()
+	list, _ = slaveClient.LRange(
+		ctx,
+		p+"l1",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"b", "c_before", "c"}, list)
 
 	// LMOVE
-	masterClient.RPush(ctx, p+"l2", "m1", "m2")
+	masterClient.RPush(
+		ctx,
+		p+"l2",
+		"m1",
+		"m2",
+	)
 	time.Sleep(100 * time.Millisecond)
-	masterClient.LMove(ctx, p+"l1", p+"l2", "RIGHT", "LEFT")
+	masterClient.LMove(
+		ctx,
+		p+"l1",
+		p+"l2",
+		"RIGHT",
+		"LEFT",
+	)
 	time.Sleep(200 * time.Millisecond)
-	list1, _ := slaveClient.LRange(ctx, p+"l1", 0, -1).Result()
-	list2, _ := slaveClient.LRange(ctx, p+"l2", 0, -1).Result()
+	list1, _ := slaveClient.LRange(
+		ctx,
+		p+"l1",
+		0,
+		-1,
+	).Result()
+	list2, _ := slaveClient.LRange(
+		ctx,
+		p+"l2",
+		0,
+		-1,
+	).Result()
 	assert.Equal(t, []string{"b", "c_before"}, list1)
 	assert.Equal(t, []string{"c", "m1", "m2"}, list2)
 }
@@ -637,7 +855,14 @@ func TestReplicationCompleteness_Hash(t *testing.T) {
 	p := "replcomp:hash:"
 
 	// HSET
-	masterClient.HSet(ctx, p+"h1", "f1", "v1", "f2", "v2")
+	masterClient.HSet(
+		ctx,
+		p+"h1",
+		"f1",
+		"v1",
+		"f2",
+		"v2",
+	)
 	time.Sleep(200 * time.Millisecond)
 	v, _ := slaveClient.HGet(ctx, p+"h1", "f1").Result()
 	assert.Equal(t, "v1", v)
@@ -645,31 +870,58 @@ func TestReplicationCompleteness_Hash(t *testing.T) {
 	assert.Equal(t, "v2", v)
 
 	// HSETNX
-	masterClient.HSetNX(ctx, p+"h1", "f1", "overwrite")
+	masterClient.HSetNX(
+		ctx,
+		p+"h1",
+		"f1",
+		"overwrite",
+	)
 	time.Sleep(200 * time.Millisecond)
 	v, _ = slaveClient.HGet(ctx, p+"h1", "f1").Result()
 	assert.Equal(t, "v1", v) // unchanged
 
 	// HMSET
-	masterClient.HMSet(ctx, p+"h1", "f3", "v3", "f4", "v4")
+	masterClient.HMSet(
+		ctx,
+		p+"h1",
+		"f3",
+		"v3",
+		"f4",
+		"v4",
+	)
 	time.Sleep(200 * time.Millisecond)
 	v, _ = slaveClient.HGet(ctx, p+"h1", "f3").Result()
 	assert.Equal(t, "v3", v)
 
 	// HINCRBY
-	masterClient.HIncrBy(ctx, p+"h1", "counter", 5)
+	masterClient.HIncrBy(
+		ctx,
+		p+"h1",
+		"counter",
+		5,
+	)
 	time.Sleep(200 * time.Millisecond)
 	v, _ = slaveClient.HGet(ctx, p+"h1", "counter").Result()
 	assert.Equal(t, "5", v)
 
 	// HINCRBYFLOAT
-	masterClient.HIncrByFloat(ctx, p+"h1", "fcounter", 2.5)
+	masterClient.HIncrByFloat(
+		ctx,
+		p+"h1",
+		"fcounter",
+		2.5,
+	)
 	time.Sleep(200 * time.Millisecond)
 	v, _ = slaveClient.HGet(ctx, p+"h1", "fcounter").Result()
 	assert.Equal(t, "2.5", v)
 
 	// HDEL
-	masterClient.HDel(ctx, p+"h1", "f2", "f4")
+	masterClient.HDel(
+		ctx,
+		p+"h1",
+		"f2",
+		"f4",
+	)
 	time.Sleep(200 * time.Millisecond)
 	exists, _ := slaveClient.HExists(ctx, p+"h1", "f2").Result()
 	assert.Equal(t, false, exists)
@@ -693,7 +945,13 @@ func TestReplicationCompleteness_Set(t *testing.T) {
 	p := "replcomp:set:"
 
 	// SADD
-	masterClient.SAdd(ctx, p+"s1", "a", "b", "c")
+	masterClient.SAdd(
+		ctx,
+		p+"s1",
+		"a",
+		"b",
+		"c",
+	)
 	time.Sleep(200 * time.Millisecond)
 	members, _ := slaveClient.SMembers(ctx, p+"s1").Result()
 	assert.True(t, len(members) == 3)
@@ -709,7 +967,12 @@ func TestReplicationCompleteness_Set(t *testing.T) {
 	// SMOVE
 	masterClient.SAdd(ctx, p+"s2", "x")
 	time.Sleep(100 * time.Millisecond)
-	masterClient.SMove(ctx, p+"s1", p+"s2", "a")
+	masterClient.SMove(
+		ctx,
+		p+"s1",
+		p+"s2",
+		"a",
+	)
 	time.Sleep(200 * time.Millisecond)
 	exists, _ = slaveClient.SIsMember(ctx, p+"s1", "a").Result()
 	assert.Equal(t, false, exists)
@@ -717,10 +980,25 @@ func TestReplicationCompleteness_Set(t *testing.T) {
 	assert.Equal(t, true, exists)
 
 	// SDIFFSTORE
-	masterClient.SAdd(ctx, p+"s3", "a", "b")
-	masterClient.SAdd(ctx, p+"s4", "b", "c")
+	masterClient.SAdd(
+		ctx,
+		p+"s3",
+		"a",
+		"b",
+	)
+	masterClient.SAdd(
+		ctx,
+		p+"s4",
+		"b",
+		"c",
+	)
 	time.Sleep(100 * time.Millisecond)
-	masterClient.SDiffStore(ctx, p+"s5", p+"s3", p+"s4")
+	masterClient.SDiffStore(
+		ctx,
+		p+"s5",
+		p+"s3",
+		p+"s4",
+	)
 	time.Sleep(200 * time.Millisecond)
 	members, _ = slaveClient.SMembers(ctx, p+"s5").Result()
 	assert.True(t, len(members) == 1)
@@ -728,13 +1006,23 @@ func TestReplicationCompleteness_Set(t *testing.T) {
 	assert.Equal(t, true, exists)
 
 	// SUNIONSTORE
-	masterClient.SUnionStore(ctx, p+"s6", p+"s3", p+"s4")
+	masterClient.SUnionStore(
+		ctx,
+		p+"s6",
+		p+"s3",
+		p+"s4",
+	)
 	time.Sleep(200 * time.Millisecond)
 	members, _ = slaveClient.SMembers(ctx, p+"s6").Result()
 	assert.True(t, len(members) == 3) // a, b, c
 
 	// SINTERSTORE
-	masterClient.SInterStore(ctx, p+"s7", p+"s3", p+"s4")
+	masterClient.SInterStore(
+		ctx,
+		p+"s7",
+		p+"s3",
+		p+"s4",
+	)
 	time.Sleep(200 * time.Millisecond)
 	exists, _ = slaveClient.SIsMember(ctx, p+"s7", "b").Result()
 	assert.Equal(t, true, exists)
@@ -752,13 +1040,24 @@ func TestReplicationCompleteness_SortedSet(t *testing.T) {
 	p := "replcomp:zset:"
 
 	// ZADD
-	masterClient.ZAdd(ctx, p+"z1", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}, redis.Z{Score: 3, Member: "c"})
+	masterClient.ZAdd(
+		ctx,
+		p+"z1",
+		redis.Z{Score: 1, Member: "a"},
+		redis.Z{Score: 2, Member: "b"},
+		redis.Z{Score: 3, Member: "c"},
+	)
 	time.Sleep(200 * time.Millisecond)
 	card, _ := slaveClient.ZCard(ctx, p+"z1").Result()
 	assert.Equal(t, int64(3), card)
 
 	// ZINCRBY
-	masterClient.ZIncrBy(ctx, p+"z1", 10, "a")
+	masterClient.ZIncrBy(
+		ctx,
+		p+"z1",
+		10,
+		"a",
+	)
 	time.Sleep(200 * time.Millisecond)
 	score, _ := slaveClient.ZScore(ctx, p+"z1", "a").Result()
 	assert.Equal(t, float64(11), score)
@@ -778,7 +1077,12 @@ func TestReplicationCompleteness_SortedSet(t *testing.T) {
 	assert.Equal(t, int64(3), card) // a(11), c(3), x(10)
 
 	// ZINTERSTORE
-	masterClient.ZAdd(ctx, p+"z4", redis.Z{Score: 5, Member: "a"}, redis.Z{Score: 6, Member: "d"})
+	masterClient.ZAdd(
+		ctx,
+		p+"z4",
+		redis.Z{Score: 5, Member: "a"},
+		redis.Z{Score: 6, Member: "d"},
+	)
 	time.Sleep(100 * time.Millisecond)
 	masterClient.ZInterStore(ctx, p+"z5", &redis.ZStore{Keys: []string{p + "z1", p + "z4"}})
 	time.Sleep(200 * time.Millisecond)
@@ -815,25 +1119,57 @@ func TestReplicationCompleteness_Stream(t *testing.T) {
 	assert.Equal(t, int64(2), xlen)
 
 	// XRANGE
-	entries, _ := slaveClient.XRange(ctx, p+"s1", "-", "+").Result()
+	entries, _ := slaveClient.XRange(
+		ctx,
+		p+"s1",
+		"-",
+		"+",
+	).Result()
 	assert.Equal(t, 2, len(entries))
 
 	// XGROUP CREATE
-	masterClient.XGroupCreateMkStream(ctx, p+"s1", p+"grp1", "0")
+	masterClient.XGroupCreateMkStream(
+		ctx,
+		p+"s1",
+		p+"grp1",
+		"0",
+	)
 	time.Sleep(200 * time.Millisecond)
 
 	// XREADGROUP mutates PEL — must replicate to slave
-	_ = replicationDo(t, masterAddr, "XREADGROUP", "GROUP", p+"grp1", "consumer1", "COUNT", "1", "STREAMS", p+"s1", ">")
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		pending, err := slaveClient.XPending(ctx, p+"s1", p+"grp1").Result()
-		return err == nil && pending.Count > 0
-	})
+	_ = replicationDo(
+		t,
+		masterAddr,
+		"XREADGROUP",
+		"GROUP",
+		p+"grp1",
+		"consumer1",
+		"COUNT",
+		"1",
+		"STREAMS",
+		p+"s1",
+		">",
+	)
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			pending, err := slaveClient.XPending(ctx, p+"s1", p+"grp1").Result()
+			return err == nil && pending.Count > 0
+		},
+	)
 	pending, err := slaveClient.XPending(ctx, p+"s1", p+"grp1").Result()
 	assert.NoError(t, err)
 	assert.True(t, pending.Count > 0)
 
 	// XDEL
-	msgs, _ := slaveClient.XRange(ctx, p+"s1", "-", "+").Result()
+	msgs, _ := slaveClient.XRange(
+		ctx,
+		p+"s1",
+		"-",
+		"+",
+	).Result()
 	if len(msgs) > 0 {
 		masterClient.XDel(ctx, p+"s1", msgs[0].ID)
 		time.Sleep(200 * time.Millisecond)
@@ -858,24 +1194,51 @@ func TestReplicationCompleteness_JSON(t *testing.T) {
 	p := "replcomp:json:"
 
 	// JSON.SET
-	masterClient.Do(ctx, "JSON.SET", p+"j1", "$", `{"name":"test","arr":[1,2,3]}`)
+	masterClient.Do(
+		ctx,
+		"JSON.SET",
+		p+"j1",
+		"$",
+		`{"name":"test","arr":[1,2,3]}`,
+	)
 	time.Sleep(300 * time.Millisecond)
-	result, err := slaveClient.Do(ctx, "JSON.GET", p+"j1", "$.name").Result()
+	result, err := slaveClient.Do(
+		ctx,
+		"JSON.GET",
+		p+"j1",
+		"$.name",
+	).Result()
 	assert.NoError(t, err)
 	if bs, ok := result.([]byte); ok {
 		assert.Equal(t, `"test"`, string(bs))
 	}
 
 	// JSON.ARRAPPEND
-	masterClient.Do(ctx, "JSON.ARRAPPEND", p+"j1", "$.arr", "4")
+	masterClient.Do(
+		ctx,
+		"JSON.ARRAPPEND",
+		p+"j1",
+		"$.arr",
+		"4",
+	)
 	time.Sleep(300 * time.Millisecond)
-	result, _ = slaveClient.Do(ctx, "JSON.ARRLEN", p+"j1", "$.arr").Result()
+	result, _ = slaveClient.Do(
+		ctx,
+		"JSON.ARRLEN",
+		p+"j1",
+		"$.arr",
+	).Result()
 	if bs, ok := result.([]byte); ok {
 		assert.Equal(t, "3", string(bs)) // JSON.ARRLEN returns array of lengths
 	}
 
 	// JSON.DEL
-	masterClient.Do(ctx, "JSON.DEL", p+"j1", "$.arr")
+	masterClient.Do(
+		ctx,
+		"JSON.DEL",
+		p+"j1",
+		"$.arr",
+	)
 	time.Sleep(300 * time.Millisecond)
 	result, _ = slaveClient.Do(ctx, "JSON.GET", p+"j1").Result()
 	if bs, ok := result.([]byte); ok {
@@ -894,21 +1257,42 @@ func TestReplicationCompleteness_HLL(t *testing.T) {
 	p := "replcomp:hll:"
 
 	// PFADD
-	masterClient.PFAdd(ctx, p+"hll1", "a", "b", "c")
+	masterClient.PFAdd(
+		ctx,
+		p+"hll1",
+		"a",
+		"b",
+		"c",
+	)
 	time.Sleep(200 * time.Millisecond)
 	count, _ := slaveClient.PFCount(ctx, p+"hll1").Result()
 	assert.Equal(t, int64(3), count)
 
 	// PFADD more
-	masterClient.PFAdd(ctx, p+"hll1", "d", "e")
+	masterClient.PFAdd(
+		ctx,
+		p+"hll1",
+		"d",
+		"e",
+	)
 	time.Sleep(200 * time.Millisecond)
 	count, _ = slaveClient.PFCount(ctx, p+"hll1").Result()
 	assert.Equal(t, int64(5), count)
 
 	// PFMERGE
-	masterClient.PFAdd(ctx, p+"hll2", "x", "y")
+	masterClient.PFAdd(
+		ctx,
+		p+"hll2",
+		"x",
+		"y",
+	)
 	time.Sleep(100 * time.Millisecond)
-	masterClient.PFMerge(ctx, p+"hll3", p+"hll1", p+"hll2")
+	masterClient.PFMerge(
+		ctx,
+		p+"hll3",
+		p+"hll1",
+		p+"hll2",
+	)
 	time.Sleep(200 * time.Millisecond)
 	count, _ = slaveClient.PFCount(ctx, p+"hll3").Result()
 	assert.Equal(t, int64(7), count)
@@ -924,7 +1308,9 @@ func TestReplicationCompleteness_Geo(t *testing.T) {
 	p := "replcomp:geo:"
 
 	// GEOADD
-	masterClient.GeoAdd(ctx, p+"geo1",
+	masterClient.GeoAdd(
+		ctx,
+		p+"geo1",
 		&redis.GeoLocation{Name: "Beijing", Longitude: 116.4, Latitude: 39.9},
 		&redis.GeoLocation{Name: "Shanghai", Longitude: 121.5, Latitude: 31.2},
 	)
@@ -937,7 +1323,13 @@ func TestReplicationCompleteness_Geo(t *testing.T) {
 	assert.True(t, pos[0].Longitude > 116.0)
 
 	// GEODIST
-	dist, err := slaveClient.GeoDist(ctx, p+"geo1", "Beijing", "Shanghai", "km").Result()
+	dist, err := slaveClient.GeoDist(
+		ctx,
+		p+"geo1",
+		"Beijing",
+		"Shanghai",
+		"km",
+	).Result()
 	assert.NoError(t, err)
 	assert.True(t, dist > 1000 && dist < 1500) // ~1070 km
 }

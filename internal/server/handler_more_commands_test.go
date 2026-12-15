@@ -17,8 +17,18 @@ func TestServerMoreStringCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Setup initial values
-	handler.executeCommand(state, "SET", [][]byte{[]byte("strkey"), []byte("hello")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "SET", [][]byte{[]byte("rangekey"), []byte("HelloWorld")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("strkey"), []byte("hello")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("rangekey"), []byte("HelloWorld")},
+		"127.0.0.1:12345",
+	)
 
 	tests := []struct {
 		name  string
@@ -110,7 +120,12 @@ func TestServerMoreStringCommands(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
+			resp := handler.executeCommand(
+				state,
+				tt.cmd,
+				tt.args,
+				"127.0.0.1:12345",
+			)
 			tt.check(t, resp)
 		})
 	}
@@ -124,7 +139,12 @@ func TestServerKeyExpirationCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Setup key
-	handler.executeCommand(state, "SET", [][]byte{[]byte("exkey"), []byte("value")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("exkey"), []byte("value")},
+		"127.0.0.1:12345",
+	)
 
 	tests := []struct {
 		name  string
@@ -213,7 +233,12 @@ func TestServerKeyExpirationCommands(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
+			resp := handler.executeCommand(
+				state,
+				tt.cmd,
+				tt.args,
+				"127.0.0.1:12345",
+			)
 			tt.check(t, resp)
 		})
 	}
@@ -227,10 +252,30 @@ func TestServerTypeAndExistsCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// Setup keys
-	handler.executeCommand(state, "SET", [][]byte{[]byte("stringkey"), []byte("value")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "HSET", [][]byte{[]byte("hashkey"), []byte("field"), []byte("value")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "LPUSH", [][]byte{[]byte("listkey"), []byte("value")}, "127.0.0.1:12345")
-	handler.executeCommand(state, "SADD", [][]byte{[]byte("setkey"), []byte("member")}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"SET",
+		[][]byte{[]byte("stringkey"), []byte("value")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte("hashkey"), []byte("field"), []byte("value")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"LPUSH",
+		[][]byte{[]byte("listkey"), []byte("value")},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"SADD",
+		[][]byte{[]byte("setkey"), []byte("member")},
+		"127.0.0.1:12345",
+	)
 
 	tests := []struct {
 		name  string
@@ -319,7 +364,12 @@ func TestServerTypeAndExistsCommands(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
+			resp := handler.executeCommand(
+				state,
+				tt.cmd,
+				tt.args,
+				"127.0.0.1:12345",
+			)
 			tt.check(t, resp)
 		})
 	}
@@ -333,7 +383,12 @@ func TestSETModifiers(t *testing.T) {
 	defer handler.Db.Close()
 
 	t.Run("EX sets TTL", func(t *testing.T) {
-		resp := handler.executeCommand(state, "SET", [][]byte{[]byte("s:ex"), []byte("v"), []byte("EX"), []byte("100")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:ex"), []byte("v"), []byte("EX"), []byte("100")},
+			"127.0.0.1:12345",
+		)
 		assert.Equal(t, proto.OK, resp)
 
 		ttl, err := handler.Db.TTL("s:ex")
@@ -342,7 +397,12 @@ func TestSETModifiers(t *testing.T) {
 	})
 
 	t.Run("PX sets TTL", func(t *testing.T) {
-		resp := handler.executeCommand(state, "SET", [][]byte{[]byte("s:px"), []byte("v"), []byte("PX"), []byte("50000")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:px"), []byte("v"), []byte("PX"), []byte("50000")},
+			"127.0.0.1:12345",
+		)
 		assert.Equal(t, proto.OK, resp)
 
 		ttl, err := handler.Db.TTL("s:px")
@@ -351,10 +411,20 @@ func TestSETModifiers(t *testing.T) {
 	})
 
 	t.Run("NX sets only if missing", func(t *testing.T) {
-		resp := handler.executeCommand(state, "SET", [][]byte{[]byte("s:nx1"), []byte("v"), []byte("NX")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:nx1"), []byte("v"), []byte("NX")},
+			"127.0.0.1:12345",
+		)
 		assert.Equal(t, proto.OK, resp)
 
-		resp = handler.executeCommand(state, "SET", [][]byte{[]byte("s:nx1"), []byte("v2"), []byte("NX")}, "127.0.0.1:12345")
+		resp = handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:nx1"), []byte("v2"), []byte("NX")},
+			"127.0.0.1:12345",
+		)
 		// RESP2: nil BulkString ($-1); RESP3: Null (_) — both acceptable
 		switch v := resp.(type) {
 		case *proto.Null:
@@ -373,7 +443,12 @@ func TestSETModifiers(t *testing.T) {
 	})
 
 	t.Run("XX sets only if exists", func(t *testing.T) {
-		resp := handler.executeCommand(state, "SET", [][]byte{[]byte("s:xx1"), []byte("v"), []byte("XX")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:xx1"), []byte("v"), []byte("XX")},
+			"127.0.0.1:12345",
+		)
 		// RESP2: nil BulkString ($-1); RESP3: Null (_) — both acceptable
 		switch v := resp.(type) {
 		case *proto.Null:
@@ -386,9 +461,19 @@ func TestSETModifiers(t *testing.T) {
 			t.Errorf("expected nil response for XX on missing key, got %T: %v", resp, resp)
 		}
 
-		handler.executeCommand(state, "SET", [][]byte{[]byte("s:xx1"), []byte("orig")}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:xx1"), []byte("orig")},
+			"127.0.0.1:12345",
+		)
 
-		resp = handler.executeCommand(state, "SET", [][]byte{[]byte("s:xx1"), []byte("newval"), []byte("XX")}, "127.0.0.1:12345")
+		resp = handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:xx1"), []byte("newval"), []byte("XX")},
+			"127.0.0.1:12345",
+		)
 		assert.Equal(t, proto.OK, resp)
 
 		val, err := handler.Db.Get("s:xx1")
@@ -397,14 +482,24 @@ func TestSETModifiers(t *testing.T) {
 	})
 
 	t.Run("KEEPTTL retains existing TTL", func(t *testing.T) {
-		resp := handler.executeCommand(state, "SET", [][]byte{[]byte("s:kt"), []byte("first"), []byte("EX"), []byte("200")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:kt"), []byte("first"), []byte("EX"), []byte("200")},
+			"127.0.0.1:12345",
+		)
 		assert.Equal(t, proto.OK, resp)
 
 		ttlBefore, err := handler.Db.TTL("s:kt")
 		assert.NoError(t, err)
 		assert.True(t, ttlBefore > 0)
 
-		resp = handler.executeCommand(state, "SET", [][]byte{[]byte("s:kt"), []byte("second"), []byte("KEEPTTL")}, "127.0.0.1:12345")
+		resp = handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:kt"), []byte("second"), []byte("KEEPTTL")},
+			"127.0.0.1:12345",
+		)
 		assert.Equal(t, proto.OK, resp)
 
 		val, err := handler.Db.Get("s:kt")
@@ -419,9 +514,19 @@ func TestSETModifiers(t *testing.T) {
 	})
 
 	t.Run("GET returns old value", func(t *testing.T) {
-		handler.executeCommand(state, "SET", [][]byte{[]byte("s:get"), []byte("oldval")}, "127.0.0.1:12345")
+		handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:get"), []byte("oldval")},
+			"127.0.0.1:12345",
+		)
 
-		resp := handler.executeCommand(state, "SET", [][]byte{[]byte("s:get"), []byte("newval"), []byte("GET")}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:get"), []byte("newval"), []byte("GET")},
+			"127.0.0.1:12345",
+		)
 		bs, ok := resp.(*proto.BulkString)
 		assert.True(t, ok)
 		if bs != nil {
@@ -431,7 +536,12 @@ func TestSETModifiers(t *testing.T) {
 
 	t.Run("EXAT sets absolute expiry", func(t *testing.T) {
 		future := time.Now().Unix() + 300
-		resp := handler.executeCommand(state, "SET", [][]byte{[]byte("s:exat"), []byte("v"), []byte("EXAT"), []byte(strconv.FormatInt(future, 10))}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte("s:exat"), []byte("v"), []byte("EXAT"), []byte(strconv.FormatInt(future, 10))},
+			"127.0.0.1:12345",
+		)
 		assert.Equal(t, proto.OK, resp)
 
 		ttl, err := handler.Db.TTL("s:exat")

@@ -43,7 +43,12 @@ func TestRegressionReplicationThrash(t *testing.T) {
 	time.Sleep(3 * time.Second)
 
 	// Verify initial sync
-	if !master.WaitForReplicaSync(ctx, master, slave, 10*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		10*time.Second,
+	) {
 		t.Fatal("repl-thrash: slave did not complete initial sync")
 	}
 	t.Logf("repl-thrash: initial sync complete (master_offset=%d, slave_offset=%d)",
@@ -62,7 +67,12 @@ func TestRegressionReplicationThrash(t *testing.T) {
 
 	// Background writers
 	go func() {
-		master.RunLoad(ctx, 4, 60*time.Second, errCh)
+		master.RunLoad(
+			ctx,
+			4,
+			60*time.Second,
+			errCh,
+		)
 		close(loadDone)
 	}()
 
@@ -77,14 +87,25 @@ func TestRegressionReplicationThrash(t *testing.T) {
 		time.Sleep(6 * time.Second)
 
 		// Kill slave connection — triggers reconnectLoop on slave
-		if err := master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave").Err(); err != nil {
+		if err := master.Client.Do(
+			ctx,
+			"CLIENT",
+			"KILL",
+			"TYPE",
+			"slave",
+		).Err(); err != nil {
 			t.Logf("repl-thrash: CLIENT KILL error (expected during reconnect): %v", err)
 		}
 		recon := slave.GetReconnectCount()
 		mOff := master.GetMasterOffset()
 		sOff := slave.GetSlaveOffset()
-		t.Logf("repl-thrash: cycle %d — reconnects=%d master_offset=%d slave_offset=%d",
-			i+1, recon, mOff, sOff)
+		t.Logf(
+			"repl-thrash: cycle %d — reconnects=%d master_offset=%d slave_offset=%d",
+			i+1,
+			recon,
+			mOff,
+			sOff,
+		)
 	}
 
 	// Phase 3: drain — writers still active but no more partitions
@@ -95,8 +116,13 @@ func TestRegressionReplicationThrash(t *testing.T) {
 	mOff := master.GetMasterOffset()
 	sOff := slave.GetSlaveOffset()
 	recon := slave.GetReconnectCount()
-	t.Logf("repl-thrash: post-drain — reconnects=%d master_offset=%d slave_offset=%d lag=%d",
-		recon, mOff, sOff, mOff-sOff)
+	t.Logf(
+		"repl-thrash: post-drain — reconnects=%d master_offset=%d slave_offset=%d lag=%d",
+		recon,
+		mOff,
+		sOff,
+		mOff-sOff,
+	)
 
 	// Wait for load goroutines to finish before closing errCh
 	<-loadDone
@@ -120,7 +146,12 @@ func TestRegressionReplicationThrash(t *testing.T) {
 		moff := master.GetMasterOffset()
 		lag := moff - l.SlaveOffset
 		if l.ConnectedSlaves > 0 && lag < 10000 {
-			t.Logf("repl-thrash: monitor captured convergence (mo=%d so=%d lag=%d)", moff, l.SlaveOffset, lag)
+			t.Logf(
+				"repl-thrash: monitor captured convergence (mo=%d so=%d lag=%d)",
+				moff,
+				l.SlaveOffset,
+				lag,
+			)
 			barrierOk = true
 			break
 		}
@@ -128,8 +159,12 @@ func TestRegressionReplicationThrash(t *testing.T) {
 	}
 	if !barrierOk {
 		l := pm.Latest()
-		t.Logf("repl-thrash: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
-			master.GetMasterOffset(), l.SlaveOffset, l.ConnectedSlaves)
+		t.Logf(
+			"repl-thrash: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
+			master.GetMasterOffset(),
+			l.SlaveOffset,
+			l.ConnectedSlaves,
+		)
 	}
 
 	pm.LogSummary(t)
@@ -197,7 +232,12 @@ func TestRegressionReplicationThrashFullresync(t *testing.T) {
 		t.Fatalf("failed to start slave replication: %v", err)
 	}
 
-	if !master.WaitForReplicaSync(ctx, master, slave, 10*time.Second) {
+	if !master.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		10*time.Second,
+	) {
 		t.Fatal("repl-fullresync: slave did not complete initial sync")
 	}
 	t.Logf("repl-fullresync: initial sync ok (mo=%d so=%d)",
@@ -210,23 +250,43 @@ func TestRegressionReplicationThrashFullresync(t *testing.T) {
 	// Phase 2: write heavy — fill enough to push past backlog
 	t.Log("repl-fullresync: phase 2 — heavy writes to advance master offset")
 	errCh := make(chan error, 100)
-	master.RunLoad(ctx, 8, 25*time.Second, errCh)
+	master.RunLoad(
+		ctx,
+		8,
+		25*time.Second,
+		errCh,
+	)
 
 	mOffBefore := master.GetMasterOffset()
 
 	// Phase 3: long partition — kill slave, keep writing, exceed backlog
 	t.Log("repl-fullresync: phase 3 — partition (20s heavy writes on master)")
-	go master.RunLoad(ctx, 8, 20*time.Second, errCh)
+	go master.RunLoad(
+		ctx,
+		8,
+		20*time.Second,
+		errCh,
+	)
 
-	if err := master.Client.Do(ctx, "CLIENT", "KILL", "TYPE", "slave").Err(); err != nil {
+	if err := master.Client.Do(
+		ctx,
+		"CLIENT",
+		"KILL",
+		"TYPE",
+		"slave",
+	).Err(); err != nil {
 		t.Logf("repl-fullresync: initial kill: %v", err)
 	}
 
 	// Wait for backlog to exceed — slave should be forced to FULLRESYNC
 	time.Sleep(20 * time.Second)
 	mOffAfter := master.GetMasterOffset()
-	t.Logf("repl-fullresync: partition — master offset advanced: %d → %d (delta=%d)",
-		mOffBefore, mOffAfter, mOffAfter-mOffBefore)
+	t.Logf(
+		"repl-fullresync: partition — master offset advanced: %d → %d (delta=%d)",
+		mOffBefore,
+		mOffAfter,
+		mOffAfter-mOffBefore,
+	)
 
 	// Phase 4: convergence — slave should reconnect and FULLRESYNC
 	t.Log("repl-fullresync: phase 4 — convergence (25s)")
@@ -235,8 +295,13 @@ func TestRegressionReplicationThrashFullresync(t *testing.T) {
 	mOff := master.GetMasterOffset()
 	sOff := slave.GetSlaveOffset()
 	recon := slave.GetReconnectCount()
-	t.Logf("repl-fullresync: post-drain — reconnects=%d mo=%d so=%d lag=%d",
-		recon, mOff, sOff, mOff-sOff)
+	t.Logf(
+		"repl-fullresync: post-drain — reconnects=%d mo=%d so=%d lag=%d",
+		recon,
+		mOff,
+		sOff,
+		mOff-sOff,
+	)
 
 	// Convergence barrier: wait for monitor to sample after FULLRESYNC converges
 	t.Log("repl-fullresync: convergence barrier — waiting for monitor sample...")
@@ -246,7 +311,12 @@ func TestRegressionReplicationThrashFullresync(t *testing.T) {
 		moff := master.GetMasterOffset()
 		lag := moff - l.SlaveOffset
 		if l.ConnectedSlaves > 0 && lag < 10000 {
-			t.Logf("repl-fullresync: monitor captured convergence (mo=%d so=%d lag=%d)", moff, l.SlaveOffset, lag)
+			t.Logf(
+				"repl-fullresync: monitor captured convergence (mo=%d so=%d lag=%d)",
+				moff,
+				l.SlaveOffset,
+				lag,
+			)
 			barrierOk = true
 			break
 		}
@@ -254,8 +324,12 @@ func TestRegressionReplicationThrashFullresync(t *testing.T) {
 	}
 	if !barrierOk {
 		l := pm.Latest()
-		t.Logf("repl-fullresync: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
-			master.GetMasterOffset(), l.SlaveOffset, l.ConnectedSlaves)
+		t.Logf(
+			"repl-fullresync: WARN — barrier timeout (mo=%d so=%d slaves=%d)",
+			master.GetMasterOffset(),
+			l.SlaveOffset,
+			l.ConnectedSlaves,
+		)
 	}
 
 	pm.LogSummary(t)

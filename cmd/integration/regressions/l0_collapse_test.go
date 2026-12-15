@@ -33,7 +33,12 @@ func TestRegressionL0Collapse(t *testing.T) {
 
 	// Phase 1: burst write load to drive L0 up
 	t.Log("l0-collapse: phase 1 — burst load (20s, 30 writers)")
-	srv.RunLoad(ctx, 30, 20*time.Second, errCh)
+	srv.RunLoad(
+		ctx,
+		30,
+		20*time.Second,
+		errCh,
+	)
 
 	time.Sleep(2 * time.Second)
 	baselineSample := pm.Latest()
@@ -42,7 +47,12 @@ func TestRegressionL0Collapse(t *testing.T) {
 
 	// Phase 2: sustained maximum load — backpressure must engage
 	t.Log("l0-collapse: phase 2 — sustained load (40s, 40 writers)")
-	srv.RunLoad(ctx, 40, 40*time.Second, errCh)
+	srv.RunLoad(
+		ctx,
+		40,
+		40*time.Second,
+		errCh,
+	)
 
 	// Phase 3: cooldown — let L0 recover
 	t.Log("l0-collapse: phase 3 — cooldown (30s)")

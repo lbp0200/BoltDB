@@ -33,24 +33,44 @@ func TestRegressionCanonicalExpireAbsolutePoint(t *testing.T) {
 	}
 	defer slave.StopSlave()
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync in time")
 	}
 
-	if err := master.Client.Set(ctx, "expire:abs1", "v1", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		"expire:abs1",
+		"v1",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("SET abs1 failed: %v", err)
 	}
 	if err := master.Client.Expire(ctx, "expire:abs1", 3600*time.Second).Err(); err != nil {
 		t.Fatalf("EXPIRE abs1 failed: %v", err)
 	}
-	if err := master.Client.Set(ctx, "expire:abs2", "v2", 0).Err(); err != nil {
+	if err := master.Client.Set(
+		ctx,
+		"expire:abs2",
+		"v2",
+		0,
+	).Err(); err != nil {
 		t.Fatalf("SET abs2 failed: %v", err)
 	}
 	if err := master.Client.PExpire(ctx, "expire:abs2", 7200*time.Second).Err(); err != nil {
 		t.Fatalf("PEXPIRE abs2 failed: %v", err)
 	}
 
-	if !slave.WaitForReplicaSync(ctx, master, slave, 30*time.Second) {
+	if !slave.WaitForReplicaSync(
+		ctx,
+		master,
+		slave,
+		30*time.Second,
+	) {
 		t.Fatal("slave did not sync after writes")
 	}
 

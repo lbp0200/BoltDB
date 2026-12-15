@@ -53,7 +53,13 @@ func (s *BotreonStore) XGroupCreate(key, group, startID string) error {
 			return err
 		}
 		return txn.Set(groupKey, data)
-	}, 30, encodePropagateCommand([]byte("XGROUP"), []byte("CREATE"), []byte(key), []byte(group), []byte(startID)))
+	}, 30, encodePropagateCommand(
+		[]byte("XGROUP"),
+		[]byte("CREATE"),
+		[]byte(key),
+		[]byte(group),
+		[]byte(startID),
+	))
 }
 
 // XGroupCreateConsumer explicitly creates a consumer in a group.
@@ -144,7 +150,13 @@ func (s *BotreonStore) XGroupDelConsumer(key, group, consumer string) (int64, er
 			return err
 		}
 		return txn.Set(groupKey, data)
-	}, 30, encodePropagateCommand([]byte("XGROUP"), []byte("DELCONSUMER"), []byte(key), []byte(group), []byte(consumer)))
+	}, 30, encodePropagateCommand(
+		[]byte("XGROUP"),
+		[]byte("DELCONSUMER"),
+		[]byte(key),
+		[]byte(group),
+		[]byte(consumer),
+	))
 	return removed, err
 }
 
@@ -155,7 +167,12 @@ func (s *BotreonStore) XGroupDestroy(key, group string) error {
 	return s.retryUpdate(func(txn *badger.Txn) error {
 		groupKey := streamGroupDataKey(key, group)
 		return txn.Delete(groupKey)
-	}, 30, encodePropagateCommand([]byte("XGROUP"), []byte("DESTROY"), []byte(key), []byte(group)))
+	}, 30, encodePropagateCommand(
+		[]byte("XGROUP"),
+		[]byte("DESTROY"),
+		[]byte(key),
+		[]byte(group),
+	))
 }
 
 // XGroupSetID sets the last delivered ID for a group
@@ -185,7 +202,13 @@ func (s *BotreonStore) XGroupSetID(key, group, id string) error {
 			return err
 		}
 		return txn.Set(groupKey, data)
-	}, 30, encodePropagateCommand([]byte("XGROUP"), []byte("SETID"), []byte(key), []byte(group), []byte(id)))
+	}, 30, encodePropagateCommand(
+		[]byte("XGROUP"),
+		[]byte("SETID"),
+		[]byte(key),
+		[]byte(group),
+		[]byte(id),
+	))
 }
 
 // XGroupRestore restores a full consumer group (including consumers + PEL)

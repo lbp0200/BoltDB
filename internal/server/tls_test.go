@@ -37,7 +37,13 @@ func generateTestCert(t *testing.T, dir string) (certPath, keyPath string) {
 		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	certDER, err := x509.CreateCertificate(
+		rand.Reader,
+		template,
+		template,
+		&key.PublicKey,
+		key,
+	)
 	if err != nil {
 		t.Fatalf("create certificate: %v", err)
 	}
@@ -117,7 +123,12 @@ func TestTLSConfig_BuildAndWrapListener(t *testing.T) {
 	}()
 
 	// Connect with TLS client
-	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", tlsLn.Addr().String(), clientCfg)
+	conn, err := tls.DialWithDialer(
+		&net.Dialer{Timeout: 5 * time.Second},
+		"tcp",
+		tlsLn.Addr().String(),
+		clientCfg,
+	)
 	if err != nil {
 		t.Fatalf("TLS client connect failed: %v", err)
 	}

@@ -37,7 +37,12 @@ func HandlePSync(rm *ReplicationManager, replId string, offset int64, ts uint64)
 	rm.mu.RUnlock()
 
 	if ts == 0 || replId != currentReplId {
-		return fullResyncResult(rm, replId, offset, ts), nil
+		return fullResyncResult(
+			rm,
+			replId,
+			offset,
+			ts,
+		), nil
 	}
 
 	logStartTS, _ := rm.store.ReplLogStartTS()
@@ -61,7 +66,12 @@ func HandlePSync(rm *ReplicationManager, replId string, offset int64, ts uint64)
 		Uint64("log_start_ts", logStartTS).
 		Uint64("current_ts", currentTS).
 		Msg("PSYNC: ts 不在日志键范围，降级为全量同步")
-	return fullResyncResult(rm, replId, offset, ts), nil
+	return fullResyncResult(
+		rm,
+		replId,
+		offset,
+		ts,
+	), nil
 }
 
 func fullResyncResult(rm *ReplicationManager, replId string, offset int64, ts uint64) *PSyncResult {

@@ -51,7 +51,12 @@ func FuzzStringOps(f *testing.F) {
 			t.Fatalf("Get after Set failed: key=%q err=%v", key, err)
 		}
 		if got != value {
-			t.Fatalf("Set/Get mismatch: key=%q expected=%q got=%q", key, value, got)
+			t.Fatalf(
+				"Set/Get mismatch: key=%q expected=%q got=%q",
+				key,
+				value,
+				got,
+			)
 		}
 
 		// Append
@@ -119,11 +124,21 @@ func FuzzHashOps(f *testing.F) {
 		// HSet/HGet round-trip
 		err = store.HSet(key, field, value)
 		if err != nil {
-			t.Fatalf("HSet failed: key=%q field=%q err=%v", key, field, err)
+			t.Fatalf(
+				"HSet failed: key=%q field=%q err=%v",
+				key,
+				field,
+				err,
+			)
 		}
 		got, err := store.HGet(key, field)
 		if err != nil {
-			t.Fatalf("HGet failed: key=%q field=%q err=%v", key, field, err)
+			t.Fatalf(
+				"HGet failed: key=%q field=%q err=%v",
+				key,
+				field,
+				err,
+			)
 		}
 		if string(got) != value {
 			t.Fatalf("HSet/HGet mismatch: expected=%q got=%q", value, string(got))
@@ -198,7 +213,12 @@ func FuzzSetOps(f *testing.F) {
 		// SAdd
 		added, err := store.SAdd(key, member)
 		if err != nil {
-			t.Fatalf("SAdd failed: key=%q member=%q err=%v", key, member, err)
+			t.Fatalf(
+				"SAdd failed: key=%q member=%q err=%v",
+				key,
+				member,
+				err,
+			)
 		}
 		if added != 1 {
 			t.Fatalf("SAdd should add 1 new member, got %d", added)
@@ -274,7 +294,12 @@ func FuzzListOps(f *testing.F) {
 		// RPush
 		length, err := store.RPush(key, value)
 		if err != nil {
-			t.Fatalf("RPush failed: key=%q value=%q err=%v", key, value, err)
+			t.Fatalf(
+				"RPush failed: key=%q value=%q err=%v",
+				key,
+				value,
+				err,
+			)
 		}
 		if length != 1 {
 			t.Fatalf("RPush should return length 1, got %d", length)
@@ -359,7 +384,13 @@ func FuzzSortedSetOps(f *testing.F) {
 		// ZAdd
 		err = store.ZAdd(key, []ZSetMember{{Member: member, Score: score}})
 		if err != nil {
-			t.Fatalf("ZAdd failed: key=%q member=%q score=%f err=%v", key, member, score, err)
+			t.Fatalf(
+				"ZAdd failed: key=%q member=%q score=%f err=%v",
+				key,
+				member,
+				score,
+				err,
+			)
 		}
 
 		// ZCard
@@ -416,10 +447,30 @@ func FuzzSortedSetOps(f *testing.F) {
 // This is critical because Redis returns WRONGTYPE errors for type mismatches,
 // but a bug could cause a panic or data corruption.
 func FuzzTypeConfusion(f *testing.F) {
-	f.Add("shared-key", "value", "field", "member")
-	f.Add("", "", "", "")
-	f.Add("key", "v", "f", "m")
-	f.Add("中文-key", "中文-val", "中文-field", "中文-member")
+	f.Add(
+		"shared-key",
+		"value",
+		"field",
+		"member",
+	)
+	f.Add(
+		"",
+		"",
+		"",
+		"",
+	)
+	f.Add(
+		"key",
+		"v",
+		"f",
+		"m",
+	)
+	f.Add(
+		"中文-key",
+		"中文-val",
+		"中文-field",
+		"中文-member",
+	)
 
 	f.Fuzz(func(t *testing.T, key, strVal, field, member string) {
 		key = truncateFuzz(key, maxFuzzKeyLen)
@@ -521,26 +572,47 @@ func FuzzScanPattern(f *testing.F) {
 		// SCAN
 		result, err := store.Scan(cursor, pattern, count)
 		if err != nil {
-			t.Fatalf("SCAN failed: pattern=%q cursor=%d count=%d err=%v", pattern, cursor, count, err)
+			t.Fatalf(
+				"SCAN failed: pattern=%q cursor=%d count=%d err=%v",
+				pattern,
+				cursor,
+				count,
+				err,
+			)
 		}
 		_ = result
 
 		// HSCAN
-		hashResult, err := store.HScan("hash", cursor, pattern, count)
+		hashResult, err := store.HScan(
+			"hash",
+			cursor,
+			pattern,
+			count,
+		)
 		if err != nil {
 			t.Fatalf("HSCAN failed: err=%v", err)
 		}
 		_ = hashResult
 
 		// SSCAN
-		setResult, err := store.SScan("set", cursor, pattern, count)
+		setResult, err := store.SScan(
+			"set",
+			cursor,
+			pattern,
+			count,
+		)
 		if err != nil {
 			t.Fatalf("SSCAN failed: err=%v", err)
 		}
 		_ = setResult
 
 		// ZSCAN
-		zsetResult, err := store.ZScan("zset", cursor, pattern, count)
+		zsetResult, err := store.ZScan(
+			"zset",
+			cursor,
+			pattern,
+			count,
+		)
 		if err != nil {
 			t.Fatalf("ZSCAN failed: err=%v", err)
 		}
@@ -641,9 +713,24 @@ func FuzzExpireKeys(f *testing.F) {
 
 // FuzzMSetMGet fuzzes MSet/MGet with random key-value pairs.
 func FuzzMSetMGet(f *testing.F) {
-	f.Add("k1", "v1", "k2", "v2")
-	f.Add("", "", "", "")
-	f.Add("key", "value", "key", "other") // duplicate keys
+	f.Add(
+		"k1",
+		"v1",
+		"k2",
+		"v2",
+	)
+	f.Add(
+		"",
+		"",
+		"",
+		"",
+	)
+	f.Add(
+		"key",
+		"value",
+		"key",
+		"other",
+	) // duplicate keys
 
 	f.Fuzz(func(t *testing.T, k1, v1, k2, v2 string) {
 		k1 = truncateFuzz(k1, maxFuzzKeyLen)
@@ -659,7 +746,12 @@ func FuzzMSetMGet(f *testing.F) {
 		defer store.Close()
 
 		// MSet
-		err = store.MSet(k1, v1, k2, v2)
+		err = store.MSet(
+			k1,
+			v1,
+			k2,
+			v2,
+		)
 		if err != nil {
 			t.Fatalf("MSet failed: err=%v", err)
 		}
@@ -674,7 +766,12 @@ func FuzzMSetMGet(f *testing.F) {
 		}
 
 		// MSetNX — should not overwrite existing keys
-		_, _ = store.MSetNX(k1, "new_value_1", k2, "new_value_2")
+		_, _ = store.MSetNX(
+			k1,
+			"new_value_1",
+			k2,
+			"new_value_2",
+		)
 
 		// Keys should still have old values (MSetNX doesn't overwrite)
 		got1, _ := store.Get(k1)
@@ -724,7 +821,13 @@ func FuzzBitOperations(f *testing.F) {
 		// SetBit
 		oldBit, err := store.SetBit(key, offset, value)
 		if err != nil {
-			t.Fatalf("SetBit failed: key=%q offset=%d value=%d err=%v", key, offset, value, err)
+			t.Fatalf(
+				"SetBit failed: key=%q offset=%d value=%d err=%v",
+				key,
+				offset,
+				value,
+				err,
+			)
 		}
 		// oldBit should be 0 or 1
 		if oldBit != 0 && oldBit != 1 {

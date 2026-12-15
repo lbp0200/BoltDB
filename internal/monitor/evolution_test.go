@@ -16,7 +16,12 @@ func TestSaveEvolutionHistory(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
 
-	err := SaveEvolutionHistory(dir, "test", []byte(`{"test": true}`), now)
+	err := SaveEvolutionHistory(
+		dir,
+		"test",
+		[]byte(`{"test": true}`),
+		now,
+	)
 	assert.NoError(t, err)
 
 	entries, err := os.ReadDir(dir)
@@ -28,7 +33,12 @@ func TestSaveEvolutionHistory(t *testing.T) {
 
 func TestSaveEvolutionHistory_Error(t *testing.T) {
 	t.Parallel()
-	err := SaveEvolutionHistory("/nonexistent-path-12345", "test", []byte(`{}`), time.Now())
+	err := SaveEvolutionHistory(
+		"/nonexistent-path-12345",
+		"test",
+		[]byte(`{}`),
+		time.Now(),
+	)
 	assert.Error(t, err)
 }
 
@@ -37,10 +47,20 @@ func TestSaveEvolutionHistory_Overwrites(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
 
-	err := SaveEvolutionHistory(dir, "test", []byte(`{"version":1}`), now)
+	err := SaveEvolutionHistory(
+		dir,
+		"test",
+		[]byte(`{"version":1}`),
+		now,
+	)
 	assert.NoError(t, err)
 
-	err = SaveEvolutionHistory(dir, "other", []byte(`{"version":2}`), now)
+	err = SaveEvolutionHistory(
+		dir,
+		"other",
+		[]byte(`{"version":2}`),
+		now,
+	)
 	assert.NoError(t, err)
 
 	entries, err := os.ReadDir(dir)
@@ -61,9 +81,19 @@ func TestLoadEvolutionHistory(t *testing.T) {
 	data2, err := json.Marshal(run2)
 	assert.NoError(t, err)
 
-	err = SaveEvolutionHistory(dir, "test", data1, now.Add(-2*time.Hour))
+	err = SaveEvolutionHistory(
+		dir,
+		"test",
+		data1,
+		now.Add(-2*time.Hour),
+	)
 	assert.NoError(t, err)
-	err = SaveEvolutionHistory(dir, "test", data2, now.Add(-1*time.Hour))
+	err = SaveEvolutionHistory(
+		dir,
+		"test",
+		data2,
+		now.Add(-1*time.Hour),
+	)
 	assert.NoError(t, err)
 
 	runs, err := LoadEvolutionHistory(dir, "test")
@@ -96,14 +126,24 @@ func TestLoadEvolutionHistory_FiltersPrefix(t *testing.T) {
 	data, err := json.Marshal(run)
 	assert.NoError(t, err)
 
-	err = SaveEvolutionHistory(dir, "alpha", data, now)
+	err = SaveEvolutionHistory(
+		dir,
+		"alpha",
+		data,
+		now,
+	)
 	assert.NoError(t, err)
 
 	run2 := EvolutionRun{Timestamp: now.Add(-1 * time.Minute), Converging: false, ConvergenceProb: 0.3}
 	data2, err := json.Marshal(run2)
 	assert.NoError(t, err)
 
-	err = SaveEvolutionHistory(dir, "beta", data2, now.Add(-1*time.Minute))
+	err = SaveEvolutionHistory(
+		dir,
+		"beta",
+		data2,
+		now.Add(-1*time.Minute),
+	)
 	assert.NoError(t, err)
 
 	runs, err := LoadEvolutionHistory(dir, "alpha")
@@ -348,7 +388,13 @@ func TestClassifyDirection(t *testing.T) {
 	for _, tt := range tests {
 		got := classifyDirection(tt.slope, tt.isHealth)
 		if got != tt.want {
-			t.Errorf("classifyDirection(%v, %v) = %s, want %s", tt.slope, tt.isHealth, got, tt.want)
+			t.Errorf(
+				"classifyDirection(%v, %v) = %s, want %s",
+				tt.slope,
+				tt.isHealth,
+				got,
+				tt.want,
+			)
 		}
 	}
 }
@@ -369,10 +415,15 @@ func TestFixTrendDirection(t *testing.T) {
 		{"", -0.01, false, trendImproving},
 	}
 	for _, tt := range tests {
-		trend := tt.initial
-		fixTrendDirection(&trend, tt.slope, tt.isHealth)
+		trend := fixTrendDirection(tt.slope, tt.isHealth)
 		if trend != tt.want {
-			t.Errorf("fixTrendDirection({%v}, %v, %v) = %s, want %s", tt.initial, tt.slope, tt.isHealth, trend, tt.want)
+			t.Errorf(
+				"fixTrendDirection(%v, %v) = %s, want %s",
+				tt.slope,
+				tt.isHealth,
+				trend,
+				tt.want,
+			)
 		}
 	}
 }
@@ -474,7 +525,13 @@ func TestClassifySlope(t *testing.T) {
 	for _, tt := range tests {
 		got := classifySlope(tt.slope, tt.metric)
 		if got != tt.want {
-			t.Errorf("classifySlope(%v, %s) = %s, want %s", tt.slope, tt.metric, got, tt.want)
+			t.Errorf(
+				"classifySlope(%v, %s) = %s, want %s",
+				tt.slope,
+				tt.metric,
+				got,
+				tt.want,
+			)
 		}
 	}
 }

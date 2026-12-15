@@ -59,10 +59,15 @@ func TestZCard(t *testing.T) {
 		{
 			name: "with members",
 			setup: func() {
-				mustZAdd(t, store, "myset", []ZSetMember{
-					{Member: "member1", Score: 1.0},
-					{Member: "member2", Score: 2.0},
-				})
+				mustZAdd(
+					t,
+					store,
+					"myset",
+					[]ZSetMember{
+						{Member: "member1", Score: 1.0},
+						{Member: "member2", Score: 2.0},
+					},
+				)
 			},
 			expected: 2,
 		},
@@ -84,10 +89,15 @@ func TestZScore(t *testing.T) {
 	store := setupTestStore(t)
 
 	// 准备数据
-	mustZAdd(t, store, "myset", []ZSetMember{
-		{Member: "member1", Score: 1.5},
-		{Member: "member2", Score: -2.0},
-	})
+	mustZAdd(
+		t,
+		store,
+		"myset",
+		[]ZSetMember{
+			{Member: "member1", Score: 1.5},
+			{Member: "member2", Score: -2.0},
+		},
+	)
 
 	tests := []struct {
 		name      string
@@ -137,12 +147,17 @@ func TestZCount(t *testing.T) {
 	store := setupTestStore(t)
 
 	// 准备数据
-	mustZAdd(t, store, "myset", []ZSetMember{
-		{Member: "member1", Score: 1.0},
-		{Member: "member2", Score: 2.0},
-		{Member: "member3", Score: 3.0},
-		{Member: "member4", Score: 4.0},
-	})
+	mustZAdd(
+		t,
+		store,
+		"myset",
+		[]ZSetMember{
+			{Member: "member1", Score: 1.0},
+			{Member: "member2", Score: 2.0},
+			{Member: "member3", Score: 3.0},
+			{Member: "member4", Score: 4.0},
+		},
+	)
 
 	tests := []struct {
 		name         string
@@ -258,11 +273,16 @@ func TestZRank(t *testing.T) {
 	store := setupTestStore(t)
 
 	// 准备数据（按分数排序：member2(-2.0), member3(0.0), member1(1.5)）
-	mustZAdd(t, store, "myset", []ZSetMember{
-		{Member: "member1", Score: 1.5},
-		{Member: "member2", Score: -2.0},
-		{Member: "member3", Score: 0.0},
-	})
+	mustZAdd(
+		t,
+		store,
+		"myset",
+		[]ZSetMember{
+			{Member: "member1", Score: 1.5},
+			{Member: "member2", Score: -2.0},
+			{Member: "member3", Score: 0.0},
+		},
+	)
 
 	tests := []struct {
 		name     string
@@ -305,11 +325,16 @@ func TestZRevRank(t *testing.T) {
 	store := setupTestStore(t)
 
 	// 准备数据（按分数排序：member2(-2.0), member3(0.0), member1(1.5)）
-	mustZAdd(t, store, "myset", []ZSetMember{
-		{Member: "member1", Score: 1.5},
-		{Member: "member2", Score: -2.0},
-		{Member: "member3", Score: 0.0},
-	})
+	mustZAdd(
+		t,
+		store,
+		"myset",
+		[]ZSetMember{
+			{Member: "member1", Score: 1.5},
+			{Member: "member2", Score: -2.0},
+			{Member: "member3", Score: 0.0},
+		},
+	)
 
 	tests := []struct {
 		name     string
@@ -781,7 +806,12 @@ func TestZUnionStore(t *testing.T) {
 	})
 
 	// 测试并集（默认SUM聚合）
-	count, err := store.ZUnionStore("dest", []string{"zset1", "zset2"}, nil, "")
+	count, err := store.ZUnionStore(
+		"dest",
+		[]string{"zset1", "zset2"},
+		nil,
+		"",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), count)
 
@@ -795,7 +825,12 @@ func TestZUnionStore(t *testing.T) {
 	assert.Equal(t, 5.0, score)
 
 	// 测试MIN聚合
-	count, err = store.ZUnionStore("dest2", []string{"zset1", "zset2"}, nil, "MIN")
+	count, err = store.ZUnionStore(
+		"dest2",
+		[]string{"zset1", "zset2"},
+		nil,
+		"MIN",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), count)
 
@@ -804,7 +839,12 @@ func TestZUnionStore(t *testing.T) {
 	assert.Equal(t, 2.0, score) // MIN(2.0, 3.0) = 2.0
 
 	// 测试权重
-	count, err = store.ZUnionStore("dest3", []string{"zset1", "zset2"}, []float64{2.0, 1.0}, "")
+	count, err = store.ZUnionStore(
+		"dest3",
+		[]string{"zset1", "zset2"},
+		[]float64{2.0, 1.0},
+		"",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(3), count)
 
@@ -828,7 +868,12 @@ func TestZInterStore(t *testing.T) {
 	})
 
 	// 测试交集（默认SUM聚合）
-	count, err := store.ZInterStore("dest", []string{"zset1", "zset2"}, nil, "")
+	count, err := store.ZInterStore(
+		"dest",
+		[]string{"zset1", "zset2"},
+		nil,
+		"",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 
@@ -993,7 +1038,13 @@ func TestZMScore(t *testing.T) {
 	})
 
 	// 测试批量获取分数
-	scores, err := store.ZMScore("zset", "a", "b", "nonexistent", "c")
+	scores, err := store.ZMScore(
+		"zset",
+		"a",
+		"b",
+		"nonexistent",
+		"c",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 4, len(scores))
 	assert.Equal(t, 1.0, scores[0])
@@ -1063,7 +1114,12 @@ func TestZScan(t *testing.T) {
 	}
 
 	// Test ZScan with pattern match — members are "membera", "memberb", etc.
-	result, err := store.ZScan("zset", 0, "*membera*", 10)
+	result, err := store.ZScan(
+		"zset",
+		0,
+		"*membera*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.True(t, len(result.Members) > 0)
 	// Verify matched result contains expected member
@@ -1077,7 +1133,12 @@ func TestZScan(t *testing.T) {
 	assert.True(t, found)
 
 	// Test with non-existent key
-	result, err = store.ZScan("nonexistent", 0, "*", 10)
+	result, err = store.ZScan(
+		"nonexistent",
+		0,
+		"*",
+		10,
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(result.Members))
 }

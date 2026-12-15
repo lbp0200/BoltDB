@@ -25,7 +25,12 @@ func TestStartPeriodicSnapshot_CancelledContext(t *testing.T) {
 
 	var wg sync.WaitGroup
 	c := NewCollector()
-	StartPeriodicSnapshot(ctx, c, 100*time.Millisecond, &wg)
+	StartPeriodicSnapshot(
+		ctx,
+		c,
+		100*time.Millisecond,
+		&wg,
+	)
 
 	wg.Wait()
 }
@@ -40,7 +45,12 @@ func TestStartPeriodicSnapshot_NormalOperation(t *testing.T) {
 		return 5, 20, 0, 1, 0, 2.0
 	}
 
-	StartPeriodicSnapshot(ctx, c, 50*time.Millisecond, &wg)
+	StartPeriodicSnapshot(
+		ctx,
+		c,
+		50*time.Millisecond,
+		&wg,
+	)
 
 	time.Sleep(120 * time.Millisecond)
 	cancel()
@@ -60,7 +70,12 @@ func TestStartPeriodicSnapshot_MultipleTicks(t *testing.T) {
 		return tickCount.Load(), 0, 0, 0, 0, 0
 	}
 
-	StartPeriodicSnapshot(ctx, c, 30*time.Millisecond, &wg)
+	StartPeriodicSnapshot(
+		ctx,
+		c,
+		30*time.Millisecond,
+		&wg,
+	)
 
 	time.Sleep(100 * time.Millisecond)
 	cancel()

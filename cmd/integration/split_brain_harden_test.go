@@ -131,7 +131,12 @@ func TestRegressionSplitBrainConvergenceHarden(t *testing.T) {
 
 	views := tracker.CurrentViews()
 	for i, v := range views {
-		t.Logf("  Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"  Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 		assert.Equal(t, "ok", v.State)
 	}
 	if !tracker.IsConverged() {
@@ -165,7 +170,12 @@ func TestRegressionSplitBrainConvergenceHarden(t *testing.T) {
 	views = tracker.CurrentViews()
 	t.Logf("  Post-failover views:")
 	for i, v := range views {
-		t.Logf("    Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"    Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 	}
 
 	totalDetections := int64(0)
@@ -209,7 +219,12 @@ func TestRegressionSplitBrainConvergenceHarden(t *testing.T) {
 	views = tracker.CurrentViews()
 	t.Logf("  Post-heal views:")
 	for i, v := range views {
-		t.Logf("    Sentinel %d: addr=%s state=%s", i+1, v.Addr, v.State)
+		t.Logf(
+			"    Sentinel %d: addr=%s state=%s",
+			i+1,
+			v.Addr,
+			v.State,
+		)
 	}
 
 	// ========================================================================

@@ -108,7 +108,12 @@ func TestReplLogOrdering(t *testing.T) {
 	}
 	for i := 1; i < len(entries); i++ {
 		if entries[i][0] <= entries[i-1][0] {
-			t.Fatalf("log ts not ascending at %d: %d <= %d", i, entries[i][0], entries[i-1][0])
+			t.Fatalf(
+				"log ts not ascending at %d: %d <= %d",
+				i,
+				entries[i][0],
+				entries[i-1][0],
+			)
 		}
 	}
 }
@@ -209,7 +214,12 @@ func TestReplLogTSMonotonicUnderConcurrentWrites(t *testing.T) {
 	}
 	for i := 1; i < len(entries); i++ {
 		if entries[i][0] <= entries[i-1][0] {
-			t.Fatalf("log ts not strictly ascending at %d: %d <= %d (ordering violated under concurrency)", i, entries[i][0], entries[i-1][0])
+			t.Fatalf(
+				"log ts not strictly ascending at %d: %d <= %d (ordering violated under concurrency)",
+				i,
+				entries[i][0],
+				entries[i-1][0],
+			)
 		}
 	}
 }
@@ -240,7 +250,12 @@ func TestReplLogEntriesFrom(t *testing.T) {
 	}
 	for i := range from {
 		if from[i].TS != all[n/2+i][0] {
-			t.Fatalf("entry %d ts = %d, want %d (from-ts scan misaligned)", i, from[i].TS, all[n/2+i][0])
+			t.Fatalf(
+				"entry %d ts = %d, want %d (from-ts scan misaligned)",
+				i,
+				from[i].TS,
+				all[n/2+i][0],
+			)
 		}
 	}
 	// 从 0 起 = 全量（与 ReplLogEntries 等价）

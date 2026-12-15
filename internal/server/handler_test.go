@@ -69,7 +69,12 @@ func TestExecuteCommand(t *testing.T) {
 			validate: func(t *testing.T, resp proto.RESP) {
 				assert.Equal(t, proto.OK, resp)
 				// Test GET
-				getResp := handler.executeCommand(state, "GET", [][]byte{[]byte("key1")}, "127.0.0.1:12345")
+				getResp := handler.executeCommand(
+					state,
+					"GET",
+					[][]byte{[]byte("key1")},
+					"127.0.0.1:12345",
+				)
 				bulk, ok := getResp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "value1", string(*bulk))
@@ -119,7 +124,12 @@ func TestExecuteCommand(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
+			resp := handler.executeCommand(
+				state,
+				tt.cmd,
+				tt.args,
+				"127.0.0.1:12345",
+			)
 			tt.validate(t, resp)
 		})
 	}
@@ -326,19 +336,34 @@ func TestListCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// LPUSH
-	resp := handler.executeCommand(state, "LPUSH", [][]byte{[]byte("mylist"), []byte("world"), []byte("hello")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"LPUSH",
+		[][]byte{[]byte("mylist"), []byte("world"), []byte("hello")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
 	// LLEN
-	resp = handler.executeCommand(state, "LLEN", [][]byte{[]byte("mylist")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"LLEN",
+		[][]byte{[]byte("mylist")},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
 	// LPOP
-	resp = handler.executeCommand(state, "LPOP", [][]byte{[]byte("mylist")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"LPOP",
+		[][]byte{[]byte("mylist")},
+		"127.0.0.1:12345",
+	)
 	bulk, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "hello", string(*bulk))
@@ -351,19 +376,34 @@ func TestHashCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// HSET
-	resp := handler.executeCommand(state, "HSET", [][]byte{[]byte("user:1"), []byte("name"), []byte("Alice"), []byte("age"), []byte("30")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"HSET",
+		[][]byte{[]byte("user:1"), []byte("name"), []byte("Alice"), []byte("age"), []byte("30")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
 	// HGET
-	resp = handler.executeCommand(state, "HGET", [][]byte{[]byte("user:1"), []byte("name")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"HGET",
+		[][]byte{[]byte("user:1"), []byte("name")},
+		"127.0.0.1:12345",
+	)
 	bulk, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "Alice", string(*bulk))
 
 	// HLEN
-	resp = handler.executeCommand(state, "HLEN", [][]byte{[]byte("user:1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"HLEN",
+		[][]byte{[]byte("user:1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
@@ -376,19 +416,34 @@ func TestSetCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// SADD
-	resp := handler.executeCommand(state, "SADD", [][]byte{[]byte("myset"), []byte("member1"), []byte("member2")}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"SADD",
+		[][]byte{[]byte("myset"), []byte("member1"), []byte("member2")},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
 	// SCARD
-	resp = handler.executeCommand(state, "SCARD", [][]byte{[]byte("myset")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SCARD",
+		[][]byte{[]byte("myset")},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
 	// SISMEMBER
-	resp = handler.executeCommand(state, "SISMEMBER", [][]byte{[]byte("myset"), []byte("member1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"SISMEMBER",
+		[][]byte{[]byte("myset"), []byte("member1")},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
@@ -401,25 +456,40 @@ func TestSortedSetCommands(t *testing.T) {
 	defer handler.Db.Close()
 
 	// ZADD
-	resp := handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zset"),
-		[]byte("1.0"),
-		[]byte("member1"),
-		[]byte("2.0"),
-		[]byte("member2"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zset"),
+			[]byte("1.0"),
+			[]byte("member1"),
+			[]byte("2.0"),
+			[]byte("member2"),
+		},
+		"127.0.0.1:12345",
+	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
 	// ZCARD
-	resp = handler.executeCommand(state, "ZCARD", [][]byte{[]byte("zset")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZCARD",
+		[][]byte{[]byte("zset")},
+		"127.0.0.1:12345",
+	)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
 
 	// ZSCORE
-	resp = handler.executeCommand(state, "ZSCORE", [][]byte{[]byte("zset"), []byte("member1")}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZSCORE",
+		[][]byte{[]byte("zset"), []byte("member1")},
+		"127.0.0.1:12345",
+	)
 	bulk, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "1", string(*bulk))
@@ -470,7 +540,12 @@ func TestErrorHandling(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
+			resp := handler.executeCommand(
+				state,
+				tt.cmd,
+				tt.args,
+				"127.0.0.1:12345",
+			)
 			err, ok := resp.(*proto.Error)
 			if tt.wantErr {
 				assert.True(t, ok)
@@ -554,8 +629,18 @@ func BenchmarkExecuteCommand(b *testing.B) {
 	for i := 0; b.Loop(); i++ {
 		key := fmt.Sprintf("key%d", i)
 		value := fmt.Sprintf("value%d", i)
-		_ = handler.executeCommand(state, "SET", [][]byte{[]byte(key), []byte(value)}, "127.0.0.1:12345")
-		_ = handler.executeCommand(state, "GET", [][]byte{[]byte(key)}, "127.0.0.1:12345")
+		_ = handler.executeCommand(
+			state,
+			"SET",
+			[][]byte{[]byte(key), []byte(value)},
+			"127.0.0.1:12345",
+		)
+		_ = handler.executeCommand(
+			state,
+			"GET",
+			[][]byte{[]byte(key)},
+			"127.0.0.1:12345",
+		)
 	}
 }
 
@@ -598,7 +683,12 @@ func TestWatchCleanupOnDisconnect(t *testing.T) {
 	assert.NoError(t, err)
 	reader1 := bufio.NewReader(conn1)
 
-	resp, err := sendCommand(conn1, reader1, "WATCH", "mykey")
+	resp, err := sendCommand(
+		conn1,
+		reader1,
+		"WATCH",
+		"mykey",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, proto.OK, resp)
 
@@ -637,7 +727,14 @@ func TestWatchCleanupOnDisconnectMultipleKeys(t *testing.T) {
 	assert.NoError(t, err)
 	reader := bufio.NewReader(conn)
 
-	resp, err := sendCommand(conn, reader, "WATCH", "k1", "k2", "k3")
+	resp, err := sendCommand(
+		conn,
+		reader,
+		"WATCH",
+		"k1",
+		"k2",
+		"k3",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, proto.OK, resp)
 
@@ -716,12 +813,23 @@ func TestDisconnectMidTransaction(t *testing.T) {
 	resp, err := sendCommand(conn, reader, "MULTI")
 	assert.NoError(t, err)
 	assert.Equal(t, proto.OK, resp)
-	resp, err = sendCommand(conn, reader, "SET", "midkey", "midval")
+	resp, err = sendCommand(
+		conn,
+		reader,
+		"SET",
+		"midkey",
+		"midval",
+	)
 	assert.NoError(t, err)
 	// In transaction — returns QUEUED
 	queuedResp := proto.NewSimpleString("QUEUED")
 	assert.Equal(t, queuedResp, resp)
-	resp, err = sendCommand(conn, reader, "INCR", "midkey")
+	resp, err = sendCommand(
+		conn,
+		reader,
+		"INCR",
+		"midkey",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, queuedResp, resp)
 
@@ -735,7 +843,12 @@ func TestDisconnectMidTransaction(t *testing.T) {
 	defer conn2.Close()
 	reader2 := bufio.NewReader(conn2)
 
-	resp, err = sendCommand(conn2, reader2, "GET", "midkey")
+	resp, err = sendCommand(
+		conn2,
+		reader2,
+		"GET",
+		"midkey",
+	)
 	assert.NoError(t, err)
 	bulk, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
@@ -803,19 +916,36 @@ func TestRealWorldScenario(t *testing.T) {
 
 	// 场景1：用户会话管理
 	// SET session:user1 "token123"
-	resp, err := sendCommand(conn, reader, "SET", "session:user1", "token123")
+	resp, err := sendCommand(
+		conn,
+		reader,
+		"SET",
+		"session:user1",
+		"token123",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, proto.OK, resp)
 
 	// EXPIRE session:user1 3600
-	resp, err = sendCommand(conn, reader, "EXPIRE", "session:user1", "3600")
+	resp, err = sendCommand(
+		conn,
+		reader,
+		"EXPIRE",
+		"session:user1",
+		"3600",
+	)
 	assert.NoError(t, err)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// GET session:user1
-	resp, err = sendCommand(conn, reader, "GET", "session:user1")
+	resp, err = sendCommand(
+		conn,
+		reader,
+		"GET",
+		"session:user1",
+	)
 	assert.NoError(t, err)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
@@ -823,14 +953,25 @@ func TestRealWorldScenario(t *testing.T) {
 
 	// 场景2：计数器
 	// INCR page:views
-	resp, err = sendCommand(conn, reader, "INCR", "page:views")
+	resp, err = sendCommand(
+		conn,
+		reader,
+		"INCR",
+		"page:views",
+	)
 	assert.NoError(t, err)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// INCRBY page:views 10
-	resp, err = sendCommand(conn, reader, "INCRBY", "page:views", "10")
+	resp, err = sendCommand(
+		conn,
+		reader,
+		"INCRBY",
+		"page:views",
+		"10",
+	)
 	assert.NoError(t, err)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
@@ -838,21 +979,40 @@ func TestRealWorldScenario(t *testing.T) {
 
 	// 场景3：购物车（使用Hash）
 	// HSET cart:user1 item1 2
-	resp, err = sendCommand(conn, reader, "HSET", "cart:user1", "item1", "2")
+	resp, err = sendCommand(
+		conn,
+		reader,
+		"HSET",
+		"cart:user1",
+		"item1",
+		"2",
+	)
 	assert.NoError(t, err)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// HSET cart:user1 item2 1
-	resp, err = sendCommand(conn, reader, "HSET", "cart:user1", "item2", "1")
+	resp, err = sendCommand(
+		conn,
+		reader,
+		"HSET",
+		"cart:user1",
+		"item2",
+		"1",
+	)
 	assert.NoError(t, err)
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
 	// HGETALL cart:user1
-	resp, err = sendCommand(conn, reader, "HGETALL", "cart:user1")
+	resp, err = sendCommand(
+		conn,
+		reader,
+		"HGETALL",
+		"cart:user1",
+	)
 	assert.NoError(t, err)
 }
 
@@ -884,12 +1044,24 @@ func TestMaxInputBytesCutsConnection(t *testing.T) {
 	reader := bufio.NewReader(conn)
 
 	// Send a small SET command (~40 bytes in RESP wire format)
-	resp, err := sendCommand(conn, reader, "SET", "key1", "value1")
+	resp, err := sendCommand(
+		conn,
+		reader,
+		"SET",
+		"key1",
+		"value1",
+	)
 	assert.NoError(t, err)
 	assert.Equal(t, "+OK\r\n", resp.String())
 
 	// Send a larger SET command (~50 bytes). Cumulative should now exceed 100.
-	_, err = sendCommand(conn, reader, "SET", "key2", "value2345678901234567890")
+	_, err = sendCommand(
+		conn,
+		reader,
+		"SET",
+		"key2",
+		"value2345678901234567890",
+	)
 	// After exceeding the limit, ReadRESP should fail → sendCommand returns error
 	if err == nil {
 		// The limit might be hit mid-write or on the *next* read boundary;

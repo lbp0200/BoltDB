@@ -55,7 +55,13 @@ dir %s
 
 	// Cleanup function
 	defer func() {
-		exec.Command("redis-cli", "-p", strconv.Itoa(redisPort), "SHUTDOWN", "NOSAVE").Run()
+		exec.Command(
+			"redis-cli",
+			"-p",
+			strconv.Itoa(redisPort),
+			"SHUTDOWN",
+			"NOSAVE",
+		).Run()
 		redisCmd.Process.Kill()
 		redisCmd.Process.Wait()
 	}()
@@ -82,7 +88,12 @@ dir %s
 	}
 	defer boltDB.Close()
 
-	c, err := cluster.NewCluster(t.Context(), boltDB, "", "")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		boltDB,
+		"",
+		"",
+	)
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -112,7 +123,12 @@ dir %s
 
 	// Test basic operations on both nodes
 	t.Run("BoltDBOperations", func(t *testing.T) {
-		err := boltClient.Set(ctx, "bolt_key", "bolt_value", 0).Err()
+		err := boltClient.Set(
+			ctx,
+			"bolt_key",
+			"bolt_value",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		val, err := boltClient.Get(ctx, "bolt_key").Result()
@@ -121,7 +137,12 @@ dir %s
 	})
 
 	t.Run("RedisOperations", func(t *testing.T) {
-		err := redisClient.Set(ctx, "redis_key", "redis_value", 0).Err()
+		err := redisClient.Set(
+			ctx,
+			"redis_key",
+			"redis_value",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		val, err := redisClient.Get(ctx, "redis_key").Result()
@@ -132,7 +153,12 @@ dir %s
 	t.Run("CrossNodeSlots", func(t *testing.T) {
 		// Check slot assignments
 		boltKey := "testkey"
-		boltSlot, _ := boltClient.Do(ctx, "CLUSTER", "KEYSLOT", boltKey).Result()
+		boltSlot, _ := boltClient.Do(
+			ctx,
+			"CLUSTER",
+			"KEYSLOT",
+			boltKey,
+		).Result()
 		t.Logf("Test key slot: %v", boltSlot)
 	})
 
@@ -162,17 +188,28 @@ func TestMixedClusterReplication(t *testing.T) {
 	boltPort := findAvailablePort()
 
 	// Start Redis master
-	redisCmd := exec.Command("redis-server",
-		"--port", strconv.Itoa(redisPort),
-		"--repl-diskless-sync", "no",
-		"--dir", t.TempDir(),
-		"--daemonize", "yes",
+	redisCmd := exec.Command(
+		"redis-server",
+		"--port",
+		strconv.Itoa(redisPort),
+		"--repl-diskless-sync",
+		"no",
+		"--dir",
+		t.TempDir(),
+		"--daemonize",
+		"yes",
 	)
 	if err := redisCmd.Run(); err != nil {
 		t.Fatalf("Failed to start Redis: %v", err)
 	}
 	defer func() {
-		exec.Command("redis-cli", "-p", strconv.Itoa(redisPort), "SHUTDOWN", "NOSAVE").Run()
+		exec.Command(
+			"redis-cli",
+			"-p",
+			strconv.Itoa(redisPort),
+			"SHUTDOWN",
+			"NOSAVE",
+		).Run()
 	}()
 
 	time.Sleep(1 * time.Second)
@@ -201,7 +238,12 @@ func TestMixedClusterReplication(t *testing.T) {
 	// Create replication manager
 	rm := replication.NewReplicationManager(boltDB)
 
-	c, err := cluster.NewCluster(t.Context(), boltDB, "", "")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		boltDB,
+		"",
+		"",
+	)
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -231,7 +273,12 @@ func TestMixedClusterReplication(t *testing.T) {
 	defer boltClient.Close()
 
 	// Start BoltDB as Redis slave
-	replicaofResult, err := boltClient.Do(ctx, "REPLICAOF", "127.0.0.1", strconv.Itoa(redisPort)).Result()
+	replicaofResult, err := boltClient.Do(
+		ctx,
+		"REPLICAOF",
+		"127.0.0.1",
+		strconv.Itoa(redisPort),
+	).Result()
 	t.Logf("REPLICAOF result: %v, err: %v", replicaofResult, err)
 
 	time.Sleep(1 * time.Second)
@@ -243,7 +290,12 @@ func TestMixedClusterReplication(t *testing.T) {
 
 	t.Run("RedisToBoltDB", func(t *testing.T) {
 		// Set data on Redis master
-		err := redisClient.Set(ctx, "repl_key1", "repl_value1", 0).Err()
+		err := redisClient.Set(
+			ctx,
+			"repl_key1",
+			"repl_value1",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		// Check if BoltDB received it
@@ -259,15 +311,31 @@ func TestMixedClusterReplication(t *testing.T) {
 
 	t.Run("MultiTypeReplication", func(t *testing.T) {
 		// String
-		err := redisClient.Set(ctx, "str_key", "str_value", 0).Err()
+		err := redisClient.Set(
+			ctx,
+			"str_key",
+			"str_value",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		// List
-		err = redisClient.RPush(ctx, "list_key", "a", "b", "c").Err()
+		err = redisClient.RPush(
+			ctx,
+			"list_key",
+			"a",
+			"b",
+			"c",
+		).Err()
 		assert.NoError(t, err)
 
 		// Hash
-		err = redisClient.HSet(ctx, "hash_key", "field1", "value1").Err()
+		err = redisClient.HSet(
+			ctx,
+			"hash_key",
+			"field1",
+			"value1",
+		).Err()
 		assert.NoError(t, err)
 
 		// ZSet
@@ -307,17 +375,28 @@ func TestMixedClusterRoleSwitch(t *testing.T) {
 	boltPort := findAvailablePort()
 
 	// Start Redis master
-	redisCmd := exec.Command("redis-server",
-		"--port", strconv.Itoa(redisPort),
-		"--repl-diskless-sync", "no",
-		"--dir", t.TempDir(),
-		"--daemonize", "yes",
+	redisCmd := exec.Command(
+		"redis-server",
+		"--port",
+		strconv.Itoa(redisPort),
+		"--repl-diskless-sync",
+		"no",
+		"--dir",
+		t.TempDir(),
+		"--daemonize",
+		"yes",
 	)
 	if err := redisCmd.Run(); err != nil {
 		t.Fatalf("Failed to start Redis: %v", err)
 	}
 	defer func() {
-		exec.Command("redis-cli", "-p", strconv.Itoa(redisPort), "SHUTDOWN", "NOSAVE").Run()
+		exec.Command(
+			"redis-cli",
+			"-p",
+			strconv.Itoa(redisPort),
+			"SHUTDOWN",
+			"NOSAVE",
+		).Run()
 	}()
 
 	time.Sleep(1 * time.Second)
@@ -337,7 +416,12 @@ func TestMixedClusterRoleSwitch(t *testing.T) {
 
 	rm := replication.NewReplicationManager(boltDB)
 
-	c, err := cluster.NewCluster(t.Context(), boltDB, "", "")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		boltDB,
+		"",
+		"",
+	)
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -367,7 +451,12 @@ func TestMixedClusterRoleSwitch(t *testing.T) {
 
 	t.Run("BoltDBAsSlaveOfRedis", func(t *testing.T) {
 		// BoltDB becomes slave of Redis
-		result, err := boltClient.Do(ctx, "REPLICAOF", "127.0.0.1", strconv.Itoa(redisPort)).Result()
+		result, err := boltClient.Do(
+			ctx,
+			"REPLICAOF",
+			"127.0.0.1",
+			strconv.Itoa(redisPort),
+		).Result()
 		t.Logf("REPLICAOF result: %v, err: %v", result, err)
 
 		time.Sleep(500 * time.Millisecond)
@@ -379,11 +468,21 @@ func TestMixedClusterRoleSwitch(t *testing.T) {
 
 	t.Run("RedisBecomesSlaveOfBoltDB", func(t *testing.T) {
 		// BoltDB stops being slave
-		boltClient.Do(ctx, "REPLICAOF", "NO", "ONE")
+		boltClient.Do(
+			ctx,
+			"REPLICAOF",
+			"NO",
+			"ONE",
+		)
 		time.Sleep(300 * time.Millisecond)
 
 		// Redis becomes slave of BoltDB
-		result, err := redisClient.Do(ctx, "REPLICAOF", "127.0.0.1", strconv.Itoa(boltPort)).Result()
+		result, err := redisClient.Do(
+			ctx,
+			"REPLICAOF",
+			"127.0.0.1",
+			strconv.Itoa(boltPort),
+		).Result()
 		t.Logf("Redis REPLICAOF result: %v, err: %v", result, err)
 
 		time.Sleep(500 * time.Millisecond)
@@ -410,16 +509,26 @@ func TestMixedClusterDataIsolation(t *testing.T) {
 	boltPort := findAvailablePort()
 
 	// Start Redis
-	redisCmd := exec.Command("redis-server",
-		"--port", strconv.Itoa(redisPort),
-		"--dir", t.TempDir(),
-		"--daemonize", "yes",
+	redisCmd := exec.Command(
+		"redis-server",
+		"--port",
+		strconv.Itoa(redisPort),
+		"--dir",
+		t.TempDir(),
+		"--daemonize",
+		"yes",
 	)
 	if err := redisCmd.Run(); err != nil {
 		t.Fatalf("Failed to start Redis: %v", err)
 	}
 	defer func() {
-		exec.Command("redis-cli", "-p", strconv.Itoa(redisPort), "SHUTDOWN", "NOSAVE").Run()
+		exec.Command(
+			"redis-cli",
+			"-p",
+			strconv.Itoa(redisPort),
+			"SHUTDOWN",
+			"NOSAVE",
+		).Run()
 	}()
 
 	time.Sleep(1 * time.Second)
@@ -437,7 +546,12 @@ func TestMixedClusterDataIsolation(t *testing.T) {
 	}
 	defer boltDB.Close()
 
-	c, err := cluster.NewCluster(t.Context(), boltDB, "", "")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		boltDB,
+		"",
+		"",
+	)
 	if err != nil {
 		t.Fatalf("Failed to create BoltDB cluster: %v", err)
 	}
@@ -466,11 +580,21 @@ func TestMixedClusterDataIsolation(t *testing.T) {
 
 	t.Run("IndependentData", func(t *testing.T) {
 		// Set data on Redis
-		err := redisClient.Set(ctx, "redis_only", "redis_value", 0).Err()
+		err := redisClient.Set(
+			ctx,
+			"redis_only",
+			"redis_value",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		// Set data on BoltDB
-		err = boltClient.Set(ctx, "bolt_only", "bolt_value", 0).Err()
+		err = boltClient.Set(
+			ctx,
+			"bolt_only",
+			"bolt_value",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		// Verify Redis doesn't have BoltDB's data
@@ -491,10 +615,20 @@ func TestMixedClusterDataIsolation(t *testing.T) {
 
 	t.Run("SameKeyDifferentValue", func(t *testing.T) {
 		// Set same key on both
-		err := redisClient.Set(ctx, "shared_key", "from_redis", 0).Err()
+		err := redisClient.Set(
+			ctx,
+			"shared_key",
+			"from_redis",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
-		err = boltClient.Set(ctx, "shared_key", "from_bolt", 0).Err()
+		err = boltClient.Set(
+			ctx,
+			"shared_key",
+			"from_bolt",
+			0,
+		).Err()
 		assert.NoError(t, err)
 
 		// Verify they have different values

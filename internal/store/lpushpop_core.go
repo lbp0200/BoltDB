@@ -54,7 +54,12 @@ func (s *BotreonStore) listPopInTxn(txn *badger.Txn, key string, fromLeft bool) 
 
 	if fromLeft {
 		if length > 1 {
-			if err := s.linkNodes(txn, key, end, neighborID); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				end,
+				neighborID,
+			); err != nil {
 				return "", err
 			}
 			start = neighborID
@@ -64,7 +69,12 @@ func (s *BotreonStore) listPopInTxn(txn *badger.Txn, key string, fromLeft bool) 
 		}
 	} else {
 		if length > 1 {
-			if err := s.linkNodes(txn, key, neighborID, start); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				neighborID,
+				start,
+			); err != nil {
 				return "", err
 			}
 			end = neighborID
@@ -119,7 +129,12 @@ func (s *BotreonStore) listPushInTxn(txn *badger.Txn, key, value string, toLeft 
 	}
 
 	if length == 0 {
-		if err := s.linkNodes(txn, key, newNodeID, newNodeID); err != nil {
+		if err := s.linkNodes(
+			txn,
+			key,
+			newNodeID,
+			newNodeID,
+		); err != nil {
 			return err
 		}
 		return s.listUpdateMeta(listUpdateMetaOptions{
@@ -132,7 +147,12 @@ func (s *BotreonStore) listPushInTxn(txn *badger.Txn, key, value string, toLeft 
 	}
 
 	if toLeft {
-		if err := s.linkNodes(txn, key, newNodeID, start); err != nil {
+		if err := s.linkNodes(
+			txn,
+			key,
+			newNodeID,
+			start,
+		); err != nil {
 			return err
 		}
 		if err := txn.Set([]byte(s.listKey(key, start, "prev")), []byte(newNodeID)); err != nil {
@@ -140,7 +160,12 @@ func (s *BotreonStore) listPushInTxn(txn *badger.Txn, key, value string, toLeft 
 		}
 		start = newNodeID
 	} else {
-		if err := s.linkNodes(txn, key, end, newNodeID); err != nil {
+		if err := s.linkNodes(
+			txn,
+			key,
+			end,
+			newNodeID,
+		); err != nil {
 			return err
 		}
 		if err := txn.Set([]byte(s.listKey(key, end, "next")), []byte(newNodeID)); err != nil {
@@ -188,11 +213,21 @@ func (s *BotreonStore) listPushXInTxn(txn *badger.Txn, key string, values []stri
 		if length == 0 {
 			start = nodeID
 			end = nodeID
-			if err := s.linkNodes(txn, key, nodeID, nodeID); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				nodeID,
+				nodeID,
+			); err != nil {
 				return 0, err
 			}
 		} else if toLeft {
-			if err := s.linkNodes(txn, key, nodeID, start); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				nodeID,
+				start,
+			); err != nil {
 				return 0, err
 			}
 			if err := txn.Set([]byte(s.listKey(key, start, "prev")), []byte(nodeID)); err != nil {
@@ -200,7 +235,12 @@ func (s *BotreonStore) listPushXInTxn(txn *badger.Txn, key string, values []stri
 			}
 			start = nodeID
 		} else {
-			if err := s.linkNodes(txn, key, end, nodeID); err != nil {
+			if err := s.linkNodes(
+				txn,
+				key,
+				end,
+				nodeID,
+			); err != nil {
 				return 0, err
 			}
 			if err := txn.Set([]byte(s.listKey(key, end, "next")), []byte(nodeID)); err != nil {

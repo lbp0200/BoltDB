@@ -17,9 +17,14 @@ func TestZSetOp_NumKeysBounds(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zo_a"), []byte("1"), []byte("x"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zo_a"), []byte("1"), []byte("x"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	cases := []struct {
 		cmd  string
@@ -35,7 +40,12 @@ func TestZSetOp_NumKeysBounds(t *testing.T) {
 	for _, tc := range cases {
 		// A panic here would crash the test process (executeCommand bypasses
 		// the per-connection recover in handleConnection).
-		resp := handler.executeCommand(state, tc.cmd, tc.args, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			tc.cmd,
+			tc.args,
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "syntax error"))
@@ -51,37 +61,67 @@ func TestZSetOp_WeightsValidation(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zw_a"), []byte("5"), []byte("x"),
-	}, "127.0.0.1:12345")
-	handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zw_b"), []byte("1"), []byte("x"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zw_a"), []byte("5"), []byte("x"),
+		},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zw_b"), []byte("1"), []byte("x"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	for _, cmd := range []string{"ZUNION", "ZINTER"} {
-		resp := handler.executeCommand(state, cmd, [][]byte{
-			[]byte("2"), []byte("zw_a"), []byte("zw_b"), []byte("WEIGHTS"), []byte("nan"), []byte("1"),
-		}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			cmd,
+			[][]byte{
+				[]byte("2"), []byte("zw_a"), []byte("zw_b"), []byte("WEIGHTS"), []byte("nan"), []byte("1"),
+			},
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "weight value is not a float"))
 	}
 	for _, cmd := range []string{"ZUNIONSTORE", "ZINTERSTORE"} {
-		resp := handler.executeCommand(state, cmd, [][]byte{
-			[]byte("zw_dst"), []byte("2"), []byte("zw_a"), []byte("zw_b"), []byte("WEIGHTS"), []byte("nan"), []byte("1"),
-		}, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			cmd,
+			[][]byte{
+				[]byte("zw_dst"), []byte("2"), []byte("zw_a"), []byte("zw_b"), []byte("WEIGHTS"), []byte("nan"), []byte("1"),
+			},
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "weight value is not a float"))
 	}
 
 	// WEIGHTS 0 must zero out that input (5*0 + 1*1 = 1).
-	resp := handler.executeCommand(state, "ZUNIONSTORE", [][]byte{
-		[]byte("zw_dst"), []byte("2"), []byte("zw_a"), []byte("zw_b"), []byte("WEIGHTS"), []byte("0"), []byte("1"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZUNIONSTORE",
+		[][]byte{
+			[]byte("zw_dst"), []byte("2"), []byte("zw_a"), []byte("zw_b"), []byte("WEIGHTS"), []byte("0"), []byte("1"),
+		},
+		"127.0.0.1:12345",
+	)
 	_, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
-	scoreResp := handler.executeCommand(state, "ZSCORE", [][]byte{[]byte("zw_dst"), []byte("x")}, "127.0.0.1:12345")
+	scoreResp := handler.executeCommand(
+		state,
+		"ZSCORE",
+		[][]byte{[]byte("zw_dst"), []byte("x")},
+		"127.0.0.1:12345",
+	)
 	bulk, ok := scoreResp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "1", string(*bulk))
@@ -92,20 +132,40 @@ func TestZSetOp_InfPlusNegInfAggregatesToZero(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zi_pos"), []byte("+inf"), []byte("x"),
-	}, "127.0.0.1:12345")
-	handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zi_neg"), []byte("-inf"), []byte("x"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zi_pos"), []byte("+inf"), []byte("x"),
+		},
+		"127.0.0.1:12345",
+	)
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zi_neg"), []byte("-inf"), []byte("x"),
+		},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "ZUNIONSTORE", [][]byte{
-		[]byte("zi_dst"), []byte("2"), []byte("zi_pos"), []byte("zi_neg"), []byte("AGGREGATE"), []byte("SUM"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZUNIONSTORE",
+		[][]byte{
+			[]byte("zi_dst"), []byte("2"), []byte("zi_pos"), []byte("zi_neg"), []byte("AGGREGATE"), []byte("SUM"),
+		},
+		"127.0.0.1:12345",
+	)
 	_, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 
-	scoreResp := handler.executeCommand(state, "ZSCORE", [][]byte{[]byte("zi_dst"), []byte("x")}, "127.0.0.1:12345")
+	scoreResp := handler.executeCommand(
+		state,
+		"ZSCORE",
+		[][]byte{[]byte("zi_dst"), []byte("x")},
+		"127.0.0.1:12345",
+	)
 	bulk, ok := scoreResp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.Equal(t, "0", string(*bulk))
@@ -120,13 +180,23 @@ func TestZDiff_RejectsUnknownOptions(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zd_a"), []byte("1"), []byte("x"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zd_a"), []byte("1"), []byte("x"),
+		},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "ZDIFF", [][]byte{
-		[]byte("1"), []byte("zd_a"), []byte("FOO"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZDIFF",
+		[][]byte{
+			[]byte("1"), []byte("zd_a"), []byte("FOO"),
+		},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
@@ -137,13 +207,23 @@ func TestZDiffStore_RejectsOptions(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zds_a"), []byte("1"), []byte("x"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zds_a"), []byte("1"), []byte("x"),
+		},
+		"127.0.0.1:12345",
+	)
 
-	resp := handler.executeCommand(state, "ZDIFFSTORE", [][]byte{
-		[]byte("zds_dst"), []byte("1"), []byte("zds_a"), []byte("WEIGHTS"), []byte("1"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZDIFFSTORE",
+		[][]byte{
+			[]byte("zds_dst"), []byte("1"), []byte("zds_a"), []byte("WEIGHTS"), []byte("1"),
+		},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
@@ -158,25 +238,40 @@ func TestZMPOP_RejectsTrailingTokens(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zm_a"), []byte("1"), []byte("x"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zm_a"), []byte("1"), []byte("x"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	cases := [][][]byte{
 		{[]byte("1"), []byte("zm_a"), []byte("MIN"), []byte("FOO")},
 		{[]byte("1"), []byte("zm_a"), []byte("MIN"), []byte("COUNT"), []byte("1"), []byte("X")},
 	}
 	for _, args := range cases {
-		resp := handler.executeCommand(state, "ZMPOP", args, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"ZMPOP",
+			args,
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 	}
 
 	// COUNT 0 → "count should be greater than 0".
-	resp := handler.executeCommand(state, "ZMPOP", [][]byte{
-		[]byte("1"), []byte("zm_a"), []byte("MIN"), []byte("COUNT"), []byte("0"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZMPOP",
+		[][]byte{
+			[]byte("1"), []byte("zm_a"), []byte("MIN"), []byte("COUNT"), []byte("0"),
+		},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "count should be greater than 0"))
@@ -191,9 +286,14 @@ func TestZRANDMEMBER_Validation(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	handler.executeCommand(state, "ZADD", [][]byte{
-		[]byte("zr_a"), []byte("1"), []byte("a"), []byte("2"), []byte("b"),
-	}, "127.0.0.1:12345")
+	handler.executeCommand(
+		state,
+		"ZADD",
+		[][]byte{
+			[]byte("zr_a"), []byte("1"), []byte("a"), []byte("2"), []byte("b"),
+		},
+		"127.0.0.1:12345",
+	)
 
 	// Trailing garbage.
 	for _, args := range [][][]byte{
@@ -201,24 +301,39 @@ func TestZRANDMEMBER_Validation(t *testing.T) {
 		{[]byte("zr_a"), []byte("2"), []byte("WITHSCORES"), []byte("X")},
 		{[]byte("zr_a"), []byte("WITHSCORES")},
 	} {
-		resp := handler.executeCommand(state, "ZRANDMEMBER", args, "127.0.0.1:12345")
+		resp := handler.executeCommand(
+			state,
+			"ZRANDMEMBER",
+			args,
+			"127.0.0.1:12345",
+		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
 		assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 	}
 
 	// Explicit count 0 → empty array.
-	resp := handler.executeCommand(state, "ZRANDMEMBER", [][]byte{
-		[]byte("zr_a"), []byte("0"),
-	}, "127.0.0.1:12345")
+	resp := handler.executeCommand(
+		state,
+		"ZRANDMEMBER",
+		[][]byte{
+			[]byte("zr_a"), []byte("0"),
+		},
+		"127.0.0.1:12345",
+	)
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(arr.Args))
 
 	// No count → single bulk string.
-	resp = handler.executeCommand(state, "ZRANDMEMBER", [][]byte{
-		[]byte("zr_a"),
-	}, "127.0.0.1:12345")
+	resp = handler.executeCommand(
+		state,
+		"ZRANDMEMBER",
+		[][]byte{
+			[]byte("zr_a"),
+		},
+		"127.0.0.1:12345",
+	)
 	_, ok = resp.(*proto.BulkString)
 	assert.True(t, ok)
 }

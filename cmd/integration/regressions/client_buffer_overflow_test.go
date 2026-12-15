@@ -24,7 +24,12 @@ func TestRegressionClientBufferOverflow(t *testing.T) {
 
 	// Phase 1: baseline
 	t.Log("client-buf: phase 1 — baseline")
-	srv.Client.Set(ctx, "buf:baseline", "ok", 0)
+	srv.Client.Set(
+		ctx,
+		"buf:baseline",
+		"ok",
+		0,
+	)
 	val, err := srv.Client.Get(ctx, "buf:baseline").Result()
 	if err != nil || val != "ok" {
 		t.Fatalf("client-buf: baseline failed: %v", err)
@@ -71,7 +76,12 @@ func TestRegressionClientBufferOverflow(t *testing.T) {
 		t.Log("client-buf: PASS: server still healthy after flood")
 	}
 
-	srv.Client.Set(ctx, "buf:post-flood", "ok", 0)
+	srv.Client.Set(
+		ctx,
+		"buf:post-flood",
+		"ok",
+		0,
+	)
 	val, err = srv.Client.Get(ctx, "buf:post-flood").Result()
 	if err != nil || val != "ok" {
 		t.Errorf("client-buf: post-flood read failed: %v", err)

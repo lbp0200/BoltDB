@@ -311,7 +311,12 @@ func (h *Handler) handleJSON_NUMINCRBY(state *connState, args [][]byte, remoteAd
 		}
 		return wrapLogError(err)
 	}
-	return proto.NewBulkString([]byte(strconv.FormatFloat(result, 'f', -1, 64)))
+	return proto.NewBulkString([]byte(strconv.FormatFloat(
+		result,
+		'f',
+		-1,
+		64,
+	)))
 }
 
 // handleJSON_NUMMULTBY 实现 JSON.NUMMULTBY 命令
@@ -337,7 +342,12 @@ func (h *Handler) handleJSON_NUMMULTBY(state *connState, args [][]byte, remoteAd
 		}
 		return wrapLogError(err)
 	}
-	return proto.NewBulkString([]byte(strconv.FormatFloat(result, 'f', -1, 64)))
+	return proto.NewBulkString([]byte(strconv.FormatFloat(
+		result,
+		'f',
+		-1,
+		64,
+	)))
 }
 
 // handleJSON_CLEAR 实现 JSON.CLEAR 命令

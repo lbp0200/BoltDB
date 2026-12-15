@@ -306,8 +306,14 @@ func (s *BotreonStore) XClaim(key, group, consumer string, opts XClaimOptions, i
 		// D4 全重放：XCLAIM key group consumer <min-idle> id... [IDLE ms] [TIME ms]
 		// [RETRYCOUNT n] [FORCE] [LASTID id]
 		args := make([][]byte, 0, 5+len(ids)+4)
-		args = append(args, []byte("XCLAIM"), []byte(key), []byte(group), []byte(consumer),
-			[]byte(strconv.FormatInt(opts.MinIdleTime, 10)))
+		args = append(
+			args,
+			[]byte("XCLAIM"),
+			[]byte(key),
+			[]byte(group),
+			[]byte(consumer),
+			[]byte(strconv.FormatInt(opts.MinIdleTime, 10)),
+		)
 		for _, id := range ids {
 			args = append(args, []byte(id))
 		}

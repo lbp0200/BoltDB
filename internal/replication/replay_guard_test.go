@@ -48,11 +48,22 @@ func TestTSReplayEquivalence(t *testing.T) {
 		lastTS = ts
 		want := []string{"SET", fmt.Sprintf("replay:key:%d", i), "v"}
 		if len(cmd) != len(want) {
-			t.Fatalf("event %d arg count: got %d want %d", i, len(cmd), len(want))
+			t.Fatalf(
+				"event %d arg count: got %d want %d",
+				i,
+				len(cmd),
+				len(want),
+			)
 		}
 		for j := range want {
 			if cmd[j] != want[j] {
-				t.Fatalf("event %d arg %d: got %q want %q", i, j, cmd[j], want[j])
+				t.Fatalf(
+					"event %d arg %d: got %q want %q",
+					i,
+					j,
+					cmd[j],
+					want[j],
+				)
 			}
 		}
 	}

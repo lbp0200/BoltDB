@@ -32,8 +32,12 @@ func TestCommandRegistrySorted(t *testing.T) {
 	t.Parallel()
 	for i := 1; i < len(commandRegistry); i++ {
 		if commandRegistry[i-1].name > commandRegistry[i].name {
-			t.Fatalf("commandRegistry not sorted at index %d: %s > %s",
-				i, commandRegistry[i-1].name, commandRegistry[i].name)
+			t.Fatalf(
+				"commandRegistry not sorted at index %d: %s > %s",
+				i,
+				commandRegistry[i-1].name,
+				commandRegistry[i].name,
+			)
 		}
 	}
 }
@@ -331,7 +335,12 @@ func TestClusterSubcommandArity(t *testing.T) {
 	assert.NoError(t, err)
 	defer db.Close()
 
-	c, err := cluster.NewCluster(t.Context(), db, "", "127.0.0.1:6379")
+	c, err := cluster.NewCluster(
+		t.Context(),
+		db,
+		"",
+		"127.0.0.1:6379",
+	)
 	assert.NoError(t, err)
 
 	cc := cluster.NewClusterCommands(c)
@@ -412,7 +421,13 @@ func TestCommandInfoFlagCheck(t *testing.T) {
 		}
 		found := slices.Contains(c.flags, tt.flag)
 		if found != tt.want {
-			t.Fatalf("command %s flag %s: got %v, want %v", tt.name, tt.flag, found, tt.want)
+			t.Fatalf(
+				"command %s flag %s: got %v, want %v",
+				tt.name,
+				tt.flag,
+				found,
+				tt.want,
+			)
 		}
 	}
 }

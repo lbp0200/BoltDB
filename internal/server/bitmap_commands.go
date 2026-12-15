@@ -103,7 +103,12 @@ func (h *Handler) handleBITCOUNT(state *connState, args [][]byte, remoteAddr str
 		}
 		unit = u
 	}
-	count, err := h.Db.BitCountWithUnit(key, start, end, unit)
+	count, err := h.Db.BitCountWithUnit(
+		key,
+		start,
+		end,
+		unit,
+	)
 	if err != nil {
 		return wrapStoreError(err)
 	}

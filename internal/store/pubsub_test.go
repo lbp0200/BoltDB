@@ -259,7 +259,12 @@ func TestGetChannels(t *testing.T) {
 	assert.Equal(t, 0, len(channels))
 
 	// Add some channels
-	psm.Subscribe(NewSubscriber("sub1"), "channel1", "channel2", "other")
+	psm.Subscribe(
+		NewSubscriber("sub1"),
+		"channel1",
+		"channel2",
+		"other",
+	)
 
 	// Get all channels
 	channels = psm.GetChannels("")

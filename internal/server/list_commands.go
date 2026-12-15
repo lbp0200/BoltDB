@@ -274,7 +274,12 @@ func (h *Handler) handleLINSERT(state *connState, args [][]byte, remoteAddr stri
 	if where != "BEFORE" && where != "AFTER" {
 		return proto.NewError("ERR syntax error")
 	}
-	count, err := h.Db.LInsert(key, where, pivot, value)
+	count, err := h.Db.LInsert(
+		key,
+		where,
+		pivot,
+		value,
+	)
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -425,7 +430,12 @@ func (h *Handler) handleLMOVE(state *connState, args [][]byte, remoteAddr string
 	}
 	sourceDirection := strings.ToUpper(string(args[2]))
 	destinationDirection := strings.ToUpper(string(args[3]))
-	value, err := h.Db.LMove(source, destination, sourceDirection, destinationDirection)
+	value, err := h.Db.LMove(
+		source,
+		destination,
+		sourceDirection,
+		destinationDirection,
+	)
 	if err != nil {
 		return wrapStoreError(err)
 	}
@@ -670,7 +680,12 @@ func (h *Handler) handleBRPOPLPUSH(state *connState, args [][]byte, remoteAddr s
 		return errResp
 	}
 	state.blocking.Store(true)
-	value, err := h.Db.BRPOPLPUSHBlocking(state.blockCtx(), source, destination, timeoutMs)
+	value, err := h.Db.BRPOPLPUSHBlocking(
+		state.blockCtx(),
+		source,
+		destination,
+		timeoutMs,
+	)
 	state.blocking.Store(false)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {

@@ -24,6 +24,9 @@ func isMissingKeyErr(err error) bool {
 // WriteCommand executes a write command directly against the store.
 // Used by replication (executeReplicatedCommand) and can be shared
 // with handler methods to eliminate command-switch duplication.
+// WriteCommand executes a write command directly against the store.
+// Used by replication (executeReplicatedCommand) and can be shared
+// with handler methods to eliminate command-switch duplication.
 func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 	if len(args) == 0 {
 		return nil
@@ -34,6 +37,79 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 
 	switch cmd {
 	case "SET":
+		return s.writeCmdSet(ctx, cmd, args)
+	case "SETEX", "PSETEX", "SETNX", "GETSET", "MSET", "MSETNX", "INCRBYFLOAT", "SETRANGE", "GETDEL":
+		return s.writeCmdSetVariants(ctx, cmd, args)
+	case "GETEX":
+		return s.writeCmdGetEx(ctx, cmd, args)
+	case "DEL", "UNLINK", "EXPIRE", "EXPIREAT", "PEXPIRE", "PEXPIREAT", "PERSIST", "RENAME", "RENAMENX", "INCR",
+		"INCRBY", "DECR", "DECRBY", "APPEND":
+		return s.writeCmdKeyOps(ctx, cmd, args)
+	case "RPUSH", "LPUSH", "LPUSHX", "RPUSHX", "LINSERT", "RPOPLPUSH", "BRPOPLPUSH", "LMOVE", "BLMOVE":
+		return s.writeCmdListPush(ctx, cmd, args)
+	case "LPOP", "RPOP", "LSET", "LREM", "LTRIM":
+		return s.writeCmdListPop(ctx, cmd, args)
+	case "BLPOP", "BRPOP", "BLMPOP", "BZPOPMAX", "BZPOPMIN":
+		return s.writeCmdListBlocking(ctx, cmd, args)
+	case "SADD", "SREM", "SMOVE", "SPOP", "SINTERSTORE", "SUNIONSTORE", "SDIFFSTORE":
+		return s.writeCmdSetType(ctx, cmd, args)
+	case "HSET", "HMSET", "HINCRBY", "HINCRBYFLOAT", "HDEL", "HSETNX":
+		return s.writeCmdHash(ctx, cmd, args)
+	case "ZADD", "ZINCRBY", "ZREM", "ZREMRANGEBYRANK", "ZREMRANGEBYSCORE", "ZREMRANGEBYLEX":
+		return s.writeCmdZSetBasic(ctx, cmd, args)
+	case "ZPOPMAX", "ZPOPMIN", "LMPOP", "ZMPOP":
+		return s.writeCmdZSetPop(ctx, cmd, args)
+	case "GEOADD", "PFADD", "PFMERGE", "SETBIT", "BITOP", "BITFIELD":
+		return s.writeCmdGeoBit(ctx, cmd, args)
+	case "XADD", "XDEL", "XTRIM":
+		return s.writeCmdStreamAdd(ctx, cmd, args)
+	case "ZUNIONSTORE", "ZINTERSTORE", "ZDIFFSTORE":
+		return s.writeCmdZSetStore(ctx, cmd, args)
+	case "XACK", "XCLAIM":
+		return s.writeCmdStreamAck(ctx, cmd, args)
+	case "XREADGROUP", "XGROUP":
+		return s.writeCmdStreamGroup(ctx, cmd, args)
+	case "ZRANGESTORE":
+		return s.writeCmdZRangeStore(ctx, cmd, args)
+	case "COPY":
+		return s.writeCmdCopy(ctx, cmd, args)
+	case "GEOSEARCHSTORE":
+		return s.writeCmdGeoSearchStore(ctx, cmd, args)
+	case "GEORADIUS":
+		return s.writeCmdGeoRadius(ctx, cmd, args)
+	case "JSON.SET", "JSON.DEL", "JSON.ARRAPPEND", "JSON.NUMINCRBY", "JSON.NUMMULTBY", "JSON.CLEAR":
+		return s.writeCmdJSON(ctx, cmd, args)
+	case "TS.CREATE", "TS.ADD", "TS.DEL", "TS.MADD":
+		return s.writeCmdTSMeta(ctx, cmd, args)
+	case "TS.INCRBY", "TS.CREATERULE", "TS.DELETERULE":
+		return s.writeCmdTSIncr(ctx, cmd, args)
+	case "XACKDEL", "XDELEX", "XNACK", "XSETID", "XCFGSET":
+		return s.writeCmdStreamAckDel(ctx, cmd, args)
+	case "BZMPOP", "MOVE", "SWAPDB", "RESTORE", "RESTORE-ASKING", "FLUSHDB", "FLUSHALL":
+		return s.writeCmdMisc(ctx, cmd, args)
+	case "XAUTOCLAIM":
+		return s.writeCmdXAutoClaim(ctx, cmd, args)
+	case "SORT":
+		return s.writeCmdSort(ctx, cmd, args)
+	default:
+		// If the command is a numeric value (e.g. ":9" or "9"), it's likely
+		// corrupted replication data (truncated / misaligned RESP stream).
+		// Skip it with a warning instead of triggering FULLRESYNC, which
+		// would cause cascading re-sync storms on the slave.
+		if num, err := strconv.Atoi(cmd); err == nil {
+			logger.Logger.Warn().Int("cmd_id", num).Str("raw", cmd).
+				Msg("收到数字类型的复制命令，跳过（可能数据损坏）")
+			return nil
+		}
+		logger.Logger.Warn().Str("cmd", cmd).
+			Msg("收到未处理的复制命令，触发重新同步")
+		return fmt.Errorf("unknown replicated command: %s", cmd)
+	}
+}
+
+// writeCmdSet handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdSet(ctx context.Context, cmd string, args [][]byte) error {
+	if cmd == "SET" {
 		if len(args) >= 3 {
 			key := string(args[1])
 			value := string(args[2])
@@ -153,6 +229,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return s.Set(key, value)
 		}
 
+	}
+	return nil
+}
+
+// writeCmdSetVariants handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdSetVariants(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "SETEX":
 		if len(args) >= 4 {
 			key := string(args[1])
@@ -194,7 +277,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 		}
 		for i := 1; i < len(args); i += 2 {
 			if err := s.Set(string(args[i]), string(args[i+1])); err != nil {
-				return fmt.Errorf("%s %s: %w", cmd, string(args[i]), err)
+				return fmt.Errorf(
+					"%s %s: %w",
+					cmd,
+					string(args[i]),
+					err,
+				)
 			}
 		}
 		return nil
@@ -249,7 +337,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return dErr
 		}
 
-	case "GETEX":
+	}
+	return nil
+}
+
+// writeCmdGetEx handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdGetEx(ctx context.Context, cmd string, args [][]byte) error {
+	if cmd == "GETEX" {
 		if len(args) >= 2 {
 			key := string(args[1])
 			if len(args) >= 4 {
@@ -329,11 +423,23 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			}
 		}
 
+	}
+	return nil
+}
+
+// writeCmdKeyOps handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdKeyOps(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "DEL", "UNLINK":
 		if len(args) >= 2 {
 			for i := 1; i < len(args); i++ {
 				if _, err := s.Del(string(args[i])); err != nil {
-					return fmt.Errorf("%s %s: %w", cmd, string(args[i]), err)
+					return fmt.Errorf(
+						"%s %s: %w",
+						cmd,
+						string(args[i]),
+						err,
+					)
 				}
 			}
 			return nil
@@ -428,6 +534,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 		_, err := s.APPEND(key, value)
 		return err
 
+	}
+	return nil
+}
+
+// writeCmdListPush handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdListPush(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "RPUSH":
 		if len(args) < 3 {
 			return fmt.Errorf("invalid RPUSH args: want key values, got %d args", len(args)-1)
@@ -452,6 +565,88 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 		}
 		return nil
 
+	case "LPUSHX":
+		if len(args) >= 3 {
+			key := string(args[1])
+			for i := 2; i < len(args); i++ {
+				if _, err := s.LPUSHX(key, string(args[i])); err != nil {
+					return fmt.Errorf("LPUSHX %s: %w", key, err)
+				}
+			}
+			return nil
+		}
+
+	case "RPUSHX":
+		if len(args) >= 3 {
+			key := string(args[1])
+			for i := 2; i < len(args); i++ {
+				if _, err := s.RPUSHX(key, string(args[i])); err != nil {
+					return fmt.Errorf("RPUSHX %s: %w", key, err)
+				}
+			}
+			return nil
+		}
+
+	case "LINSERT":
+		if len(args) >= 5 {
+			key := string(args[1])
+			where := string(args[2])
+			pivot := string(args[3])
+			value := string(args[4])
+			_, err := s.LInsert(
+				key,
+				where,
+				pivot,
+				value,
+			)
+			return err
+		}
+
+	case "RPOPLPUSH":
+		if len(args) >= 3 {
+			source := string(args[1])
+			dest := string(args[2])
+			_, err := s.RPopLPush(source, dest)
+			return err
+		}
+
+	case "BRPOPLPUSH":
+		if len(args) >= 3 {
+			source := string(args[1])
+			dest := string(args[2])
+			_, err := s.RPopLPush(source, dest)
+			return err
+		}
+
+	case "LMOVE":
+		if len(args) >= 5 {
+			_, err := s.LMove(
+				string(args[1]),
+				string(args[2]),
+				string(args[3]),
+				string(args[4]),
+			)
+			return err
+		}
+
+	case "BLMOVE":
+		if len(args) >= 5 {
+			_, err := s.LMove(
+				string(args[1]),
+				string(args[2]),
+				string(args[3]),
+				string(args[4]),
+			)
+			return err
+		}
+
+	}
+	return nil
+}
+
+// writeCmdListPop handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdListPop(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "LPOP":
 		if len(args) >= 2 {
 			key := string(args[1])
@@ -466,6 +661,48 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return err
 		}
 
+	case "LSET":
+		if len(args) >= 4 {
+			key := string(args[1])
+			index, iErr := strconv.ParseInt(string(args[2]), 10, 64)
+			if iErr != nil {
+				return fmt.Errorf("invalid LSET index %q: %w", args[2], iErr)
+			}
+			return s.LSet(key, index, string(args[3]))
+		}
+
+	case "LREM":
+		if len(args) >= 4 {
+			key := string(args[1])
+			count, cErr := strconv.ParseInt(string(args[2]), 10, 64)
+			if cErr != nil {
+				return fmt.Errorf("invalid LREM count %q: %w", args[2], cErr)
+			}
+			_, err := s.LRem(key, count, string(args[3]))
+			return err
+		}
+
+	case "LTRIM":
+		if len(args) >= 4 {
+			key := string(args[1])
+			start, sErr := strconv.ParseInt(string(args[2]), 10, 64)
+			if sErr != nil {
+				return fmt.Errorf("invalid LTRIM start %q: %w", args[2], sErr)
+			}
+			stop, eErr := strconv.ParseInt(string(args[3]), 10, 64)
+			if eErr != nil {
+				return fmt.Errorf("invalid LTRIM stop %q: %w", args[3], eErr)
+			}
+			return s.LTrim(key, start, stop)
+		}
+
+	}
+	return nil
+}
+
+// writeCmdListBlocking handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdListBlocking(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	// BLPOP/BRPOP in replication are non-blocking equivalents.
 	// Master already resolved the blocking pop; replica just pops from
 	// the first key that has elements, mirroring the master's key order.
@@ -569,101 +806,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return nil
 		}
 
-	case "LPUSHX":
-		if len(args) >= 3 {
-			key := string(args[1])
-			for i := 2; i < len(args); i++ {
-				if _, err := s.LPUSHX(key, string(args[i])); err != nil {
-					return fmt.Errorf("LPUSHX %s: %w", key, err)
-				}
-			}
-			return nil
-		}
+	}
+	return nil
+}
 
-	case "RPUSHX":
-		if len(args) >= 3 {
-			key := string(args[1])
-			for i := 2; i < len(args); i++ {
-				if _, err := s.RPUSHX(key, string(args[i])); err != nil {
-					return fmt.Errorf("RPUSHX %s: %w", key, err)
-				}
-			}
-			return nil
-		}
-
-	case "LINSERT":
-		if len(args) >= 5 {
-			key := string(args[1])
-			where := string(args[2])
-			pivot := string(args[3])
-			value := string(args[4])
-			_, err := s.LInsert(key, where, pivot, value)
-			return err
-		}
-
-	case "RPOPLPUSH":
-		if len(args) >= 3 {
-			source := string(args[1])
-			dest := string(args[2])
-			_, err := s.RPopLPush(source, dest)
-			return err
-		}
-
-	case "BRPOPLPUSH":
-		if len(args) >= 3 {
-			source := string(args[1])
-			dest := string(args[2])
-			_, err := s.RPopLPush(source, dest)
-			return err
-		}
-
-	case "LMOVE":
-		if len(args) >= 5 {
-			_, err := s.LMove(string(args[1]), string(args[2]), string(args[3]), string(args[4]))
-			return err
-		}
-
-	case "BLMOVE":
-		if len(args) >= 5 {
-			_, err := s.LMove(string(args[1]), string(args[2]), string(args[3]), string(args[4]))
-			return err
-		}
-
-	case "LSET":
-		if len(args) >= 4 {
-			key := string(args[1])
-			index, iErr := strconv.ParseInt(string(args[2]), 10, 64)
-			if iErr != nil {
-				return fmt.Errorf("invalid LSET index %q: %w", args[2], iErr)
-			}
-			return s.LSet(key, index, string(args[3]))
-		}
-
-	case "LREM":
-		if len(args) >= 4 {
-			key := string(args[1])
-			count, cErr := strconv.ParseInt(string(args[2]), 10, 64)
-			if cErr != nil {
-				return fmt.Errorf("invalid LREM count %q: %w", args[2], cErr)
-			}
-			_, err := s.LRem(key, count, string(args[3]))
-			return err
-		}
-
-	case "LTRIM":
-		if len(args) >= 4 {
-			key := string(args[1])
-			start, sErr := strconv.ParseInt(string(args[2]), 10, 64)
-			if sErr != nil {
-				return fmt.Errorf("invalid LTRIM start %q: %w", args[2], sErr)
-			}
-			stop, eErr := strconv.ParseInt(string(args[3]), 10, 64)
-			if eErr != nil {
-				return fmt.Errorf("invalid LTRIM stop %q: %w", args[3], eErr)
-			}
-			return s.LTrim(key, start, stop)
-		}
-
+// writeCmdSetType handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdSetType(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "SADD":
 		if len(args) >= 3 {
 			key := string(args[1])
@@ -743,6 +892,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return err
 		}
 
+	}
+	return nil
+}
+
+// writeCmdHash handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdHash(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "HSET":
 		if len(args) >= 4 {
 			key := string(args[1])
@@ -807,6 +963,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return err
 		}
 
+	}
+	return nil
+}
+
+// writeCmdZSetBasic handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdZSetBasic(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "ZADD":
 		if len(args) >= 4 {
 			key := string(args[1])
@@ -863,7 +1026,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			// 而非静默少 apply 一条。
 			delta, err := strconv.ParseFloat(string(args[2]), 64)
 			if err != nil {
-				return fmt.Errorf("ZINCRBY %s: invalid increment %q: %w", key, args[2], err)
+				return fmt.Errorf(
+					"ZINCRBY %s: invalid increment %q: %w",
+					key,
+					args[2],
+					err,
+				)
 			}
 			member := string(args[3])
 			_, err = s.ZIncrBy(key, member, delta)
@@ -882,6 +1050,46 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return nil
 		}
 
+	case "ZREMRANGEBYRANK":
+		if len(args) >= 4 {
+			key := string(args[1])
+			start, _ := strconv.ParseInt(string(args[2]), 10, 64)
+			stop, _ := strconv.ParseInt(string(args[3]), 10, 64)
+			_, err := s.ZRemRangeByRank(key, start, stop)
+			return err
+		}
+
+	case "ZREMRANGEBYSCORE":
+		if len(args) >= 4 {
+			key := string(args[1])
+			min, _ := strconv.ParseFloat(string(args[2]), 64)
+			max, _ := strconv.ParseFloat(string(args[3]), 64)
+			_, err := s.ZRemRangeByScore(ZRemRangeByScoreOptions{
+				ZSetName:     key,
+				MinScore:     min,
+				MaxScore:     max,
+				MinExclusive: false,
+				MaxExclusive: false,
+			})
+			return err
+		}
+
+	case "ZREMRANGEBYLEX":
+		if len(args) >= 4 {
+			key := string(args[1])
+			min := string(args[2])
+			max := string(args[3])
+			_, err := s.ZRemRangeByLex(key, min, max)
+			return err
+		}
+
+	}
+	return nil
+}
+
+// writeCmdZSetPop handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdZSetPop(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "ZPOPMAX":
 		if len(args) >= 2 {
 			key := string(args[1])
@@ -958,39 +1166,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 		_, _, err := s.ZMPop(keys, modifier, count)
 		return err
 
-	case "ZREMRANGEBYRANK":
-		if len(args) >= 4 {
-			key := string(args[1])
-			start, _ := strconv.ParseInt(string(args[2]), 10, 64)
-			stop, _ := strconv.ParseInt(string(args[3]), 10, 64)
-			_, err := s.ZRemRangeByRank(key, start, stop)
-			return err
-		}
+	}
+	return nil
+}
 
-	case "ZREMRANGEBYSCORE":
-		if len(args) >= 4 {
-			key := string(args[1])
-			min, _ := strconv.ParseFloat(string(args[2]), 64)
-			max, _ := strconv.ParseFloat(string(args[3]), 64)
-			_, err := s.ZRemRangeByScore(ZRemRangeByScoreOptions{
-				ZSetName:     key,
-				MinScore:     min,
-				MaxScore:     max,
-				MinExclusive: false,
-				MaxExclusive: false,
-			})
-			return err
-		}
-
-	case "ZREMRANGEBYLEX":
-		if len(args) >= 4 {
-			key := string(args[1])
-			min := string(args[2])
-			max := string(args[3])
-			_, err := s.ZRemRangeByLex(key, min, max)
-			return err
-		}
-
+// writeCmdGeoBit handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdGeoBit(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "GEOADD":
 		if len(args) >= 5 {
 			key := string(args[1])
@@ -1027,99 +1209,6 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 				})
 			}
 			_, err := s.GeoAddWithOptions(key, gOpts, members)
-			return err
-		}
-
-	case "XADD":
-		if len(args) >= 4 {
-			key := string(args[1])
-			var opts StreamXAddOptions
-			i := 2
-			// 跳过 MAXLEN/MINID/NOMKSTREAM 选项（master 端裁剪语义需同步，
-			// 且选项不能被误当 field/value 写入）
-		parseXAddOpts:
-			for i < len(args)-2 {
-				switch strings.ToUpper(string(args[i])) {
-				case "MAXLEN":
-					if v, parseErr := strconv.ParseInt(string(args[i+1]), 10, 64); parseErr == nil {
-						opts.MaxLen = v
-					}
-					i += 2
-				case "MINID":
-					opts.MinID = string(args[i+1])
-					i += 2
-				case "NOMKSTREAM":
-					opts.NoMkStream = true
-					i++
-				default:
-					break parseXAddOpts
-				}
-			}
-			id := string(args[i])
-			i++
-			fields := make(map[string]string)
-			for ; i+1 < len(args); i += 2 {
-				fields[string(args[i])] = string(args[i+1])
-			}
-			_, err := s.XAdd(key, opts, id, fields)
-			return err
-		}
-
-	case "XDEL":
-		if len(args) >= 3 {
-			key := string(args[1])
-			ids := make([]string, len(args)-2)
-			for i := 2; i < len(args); i++ {
-				ids[i-2] = string(args[i])
-			}
-			_, err := s.XDel(key, ids...)
-			return err
-		}
-
-	case "XTRIM":
-		if len(args) >= 3 {
-			key := string(args[1])
-			var maxLen int64
-			var minID string
-			i := 2
-			for i < len(args) {
-				opt := strings.ToUpper(string(args[i]))
-				switch opt {
-				case "MAXLEN":
-					if i+1 < len(args) {
-						next := strings.ToUpper(string(args[i+1]))
-						if next == "~" {
-							if i+2 < len(args) {
-								maxLen, _ = strconv.ParseInt(string(args[i+2]), 10, 64)
-							}
-							i += 3
-						} else {
-							maxLen, _ = strconv.ParseInt(string(args[i+1]), 10, 64)
-							i += 2
-						}
-					} else {
-						i++
-					}
-				case "MINID":
-					if i+1 < len(args) {
-						minID = string(args[i+1])
-						i += 2
-					} else {
-						i++
-					}
-				case "~":
-					if i+1 < len(args) {
-						maxLen, _ = strconv.ParseInt(string(args[i+1]), 10, 64)
-						i += 2
-					} else {
-						i++
-					}
-				default:
-					maxLen, _ = strconv.ParseInt(string(args[i]), 10, 64)
-					i++
-				}
-			}
-			_, err := s.XTrim(key, maxLen, minID)
 			return err
 		}
 
@@ -1183,12 +1272,129 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return err
 		}
 
+	}
+	return nil
+}
+
+// writeCmdStreamAdd handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdStreamAdd(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
+	case "XADD":
+		if len(args) >= 4 {
+			key := string(args[1])
+			var opts StreamXAddOptions
+			i := 2
+			// 跳过 MAXLEN/MINID/NOMKSTREAM 选项（master 端裁剪语义需同步，
+			// 且选项不能被误当 field/value 写入）
+		parseXAddOpts:
+			for i < len(args)-2 {
+				switch strings.ToUpper(string(args[i])) {
+				case "MAXLEN":
+					if v, parseErr := strconv.ParseInt(string(args[i+1]), 10, 64); parseErr == nil {
+						opts.MaxLen = v
+					}
+					i += 2
+				case "MINID":
+					opts.MinID = string(args[i+1])
+					i += 2
+				case "NOMKSTREAM":
+					opts.NoMkStream = true
+					i++
+				default:
+					break parseXAddOpts
+				}
+			}
+			id := string(args[i])
+			i++
+			fields := make(map[string]string)
+			for ; i+1 < len(args); i += 2 {
+				fields[string(args[i])] = string(args[i+1])
+			}
+			_, err := s.XAdd(
+				key,
+				opts,
+				id,
+				fields,
+			)
+			return err
+		}
+
+	case "XDEL":
+		if len(args) >= 3 {
+			key := string(args[1])
+			ids := make([]string, len(args)-2)
+			for i := 2; i < len(args); i++ {
+				ids[i-2] = string(args[i])
+			}
+			_, err := s.XDel(key, ids...)
+			return err
+		}
+
+	case "XTRIM":
+		if len(args) >= 3 {
+			key := string(args[1])
+			var maxLen int64
+			var minID string
+			i := 2
+			for i < len(args) {
+				opt := strings.ToUpper(string(args[i]))
+				switch opt {
+				case "MAXLEN":
+					if i+1 < len(args) {
+						next := strings.ToUpper(string(args[i+1]))
+						if next == "~" {
+							if i+2 < len(args) {
+								maxLen, _ = strconv.ParseInt(string(args[i+2]), 10, 64)
+							}
+							i += 3
+						} else {
+							maxLen, _ = strconv.ParseInt(string(args[i+1]), 10, 64)
+							i += 2
+						}
+					} else {
+						i++
+					}
+				case "MINID":
+					if i+1 < len(args) {
+						minID = string(args[i+1])
+						i += 2
+					} else {
+						i++
+					}
+				case "~":
+					if i+1 < len(args) {
+						maxLen, _ = strconv.ParseInt(string(args[i+1]), 10, 64)
+						i += 2
+					} else {
+						i++
+					}
+				default:
+					maxLen, _ = strconv.ParseInt(string(args[i]), 10, 64)
+					i++
+				}
+			}
+			_, err := s.XTrim(key, maxLen, minID)
+			return err
+		}
+
+	}
+	return nil
+}
+
+// writeCmdZSetStore handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdZSetStore(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "ZUNIONSTORE":
 		if len(args) >= 4 {
 			destination := string(args[1])
 			numKeys, nErr := strconv.Atoi(string(args[2]))
 			if nErr != nil || numKeys < 1 || 3+numKeys > len(args) {
-				return fmt.Errorf("invalid ZUNIONSTORE numkeys %q: parsed=%d args=%d", args[2], numKeys, len(args))
+				return fmt.Errorf(
+					"invalid ZUNIONSTORE numkeys %q: parsed=%d args=%d",
+					args[2],
+					numKeys,
+					len(args),
+				)
 			}
 			keys := make([]string, numKeys)
 			for i := range numKeys {
@@ -1223,7 +1429,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 					idx++
 				}
 			}
-			_, err := s.ZUnionStore(destination, keys, weights, aggregate)
+			_, err := s.ZUnionStore(
+				destination,
+				keys,
+				weights,
+				aggregate,
+			)
 			return err
 		}
 
@@ -1232,7 +1443,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			destination := string(args[1])
 			numKeys, nErr := strconv.Atoi(string(args[2]))
 			if nErr != nil || numKeys < 1 || 3+numKeys > len(args) {
-				return fmt.Errorf("invalid ZINTERSTORE numkeys %q: parsed=%d args=%d", args[2], numKeys, len(args))
+				return fmt.Errorf(
+					"invalid ZINTERSTORE numkeys %q: parsed=%d args=%d",
+					args[2],
+					numKeys,
+					len(args),
+				)
 			}
 			keys := make([]string, numKeys)
 			for i := range numKeys {
@@ -1267,7 +1483,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 					idx++
 				}
 			}
-			_, err := s.ZInterStore(destination, keys, weights, aggregate)
+			_, err := s.ZInterStore(
+				destination,
+				keys,
+				weights,
+				aggregate,
+			)
 			return err
 		}
 
@@ -1286,6 +1507,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return err
 		}
 
+	}
+	return nil
+}
+
+// writeCmdStreamAck handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdStreamAck(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "XACK":
 		if len(args) >= 4 {
 			key := string(args[1])
@@ -1350,10 +1578,23 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			if len(ids) == 0 {
 				return nil
 			}
-			_, err := s.XClaim(key, group, consumer, opts, ids...)
+			_, err := s.XClaim(
+				key,
+				group,
+				consumer,
+				opts,
+				ids...,
+			)
 			return err
 		}
 
+	}
+	return nil
+}
+
+// writeCmdStreamGroup handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdStreamGroup(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "XREADGROUP":
 		// Replicate PEL / LastDeliveredID mutations from consumer reads.
 		// Format: XREADGROUP [COUNT n] [BLOCK ms] GROUP group consumer STREAMS key [key ...] id [id ...]
@@ -1484,7 +1725,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			}
 		}
 
-	case "ZRANGESTORE":
+	}
+	return nil
+}
+
+// writeCmdZRangeStore handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdZRangeStore(ctx context.Context, cmd string, args [][]byte) error {
+	if cmd == "ZRANGESTORE" {
 		if len(args) >= 5 {
 			dstKey := string(args[1])
 			srcKey := string(args[2])
@@ -1593,190 +1840,234 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return nil
 		}
 
-	case "COPY":
-		if len(args) >= 3 {
-			srcKey := string(args[1])
-			dstKey := string(args[2])
-			replace := false
-			i := 3
-			for i < len(args) {
-				opt := strings.ToUpper(string(args[i]))
-				switch opt {
-				case "REPLACE":
-					replace = true
-					i++
-				case "DB":
-					i += 2
-				default:
-					i++
-				}
-			}
-			srcType, tErr := s.Type(srcKey)
-			if tErr != nil || srcType == "none" {
-				return nil
-			}
-			dstExists, dErr := s.Exists(dstKey)
-			if dErr != nil {
-				logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: Exists check failed, proceeding with copy")
-			}
-			if dstExists && !replace {
-				return nil
-			}
-			switch srcType {
-			case "string":
-				val, gErr := s.Get(srcKey)
-				if gErr != nil {
-					return gErr
-				}
-				return s.Set(dstKey, val)
-			case "list":
-				length, lErr := s.LLen(srcKey)
-				if lErr != nil {
-					return lErr
-				}
-				if length == 0 {
-					if _, dErr := s.Del(dstKey); dErr != nil {
-						logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear empty list destination")
-					}
-					return nil
-				}
-				items, lrErr := s.LRange(srcKey, 0, int64(length))
-				if lrErr != nil {
-					return lrErr
-				}
-				if len(items) == 0 {
-					return nil
-				}
-				if _, dErr := s.Del(dstKey); dErr != nil {
-					logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear list destination before RPush")
-				}
-				_, rErr := s.RPush(dstKey, items...)
-				return rErr
-			case "hash":
-				data, hErr := s.HGetAll(srcKey)
-				if hErr != nil {
-					return hErr
-				}
-				if len(data) == 0 {
-					return nil
-				}
-				if _, dErr := s.Del(dstKey); dErr != nil {
-					logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear hash destination before HMSet")
-				}
-				fv := make(map[string]any, len(data))
-				for k, v := range data {
-					fv[k] = string(v)
-				}
-				return s.HMSet(dstKey, fv)
-			case "set":
-				members, mErr := s.SMembers(srcKey)
-				if mErr != nil {
-					return mErr
-				}
-				if len(members) == 0 {
-					return nil
-				}
-				if _, dErr := s.Del(dstKey); dErr != nil {
-					logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear set destination before SAdd")
-				}
-				_, addErr := s.SAdd(dstKey, members...)
-				return addErr
-			case "zset":
-				zMembers, zErr := s.ZRange(srcKey, 0, -1)
-				if zErr != nil {
-					return zErr
-				}
-				if len(zMembers) == 0 {
-					return nil
-				}
-				if _, dErr := s.Del(dstKey); dErr != nil {
-					logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear zset destination before ZAdd")
-				}
-				zAdd := make([]ZSetMember, len(zMembers))
-				for i, m := range zMembers {
-					zAdd[i] = ZSetMember{Score: m.Score, Member: m.Member}
-				}
-				return s.ZAdd(dstKey, zAdd)
-			case "json":
-				vals, jErr := s.JSONGet(srcKey, "$")
-				if jErr != nil {
-					return jErr
-				}
-				if len(vals) == 0 {
-					return nil
-				}
-				if _, dErr := s.Del(dstKey); dErr != nil {
-					logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear json destination")
-				}
-				_, _, setErr := s.JSONSet(JSONSetOptions{
-					Key:   dstKey,
-					Path:  "$",
-					Value: vals[0],
-					NX:    false,
-					XX:    false,
-				})
-				return setErr
-			case "stream":
-				entries, xErr := s.XRange(srcKey, "-", "+", 0)
-				if xErr != nil {
-					return xErr
-				}
-				if _, dErr := s.Del(dstKey); dErr != nil {
-					return dErr
-				}
-				if len(entries) == 0 {
-					return s.CreateEmptyStream(dstKey)
-				}
-				for _, e := range entries {
-					f := make(map[string]string, len(e.Fields))
-					for k, v := range e.Fields {
-						f[k] = string(v)
-					}
-					if _, err := s.XAdd(dstKey, StreamXAddOptions{}, e.ID, f); err != nil {
-						return err
-					}
-				}
-				return nil
-			case "hyperloglog":
-				data, dErr := s.Dump(srcKey)
-				if dErr != nil {
-					return dErr
-				}
-				if _, err := s.Del(dstKey); err != nil {
-					return err
-				}
-				return s.Restore(dstKey, data, 0, false)
-			case "TIMESERIES", "TSDB-TYPE", "TSDB":
-				dps, tsErr := s.TSRange(srcKey, "-", "+", 0)
-				if tsErr != nil {
-					return tsErr
-				}
-				if _, dErr := s.Del(dstKey); dErr != nil {
-					return dErr
-				}
-				if len(dps) == 0 {
-					return nil
-				}
-				for _, dp := range dps {
-					if _, err := s.TSAdd(dstKey, dp.Timestamp, dp.Value, TSAddOptions{}); err != nil {
-						return err
-					}
-				}
-				return nil
-			case "GEOHASH":
-				data, gErr := s.Dump(srcKey)
-				if gErr != nil {
-					return gErr
-				}
-				if _, err := s.Del(dstKey); err != nil {
-					return err
-				}
-				return s.Restore(dstKey, data, 0, false)
+	}
+	return nil
+}
+
+// writeCmdCopy handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdCopy(ctx context.Context, cmd string, args [][]byte) error {
+	if len(args) < 3 {
+		return nil
+	}
+	srcKey := string(args[1])
+	dstKey := string(args[2])
+	replace := false
+	i := 3
+	for i < len(args) {
+		opt := strings.ToUpper(string(args[i]))
+		switch opt {
+		case "REPLACE":
+			replace = true
+			i++
+		case "DB":
+			i += 2
+		default:
+			i++
+		}
+	}
+	srcType, tErr := s.Type(srcKey)
+	if tErr != nil || srcType == "none" {
+		return nil
+	}
+	dstExists, dErr := s.Exists(dstKey)
+	if dErr != nil {
+		logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: Exists check failed, proceeding with copy")
+	}
+	if dstExists && !replace {
+		return nil
+	}
+	return s.copyKeyValueByType(srcKey, dstKey, srcType)
+}
+
+// copyKeyValueByType copies the value of srcKey into dstKey using the
+// already-resolved source type. Bulk and stream-like types are delegated to
+// copyComplexKeyByType to keep each helper focused.
+func (s *BotreonStore) copyKeyValueByType(srcKey, dstKey, srcType string) error {
+	switch srcType {
+	case "stream", "hyperloglog", "TIMESERIES", "TSDB-TYPE", "TSDB", "GEOHASH":
+		return s.copyComplexKeyByType(srcKey, dstKey, srcType)
+	}
+	switch srcType {
+	case "string":
+		val, gErr := s.Get(srcKey)
+		if gErr != nil {
+			return gErr
+		}
+		return s.Set(dstKey, val)
+	case "list":
+		length, lErr := s.LLen(srcKey)
+		if lErr != nil {
+			return lErr
+		}
+		if length == 0 {
+			if _, dErr := s.Del(dstKey); dErr != nil {
+				logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear empty list destination")
 			}
 			return nil
 		}
+		items, lrErr := s.LRange(srcKey, 0, int64(length))
+		if lrErr != nil {
+			return lrErr
+		}
+		if len(items) == 0 {
+			return nil
+		}
+		if _, dErr := s.Del(dstKey); dErr != nil {
+			logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear list destination before RPush")
+		}
+		_, rErr := s.RPush(dstKey, items...)
+		return rErr
+	case "hash":
+		data, hErr := s.HGetAll(srcKey)
+		if hErr != nil {
+			return hErr
+		}
+		if len(data) == 0 {
+			return nil
+		}
+		if _, dErr := s.Del(dstKey); dErr != nil {
+			logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear hash destination before HMSet")
+		}
+		fv := make(map[string]any, len(data))
+		for k, v := range data {
+			fv[k] = string(v)
+		}
+		return s.HMSet(dstKey, fv)
+	case "set":
+		members, mErr := s.SMembers(srcKey)
+		if mErr != nil {
+			return mErr
+		}
+		if len(members) == 0 {
+			return nil
+		}
+		if _, dErr := s.Del(dstKey); dErr != nil {
+			logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear set destination before SAdd")
+		}
+		_, addErr := s.SAdd(dstKey, members...)
+		return addErr
+	case "zset":
+		zMembers, zErr := s.ZRange(srcKey, 0, -1)
+		if zErr != nil {
+			return zErr
+		}
+		if len(zMembers) == 0 {
+			return nil
+		}
+		if _, dErr := s.Del(dstKey); dErr != nil {
+			logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear zset destination before ZAdd")
+		}
+		zAdd := make([]ZSetMember, len(zMembers))
+		for i, m := range zMembers {
+			zAdd[i] = ZSetMember{Score: m.Score, Member: m.Member}
+		}
+		return s.ZAdd(dstKey, zAdd)
+	case "json":
+		vals, jErr := s.JSONGet(srcKey, "$")
+		if jErr != nil {
+			return jErr
+		}
+		if len(vals) == 0 {
+			return nil
+		}
+		if _, dErr := s.Del(dstKey); dErr != nil {
+			logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("COPY: failed to clear json destination")
+		}
+		_, _, setErr := s.JSONSet(JSONSetOptions{
+			Key:   dstKey,
+			Path:  "$",
+			Value: vals[0],
+			NX:    false,
+			XX:    false,
+		})
+		return setErr
+	}
+	return nil
+}
 
-	case "GEOSEARCHSTORE":
+// copyComplexKeyByType copies stream / HLL / timeseries / geo values by
+// replaying their logical entries or using DUMP/RESTORE.
+func (s *BotreonStore) copyComplexKeyByType(srcKey, dstKey, srcType string) error {
+	switch srcType {
+	case "stream":
+		entries, xErr := s.XRange(
+			srcKey,
+			"-",
+			"+",
+			0,
+		)
+		if xErr != nil {
+			return xErr
+		}
+		if _, dErr := s.Del(dstKey); dErr != nil {
+			return dErr
+		}
+		if len(entries) == 0 {
+			return s.CreateEmptyStream(dstKey)
+		}
+		for _, e := range entries {
+			f := make(map[string]string, len(e.Fields))
+			for k, v := range e.Fields {
+				f[k] = string(v)
+			}
+			if _, err := s.XAdd(
+				dstKey,
+				StreamXAddOptions{},
+				e.ID,
+				f,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "hyperloglog", "GEOHASH":
+		data, dErr := s.Dump(srcKey)
+		if dErr != nil {
+			return dErr
+		}
+		if _, err := s.Del(dstKey); err != nil {
+			return err
+		}
+		return s.Restore(
+			dstKey,
+			data,
+			0,
+			false,
+		)
+	case "TIMESERIES", "TSDB-TYPE", "TSDB":
+		dps, tsErr := s.TSRange(
+			srcKey,
+			"-",
+			"+",
+			0,
+		)
+		if tsErr != nil {
+			return tsErr
+		}
+		if _, dErr := s.Del(dstKey); dErr != nil {
+			return dErr
+		}
+		if len(dps) == 0 {
+			return nil
+		}
+		for _, dp := range dps {
+			if _, err := s.TSAdd(
+				dstKey,
+				dp.Timestamp,
+				dp.Value,
+				TSAddOptions{},
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
+// writeCmdGeoSearchStore handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdGeoSearchStore(ctx context.Context, cmd string, args [][]byte) error {
+	if cmd == "GEOSEARCHSTORE" {
 		if len(args) >= 6 {
 			dstKey := string(args[1])
 			srcKey := string(args[2])
@@ -1903,7 +2194,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return gsErr
 		}
 
-	case "GEORADIUS":
+	}
+	return nil
+}
+
+// writeCmdGeoRadius handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdGeoRadius(ctx context.Context, cmd string, args [][]byte) error {
+	if cmd == "GEORADIUS" {
 		// Replicated in canonical form: GEORADIUS key lon lat radius unit
 		// [COUNT n] STORE|STOREDIST dst（master 在 geoRadiusCommon 显式传播）。
 		if len(args) >= 7 {
@@ -1974,6 +2271,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return gErr
 		}
 
+	}
+	return nil
+}
+
+// writeCmdJSON handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdJSON(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	// JSON commands
 	case "JSON.SET":
 		if len(args) >= 4 {
@@ -2052,6 +2356,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			return jErr
 		}
 
+	}
+	return nil
+}
+
+// writeCmdTSMeta handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdTSMeta(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	// TimeSeries commands
 	case "TS.CREATE":
 		if len(args) >= 2 {
@@ -2128,7 +2439,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 					i++
 				}
 			}
-			_, tsErr := s.TSAdd(key, timestamp, value, opts)
+			_, tsErr := s.TSAdd(
+				key,
+				timestamp,
+				value,
+				opts,
+			)
 			return tsErr
 		}
 
@@ -2160,13 +2476,25 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 				if valueErr != nil {
 					return fmt.Errorf("invalid TS.MADD value %q: %w", args[i+2], valueErr)
 				}
-				if _, err := s.TSAdd(key, timestamp, value, TSAddOptions{}); err != nil {
+				if _, err := s.TSAdd(
+					key,
+					timestamp,
+					value,
+					TSAddOptions{},
+				); err != nil {
 					return fmt.Errorf("TS.MADD %s: %w", key, err)
 				}
 			}
 			return nil
 		}
 
+	}
+	return nil
+}
+
+// writeCmdTSIncr handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdTSIncr(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "TS.INCRBY":
 		if len(args) >= 3 {
 			key := string(args[1])
@@ -2211,7 +2539,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 					i++
 				}
 			}
-			_, err := s.TSIncrBy(key, timestamp, value, opts)
+			_, err := s.TSIncrBy(
+				key,
+				timestamp,
+				value,
+				opts,
+			)
 			return err
 		}
 
@@ -2225,7 +2558,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			if parseErr != nil {
 				return fmt.Errorf("invalid TS.CREATERULE bucket: %w", parseErr)
 			}
-			return s.TSAddRule(sourceKey, destKey, aggregator, bucketDuration)
+			return s.TSAddRule(
+				sourceKey,
+				destKey,
+				aggregator,
+				bucketDuration,
+			)
 		}
 
 	case "TS.DELETERULE":
@@ -2237,9 +2575,21 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			if parseErr != nil {
 				return fmt.Errorf("invalid TS.DELETERULE bucket: %w", parseErr)
 			}
-			return s.TSDelRule(sourceKey, destKey, aggregator, bucketDuration)
+			return s.TSDelRule(
+				sourceKey,
+				destKey,
+				aggregator,
+				bucketDuration,
+			)
 		}
 
+	}
+	return nil
+}
+
+// writeCmdStreamAckDel handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdStreamAckDel(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "XACKDEL":
 		// XACKDEL key group [KEEPREF|DELREF|ACKED] IDS n id [id ...]
 		if len(args) >= 5 {
@@ -2260,8 +2610,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			}
 			numIDs, nErr := strconv.Atoi(string(args[idsStart+1]))
 			if nErr != nil || numIDs < 1 || idsStart+2+numIDs > len(args) {
-				return fmt.Errorf("invalid XACKDEL numids %q: parsed=%d idsStart=%d args=%d",
-					args[idsStart+1], numIDs, idsStart, len(args))
+				return fmt.Errorf(
+					"invalid XACKDEL numids %q: parsed=%d idsStart=%d args=%d",
+					args[idsStart+1],
+					numIDs,
+					idsStart,
+					len(args),
+				)
 			}
 			ids := make([]string, numIDs)
 			for i := range numIDs {
@@ -2322,7 +2677,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			for i := 4; i < len(args); i++ {
 				ids = append(ids, string(args[i]))
 			}
-			_, err := s.XNack(key, group, consumer, ids...)
+			_, err := s.XNack(
+				key,
+				group,
+				consumer,
+				ids...,
+			)
 			return err
 		}
 
@@ -2354,13 +2714,25 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 					i++
 				}
 			}
-			return s.XSetID(key, lastID, entriesAdded, maxDeletedID)
+			return s.XSetID(
+				key,
+				lastID,
+				entriesAdded,
+				maxDeletedID,
+			)
 		}
 
 	case "XCFGSET":
 		// Internal no-op config command — accept for wire compatibility.
 		return nil
 
+	}
+	return nil
+}
+
+// writeCmdMisc handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdMisc(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
 	case "BZMPOP":
 		// Non-blocking equivalent: BZMPOP timeout numkeys key... MIN|MAX [COUNT n]
 		// Same approach as BZPOPMAX/BZPOPMIN — do not block on replica.
@@ -2422,7 +2794,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 					} else {
 						ttl = time.Duration(ttlMS) * time.Millisecond
 					}
-					err := s.Restore(key, []byte(serializedData), ttl, replace)
+					err := s.Restore(
+						key,
+						[]byte(serializedData),
+						ttl,
+						replace,
+					)
 					return err
 				}
 			}
@@ -2434,7 +2811,12 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 					replace = true
 				}
 			}
-			err := s.Restore(key, []byte(serializedData), 0, replace)
+			err := s.Restore(
+				key,
+				[]byte(serializedData),
+				0,
+				replace,
+			)
 			return err
 		}
 
@@ -2443,7 +2825,13 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 		s.ClearCaches()
 		return err
 
-	case "XAUTOCLAIM":
+	}
+	return nil
+}
+
+// writeCmdXAutoClaim handles a group of replicated write commands.
+func (s *BotreonStore) writeCmdXAutoClaim(ctx context.Context, cmd string, args [][]byte) error {
+	if cmd == "XAUTOCLAIM" {
 		if len(args) >= 7 {
 			key := string(args[1])
 			group := string(args[2])
@@ -2489,249 +2877,283 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 					opts.Force = true
 				}
 			}
-			_, err := s.XAutoClaim(key, group, consumer, minIdleTime, start, opts)
+			_, err := s.XAutoClaim(
+				key,
+				group,
+				consumer,
+				minIdleTime,
+				start,
+				opts,
+			)
 			return err
 		}
 
-	case "SORT":
-		if len(args) < 2 {
-			return nil
-		}
-		key := string(args[1])
-		// 解析 SORT 选项
-		var offset, count int64 = 0, -1
-		var asc = true
-		var alpha bool
-		var destKey string
-		var byPattern string
-		getPatterns := []string{}
-		i := 2
-		for i < len(args) {
-			opt := strings.ToUpper(string(args[i]))
-			switch opt {
-			case "BY":
-				if i+1 < len(args) {
-					byPattern = string(args[i+1])
-					i += 2
-				} else {
-					i++
-				}
-			case "GET":
-				if i+1 < len(args) {
-					getPatterns = append(getPatterns, string(args[i+1]))
-					i += 2
-				} else {
-					i++
-				}
-			case "LIMIT":
-				if i+2 < len(args) {
-					var parseErr error
-					offset, parseErr = strconv.ParseInt(string(args[i+1]), 10, 64)
-					if parseErr != nil {
-						return fmt.Errorf("invalid SORT LIMIT offset %q: %w", args[i+1], parseErr)
-					}
-					count, parseErr = strconv.ParseInt(string(args[i+2]), 10, 64)
-					if parseErr != nil {
-						return fmt.Errorf("invalid SORT LIMIT count %q: %w", args[i+2], parseErr)
-					}
-					i += 3
-				} else {
-					i++
-				}
-			case "ASC":
-				asc = true
-				i++
-			case "DESC":
-				asc = false
-				i++
-			case "ALPHA":
-				alpha = true
-				i++
-			case "STORE":
-				if i+1 < len(args) {
-					destKey = string(args[i+1])
-					i += 2
-				} else {
-					i++
-				}
-			default:
-				i++
-			}
-		}
+	}
+	return nil
+}
 
-		// 只处理带 STORE 选项的 SORT（否则是只读操作）
-		if destKey == "" {
-			return nil
-		}
+// writeCmdSort handles a group of replicated write commands.
+type sortStoreOptions struct {
+	key           string
+	destKey       string
+	byPattern     string
+	getPatterns   []string
+	offset, count int64
+	asc, alpha    bool
+}
 
-		// 获取源数据
-		keyType, tErr := s.Type(key)
-		if tErr != nil {
-			return fmt.Errorf("SORT: failed to get type for key %s: %w", key, tErr)
-		}
-		values := []string{}
-		scores := []float64{}
-
-		switch keyType {
-		case "list":
-			listValues, err := s.LRange(key, 0, -1)
-			if err == nil {
-				values = listValues
+// parseSortStoreOptions parses SORT arguments up to the STORE destination.
+func parseSortStoreOptions(args [][]byte) (sortStoreOptions, error) {
+	opts := sortStoreOptions{
+		key:         string(args[1]),
+		count:       -1,
+		asc:         true,
+		getPatterns: []string{},
+	}
+	i := 2
+	for i < len(args) {
+		opt := strings.ToUpper(string(args[i]))
+		switch opt {
+		case "BY":
+			if i+1 < len(args) {
+				opts.byPattern = string(args[i+1])
+				i += 2
 			} else {
-				values = []string{}
+				i++
 			}
-		case "set":
-			setValues, err := s.SMembers(key)
-			if err == nil {
-				values = setValues
+		case "GET":
+			if i+1 < len(args) {
+				opts.getPatterns = append(opts.getPatterns, string(args[i+1]))
+				i += 2
 			} else {
-				values = []string{}
+				i++
 			}
-		case "string":
-			val, gErr := s.Get(key)
-			if gErr != nil {
-				return fmt.Errorf("SORT: failed to get string key %s: %w", key, gErr)
+		case "LIMIT":
+			if i+2 < len(args) {
+				var parseErr error
+				opts.offset, parseErr = strconv.ParseInt(string(args[i+1]), 10, 64)
+				if parseErr != nil {
+					return opts, fmt.Errorf("invalid SORT LIMIT offset %q: %w", args[i+1], parseErr)
+				}
+				opts.count, parseErr = strconv.ParseInt(string(args[i+2]), 10, 64)
+				if parseErr != nil {
+					return opts, fmt.Errorf("invalid SORT LIMIT count %q: %w", args[i+2], parseErr)
+				}
+				i += 3
+			} else {
+				i++
 			}
-			values = []string{val}
-		case "zset":
-			members, zErr := s.ZRange(key, 0, -1)
-			if zErr != nil {
-				return fmt.Errorf("SORT: failed to ZRange key %s: %w", key, zErr)
-			}
-			for _, m := range members {
-				values = append(values, m.Member)
-				scores = append(scores, m.Score)
+		case "ASC":
+			opts.asc = true
+			i++
+		case "DESC":
+			opts.asc = false
+			i++
+		case "ALPHA":
+			opts.alpha = true
+			i++
+		case "STORE":
+			if i+1 < len(args) {
+				opts.destKey = string(args[i+1])
+				i += 2
+			} else {
+				i++
 			}
 		default:
-			return nil
+			i++
 		}
+	}
+	return opts, nil
+}
 
-		// 应用 BY pattern
-		if byPattern != "" && len(values) > 0 {
-			weights := make([]float64, len(values))
-			for idx, val := range values {
-				targetKey := strings.Replace(byPattern, "*", val, 1)
-				weightVal, wErr := s.Get(targetKey)
-				if wErr != nil {
-					logger.Logger.Warn().Err(wErr).Str("key", targetKey).Msg("SORT BY: failed to get weight key, using default")
-				}
-				if weightVal != "" {
-					if f, parseErr := strconv.ParseFloat(weightVal, 64); parseErr == nil {
-						weights[idx] = f
-					} else {
-						weights[idx] = float64(idx)
-					}
+// sortLoadValues loads source values and optional scores for SORT key.
+// The bool result is false for unsupported key types (handled as no-op).
+func (s *BotreonStore) sortLoadValues(key string) ([]string, []float64, bool, error) {
+	keyType, tErr := s.Type(key)
+	if tErr != nil {
+		return nil, nil, false, fmt.Errorf("SORT: failed to get type for key %s: %w", key, tErr)
+	}
+	values := []string{}
+	scores := []float64{}
+	switch keyType {
+	case "list":
+		listValues, err := s.LRange(key, 0, -1)
+		if err == nil {
+			values = listValues
+		} else {
+			values = []string{}
+		}
+	case "set":
+		setValues, err := s.SMembers(key)
+		if err == nil {
+			values = setValues
+		} else {
+			values = []string{}
+		}
+	case "string":
+		val, gErr := s.Get(key)
+		if gErr != nil {
+			return nil, nil, false, fmt.Errorf("SORT: failed to get string key %s: %w", key, gErr)
+		}
+		values = []string{val}
+	case "zset":
+		members, zErr := s.ZRange(key, 0, -1)
+		if zErr != nil {
+			return nil, nil, false, fmt.Errorf("SORT: failed to ZRange key %s: %w", key, zErr)
+		}
+		for _, m := range members {
+			values = append(values, m.Member)
+			scores = append(scores, m.Score)
+		}
+	default:
+		return nil, nil, false, nil
+	}
+	return values, scores, true, nil
+}
+
+// applySortStore runs BY/numeric sort/LIMIT/GET and stores the result list.
+func (s *BotreonStore) applySortStore(opts sortStoreOptions, values []string, scores []float64) error {
+	// 应用 BY pattern
+	if opts.byPattern != "" && len(values) > 0 {
+		weights := make([]float64, len(values))
+		for idx, val := range values {
+			targetKey := strings.Replace(
+				opts.byPattern,
+				"*",
+				val,
+				1,
+			)
+			weightVal, wErr := s.Get(targetKey)
+			if wErr != nil {
+				logger.Logger.Warn().Err(wErr).Str("key", targetKey).Msg("SORT BY: failed to get weight key, using default")
+			}
+			if weightVal != "" {
+				if f, parseErr := strconv.ParseFloat(weightVal, 64); parseErr == nil {
+					weights[idx] = f
 				} else {
 					weights[idx] = float64(idx)
 				}
+			} else {
+				weights[idx] = float64(idx)
 			}
-			scores = weights
-			alpha = false
 		}
+		scores = weights
+		opts.alpha = false
+	}
 
-		// 数值排序
-		if len(scores) == 0 && !alpha && len(values) > 0 {
-			scores = make([]float64, len(values))
-			for idx, v := range values {
-				if f, parseErr := strconv.ParseFloat(v, 64); parseErr == nil {
-					scores[idx] = f
-				} else {
-					scores[idx] = 0
-				}
+	// 数值排序
+	if len(scores) == 0 && !opts.alpha && len(values) > 0 {
+		scores = make([]float64, len(values))
+		for idx, v := range values {
+			if f, parseErr := strconv.ParseFloat(v, 64); parseErr == nil {
+				scores[idx] = f
+			} else {
+				scores[idx] = 0
 			}
 		}
+	}
 
-		// 排序 — 使用标准库（O(n log n)），保持 values/scores 同步
-		type sortItem struct {
-			value string
-			score float64
+	// 排序 — 使用标准库（O(n log n)），保持 values/scores 同步
+	type sortItem struct {
+		value string
+		score float64
+	}
+	items := make([]sortItem, len(values))
+	for i := range values {
+		items[i] = sortItem{value: values[i]}
+		if i < len(scores) {
+			items[i].score = scores[i]
 		}
-		items := make([]sortItem, len(values))
-		for i := range values {
-			items[i] = sortItem{value: values[i]}
-			if i < len(scores) {
-				items[i].score = scores[i]
+	}
+	slices.SortFunc(items, func(a, b sortItem) int {
+		if opts.alpha {
+			if opts.asc {
+				return cmp.Compare(a.value, b.value)
 			}
+			return cmp.Compare(b.value, a.value)
 		}
-		slices.SortFunc(items, func(a, b sortItem) int {
-			if alpha {
-				if asc {
-					return cmp.Compare(a.value, b.value)
-				}
-				return cmp.Compare(b.value, a.value)
-			}
-			if asc {
-				return cmp.Compare(a.score, b.score)
-			}
-			return cmp.Compare(b.score, a.score)
-		})
+		if opts.asc {
+			return cmp.Compare(a.score, b.score)
+		}
+		return cmp.Compare(b.score, a.score)
+	})
+	for i := range items {
+		values[i] = items[i].value
+	}
+	if len(scores) > 0 {
+		scores = make([]float64, len(items))
 		for i := range items {
-			values[i] = items[i].value
+			scores[i] = items[i].score
 		}
-		if len(scores) > 0 {
-			scores = make([]float64, len(items))
-			for i := range items {
-				scores[i] = items[i].score
-			}
-		}
+	}
 
-		// LIMIT
-		if offset > 0 {
-			if offset >= int64(len(values)) {
-				values = []string{}
-			} else if offset < int64(len(values)) {
-				values = values[offset:]
-			}
+	// LIMIT
+	if opts.offset > 0 {
+		if opts.offset >= int64(len(values)) {
+			values = []string{}
+		} else if opts.offset < int64(len(values)) {
+			values = values[opts.offset:]
 		}
-		if count >= 0 && int64(len(values)) > count {
-			values = values[:count]
-		}
+	}
+	if opts.count >= 0 && int64(len(values)) > opts.count {
+		values = values[:opts.count]
+	}
 
-		// 应用 GET patterns（Redis 语义：对每个元素依次应用所有 pattern，
-		// 即 pattern 为内层循环；# 表示取排序值本身）
-		if len(getPatterns) > 0 {
-			finalValues := make([]string, 0, len(values)*len(getPatterns))
-			for _, val := range values {
-				for _, pattern := range getPatterns {
-					if pattern == "#" {
-						finalValues = append(finalValues, val)
-						continue
-					}
-					targetKey := strings.Replace(pattern, "*", val, 1)
-					targetVal, gErr := s.Get(targetKey)
-					if gErr != nil {
-						logger.Logger.Warn().Err(gErr).Str("key", targetKey).Msg("SORT GET: failed to get target key")
-						targetVal = ""
-					}
-					finalValues = append(finalValues, targetVal)
+	// 应用 GET patterns（Redis 语义：对每个元素依次应用所有 pattern，
+	// 即 pattern 为内层循环；# 表示取排序值本身）
+	if len(opts.getPatterns) > 0 {
+		finalValues := make([]string, 0, len(values)*len(opts.getPatterns))
+		for _, val := range values {
+			for _, pattern := range opts.getPatterns {
+				if pattern == "#" {
+					finalValues = append(finalValues, val)
+					continue
 				}
+				targetKey := strings.Replace(
+					pattern,
+					"*",
+					val,
+					1,
+				)
+				targetVal, gErr := s.Get(targetKey)
+				if gErr != nil {
+					logger.Logger.Warn().Err(gErr).Str("key", targetKey).Msg("SORT GET: failed to get target key")
+					targetVal = ""
+				}
+				finalValues = append(finalValues, targetVal)
 			}
-			values = finalValues
 		}
+		values = finalValues
+	}
 
-		// STORE — 存为 list
-		if _, dErr := s.Del(destKey); dErr != nil {
-			logger.Logger.Warn().Err(dErr).Str("destKey", destKey).Msg("SORT STORE: failed to clear destination")
+	// STORE — 存为 list
+	if _, dErr := s.Del(opts.destKey); dErr != nil {
+		logger.Logger.Warn().Err(dErr).Str("destKey", opts.destKey).Msg("SORT STORE: failed to clear destination")
+	}
+	for _, v := range values {
+		if _, rErr := s.RPush(opts.destKey, v); rErr != nil {
+			return fmt.Errorf("SORT STORE: failed to RPush to %s: %w", opts.destKey, rErr)
 		}
-		for _, v := range values {
-			if _, rErr := s.RPush(destKey, v); rErr != nil {
-				return fmt.Errorf("SORT STORE: failed to RPush to %s: %w", destKey, rErr)
-			}
-		}
-
-	default:
-		// If the command is a numeric value (e.g. ":9" or "9"), it's likely
-		// corrupted replication data (truncated / misaligned RESP stream).
-		// Skip it with a warning instead of triggering FULLRESYNC, which
-		// would cause cascading re-sync storms on the slave.
-		if num, err := strconv.Atoi(cmd); err == nil {
-			logger.Logger.Warn().Int("cmd_id", num).Str("raw", cmd).
-				Msg("收到数字类型的复制命令，跳过（可能数据损坏）")
-			return nil
-		}
-		logger.Logger.Warn().Str("cmd", cmd).
-			Msg("收到未处理的复制命令，触发重新同步")
-		return fmt.Errorf("unknown replicated command: %s", cmd)
 	}
 	return nil
+}
+
+// writeCmdSort handles replicated SORT ... STORE commands.
+func (s *BotreonStore) writeCmdSort(ctx context.Context, cmd string, args [][]byte) error {
+	if len(args) < 2 {
+		return nil
+	}
+	opts, err := parseSortStoreOptions(args)
+	if err != nil {
+		return err
+	}
+	// 只处理带 STORE 选项的 SORT（否则是只读操作）
+	if opts.destKey == "" {
+		return nil
+	}
+	values, scores, ok, err := s.sortLoadValues(opts.key)
+	if err != nil || !ok {
+		return err
+	}
+	return s.applySortStore(opts, values, scores)
 }

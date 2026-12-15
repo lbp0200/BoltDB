@@ -13,12 +13,26 @@ import (
 
 // executeQueuedCommand 执行事务队列中的命令
 func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion int) proto.RESP {
-	nilBulk := func() proto.RESP {
-		if respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+	switch cmd {
+	case "SET", "GET", "INCR", "DECR", "INCRBY", "DECRBY", "APPEND", "STRLEN":
+		return h.executeQueuedString(cmd, args, respVersion)
+	case "DEL", "EXISTS", "EXPIRE", "TTL", "PERSIST", "TYPE":
+		return h.executeQueuedKey(cmd, args, respVersion)
+	case "LPUSH", "RPUSH", "LPOP", "RPOP", "LLEN", "LRANGE":
+		return h.executeQueuedList(cmd, args, respVersion)
+	case "HSET", "HGET", "HGETALL", "HDEL":
+		return h.executeQueuedHash(cmd, args, respVersion)
+	case "SADD", "SMEMBERS", "SISMEMBER", "SCARD", "SREM", "SPOP":
+		return h.executeQueuedSet(cmd, args, respVersion)
+	case "ZADD", "ZREM", "ZCARD", "ZSCORE", "ZINCRBY":
+		return h.executeQueuedZSet(cmd, args, respVersion)
+	default:
+		return proto.NewError(fmt.Sprintf("ERR command '%s' not supported in transaction", cmd))
 	}
+}
+
+// executeQueuedString runs a family of queued transaction commands.
+func (h *Handler) executeQueuedString(cmd string, args [][]byte, respVersion int) proto.RESP {
 	switch cmd {
 	case "SET":
 		key, value := string(args[0]), string(args[1])
@@ -37,10 +51,10 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 				return wrapStoreError(err)
 			}
 			if nx && exists {
-				return nilBulk()
+				return nilBulkString(respVersion)
 			}
 			if xx && !exists {
-				return nilBulk()
+				return nilBulkString(respVersion)
 			}
 		}
 		if keepTTL {
@@ -64,7 +78,7 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 		}
 		if get {
 			if !exists {
-				return nilBulk()
+				return nilBulkString(respVersion)
 			}
 			return proto.NewBulkString([]byte(oldVal))
 		}
@@ -74,21 +88,11 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 		value, err := h.Db.Get(key)
 		if err != nil {
 			if errors.Is(err, store.ErrKeyNotFound) {
-				return nilBulk()
+				return nilBulkString(respVersion)
 			}
 			return wrapStoreError(err)
 		}
 		return proto.NewBulkString([]byte(value))
-	case "DEL":
-		count := int64(0)
-		for _, arg := range args {
-			deleted, err := h.Db.Del(string(arg))
-			if err != nil {
-				return wrapStoreError(err)
-			}
-			count += deleted
-		}
-		return proto.NewInteger(count)
 	case "INCR":
 		key := string(args[0])
 		val, err := h.Db.INCR(key)
@@ -139,6 +143,23 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			return wrapStoreError(err)
 		}
 		return proto.NewInteger(int64(length))
+	}
+	return nil
+}
+
+// executeQueuedKey runs a family of queued transaction commands.
+func (h *Handler) executeQueuedKey(cmd string, args [][]byte, respVersion int) proto.RESP {
+	switch cmd {
+	case "DEL":
+		count := int64(0)
+		for _, arg := range args {
+			deleted, err := h.Db.Del(string(arg))
+			if err != nil {
+				return wrapStoreError(err)
+			}
+			count += deleted
+		}
+		return proto.NewInteger(count)
 	case "EXISTS":
 		key := string(args[0])
 		exists, err := h.Db.Exists(key)
@@ -187,6 +208,13 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			return wrapStoreError(err)
 		}
 		return proto.NewSimpleString(keyType)
+	}
+	return nil
+}
+
+// executeQueuedList runs a family of queued transaction commands.
+func (h *Handler) executeQueuedList(cmd string, args [][]byte, respVersion int) proto.RESP {
+	switch cmd {
 	case "LPUSH":
 		key := string(args[0])
 		values := make([]string, len(args)-1)
@@ -216,7 +244,7 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			return wrapStoreError(err)
 		}
 		if val == "" {
-			return nilBulk()
+			return nilBulkString(respVersion)
 		}
 		return proto.NewBulkString([]byte(val))
 	case "RPOP":
@@ -226,7 +254,7 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			return wrapStoreError(err)
 		}
 		if val == "" {
-			return nilBulk()
+			return nilBulkString(respVersion)
 		}
 		return proto.NewBulkString([]byte(val))
 	case "LLEN":
@@ -255,6 +283,13 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			results[i] = []byte(item)
 		}
 		return &proto.Array{Args: results}
+	}
+	return nil
+}
+
+// executeQueuedHash runs a family of queued transaction commands.
+func (h *Handler) executeQueuedHash(cmd string, args [][]byte, respVersion int) proto.RESP {
+	switch cmd {
 	case "HSET":
 		key := string(args[0])
 		field, value := string(args[1]), string(args[2])
@@ -269,7 +304,7 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
 		if err != nil || val == nil {
-			return nilBulk()
+			return nilBulkString(respVersion)
 		}
 		return proto.NewBulkString(val)
 	case "HGETALL":
@@ -294,6 +329,13 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			return wrapStoreError(err)
 		}
 		return proto.NewInteger(int64(count))
+	}
+	return nil
+}
+
+// executeQueuedSet runs a family of queued transaction commands.
+func (h *Handler) executeQueuedSet(cmd string, args [][]byte, respVersion int) proto.RESP {
+	switch cmd {
 	case "SADD":
 		key := string(args[0])
 		members := make([]string, len(args)-1)
@@ -344,6 +386,41 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			return wrapStoreError(err)
 		}
 		return proto.NewInteger(int64(count))
+	case "SPOP":
+		key := string(args[0])
+		if len(args) >= 2 {
+			count, err := strconv.Atoi(string(args[1]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			members, err := h.Db.SPopN(key, count)
+			if err != nil {
+				return wrapStoreError(err)
+			}
+			if len(members) == 0 {
+				return &proto.Array{Args: [][]byte{}}
+			}
+			results := make([][]byte, len(members))
+			for i, m := range members {
+				results[i] = []byte(m)
+			}
+			return &proto.Array{Args: results}
+		}
+		member, err := h.Db.SPop(key)
+		if err != nil {
+			return wrapStoreError(err)
+		}
+		if member == "" {
+			return nilBulkString(respVersion)
+		}
+		return proto.NewBulkString([]byte(member))
+	}
+	return nil
+}
+
+// executeQueuedZSet runs a family of queued transaction commands.
+func (h *Handler) executeQueuedZSet(cmd string, args [][]byte, respVersion int) proto.RESP {
+	switch cmd {
 	case "ZADD":
 		key := string(args[0])
 		members := make([]store.ZSetMember, 0)
@@ -380,7 +457,7 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			return wrapStoreError(err)
 		}
 		if !exists {
-			return nilBulk()
+			return nilBulkString(respVersion)
 		}
 		return proto.NewBulkString([]byte(formatScore(score)))
 	case "ZINCRBY":
@@ -394,37 +471,8 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 			return wrapStoreError(err)
 		}
 		return proto.NewBulkString([]byte(formatScore(newScore)))
-	case "SPOP":
-		key := string(args[0])
-		if len(args) >= 2 {
-			count, err := strconv.Atoi(string(args[1]))
-			if err != nil {
-				return proto.NewError("ERR value is not an integer or out of range")
-			}
-			members, err := h.Db.SPopN(key, count)
-			if err != nil {
-				return wrapStoreError(err)
-			}
-			if len(members) == 0 {
-				return &proto.Array{Args: [][]byte{}}
-			}
-			results := make([][]byte, len(members))
-			for i, m := range members {
-				results[i] = []byte(m)
-			}
-			return &proto.Array{Args: results}
-		}
-		member, err := h.Db.SPop(key)
-		if err != nil {
-			return wrapStoreError(err)
-		}
-		if member == "" {
-			return nilBulk()
-		}
-		return proto.NewBulkString([]byte(member))
-	default:
-		return proto.NewError(fmt.Sprintf("ERR command '%s' not supported in transaction", cmd))
 	}
+	return nil
 }
 
 // copyList 复制列表
@@ -524,7 +572,12 @@ func (h *Handler) copyJSON(srcKey, dstKey string) bool {
 
 // copyStream 复制 Stream（全量 XRange + XAdd 保留原始 ID）
 func (h *Handler) copyStream(srcKey, dstKey string) bool {
-	entries, err := h.Db.XRange(srcKey, "-", "+", 0)
+	entries, err := h.Db.XRange(
+		srcKey,
+		"-",
+		"+",
+		0,
+	)
 	if err != nil {
 		return false
 	}
@@ -546,7 +599,12 @@ func (h *Handler) copyStream(srcKey, dstKey string) bool {
 		for k, v := range e.Fields {
 			fields[k] = string(v)
 		}
-		if _, err := h.Db.XAdd(dstKey, store.StreamXAddOptions{}, e.ID, fields); err != nil {
+		if _, err := h.Db.XAdd(
+			dstKey,
+			store.StreamXAddOptions{},
+			e.ID,
+			fields,
+		); err != nil {
 			return false
 		}
 	}
@@ -562,7 +620,12 @@ func (h *Handler) copyHLL(srcKey, dstKey string) bool {
 	if _, err := h.Db.Del(dstKey); err != nil {
 		return false
 	}
-	if err := h.Db.Restore(dstKey, data, 0, false); err != nil {
+	if err := h.Db.Restore(
+		dstKey,
+		data,
+		0,
+		false,
+	); err != nil {
 		return false
 	}
 	return true
@@ -570,7 +633,12 @@ func (h *Handler) copyHLL(srcKey, dstKey string) bool {
 
 // copyTimeSeries 复制 TimeSeries（全量 TSRange + TSAdd 保留原始时间戳）
 func (h *Handler) copyTimeSeries(srcKey, dstKey string) bool {
-	dps, err := h.Db.TSRange(srcKey, "-", "+", 0)
+	dps, err := h.Db.TSRange(
+		srcKey,
+		"-",
+		"+",
+		0,
+	)
 	if err != nil {
 		return false
 	}
@@ -585,7 +653,12 @@ func (h *Handler) copyTimeSeries(srcKey, dstKey string) bool {
 	}
 	// 尝试保留原始时间戳：用 TSAdd 带显式 timestamp（若不可则回退为当前时间）
 	for _, dp := range dps {
-		if _, err := h.Db.TSAdd(dstKey, dp.Timestamp, dp.Value, store.TSAddOptions{}); err != nil {
+		if _, err := h.Db.TSAdd(
+			dstKey,
+			dp.Timestamp,
+			dp.Value,
+			store.TSAddOptions{},
+		); err != nil {
 			// 若 TSAdd 对已存在 timestamp 报错或类型冲突，则中断
 			return false
 		}
@@ -602,7 +675,12 @@ func (h *Handler) copyGeo(srcKey, dstKey string) bool {
 	if _, err := h.Db.Del(dstKey); err != nil {
 		return false
 	}
-	if err := h.Db.Restore(dstKey, data, 0, false); err != nil {
+	if err := h.Db.Restore(
+		dstKey,
+		data,
+		0,
+		false,
+	); err != nil {
 		return false
 	}
 	return true
@@ -610,8 +688,9 @@ func (h *Handler) copyGeo(srcKey, dstKey string) bool {
 
 // parseSetOptions 解析 SET 命令的可选修饰符（EX/PX/EXAT/PXAT/NX/XX/GET/KEEPTTL）
 func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL bool, err error) {
-	for i := 0; i < len(opts); i++ {
-		opt := strings.ToUpper(string(opts[i]))
+	for len(opts) > 0 {
+		opt := strings.ToUpper(string(opts[0]))
+		opts = opts[1:]
 		switch opt {
 		case "NX":
 			nx = true
@@ -622,11 +701,11 @@ func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL boo
 		case "KEEPTTL":
 			keepTTL = true
 		case "EX":
-			i++
-			if i >= len(opts) {
+			if len(opts) == 0 {
 				return 0, false, false, false, false, errors.New("syntax error")
 			}
-			sec, parseErr := strconv.Atoi(string(opts[i]))
+			sec, parseErr := strconv.Atoi(string(opts[0]))
+			opts = opts[1:]
 			if parseErr != nil {
 				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
 			}
@@ -635,11 +714,11 @@ func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL boo
 			}
 			ttl = time.Duration(sec) * time.Second
 		case "PX":
-			i++
-			if i >= len(opts) {
+			if len(opts) == 0 {
 				return 0, false, false, false, false, errors.New("syntax error")
 			}
-			ms, parseErr := strconv.ParseInt(string(opts[i]), 10, 64)
+			ms, parseErr := strconv.ParseInt(string(opts[0]), 10, 64)
+			opts = opts[1:]
 			if parseErr != nil {
 				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
 			}
@@ -648,11 +727,11 @@ func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL boo
 			}
 			ttl = time.Duration(ms) * time.Millisecond
 		case "EXAT":
-			i++
-			if i >= len(opts) {
+			if len(opts) == 0 {
 				return 0, false, false, false, false, errors.New("syntax error")
 			}
-			ts, parseErr := strconv.ParseInt(string(opts[i]), 10, 64)
+			ts, parseErr := strconv.ParseInt(string(opts[0]), 10, 64)
+			opts = opts[1:]
 			if parseErr != nil {
 				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
 			}
@@ -665,11 +744,11 @@ func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL boo
 				ttl = time.Duration(remaining) * time.Second
 			}
 		case "PXAT":
-			i++
-			if i >= len(opts) {
+			if len(opts) == 0 {
 				return 0, false, false, false, false, errors.New("syntax error")
 			}
-			ts, parseErr := strconv.ParseInt(string(opts[i]), 10, 64)
+			ts, parseErr := strconv.ParseInt(string(opts[0]), 10, 64)
+			opts = opts[1:]
 			if parseErr != nil {
 				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
 			}

@@ -26,7 +26,12 @@ func TestKeySlotMatchesCluster(t *testing.T) {
 		got := keySlot(key)
 		want := int(cluster.Slot(key))
 		if got != want {
-			t.Errorf("keySlot(%q) = %d, cluster.Slot = %d", key, got, want)
+			t.Errorf(
+				"keySlot(%q) = %d, cluster.Slot = %d",
+				key,
+				got,
+				want,
+			)
 		}
 	}
 }
@@ -57,7 +62,12 @@ func TestOwnerAddr(t *testing.T) {
 	}
 	for _, c := range cases {
 		if got := ownerAddr(owners, c.slot); got != c.want {
-			t.Errorf("ownerAddr(%d) = %q, want %q", c.slot, got, c.want)
+			t.Errorf(
+				"ownerAddr(%d) = %q, want %q",
+				c.slot,
+				got,
+				c.want,
+			)
 		}
 	}
 	// Unassigned slot → empty

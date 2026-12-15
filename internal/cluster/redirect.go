@@ -12,7 +12,12 @@ type RedirectError struct {
 }
 
 func (e *RedirectError) Error() string {
-	return fmt.Sprintf("%s %d %s", e.Type, e.Slot, e.Address)
+	return fmt.Sprintf(
+		"%s %d %s",
+		e.Type,
+		e.Slot,
+		e.Address,
+	)
 }
 
 // NewMovedError 创建MOVED重定向错误

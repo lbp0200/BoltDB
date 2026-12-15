@@ -78,9 +78,19 @@ func (s *BotreonStore) SetWithTTL(key, value string, ttl time.Duration) error {
 			return err
 		}
 		strKey := s.stringKey(key)
-		return s.setEntryWithCompression(txn, []byte(strKey), []byte(value), ttl)
-	}, 30, encodePropagateCommand([]byte("SET"), []byte(key), []byte(value), []byte("PXAT"),
-		[]byte(strconv.FormatInt(time.Now().Add(ttl).UnixMilli(), 10))))
+		return s.setEntryWithCompression(
+			txn,
+			[]byte(strKey),
+			[]byte(value),
+			ttl,
+		)
+	}, 30, encodePropagateCommand(
+		[]byte("SET"),
+		[]byte(key),
+		[]byte(value),
+		[]byte("PXAT"),
+		[]byte(strconv.FormatInt(time.Now().Add(ttl).UnixMilli(), 10)),
+	))
 	return err
 }
 
@@ -432,12 +442,22 @@ func (s *BotreonStore) INCRBYFLOAT(key string, increment float64) (float64, erro
 		if math.IsInf(newValue, 0) || math.IsNaN(newValue) {
 			return errors.New("increment would produce NaN or Infinity")
 		}
-		newValueStr = strconv.FormatFloat(newValue, 'f', -1, 64)
+		newValueStr = strconv.FormatFloat(
+			newValue,
+			'f',
+			-1,
+			64,
+		)
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
 		return s.setValueWithCompression(txn, []byte(strKey), []byte(newValueStr))
-	}, 30, encodePropagateCommand([]byte("INCRBYFLOAT"), []byte(key), []byte(strconv.FormatFloat(increment, 'f', -1, 64))))
+	}, 30, encodePropagateCommand([]byte("INCRBYFLOAT"), []byte(key), []byte(strconv.FormatFloat(
+		increment,
+		'f',
+		-1,
+		64,
+	))))
 	if err != nil {
 		return 0, err
 	}
@@ -602,7 +622,12 @@ func (s *BotreonStore) SetRange(key string, offset int, value string) (int, erro
 			return err
 		}
 		return s.setValueWithCompression(txn, []byte(strKey), []byte(newValue))
-	}, 30, encodePropagateCommand([]byte("SETRANGE"), []byte(key), []byte(strconv.Itoa(offset)), []byte(value)))
+	}, 30, encodePropagateCommand(
+		[]byte("SETRANGE"),
+		[]byte(key),
+		[]byte(strconv.Itoa(offset)),
+		[]byte(value),
+	))
 	if err != nil {
 		return 0, err
 	}
@@ -697,7 +722,12 @@ func (s *BotreonStore) SetBit(key string, offset int, value int) (int, error) {
 
 // BitCount 实现 Redis BITCOUNT 命令，计算字符串中1的位数
 func (s *BotreonStore) BitCount(key string, start, end int) (int, error) {
-	return s.BitCountWithUnit(key, start, end, "BYTE")
+	return s.BitCountWithUnit(
+		key,
+		start,
+		end,
+		"BYTE",
+	)
 }
 
 // BitCountWithUnit 实现 BITCOUNT 的 BYTE/BIT 单位（Redis 7 语义）：
@@ -1029,89 +1059,16 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	// Parse operations
-	type operation struct {
-		op       string // "GET", "SET", "INCRBY"
-		isSigned bool
-		bits     int
-		offset   int64
-		value    int64
-		overflow string // "WRAP" (default), "SAT", "FAIL"
-	}
 
-	ops := make([]operation, 0, len(operations))
-	overflow := "WRAP" // Redis 默认 WRAP
-	for i := 0; i < len(operations); {
-		opName := operations[i]
-		i++
-
-		// OVERFLOW <WRAP|SAT|FAIL> 选项：作用于其后的 INCRBY 操作
-		if strings.EqualFold(opName, "OVERFLOW") {
-			if i >= len(operations) {
-				return nil, errors.New("BITFIELD: missing OVERFLOW mode")
-			}
-			mode := strings.ToUpper(operations[i])
-			i++
-			switch mode {
-			case "WRAP", "SAT", "FAIL":
-				overflow = mode
-			default:
-				return nil, fmt.Errorf("BITFIELD: invalid OVERFLOW mode: %s", mode)
-			}
-			continue
-		}
-
-		if i >= len(operations) {
-			return nil, fmt.Errorf("BITFIELD: missing arguments for %s", opName)
-		}
-
-		// Next argument should be the type (e.g., "u8", "i16")
-		typeStr := operations[i]
-		i++
-
-		isSigned, bits, err := parseBitFieldType(typeStr)
-		if err != nil {
-			return nil, err
-		}
-
-		if i >= len(operations) {
-			return nil, fmt.Errorf("BITFIELD: missing offset for %s %s", opName, typeStr)
-		}
-
-		offsetStr := operations[i]
-		i++
-
-		offset, err := strconv.ParseInt(offsetStr, 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("BITFIELD: invalid offset: %s", offsetStr)
-		}
-
-		var value int64 = 0
-		if opName == "SET" || opName == "INCRBY" {
-			if i >= len(operations) {
-				return nil, fmt.Errorf("BITFIELD: missing value for %s %s", opName, typeStr)
-			}
-			valueStr := operations[i]
-			i++
-			value, err = strconv.ParseInt(valueStr, 10, 64)
-			if err != nil {
-				return nil, fmt.Errorf("BITFIELD: invalid value: %s", valueStr)
-			}
-		}
-
-		ops = append(ops, operation{
-			op:       opName,
-			isSigned: isSigned,
-			bits:     bits,
-			offset:   offset,
-			value:    value,
-			overflow: overflow,
-		})
+	ops, err := parseBitFieldOperations(operations)
+	if err != nil {
+		return nil, err
 	}
 
 	// Execute operations in a transaction
 	results := make([]any, 0, len(ops))
 
-	err := s.retryUpdate(func(txn *badger.Txn) error {
+	err = s.retryUpdate(func(txn *badger.Txn) error {
 		// First, get the current value
 		data, err := s.getStringBytes(txn, key)
 		if err != nil {
@@ -1191,134 +1148,14 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 				resultValue = extractedValue
 				results = append(results, resultValue)
 			case "INCRBY":
-				// Calculate new value with overflow handling.
-				// Use subtraction-based detection to avoid Go int64 silent wrap.
-				if op.isSigned {
-					// 有符号范围 [-(2^(bits-1)), 2^(bits-1)-1]
-					minVal := int64(-(1 << uint(op.bits-1)))
-					maxVal := int64((1 << uint(op.bits-1)) - 1)
-					overflowed := false
-					if op.value > 0 && extractedValue > maxVal-op.value {
-						overflowed = true
-					} else if op.value < 0 && extractedValue < minVal-op.value {
-						overflowed = true
-					}
-					newValue := extractedValue + op.value
-					if overflowed {
-						switch op.overflow {
-						case "FAIL":
-							return errors.New("BITFIELD: overflow detected")
-						case "SAT":
-							if op.value > 0 {
-								newValue = maxVal
-							} else {
-								newValue = minVal
-							}
-						default: // WRAP
-							if op.bits < 64 {
-								mod := int64(1) << uint(op.bits)
-								newValue %= mod
-								if newValue >= int64(1)<<uint(op.bits-1) {
-									newValue -= mod
-								}
-							}
-						}
-					}
-					// Write new value to data (LSB first)
-					for j := range op.bits {
-						currentBitOffset := bitOffset + int64(j)
-						currentByteIndex := int(currentBitOffset) / 8
-						currentBitIndex := uint(currentBitOffset) % 8
-						bitValue := (newValue >> uint(j)) & 1
-						if bitValue == 1 {
-							data[currentByteIndex] |= (1 << currentBitIndex)
-						} else {
-							data[currentByteIndex] &^= (1 << currentBitIndex)
-						}
-					}
-					results = append(results, newValue)
-				} else {
-					// 无符号范围 [0, 2^bits-1]
-					if op.bits == 64 {
-						// u64: use uint64 arithmetic to avoid int64(1)<<64 overflow
-						uOld := uint64(extractedValue)
-						uInc := uint64(op.value)
-						uNew := uOld + uInc
-						// Detect overflow for both positive and negative increments
-						overflowed := false
-						if op.value > 0 {
-							overflowed = uNew < uOld // carry-out
-						} else if op.value < 0 {
-							overflowed = uNew > uOld // borrow (underflow)
-						}
-						if overflowed {
-							switch op.overflow {
-							case "FAIL":
-								return errors.New("BITFIELD: overflow detected")
-							case "SAT":
-								if op.value > 0 {
-									uNew = math.MaxUint64
-								} else {
-									uNew = 0
-								}
-							default: // WRAP: unsigned wrap is the natural result
-							}
-						}
-						newValue := int64(uNew)
-						for j := range op.bits {
-							currentBitOffset := bitOffset + int64(j)
-							currentByteIndex := int(currentBitOffset) / 8
-							currentBitIndex := uint(currentBitOffset) % 8
-							bitValue := (newValue >> uint(j)) & 1
-							if bitValue == 1 {
-								data[currentByteIndex] |= (1 << currentBitIndex)
-							} else {
-								data[currentByteIndex] &^= (1 << currentBitIndex)
-							}
-						}
-						results = append(results, newValue)
-					} else {
-						// bits < 64: safe to use int64
-						maxVal := int64((1 << uint(op.bits)) - 1)
-						newValue := extractedValue + op.value
-						overflowed := false
-						if op.value > 0 && extractedValue > maxVal-op.value {
-							overflowed = true
-						} else if op.value < 0 && extractedValue < 0-op.value {
-							overflowed = true
-						}
-						if overflowed {
-							switch op.overflow {
-							case "FAIL":
-								return errors.New("BITFIELD: overflow detected")
-							case "SAT":
-								if op.value > 0 {
-									newValue = maxVal
-								} else {
-									newValue = 0
-								}
-							default: // WRAP
-								mod := int64(1) << uint(op.bits)
-								newValue %= mod
-								if newValue < 0 {
-									newValue += mod
-								}
-							}
-						}
-						// Write new value to data (LSB first)
-						for j := range op.bits {
-							currentBitOffset := bitOffset + int64(j)
-							currentByteIndex := int(currentBitOffset) / 8
-							currentBitIndex := uint(currentBitOffset) % 8
-							bitValue := (newValue >> uint(j)) & 1
-							if bitValue == 1 {
-								data[currentByteIndex] |= (1 << currentBitIndex)
-							} else {
-								data[currentByteIndex] &^= (1 << currentBitIndex)
-							}
-						}
-						results = append(results, newValue)
-					}
+				if err := applyBitFieldIncrBy(
+					data,
+					bitOffset,
+					extractedValue,
+					op,
+					&results,
+				); err != nil {
+					return err
 				}
 				continue // INCRBY write-back already handled above
 			}
@@ -1348,27 +1185,14 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 			}
 		}
 
-		// Save the updated data (preserve TTL if there was one)
-		if len(data) > 0 {
-			strKey := s.stringKey(key)
-			if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
-				return err
-			}
-			if remainingTTL > 0 {
-				if err := txn.Delete([]byte(strKey)); err != nil {
-					return err
-				}
-				e := badger.NewEntry([]byte(strKey), data).WithTTL(remainingTTL)
-				if err := txn.SetEntry(e); err != nil {
-					return err
-				}
-			} else {
-				if err := txn.Set([]byte(strKey), data); err != nil {
-					return err
-				}
-			}
+		if err := s.saveBitFieldData(
+			txn,
+			key,
+			data,
+			remainingTTL,
+		); err != nil {
+			return err
 		}
-
 		return nil
 	}, 30, encodePropagateStringArgs([]byte("BITFIELD"), append([]string{key}, operations...)))
 
@@ -1405,13 +1229,260 @@ func (s *BotreonStore) SetStringBatch(entries []StringEntry) error {
 				return err
 			}
 			strKey := s.stringKey(e.Key)
-			if err := s.setEntryWithCompression(txn, []byte(strKey), []byte(e.Value), e.TTL); err != nil {
+			if err := s.setEntryWithCompression(
+				txn,
+				[]byte(strKey),
+				[]byte(e.Value),
+				e.TTL,
+			); err != nil {
 				return err
 			}
 		}
 		return nil
 	}, 30); err != nil {
 		return err
+	}
+
+	return nil
+}
+
+type bitFieldOperation struct {
+	op       string // "GET", "SET", "INCRBY"
+	isSigned bool
+	bits     int
+	offset   int64
+	value    int64
+	overflow string // "WRAP" (default), "SAT", "FAIL"
+}
+
+// parseBitFieldOperations parses BITFIELD operation tokens.
+func parseBitFieldOperations(operations []string) ([]bitFieldOperation, error) {
+	ops := make([]bitFieldOperation, 0, len(operations))
+	overflow := "WRAP" // Redis 默认 WRAP
+	for i := 0; i < len(operations); {
+		opName := operations[i]
+		i++
+
+		// OVERFLOW <WRAP|SAT|FAIL> 选项：作用于其后的 INCRBY 操作
+		if strings.EqualFold(opName, "OVERFLOW") {
+			if i >= len(operations) {
+				return nil, errors.New("BITFIELD: missing OVERFLOW mode")
+			}
+			mode := strings.ToUpper(operations[i])
+			i++
+			switch mode {
+			case "WRAP", "SAT", "FAIL":
+				overflow = mode
+			default:
+				return nil, fmt.Errorf("BITFIELD: invalid OVERFLOW mode: %s", mode)
+			}
+			continue
+		}
+
+		if i >= len(operations) {
+			return nil, fmt.Errorf("BITFIELD: missing arguments for %s", opName)
+		}
+
+		// Next argument should be the type (e.g., "u8", "i16")
+		typeStr := operations[i]
+		i++
+
+		isSigned, bits, err := parseBitFieldType(typeStr)
+		if err != nil {
+			return nil, err
+		}
+
+		if i >= len(operations) {
+			return nil, fmt.Errorf("BITFIELD: missing offset for %s %s", opName, typeStr)
+		}
+
+		offsetStr := operations[i]
+		i++
+
+		offset, err := strconv.ParseInt(offsetStr, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("BITFIELD: invalid offset: %s", offsetStr)
+		}
+
+		var value int64 = 0
+		if opName == "SET" || opName == "INCRBY" {
+			if i >= len(operations) {
+				return nil, fmt.Errorf("BITFIELD: missing value for %s %s", opName, typeStr)
+			}
+			valueStr := operations[i]
+			i++
+			value, err = strconv.ParseInt(valueStr, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("BITFIELD: invalid value: %s", valueStr)
+			}
+		}
+
+		ops = append(ops, bitFieldOperation{
+			op:       opName,
+			isSigned: isSigned,
+			bits:     bits,
+			offset:   offset,
+			value:    value,
+			overflow: overflow,
+		})
+	}
+	return ops, nil
+}
+
+// applyBitFieldIncrBy applies INCRBY overflow handling and writes result bits.
+func applyBitFieldIncrBy(data []byte, bitOffset, extractedValue int64, op bitFieldOperation, results *[]any) error {
+	// Calculate new value with overflow handling.
+	// Use subtraction-based detection to avoid Go int64 silent wrap.
+	if op.isSigned {
+		// 有符号范围 [-(2^(bits-1)), 2^(bits-1)-1]
+		minVal := int64(-(1 << uint(op.bits-1)))
+		maxVal := int64((1 << uint(op.bits-1)) - 1)
+		overflowed := false
+		if op.value > 0 && extractedValue > maxVal-op.value {
+			overflowed = true
+		} else if op.value < 0 && extractedValue < minVal-op.value {
+			overflowed = true
+		}
+		newValue := extractedValue + op.value
+		if overflowed {
+			switch op.overflow {
+			case "FAIL":
+				return errors.New("BITFIELD: overflow detected")
+			case "SAT":
+				if op.value > 0 {
+					newValue = maxVal
+				} else {
+					newValue = minVal
+				}
+			default: // WRAP
+				if op.bits < 64 {
+					mod := int64(1) << uint(op.bits)
+					newValue %= mod
+					if newValue >= int64(1)<<uint(op.bits-1) {
+						newValue -= mod
+					}
+				}
+			}
+		}
+		// Write new value to data (LSB first)
+		for j := range op.bits {
+			currentBitOffset := bitOffset + int64(j)
+			currentByteIndex := int(currentBitOffset) / 8
+			currentBitIndex := uint(currentBitOffset) % 8
+			bitValue := (newValue >> uint(j)) & 1
+			if bitValue == 1 {
+				data[currentByteIndex] |= (1 << currentBitIndex)
+			} else {
+				data[currentByteIndex] &^= (1 << currentBitIndex)
+			}
+		}
+		*results = append(*results, newValue)
+	} else {
+		// 无符号范围 [0, 2^bits-1]
+		if op.bits == 64 {
+			// u64: use uint64 arithmetic to avoid int64(1)<<64 overflow
+			uOld := uint64(extractedValue)
+			uInc := uint64(op.value)
+			uNew := uOld + uInc
+			// Detect overflow for both positive and negative increments
+			overflowed := false
+			if op.value > 0 {
+				overflowed = uNew < uOld // carry-out
+			} else if op.value < 0 {
+				overflowed = uNew > uOld // borrow (underflow)
+			}
+			if overflowed {
+				switch op.overflow {
+				case "FAIL":
+					return errors.New("BITFIELD: overflow detected")
+				case "SAT":
+					if op.value > 0 {
+						uNew = math.MaxUint64
+					} else {
+						uNew = 0
+					}
+				default: // WRAP: unsigned wrap is the natural result
+				}
+			}
+			newValue := int64(uNew)
+			for j := range op.bits {
+				currentBitOffset := bitOffset + int64(j)
+				currentByteIndex := int(currentBitOffset) / 8
+				currentBitIndex := uint(currentBitOffset) % 8
+				bitValue := (newValue >> uint(j)) & 1
+				if bitValue == 1 {
+					data[currentByteIndex] |= (1 << currentBitIndex)
+				} else {
+					data[currentByteIndex] &^= (1 << currentBitIndex)
+				}
+			}
+			*results = append(*results, newValue)
+		} else {
+			// bits < 64: safe to use int64
+			maxVal := int64((1 << uint(op.bits)) - 1)
+			newValue := extractedValue + op.value
+			overflowed := false
+			if op.value > 0 && extractedValue > maxVal-op.value {
+				overflowed = true
+			} else if op.value < 0 && extractedValue < 0-op.value {
+				overflowed = true
+			}
+			if overflowed {
+				switch op.overflow {
+				case "FAIL":
+					return errors.New("BITFIELD: overflow detected")
+				case "SAT":
+					if op.value > 0 {
+						newValue = maxVal
+					} else {
+						newValue = 0
+					}
+				default: // WRAP
+					mod := int64(1) << uint(op.bits)
+					newValue %= mod
+					if newValue < 0 {
+						newValue += mod
+					}
+				}
+			}
+			// Write new value to data (LSB first)
+			for j := range op.bits {
+				currentBitOffset := bitOffset + int64(j)
+				currentByteIndex := int(currentBitOffset) / 8
+				currentBitIndex := uint(currentBitOffset) % 8
+				bitValue := (newValue >> uint(j)) & 1
+				if bitValue == 1 {
+					data[currentByteIndex] |= (1 << currentBitIndex)
+				} else {
+					data[currentByteIndex] &^= (1 << currentBitIndex)
+				}
+			}
+			*results = append(*results, newValue)
+		}
+	}
+	return nil
+}
+
+func (s *BotreonStore) saveBitFieldData(txn *badger.Txn, key string, data []byte, remainingTTL time.Duration) error {
+	// Save the updated data (preserve TTL if there was one)
+	if len(data) > 0 {
+		strKey := s.stringKey(key)
+		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
+			return err
+		}
+		if remainingTTL > 0 {
+			if err := txn.Delete([]byte(strKey)); err != nil {
+				return err
+			}
+			e := badger.NewEntry([]byte(strKey), data).WithTTL(remainingTTL)
+			if err := txn.SetEntry(e); err != nil {
+				return err
+			}
+		} else {
+			if err := txn.Set([]byte(strKey), data); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil

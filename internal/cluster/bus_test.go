@@ -37,7 +37,12 @@ func TestWriteBusMsgWithoutPayload(t *testing.T) {
 	var buf bytes.Buffer
 	conn := &mockConn{w: &buf}
 
-	err := writeBusMsg(conn, "PING", "node123", nil)
+	err := writeBusMsg(
+		conn,
+		"PING",
+		"node123",
+		nil,
+	)
 	assert.NoError(t, err)
 
 	expected := "*2\r\n$4\r\nPING\r\n$7\r\nnode123\r\n"
@@ -55,7 +60,12 @@ func TestWriteBusMsgWithPayload(t *testing.T) {
 	var buf bytes.Buffer
 	conn := &mockConn{w: &buf}
 
-	err := writeBusMsg(conn, "PONG", "node456", payload)
+	err := writeBusMsg(
+		conn,
+		"PONG",
+		"node456",
+		payload,
+	)
 	assert.NoError(t, err)
 
 	data := buf.String()
@@ -475,8 +485,22 @@ func (m *mockConn) Close() error {
 	return nil
 }
 
-func (m *mockConn) LocalAddr() net.Addr              { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1234} }
-func (m *mockConn) RemoteAddr() net.Addr             { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 5678} }
+func (m *mockConn) LocalAddr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(
+		127,
+		0,
+		0,
+		1,
+	), Port: 1234}
+}
+func (m *mockConn) RemoteAddr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(
+		127,
+		0,
+		0,
+		1,
+	), Port: 5678}
+}
 func (m *mockConn) SetDeadline(time.Time) error      { return nil }
 func (m *mockConn) SetReadDeadline(time.Time) error  { return nil }
 func (m *mockConn) SetWriteDeadline(time.Time) error { return nil }

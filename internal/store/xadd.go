@@ -40,25 +40,7 @@ func (s *BotreonStore) XAdd(key string, opts StreamXAddOptions, id string, field
 	var resultID string
 
 	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
-		typeKey := TypeOfKeyGet(key)
-		typeItem, typeErr := txn.Get(typeKey)
-		if typeErr == nil {
-			typeVal, copyErr := typeItem.ValueCopy(nil)
-			if copyErr != nil {
-				return copyErr
-			}
-			if len(typeVal) != 0 && string(typeVal) != KeyTypeStream {
-				return ErrWrongType
-			}
-		} else if !errors.Is(typeErr, badger.ErrKeyNotFound) {
-			return typeErr
-		}
-		// NOMKSTREAM：stream 不存在时不创建（Redis 语义报错）
-		if errors.Is(typeErr, badger.ErrKeyNotFound) && opts.NoMkStream {
-			return ErrStreamNotFound
-		}
-		if err := txn.Set(typeKey, []byte(KeyTypeStream)); err != nil {
-			logger.Logger.Error().Err(err).Str("key", key).Msg("XAdd: Failed to set type")
+		if err := xaddEnsureStreamType(txn, key, opts.NoMkStream); err != nil {
 			return err
 		}
 		metaKey := streamKey(key)
@@ -171,27 +153,12 @@ func (s *BotreonStore) XAdd(key string, opts StreamXAddOptions, id string, field
 		resultID = id
 		return nil
 	}, 30, func() []byte {
-		// D4 全重放：XADD key [NOMKSTREAM] [MAXLEN [~] <n>] [MINID <id>] id field value...
-		args := make([][]byte, 0, 4+2*len(fields))
-		args = append(args, []byte("XADD"), []byte(key))
-		if opts.NoMkStream {
-			args = append(args, []byte("NOMKSTREAM"))
-		}
-		if opts.MaxLen > 0 {
-			args = append(args, []byte("MAXLEN"))
-			if opts.MaxLenApprox > 0 {
-				args = append(args, []byte("~"))
-			}
-			args = append(args, []byte(strconv.FormatInt(opts.MaxLen, 10)))
-		}
-		if opts.MinID != "" {
-			args = append(args, []byte("MINID"), []byte(opts.MinID))
-		}
-		args = append(args, []byte(id))
-		for f, v := range fields {
-			args = append(args, []byte(f), []byte(v))
-		}
-		return encodePropagateCommand(args...)
+		return xaddPropagateArgs(
+			key,
+			opts,
+			id,
+			fields,
+		)
 	})
 
 	if err == nil && resultID != "" {
@@ -230,4 +197,53 @@ func (s *BotreonStore) XLen(key string) (int64, error) {
 		})
 	})
 	return length, err
+}
+
+// xaddPropagateArgs builds the D4 full-replay XADD command.
+func xaddPropagateArgs(key string, opts StreamXAddOptions, id string, fields map[string]string) []byte {
+	args := make([][]byte, 0, 4+2*len(fields))
+	args = append(args, []byte("XADD"), []byte(key))
+	if opts.NoMkStream {
+		args = append(args, []byte("NOMKSTREAM"))
+	}
+	if opts.MaxLen > 0 {
+		args = append(args, []byte("MAXLEN"))
+		if opts.MaxLenApprox > 0 {
+			args = append(args, []byte("~"))
+		}
+		args = append(args, []byte(strconv.FormatInt(opts.MaxLen, 10)))
+	}
+	if opts.MinID != "" {
+		args = append(args, []byte("MINID"), []byte(opts.MinID))
+	}
+	args = append(args, []byte(id))
+	for f, v := range fields {
+		args = append(args, []byte(f), []byte(v))
+	}
+	return encodePropagateCommand(args...)
+}
+
+func xaddEnsureStreamType(txn *badger.Txn, key string, noMkStream bool) error {
+	typeKey := TypeOfKeyGet(key)
+	typeItem, typeErr := txn.Get(typeKey)
+	if typeErr == nil {
+		typeVal, copyErr := typeItem.ValueCopy(nil)
+		if copyErr != nil {
+			return copyErr
+		}
+		if len(typeVal) != 0 && string(typeVal) != KeyTypeStream {
+			return ErrWrongType
+		}
+	} else if !errors.Is(typeErr, badger.ErrKeyNotFound) {
+		return typeErr
+	}
+	// NOMKSTREAM：stream 不存在时不创建（Redis 语义报错）
+	if errors.Is(typeErr, badger.ErrKeyNotFound) && noMkStream {
+		return ErrStreamNotFound
+	}
+	if err := txn.Set(typeKey, []byte(KeyTypeStream)); err != nil {
+		logger.Logger.Error().Err(err).Str("key", key).Msg("XAdd: Failed to set type")
+		return err
+	}
+	return nil
 }

@@ -100,7 +100,12 @@ func (s *BotreonStore) XRead(
 	})
 
 	if block >= 0 && len(result) == 0 {
-		return s.xReadBlocking(ctx, count, block, args)
+		return s.xReadBlocking(
+			ctx,
+			count,
+			block,
+			args,
+		)
 	}
 	return result, err
 }

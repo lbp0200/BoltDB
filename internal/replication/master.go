@@ -43,7 +43,12 @@ func NewMasterConnectionWithTLS(addr string, tlsCfg *tls.Config) (*MasterConnect
 	var conn net.Conn
 	var err error
 	if tlsCfg != nil {
-		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", addr, tlsCfg)
+		conn, err = tls.DialWithDialer(
+			&net.Dialer{Timeout: 5 * time.Second},
+			"tcp",
+			addr,
+			tlsCfg,
+		)
 	} else {
 		conn, err = net.DialTimeout("tcp", addr, 5*time.Second)
 	}

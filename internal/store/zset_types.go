@@ -110,7 +110,17 @@ func sortedSetKeyIndex(zSetName string, score float64, member string, version ui
 	b = append(b, prefixKeySortedSetBytes...)
 	b = append(b, zSetName...)
 	b = append(b, sortedSetIndex...)
-	b = append(b, 0, 0, 0, 0, 0, 0, 0, 0)
+	b = append(
+		b,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+	)
 	encodeScoreInto(b[len(b)-8:], score)
 	b = append(b, ':')
 	b = append(b, member...)

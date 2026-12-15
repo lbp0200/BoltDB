@@ -21,7 +21,12 @@ func TestDelStreamKey(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create a stream via XAdd
-	_, err := s.XAdd("del_stream_key", StreamXAddOptions{}, "*", map[string]string{"f1": "v1"})
+	_, err := s.XAdd(
+		"del_stream_key",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f1": "v1"},
+	)
 	assert.NoError(t, err)
 
 	// Verify stream exists
@@ -56,7 +61,12 @@ func TestDelStreamWithConsumerGroup(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create a stream
-	_, err := s.XAdd("del_stream_cg", StreamXAddOptions{}, "*", map[string]string{"f1": "v1"})
+	_, err := s.XAdd(
+		"del_stream_cg",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f1": "v1"},
+	)
 	assert.NoError(t, err)
 
 	// Create a consumer group
@@ -92,7 +102,12 @@ func TestDelHyperLogLogKey(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add some values to HLL
-	_, err := s.PFAdd("del_hll_key", "a", "b", "c")
+	_, err := s.PFAdd(
+		"del_hll_key",
+		"a",
+		"b",
+		"c",
+	)
 	assert.NoError(t, err)
 
 	// Verify HLL exists
@@ -169,7 +184,12 @@ func TestNextStartupCleanupOrphanedStreamData(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create a stream
-	_, err := s.XAdd("startup_stream", StreamXAddOptions{}, "*", map[string]string{"f1": "v1"})
+	_, err := s.XAdd(
+		"startup_stream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f1": "v1"},
+	)
 	assert.NoError(t, err)
 
 	// Create a consumer group
@@ -197,7 +217,12 @@ func TestNextStartupCleanupOrphanedHLLData(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create HLL
-	_, err := s.PFAdd("startup_hll", "a", "b", "c")
+	_, err := s.PFAdd(
+		"startup_hll",
+		"a",
+		"b",
+		"c",
+	)
 	assert.NoError(t, err)
 
 	// Run NextStartup
@@ -262,7 +287,12 @@ func TestNextStartupCleanupOrphanedStringData(t *testing.T) {
 	assert.True(t, errors.Is(err, badger.ErrKeyNotFound))
 
 	// 正常 STRING 不应被误删
-	mustSet(t, s, "startup_keep_str", "keep")
+	mustSet(
+		t,
+		s,
+		"startup_keep_str",
+		"keep",
+	)
 	assert.NoError(t, s.NextStartup())
 	val, err := s.Get("startup_keep_str")
 	assert.NoError(t, err)
@@ -277,12 +307,33 @@ func TestDelMultipleKeyTypes(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create various key types
-	mustSet(t, s, "del_str", "val")
-	mustLPush(t, s, "del_list", "a", "b")
+	mustSet(
+		t,
+		s,
+		"del_str",
+		"val",
+	)
+	mustLPush(
+		t,
+		s,
+		"del_list",
+		"a",
+		"b",
+	)
 	s.HSet("del_hash", "f1", "v1")
 	s.SAdd("del_set", "m1", "m2")
-	mustZAdd(t, s, "del_zset", []ZSetMember{{Member: "a", Score: 1}})
-	_, _ = s.XAdd("del_stream", StreamXAddOptions{}, "*", map[string]string{"f1": "v1"})
+	mustZAdd(
+		t,
+		s,
+		"del_zset",
+		[]ZSetMember{{Member: "a", Score: 1}},
+	)
+	_, _ = s.XAdd(
+		"del_stream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f1": "v1"},
+	)
 	_, _ = s.PFAdd("del_hll", "a", "b")
 	_, _ = s.GeoAdd("del_geo", []GeoMember{{Member: "NYC", Lon: -74, Lat: 40.7}})
 
@@ -311,7 +362,12 @@ func TestDelStreamWithMultipleGroupsAndEntries(t *testing.T) {
 
 	// Add multiple entries
 	for i := range 10 {
-		_, err := s.XAdd("del_stream_multi", StreamXAddOptions{}, "*", map[string]string{"idx": string(rune('0' + i))})
+		_, err := s.XAdd(
+			"del_stream_multi",
+			StreamXAddOptions{},
+			"*",
+			map[string]string{"idx": string(rune('0' + i))},
+		)
 		assert.NoError(t, err)
 	}
 
@@ -350,12 +406,32 @@ func TestFlushDBWithAllKeyTypes(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create various types
-	mustSet(t, s, "flush_str", "val")
-	mustLPush(t, s, "flush_list", "a")
+	mustSet(
+		t,
+		s,
+		"flush_str",
+		"val",
+	)
+	mustLPush(
+		t,
+		s,
+		"flush_list",
+		"a",
+	)
 	s.HSet("flush_hash", "f1", "v1")
 	s.SAdd("flush_set", "m1")
-	mustZAdd(t, s, "flush_zset", []ZSetMember{{Member: "a", Score: 1}})
-	_, _ = s.XAdd("flush_stream", StreamXAddOptions{}, "*", map[string]string{"f1": "v1"})
+	mustZAdd(
+		t,
+		s,
+		"flush_zset",
+		[]ZSetMember{{Member: "a", Score: 1}},
+	)
+	_, _ = s.XAdd(
+		"flush_stream",
+		StreamXAddOptions{},
+		"*",
+		map[string]string{"f1": "v1"},
+	)
 	_, _ = s.PFAdd("flush_hll", "a")
 	_, _ = s.GeoAdd("flush_geo", []GeoMember{{Member: "Berlin", Lon: 13.4, Lat: 52.5}})
 
@@ -368,7 +444,16 @@ func TestFlushDBWithAllKeyTypes(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Verify all gone
-	for _, k := range []string{"flush_str", "flush_list", "flush_hash", "flush_set", "flush_zset", "flush_stream", "flush_hll", "flush_geo"} {
+	for _, k := range []string{
+		"flush_str",
+		"flush_list",
+		"flush_hash",
+		"flush_set",
+		"flush_zset",
+		"flush_stream",
+		"flush_hll",
+		"flush_geo",
+	} {
 		exists, _ = s.Exists(k)
 		assert.False(t, exists)
 	}

@@ -19,9 +19,24 @@ func TestUnlink(t *testing.T) {
 	ctx := t.Context()
 
 	// Create test keys
-	assert.NoError(t, sharedClient.Set(ctx, "unlink1", "val1", 0).Err())
-	assert.NoError(t, sharedClient.Set(ctx, "unlink2", "val2", 0).Err())
-	assert.NoError(t, sharedClient.Set(ctx, "unlink3", "val3", 0).Err())
+	assert.NoError(t, sharedClient.Set(
+		ctx,
+		"unlink1",
+		"val1",
+		0,
+	).Err())
+	assert.NoError(t, sharedClient.Set(
+		ctx,
+		"unlink2",
+		"val2",
+		0,
+	).Err())
+	assert.NoError(t, sharedClient.Set(
+		ctx,
+		"unlink3",
+		"val3",
+		0,
+	).Err())
 
 	// Verify keys exist
 	val, err := sharedClient.Get(ctx, "unlink1").Result()
@@ -63,25 +78,69 @@ func TestBitFieldRo(t *testing.T) {
 	ctx := t.Context()
 
 	// SETBIT to set some bits
-	assert.NoError(t, sharedClient.SetBit(ctx, "bfro_key", 0, 1).Err())
-	assert.NoError(t, sharedClient.SetBit(ctx, "bfro_key", 7, 1).Err())
+	assert.NoError(t, sharedClient.SetBit(
+		ctx,
+		"bfro_key",
+		0,
+		1,
+	).Err())
+	assert.NoError(t, sharedClient.SetBit(
+		ctx,
+		"bfro_key",
+		7,
+		1,
+	).Err())
 
 	// BITFIELD_RO GET
-	result, err := sharedClient.Do(ctx, "BITFIELD_RO", "bfro_key", "GET", "u8", "0").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"BITFIELD_RO",
+		"bfro_key",
+		"GET",
+		"u8",
+		"0",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 
 	// BITFIELD_RO on nonexistent key
-	result, err = sharedClient.Do(ctx, "BITFIELD_RO", "bfro_nonexist", "GET", "u8", "0").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"BITFIELD_RO",
+		"bfro_nonexist",
+		"GET",
+		"u8",
+		"0",
+	).Result()
 	assert.NoError(t, err)
 
 	// BITFIELD_RO with wrong type
-	assert.NoError(t, sharedClient.Set(ctx, "bfro_str", "hello", 0).Err())
-	_, err = sharedClient.Do(ctx, "BITFIELD_RO", "bfro_str", "GET", "u8", "0").Result()
+	assert.NoError(t, sharedClient.Set(
+		ctx,
+		"bfro_str",
+		"hello",
+		0,
+	).Err())
+	_, err = sharedClient.Do(
+		ctx,
+		"BITFIELD_RO",
+		"bfro_str",
+		"GET",
+		"u8",
+		"0",
+	).Result()
 	// Should succeed but return nil/0 for string key
 
 	// BITFIELD_RO with SET subcommand (should fail - read only)
-	_, err = sharedClient.Do(ctx, "BITFIELD_RO", "bfro_key", "SET", "u8", "0", "1").Result()
+	_, err = sharedClient.Do(
+		ctx,
+		"BITFIELD_RO",
+		"bfro_key",
+		"SET",
+		"u8",
+		"0",
+		"1",
+	).Result()
 }
 
 // TestZInterCard 测试 ZINTERCARD 命令
@@ -92,27 +151,70 @@ func TestZInterCard(t *testing.T) {
 	ctx := t.Context()
 
 	// Create two sorted sets with some overlap
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zic_a", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}, redis.Z{Score: 3, Member: "c"}).Err())
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zic_b", redis.Z{Score: 1, Member: "b"}, redis.Z{Score: 2, Member: "c"}, redis.Z{Score: 3, Member: "d"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zic_a",
+		redis.Z{Score: 1, Member: "a"},
+		redis.Z{Score: 2, Member: "b"},
+		redis.Z{Score: 3, Member: "c"},
+	).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zic_b",
+		redis.Z{Score: 1, Member: "b"},
+		redis.Z{Score: 2, Member: "c"},
+		redis.Z{Score: 3, Member: "d"},
+	).Err())
 
 	// ZINTERCARD - 2 keys, intersection is {b, c} = 2
-	result, err := sharedClient.Do(ctx, "ZINTERCARD", "2", "zic_a", "zic_b").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"ZINTERCARD",
+		"2",
+		"zic_a",
+		"zic_b",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), result)
 
 	// ZINTERCARD with LIMIT
-	result, err = sharedClient.Do(ctx, "ZINTERCARD", "2", "zic_a", "zic_b", "LIMIT", "1").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"ZINTERCARD",
+		"2",
+		"zic_a",
+		"zic_b",
+		"LIMIT",
+		"1",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result)
 
 	// ZINTERCARD with nonexistent key
-	result, err = sharedClient.Do(ctx, "ZINTERCARD", "2", "zic_a", "zic_nonexist").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"ZINTERCARD",
+		"2",
+		"zic_a",
+		"zic_nonexist",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), result)
 
 	// ZINTERCARD with disjoint sets
-	assert.NoError(t, sharedClient.ZAdd(ctx, "zic_c", redis.Z{Score: 1, Member: "x"}, redis.Z{Score: 2, Member: "y"}).Err())
-	result, err = sharedClient.Do(ctx, "ZINTERCARD", "2", "zic_a", "zic_c").Result()
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"zic_c",
+		redis.Z{Score: 1, Member: "x"},
+		redis.Z{Score: 2, Member: "y"},
+	).Err())
+	result, err = sharedClient.Do(
+		ctx,
+		"ZINTERCARD",
+		"2",
+		"zic_a",
+		"zic_c",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), result)
 }
@@ -125,21 +227,53 @@ func TestBzMPop(t *testing.T) {
 	ctx := t.Context()
 
 	// Add members to sorted sets
-	assert.NoError(t, sharedClient.ZAdd(ctx, "bzmp_a", redis.Z{Score: 1, Member: "a1"}, redis.Z{Score: 2, Member: "a2"}).Err())
-	assert.NoError(t, sharedClient.ZAdd(ctx, "bzmp_b", redis.Z{Score: 10, Member: "b1"}, redis.Z{Score: 20, Member: "b2"}).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"bzmp_a",
+		redis.Z{Score: 1, Member: "a1"},
+		redis.Z{Score: 2, Member: "a2"},
+	).Err())
+	assert.NoError(t, sharedClient.ZAdd(
+		ctx,
+		"bzmp_b",
+		redis.Z{Score: 10, Member: "b1"},
+		redis.Z{Score: 20, Member: "b2"},
+	).Err())
 
 	// BZMPOP MIN 0 2 keys - should pop from bzmp_a (score 1)
-	result, err := sharedClient.Do(ctx, "BZMPOP", "0", "2", "bzmp_a", "bzmp_b", "MIN").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"BZMPOP",
+		"0",
+		"2",
+		"bzmp_a",
+		"bzmp_b",
+		"MIN",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 
 	// BZMPOP MAX 0 2 keys - should pop from bzmp_b (score 20)
-	result, err = sharedClient.Do(ctx, "BZMPOP", "0", "2", "bzmp_a", "bzmp_b", "MAX").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"BZMPOP",
+		"0",
+		"2",
+		"bzmp_a",
+		"bzmp_b",
+		"MAX",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 
 	// BZMPOP on empty sets - should timeout with 0
-	result, err = sharedClient.Do(ctx, "BZMPOP", "1", "1", "bzmp_empty").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"BZMPOP",
+		"1",
+		"1",
+		"bzmp_empty",
+	).Result()
 	// With timeout 1s and no data, should return nil/nil
 	if err != nil {
 		// timeout is acceptable
@@ -164,22 +298,46 @@ func TestXSetId(t *testing.T) {
 	assert.NoError(t, err)
 
 	// XSETID - set the last ID
-	result, err := sharedClient.Do(ctx, "XSETID", "xsetid_stream", "9999999999999-0").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XSETID",
+		"xsetid_stream",
+		"9999999999999-0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// Verify the stream info shows the new last ID
-	info, err := sharedClient.Do(ctx, "XINFO", "STREAM", "xsetid_stream").Result()
+	info, err := sharedClient.Do(
+		ctx,
+		"XINFO",
+		"STREAM",
+		"xsetid_stream",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, info)
 
 	// XSETID with ENTRIESADDED
-	result, err = sharedClient.Do(ctx, "XSETID", "xsetid_stream", "8888888888888-0", "ENTRIESADDED", "10").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"XSETID",
+		"xsetid_stream",
+		"8888888888888-0",
+		"ENTRIESADDED",
+		"10",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// XSETID with MAXDELETEDID
-	result, err = sharedClient.Do(ctx, "XSETID", "xsetid_stream", "7777777777777-0", "MAXDELETEDID", "1234567890123-0").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"XSETID",
+		"xsetid_stream",
+		"7777777777777-0",
+		"MAXDELETEDID",
+		"1234567890123-0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -204,22 +362,42 @@ func TestXDelEx(t *testing.T) {
 	assert.NoError(t, err)
 
 	// XDELEX - delete one entry
-	result, err := sharedClient.Do(ctx, "XDELEX", "xdelex_stream", id1).Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XDELEX",
+		"xdelex_stream",
+		id1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result)
 
 	// Verify entry is deleted
-	rng, err := sharedClient.XRange(ctx, "xdelex_stream", "-", "+").Result()
+	rng, err := sharedClient.XRange(
+		ctx,
+		"xdelex_stream",
+		"-",
+		"+",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(rng))
 
 	// XDELEX - delete remaining entry
-	result, err = sharedClient.Do(ctx, "XDELEX", "xdelex_stream", id2).Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"XDELEX",
+		"xdelex_stream",
+		id2,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result)
 
 	// XDELEX nonexistent entry
-	result, err = sharedClient.Do(ctx, "XDELEX", "xdelex_stream", "9999999999999-0").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"XDELEX",
+		"xdelex_stream",
+		"9999999999999-0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), result)
 }
@@ -238,7 +416,12 @@ func TestXNack(t *testing.T) {
 	}).Result()
 	assert.NoError(t, err)
 
-	err = sharedClient.XGroupCreateMkStream(ctx, "xnack_stream", "xnack_group", "0").Err()
+	err = sharedClient.XGroupCreateMkStream(
+		ctx,
+		"xnack_stream",
+		"xnack_group",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// Read with consumer to create pending entries
@@ -254,7 +437,14 @@ func TestXNack(t *testing.T) {
 	entryID := msgs[0].Messages[0].ID
 
 	// XNACK - release the pending entry back to PEL
-	result, err := sharedClient.Do(ctx, "XNACK", "xnack_stream", "xnack_group", "consumer1", entryID).Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XNACK",
+		"xnack_stream",
+		"xnack_group",
+		"consumer1",
+		entryID,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result)
 
@@ -281,7 +471,12 @@ func TestXAckDel(t *testing.T) {
 	}).Result()
 	assert.NoError(t, err)
 
-	err = sharedClient.XGroupCreateMkStream(ctx, "xackdel_stream", "xackdel_group", "0").Err()
+	err = sharedClient.XGroupCreateMkStream(
+		ctx,
+		"xackdel_stream",
+		"xackdel_group",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// Read with consumer
@@ -294,12 +489,26 @@ func TestXAckDel(t *testing.T) {
 	assert.NoError(t, err)
 
 	// XACKDEL with KEEPREF (default) - acknowledge and delete
-	result, err := sharedClient.Do(ctx, "XACKDEL", "xackdel_stream", "xackdel_group", "IDS", "2", id1, "9999999999999-0").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XACKDEL",
+		"xackdel_stream",
+		"xackdel_group",
+		"IDS",
+		"2",
+		id1,
+		"9999999999999-0",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 
 	// Verify entry was deleted from stream
-	rng, err := sharedClient.XRange(ctx, "xackdel_stream", "-", "+").Result()
+	rng, err := sharedClient.XRange(
+		ctx,
+		"xackdel_stream",
+		"-",
+		"+",
+	).Result()
 	assert.NoError(t, err)
 	// Only the second entry should remain (id1 was deleted, "9999999999999-0" didn't exist)
 	assert.Equal(t, 1, len(rng))
@@ -313,7 +522,13 @@ func TestXCfgSet(t *testing.T) {
 	ctx := t.Context()
 
 	// XCFGSET should return OK (stub)
-	result, err := sharedClient.Do(ctx, "XCFGSET", "some_key", "some_param", "value").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"XCFGSET",
+		"some_key",
+		"some_param",
+		"value",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -330,17 +545,49 @@ func TestTsRevRange(t *testing.T) {
 	// Create time series and add data
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsrev_temp").Err())
 	now := time.Now().UnixMilli()
-	sharedClient.Do(ctx, "TS.ADD", "tsrev_temp", now-3000, 20.0)
-	sharedClient.Do(ctx, "TS.ADD", "tsrev_temp", now-2000, 25.0)
-	sharedClient.Do(ctx, "TS.ADD", "tsrev_temp", now-1000, 30.0)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"tsrev_temp",
+		now-3000,
+		20.0,
+	)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"tsrev_temp",
+		now-2000,
+		25.0,
+	)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"tsrev_temp",
+		now-1000,
+		30.0,
+	)
 
 	// TS.REVRANGE - should return in reverse order
-	result, err := sharedClient.Do(ctx, "TS.REVRANGE", "tsrev_temp", "-", "+").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.REVRANGE",
+		"tsrev_temp",
+		"-",
+		"+",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 
 	// TS.REVRANGE with COUNT
-	result, err = sharedClient.Do(ctx, "TS.REVRANGE", "tsrev_temp", "-", "+", "COUNT", "2").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"TS.REVRANGE",
+		"tsrev_temp",
+		"-",
+		"+",
+		"COUNT",
+		"2",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 }
@@ -357,12 +604,38 @@ func TestTsMRange(t *testing.T) {
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsmr_b").Err())
 
 	now := time.Now().UnixMilli()
-	sharedClient.Do(ctx, "TS.ADD", "tsmr_a", now-2000, 10.0)
-	sharedClient.Do(ctx, "TS.ADD", "tsmr_a", now-1000, 20.0)
-	sharedClient.Do(ctx, "TS.ADD", "tsmr_b", now-2000, 30.0)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"tsmr_a",
+		now-2000,
+		10.0,
+	)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"tsmr_a",
+		now-1000,
+		20.0,
+	)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"tsmr_b",
+		now-2000,
+		30.0,
+	)
 
 	// TS.MRANGE
-	result, err := sharedClient.Do(ctx, "TS.MRANGE", "-", "+", "FILTER", "tsmr_a", "tsmr_b").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.MRANGE",
+		"-",
+		"+",
+		"FILTER",
+		"tsmr_a",
+		"tsmr_b",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 }
@@ -377,11 +650,30 @@ func TestTsMRevRange(t *testing.T) {
 	// Create time series
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsmrv_a").Err())
 	now := time.Now().UnixMilli()
-	sharedClient.Do(ctx, "TS.ADD", "tsmrv_a", now-2000, 10.0)
-	sharedClient.Do(ctx, "TS.ADD", "tsmrv_a", now-1000, 20.0)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"tsmrv_a",
+		now-2000,
+		10.0,
+	)
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"tsmrv_a",
+		now-1000,
+		20.0,
+	)
 
 	// TS.MREVRANGE
-	result, err := sharedClient.Do(ctx, "TS.MREVRANGE", "-", "+", "FILTER", "tsmrv_a").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.MREVRANGE",
+		"-",
+		"+",
+		"FILTER",
+		"tsmrv_a",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 }
@@ -398,7 +690,12 @@ func TestTsQueryIndex(t *testing.T) {
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsqi_sensor2").Err())
 
 	// TS.QUERYINDEX
-	result, err := sharedClient.Do(ctx, "TS.QUERYINDEX", "tsqi_sensor1", "tsqi_sensor2").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.QUERYINDEX",
+		"tsqi_sensor1",
+		"tsqi_sensor2",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 }
@@ -417,7 +714,16 @@ func TestTsMAdd(t *testing.T) {
 	now := time.Now().UnixMilli()
 
 	// TS.MADD - add to multiple keys
-	result, err := sharedClient.Do(ctx, "TS.MADD", "tsmadd_a", now, "10.5", "tsmadd_b", now, "20.5").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.MADD",
+		"tsmadd_a",
+		now,
+		"10.5",
+		"tsmadd_b",
+		now,
+		"20.5",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 
@@ -441,10 +747,23 @@ func TestTsIncrBy(t *testing.T) {
 	// Create time series and add initial value
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsincr_temp").Err())
 	now := time.Now().UnixMilli()
-	sharedClient.Do(ctx, "TS.ADD", "tsincr_temp", now, "100.0")
+	sharedClient.Do(
+		ctx,
+		"TS.ADD",
+		"tsincr_temp",
+		now,
+		"100.0",
+	)
 
 	// TS.INCRBY - increment the value
-	result, err := sharedClient.Do(ctx, "TS.INCRBY", "tsincr_temp", "5.5", "TIMESTAMP", now).Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.INCRBY",
+		"tsincr_temp",
+		"5.5",
+		"TIMESTAMP",
+		now,
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
 
@@ -466,7 +785,15 @@ func TestTsCreateRule(t *testing.T) {
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsrule_dst").Err())
 
 	// TS.CREATERULE
-	result, err := sharedClient.Do(ctx, "TS.CREATERULE", "tsrule_src", "tsrule_dst", "AGGREGATION", "avg", "60000").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.CREATERULE",
+		"tsrule_src",
+		"tsrule_dst",
+		"AGGREGATION",
+		"avg",
+		"60000",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -483,11 +810,27 @@ func TestTsDeleteRule(t *testing.T) {
 	assert.NoError(t, sharedClient.Do(ctx, "TS.CREATE", "tsdelrule_dst").Err())
 
 	// Create rule first
-	_, err := sharedClient.Do(ctx, "TS.CREATERULE", "tsdelrule_src", "tsdelrule_dst", "AGGREGATION", "sum", "60000").Result()
+	_, err := sharedClient.Do(
+		ctx,
+		"TS.CREATERULE",
+		"tsdelrule_src",
+		"tsdelrule_dst",
+		"AGGREGATION",
+		"sum",
+		"60000",
+	).Result()
 	assert.NoError(t, err)
 
 	// TS.DELETERULE
-	result, err := sharedClient.Do(ctx, "TS.DELETERULE", "tsdelrule_src", "tsdelrule_dst", "AGGREGATION", "sum", "60000").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"TS.DELETERULE",
+		"tsdelrule_src",
+		"tsdelrule_dst",
+		"AGGREGATION",
+		"sum",
+		"60000",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -502,12 +845,24 @@ func TestClientSetInfo(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT SETINFO LIB-NAME
-	result, err := sharedClient.Do(ctx, "CLIENT", "SETINFO", "LIB-NAME", "test-client").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"SETINFO",
+		"LIB-NAME",
+		"test-client",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// CLIENT SETINFO LIB-VER
-	result, err = sharedClient.Do(ctx, "CLIENT", "SETINFO", "LIB-VER", "1.0.0").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"SETINFO",
+		"LIB-VER",
+		"1.0.0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -520,12 +875,22 @@ func TestClientNoTouch(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT NO-TOUCH ON
-	result, err := sharedClient.Do(ctx, "CLIENT", "NO-TOUCH", "ON").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"NO-TOUCH",
+		"ON",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// CLIENT NO-TOUCH OFF
-	result, err = sharedClient.Do(ctx, "CLIENT", "NO-TOUCH", "OFF").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"NO-TOUCH",
+		"OFF",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -538,12 +903,22 @@ func TestClientCaching(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT CACHING YES
-	result, err := sharedClient.Do(ctx, "CLIENT", "CACHING", "YES").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"CACHING",
+		"YES",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// CLIENT CACHING NO
-	result, err = sharedClient.Do(ctx, "CLIENT", "CACHING", "NO").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"CACHING",
+		"NO",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -582,12 +957,22 @@ func TestDebugSetActiveExpire(t *testing.T) {
 	ctx := t.Context()
 
 	// DEBUG SET-ACTIVE-EXPIRE 1
-	result, err := sharedClient.Do(ctx, "DEBUG", "SET-ACTIVE-EXPIRE", "1").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"DEBUG",
+		"SET-ACTIVE-EXPIRE",
+		"1",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// DEBUG SET-ACTIVE-EXPIRE 0
-	result, err = sharedClient.Do(ctx, "DEBUG", "SET-ACTIVE-EXPIRE", "0").Result()
+	result, err = sharedClient.Do(
+		ctx,
+		"DEBUG",
+		"SET-ACTIVE-EXPIRE",
+		"0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 }
@@ -702,7 +1087,12 @@ func TestClusterCountFailureReports(t *testing.T) {
 	ctx := t.Context()
 
 	// CLUSTER COUNT-FAILURE-REPORTS
-	result, err := sharedClient.Do(ctx, "CLUSTER", "COUNT-FAILURE-REPORTS", "some-node-id").Result()
+	result, err := sharedClient.Do(
+		ctx,
+		"CLUSTER",
+		"COUNT-FAILURE-REPORTS",
+		"some-node-id",
+	).Result()
 	_ = result
 	_ = err
 }
@@ -731,16 +1121,31 @@ func TestReplicationNewCommands(t *testing.T) {
 	ctx := t.Context()
 
 	// --- UNLINK ---
-	err := masterClient.Set(ctx, "repl_unlink1", "val1", 0).Err()
+	err := masterClient.Set(
+		ctx,
+		"repl_unlink1",
+		"val1",
+		0,
+	).Err()
 	assert.NoError(t, err)
-	err = masterClient.Set(ctx, "repl_unlink2", "val2", 0).Err()
+	err = masterClient.Set(
+		ctx,
+		"repl_unlink2",
+		"val2",
+		0,
+	).Err()
 	assert.NoError(t, err)
 
 	// Verify on slave before unlink
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		_, err := slaveClient.Get(ctx, "repl_unlink1").Result()
-		return err == nil
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			_, err := slaveClient.Get(ctx, "repl_unlink1").Result()
+			return err == nil
+		},
+	)
 	val, err := slaveClient.Get(ctx, "repl_unlink1").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "val1", val)
@@ -751,38 +1156,90 @@ func TestReplicationNewCommands(t *testing.T) {
 	assert.Equal(t, int64(2), result)
 
 	// Verify deleted on slave
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		_, err := slaveClient.Get(ctx, "repl_unlink1").Result()
-		return err != nil
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			_, err := slaveClient.Get(ctx, "repl_unlink1").Result()
+			return err != nil
+		},
+	)
 	_, err = slaveClient.Get(ctx, "repl_unlink1").Result()
 	assert.Equal(t, redis.Nil, err)
 	_, err = slaveClient.Get(ctx, "repl_unlink2").Result()
 	assert.Equal(t, redis.Nil, err)
 
 	// --- BITFIELD ---
-	err = masterClient.SetBit(ctx, "repl_bf", 7, 1).Err()
+	err = masterClient.SetBit(
+		ctx,
+		"repl_bf",
+		7,
+		1,
+	).Err()
 	assert.NoError(t, err)
 
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		v, err := slaveClient.Do(ctx, "GETBIT", "repl_bf", 7).Result()
-		return err == nil && v == int64(1)
-	})
-	bfResult, err := slaveClient.Do(ctx, "GETBIT", "repl_bf", 7).Result()
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			v, err := slaveClient.Do(
+				ctx,
+				"GETBIT",
+				"repl_bf",
+				7,
+			).Result()
+			return err == nil && v == int64(1)
+		},
+	)
+	bfResult, err := slaveClient.Do(
+		ctx,
+		"GETBIT",
+		"repl_bf",
+		7,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), bfResult)
 
 	// --- ZINTERCARD ---
-	err = masterClient.ZAdd(ctx, "repl_zic_a", redis.Z{Score: 1, Member: "x"}, redis.Z{Score: 2, Member: "y"}).Err()
+	err = masterClient.ZAdd(
+		ctx,
+		"repl_zic_a",
+		redis.Z{Score: 1, Member: "x"},
+		redis.Z{Score: 2, Member: "y"},
+	).Err()
 	assert.NoError(t, err)
-	err = masterClient.ZAdd(ctx, "repl_zic_b", redis.Z{Score: 1, Member: "y"}, redis.Z{Score: 2, Member: "z"}).Err()
+	err = masterClient.ZAdd(
+		ctx,
+		"repl_zic_b",
+		redis.Z{Score: 1, Member: "y"},
+		redis.Z{Score: 2, Member: "z"},
+	).Err()
 	assert.NoError(t, err)
 
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		v, err := slaveClient.Do(ctx, "ZINTERCARD", "2", "repl_zic_a", "repl_zic_b").Result()
-		return err == nil && v == int64(1)
-	})
-	zicResult, err := slaveClient.Do(ctx, "ZINTERCARD", "2", "repl_zic_a", "repl_zic_b").Result()
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			v, err := slaveClient.Do(
+				ctx,
+				"ZINTERCARD",
+				"2",
+				"repl_zic_a",
+				"repl_zic_b",
+			).Result()
+			return err == nil && v == int64(1)
+		},
+	)
+	zicResult, err := slaveClient.Do(
+		ctx,
+		"ZINTERCARD",
+		"2",
+		"repl_zic_a",
+		"repl_zic_b",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), zicResult) // intersection = {y}
 
@@ -799,16 +1256,26 @@ func TestReplicationNewCommands(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Verify stream replicated
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		n, err := slaveClient.XLen(ctx, "repl_xstream").Result()
-		return err == nil && n == 2
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			n, err := slaveClient.XLen(ctx, "repl_xstream").Result()
+			return err == nil && n == 2
+		},
+	)
 	xLen, err := slaveClient.XLen(ctx, "repl_xstream").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), xLen)
 
 	// Create consumer group on master
-	err = masterClient.XGroupCreateMkStream(ctx, "repl_xstream", "repl_group", "0").Err()
+	err = masterClient.XGroupCreateMkStream(
+		ctx,
+		"repl_xstream",
+		"repl_group",
+		"0",
+	).Err()
 	assert.NoError(t, err)
 
 	// XREADGROUP on slave (consumer group should replicate)
@@ -821,39 +1288,97 @@ func TestReplicationNewCommands(t *testing.T) {
 	assert.NoError(t, err)
 	if len(msgs) > 0 && len(msgs[0].Messages) > 0 {
 		// XNACK on slave (PEL was created on slave by XREADGROUP)
-		nackResult, err := slaveClient.Do(ctx, "XNACK", "repl_xstream", "repl_group", "c1", msgs[0].Messages[0].ID).Result()
+		nackResult, err := slaveClient.Do(
+			ctx,
+			"XNACK",
+			"repl_xstream",
+			"repl_group",
+			"c1",
+			msgs[0].Messages[0].ID,
+		).Result()
 		assert.NoError(t, err)
 		assert.Equal(t, int64(1), nackResult)
 	}
 
 	// XSETID on master
-	xsetidResult, err := masterClient.Do(ctx, "XSETID", "repl_xstream", "9999999999999-0").Result()
+	xsetidResult, err := masterClient.Do(
+		ctx,
+		"XSETID",
+		"repl_xstream",
+		"9999999999999-0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", xsetidResult)
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		_, err := slaveClient.Do(ctx, "XINFO", "STREAM", "repl_xstream").Result()
-		return err == nil
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			_, err := slaveClient.Do(
+				ctx,
+				"XINFO",
+				"STREAM",
+				"repl_xstream",
+			).Result()
+			return err == nil
+		},
+	)
 
 	// --- TS commands ---
 	err = masterClient.Do(ctx, "TS.CREATE", "repl_ts_temp").Err()
 	assert.NoError(t, err)
 	now := time.Now().UnixMilli()
-	masterClient.Do(ctx, "TS.ADD", "repl_ts_temp", now-2000, 20.0)
-	masterClient.Do(ctx, "TS.ADD", "repl_ts_temp", now-1000, 30.0)
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		_, err := slaveClient.Do(ctx, "TS.REVRANGE", "repl_ts_temp", "-", "+").Result()
-		return err == nil
-	})
+	masterClient.Do(
+		ctx,
+		"TS.ADD",
+		"repl_ts_temp",
+		now-2000,
+		20.0,
+	)
+	masterClient.Do(
+		ctx,
+		"TS.ADD",
+		"repl_ts_temp",
+		now-1000,
+		30.0,
+	)
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			_, err := slaveClient.Do(
+				ctx,
+				"TS.REVRANGE",
+				"repl_ts_temp",
+				"-",
+				"+",
+			).Result()
+			return err == nil
+		},
+	)
 
 	// TS.INCRBY on master
-	incrResult, err := masterClient.Do(ctx, "TS.INCRBY", "repl_ts_temp", "5.0", "TIMESTAMP", now-1000).Result()
+	incrResult, err := masterClient.Do(
+		ctx,
+		"TS.INCRBY",
+		"repl_ts_temp",
+		"5.0",
+		"TIMESTAMP",
+		now-1000,
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, incrResult)
 	time.Sleep(500 * time.Millisecond)
 
 	// TS.MADD on master
-	maddResult, err := masterClient.Do(ctx, "TS.MADD", "repl_ts_temp", now, "40.0").Result()
+	maddResult, err := masterClient.Do(
+		ctx,
+		"TS.MADD",
+		"repl_ts_temp",
+		now,
+		"40.0",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, maddResult)
 	time.Sleep(500 * time.Millisecond)
@@ -886,19 +1411,39 @@ func TestReplicationStreamXDelex(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	// Verify replicated
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		n, err := slaveClient.XLen(ctx, "repl_xdelex").Result()
-		return err == nil && n == 2
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			n, err := slaveClient.XLen(ctx, "repl_xdelex").Result()
+			return err == nil && n == 2
+		},
+	)
 
 	// XDELEX on master
-	result, err := masterClient.Do(ctx, "XDELEX", "repl_xdelex", id1).Result()
+	result, err := masterClient.Do(
+		ctx,
+		"XDELEX",
+		"repl_xdelex",
+		id1,
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result)
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		rng, err := slaveClient.XRange(ctx, "repl_xdelex", "-", "+").Result()
-		return err == nil && len(rng) == 1
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			rng, err := slaveClient.XRange(
+				ctx,
+				"repl_xdelex",
+				"-",
+				"+",
+			).Result()
+			return err == nil && len(rng) == 1
+		},
+	)
 }
 
 // TestReplicationSortedSetCommands 测试 ZINTERCARD/BZMPOP 在主从复制下的传播
@@ -910,17 +1455,44 @@ func TestReplicationSortedSetCommands(t *testing.T) {
 	ctx := t.Context()
 
 	// ZINTERCARD replication
-	err := masterClient.ZAdd(ctx, "repl_zs1", redis.Z{Score: 1, Member: "a"}, redis.Z{Score: 2, Member: "b"}).Err()
+	err := masterClient.ZAdd(
+		ctx,
+		"repl_zs1",
+		redis.Z{Score: 1, Member: "a"},
+		redis.Z{Score: 2, Member: "b"},
+	).Err()
 	assert.NoError(t, err)
-	err = masterClient.ZAdd(ctx, "repl_zs2", redis.Z{Score: 1, Member: "b"}, redis.Z{Score: 2, Member: "c"}).Err()
+	err = masterClient.ZAdd(
+		ctx,
+		"repl_zs2",
+		redis.Z{Score: 1, Member: "b"},
+		redis.Z{Score: 2, Member: "c"},
+	).Err()
 	assert.NoError(t, err)
-	pollSlave(t, slaveClient, 20*time.Second, func() bool {
-		v, err := slaveClient.Do(ctx, "ZINTERCARD", "2", "repl_zs1", "repl_zs2").Result()
-		return err == nil && v == int64(1)
-	})
+	pollSlave(
+		t,
+		slaveClient,
+		20*time.Second,
+		func() bool {
+			v, err := slaveClient.Do(
+				ctx,
+				"ZINTERCARD",
+				"2",
+				"repl_zs1",
+				"repl_zs2",
+			).Result()
+			return err == nil && v == int64(1)
+		},
+	)
 
 	// ZINTERCARD on slave
-	result, err := slaveClient.Do(ctx, "ZINTERCARD", "2", "repl_zs1", "repl_zs2").Result()
+	result, err := slaveClient.Do(
+		ctx,
+		"ZINTERCARD",
+		"2",
+		"repl_zs1",
+		"repl_zs2",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result) // intersection = {b}
 
@@ -929,10 +1501,23 @@ func TestReplicationSortedSetCommands(t *testing.T) {
 	assert.NoError(t, err)
 	time.Sleep(500 * time.Millisecond)
 
-	bzmpResult, err := masterClient.Do(ctx, "BZMPOP", "0", "1", "repl_bzmp", "MIN").Result()
+	bzmpResult, err := masterClient.Do(
+		ctx,
+		"BZMPOP",
+		"0",
+		"1",
+		"repl_bzmp",
+		"MIN",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, bzmpResult)
-	waitForReplication(t, masterClient, slaveClient, 20*time.Second, 82)
+	waitForReplication(
+		t,
+		masterClient,
+		slaveClient,
+		20*time.Second,
+		82,
+	)
 
 	// Verify key is gone on slave (popped from master)
 	zCard, err := slaveClient.Do(ctx, "ZCARD", "repl_bzmp").Result()
@@ -957,7 +1542,12 @@ func TestClusterNewSubcommands(t *testing.T) {
 	assert.Equal(t, "BUMPED", resultStr)
 
 	// CLUSTER COUNT-FAILURE-REPORTS
-	result, err = clusterClient.Do(ctx, "CLUSTER", "COUNT-FAILURE-REPORTS", "some-node-id").Result()
+	result, err = clusterClient.Do(
+		ctx,
+		"CLUSTER",
+		"COUNT-FAILURE-REPORTS",
+		"some-node-id",
+	).Result()
 	assert.NoError(t, err)
 	// Returns 0 in simplified implementation
 	count, ok := result.(int64)
@@ -979,16 +1569,33 @@ func TestClusterNewDataCommands(t *testing.T) {
 	ctx := t.Context()
 
 	// UNLINK in cluster mode
-	err := clusterClient.Set(ctx, "c_unlink", "val", 0).Err()
+	err := clusterClient.Set(
+		ctx,
+		"c_unlink",
+		"val",
+		0,
+	).Err()
 	assert.NoError(t, err)
 	result, err := clusterClient.Unlink(ctx, "c_unlink").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), result)
 
 	// BITFIELD_RO in cluster mode
-	err = clusterClient.SetBit(ctx, "c_bfro", 7, 1).Err()
+	err = clusterClient.SetBit(
+		ctx,
+		"c_bfro",
+		7,
+		1,
+	).Err()
 	assert.NoError(t, err)
-	bfResult, err := clusterClient.Do(ctx, "BITFIELD_RO", "c_bfro", "GET", "u8", "0").Result()
+	bfResult, err := clusterClient.Do(
+		ctx,
+		"BITFIELD_RO",
+		"c_bfro",
+		"GET",
+		"u8",
+		"0",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, bfResult)
 
@@ -997,7 +1604,13 @@ func TestClusterNewDataCommands(t *testing.T) {
 	assert.NoError(t, err)
 	err = clusterClient.ZAdd(ctx, "c_zic_b", redis.Z{Score: 1, Member: "x"}).Err()
 	assert.NoError(t, err)
-	zicResult, err := clusterClient.Do(ctx, "ZINTERCARD", "2", "c_zic_a", "c_zic_b").Result()
+	zicResult, err := clusterClient.Do(
+		ctx,
+		"ZINTERCARD",
+		"2",
+		"c_zic_a",
+		"c_zic_b",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(1), zicResult)
 
@@ -1013,7 +1626,12 @@ func TestClusterNewDataCommands(t *testing.T) {
 	assert.Equal(t, int64(1), xLen)
 
 	// XSETID in cluster mode
-	xsetidResult, err := clusterClient.Do(ctx, "XSETID", "c_xstream", "8888888888888-0").Result()
+	xsetidResult, err := clusterClient.Do(
+		ctx,
+		"XSETID",
+		"c_xstream",
+		"8888888888888-0",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", xsetidResult)
 
@@ -1021,37 +1639,84 @@ func TestClusterNewDataCommands(t *testing.T) {
 	err = clusterClient.Do(ctx, "TS.CREATE", "c_ts").Err()
 	assert.NoError(t, err)
 	now := time.Now().UnixMilli()
-	clusterClient.Do(ctx, "TS.ADD", "c_ts", now, "10.5")
-	clusterClient.Do(ctx, "TS.ADD", "c_ts", now+1000, "20.5")
+	clusterClient.Do(
+		ctx,
+		"TS.ADD",
+		"c_ts",
+		now,
+		"10.5",
+	)
+	clusterClient.Do(
+		ctx,
+		"TS.ADD",
+		"c_ts",
+		now+1000,
+		"20.5",
+	)
 
 	tsLen, err := clusterClient.Do(ctx, "TS.LEN", "c_ts").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2), tsLen)
 
 	// TS.REVRANGE in cluster mode
-	revRangeResult, err := clusterClient.Do(ctx, "TS.REVRANGE", "c_ts", "-", "+").Result()
+	revRangeResult, err := clusterClient.Do(
+		ctx,
+		"TS.REVRANGE",
+		"c_ts",
+		"-",
+		"+",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, revRangeResult)
 
 	// TS.INCRBY in cluster mode
-	incrResult, err := clusterClient.Do(ctx, "TS.INCRBY", "c_ts", "5.0", "TIMESTAMP", now).Result()
+	incrResult, err := clusterClient.Do(
+		ctx,
+		"TS.INCRBY",
+		"c_ts",
+		"5.0",
+		"TIMESTAMP",
+		now,
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, incrResult)
 
 	// TS.MADD in cluster mode
-	maddResult, err := clusterClient.Do(ctx, "TS.MADD", "c_ts", now+2000, "30.5").Result()
+	maddResult, err := clusterClient.Do(
+		ctx,
+		"TS.MADD",
+		"c_ts",
+		now+2000,
+		"30.5",
+	).Result()
 	assert.NoError(t, err)
 	assert.NotNil(t, maddResult)
 
 	// TS.CREATERULE in cluster mode
 	err = clusterClient.Do(ctx, "TS.CREATE", "c_ts_rule_dst").Err()
 	assert.NoError(t, err)
-	ruleResult, err := clusterClient.Do(ctx, "TS.CREATERULE", "c_ts", "c_ts_rule_dst", "AGGREGATION", "avg", "60000").Result()
+	ruleResult, err := clusterClient.Do(
+		ctx,
+		"TS.CREATERULE",
+		"c_ts",
+		"c_ts_rule_dst",
+		"AGGREGATION",
+		"avg",
+		"60000",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", ruleResult)
 
 	// TS.DELETERULE in cluster mode
-	delRuleResult, err := clusterClient.Do(ctx, "TS.DELETERULE", "c_ts", "c_ts_rule_dst", "AGGREGATION", "avg", "60000").Result()
+	delRuleResult, err := clusterClient.Do(
+		ctx,
+		"TS.DELETERULE",
+		"c_ts",
+		"c_ts_rule_dst",
+		"AGGREGATION",
+		"avg",
+		"60000",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", delRuleResult)
 }
@@ -1064,12 +1729,23 @@ func TestClusterClientSubcommands(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT SETINFO
-	result, err := clusterClient.Do(ctx, "CLIENT", "SETINFO", "LIB-NAME", "cluster-test").Result()
+	result, err := clusterClient.Do(
+		ctx,
+		"CLIENT",
+		"SETINFO",
+		"LIB-NAME",
+		"cluster-test",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
 	// CLIENT NO-TOUCH
-	result, err = clusterClient.Do(ctx, "CLIENT", "NO-TOUCH", "ON").Result()
+	result, err = clusterClient.Do(
+		ctx,
+		"CLIENT",
+		"NO-TOUCH",
+		"ON",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
@@ -1084,7 +1760,12 @@ func TestClusterClientSubcommands(t *testing.T) {
 	assert.NotNil(t, result)
 
 	// DEBUG SET-ACTIVE-EXPIRE
-	result, err = clusterClient.Do(ctx, "DEBUG", "SET-ACTIVE-EXPIRE", "1").Result()
+	result, err = clusterClient.Do(
+		ctx,
+		"DEBUG",
+		"SET-ACTIVE-EXPIRE",
+		"1",
+	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
