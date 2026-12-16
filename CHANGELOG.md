@@ -1,5 +1,24 @@
 # Changelog
 
+## v8.62.0 (2026-12-16) — 测试套件加固 + otel 可达漏洞修复 + 现代化/风格收口
+
+> **本轮主体：测试套件加固（P0/P1/P2）**——消除包级全局测试状态、共享服务器固定 `/tmp` 路径、ClusterBus 回退端口与 peer 地址不一致三大隔离/正确性风险；补齐 config/main 单测与 goroutine 泄漏统一 guard；新增 `.golangci-test.yml` thelper 门禁（338 处 t.Helper 补齐）并接入 release-check/GHA；`internal/testutil.Poll` + synctest、bench `b.TempDir`、环境隔离。发版门禁全绿：本地 lint/vet/`go fix -diff` + 远程 `--full`（cmd/integration 1176s / regressions 1015s）+ govulncheck 0 可达漏洞。
+
+### 安全
+
+- **otel 可达漏洞修复**（`4f84e6f`）：`go.opentelemetry.io/*` → v1.48.0，govulncheck 复扫无可达漏洞；Go → 1.27.5（net/http、mime/multipart、encoding/json stdlib 漏洞），GHA/Docker/发布二进制统一钉 1.27.5；CI 新增 `go fix -diff` + govulncheck 门禁。
+
+### 测试套件加固（P0/P1/P2）
+
+- **P0 隔离/正确性**：cmd/boltDB 测试 fixture 化（`t.TempDir` + 随机端口 + `t.Cleanup`；关闭顺序 client → `Handler.Shutdown()` → `CloseWithTimeout`，消除包级全局）；integration 共享服务器改 `os.MkdirTemp` 唯一目录；**ClusterBus 首选端口被占回退随机端口时经 `Node.BusAddr` + gossip `bus_addr` 广播真实总线地址**，gossip/MEET 优先用已广播地址，peer 不再硬算 `dataPort+10000`（修复 `TestClusterFailover -count=10` mesh flake 根因）。
+- **P1**：`cmd/boltDB` config/main 单测（parseBytes/DefaultConfig/loadConfigFile/overlay）；`TestConnection` 迁 `StartIsolatedServer` 并拆 `connection_test.go`；`goroutineLeakGuard` 统一泄漏检查；表格循环改命名 `t.Run`；`.golangci-test.yml`（thelper；paralleltest 因表格驱动顺序子测试为合法模式评估后未纳入）+ 环境隔离（BOLTDB_PASSWORD 包级 TestMain / git 缺失 skip / sentinel `t.TempDir`）。
+- **P2**：bench 固定 `/tmp/bench_*` 改 `b.TempDir()` + 错误处理；新增 `internal/testutil.Poll`（context+deadline 轮询）+ synctest 示例；测试文件按 `foo.go→foo_test.go` 命名并拆分超大文件。
+
+### 现代化 / 风格 / 性能（v8.61.0 后累积）
+
+- modernize 第 2 轮（`02f4519`，135 文件：`math/rand/v2`、`t.Context()`、`wg.Go`、`slices` 等）；code style 收口（`ce540f3`/`5929fd0`：非测试长函数清零、4+ 实参一参一行、测试全量重排）。
+- 热路径性能：去每命令全局锁 + MONITOR 快路径（`40dc879`）、键构造去 `fmt.Sprintf`（`5d579c1`）、zrank 缓存有界化（`854ce1e`）、`readLine`→`ReadSlice`（`9cd314b`）、RDB buffer 预分配（`6e4ca27`）。
+
 ## v8.61.0 (2026-12-15) — 迁移写围栏 / 错误前缀 / 重连退避修复 + 热路径优化 + CI 收敛
 
 > **发版门禁迁内网**：GitHub Actions 只保留 lint + release（runner 资源不足，全量测试常超时/假阳性）。发版前在能连内网的机器跑 `bash scripts/release-check.sh`（lint + `remote-test.sh --full`）；nightly soak 改手动 `scripts/remote-nightly-soak.sh`（自动选 2.16 → 1.251 → 10.1.15.22）。本轮全量在 1.251 通过（`-race -timeout 3600s`，34:47）。
