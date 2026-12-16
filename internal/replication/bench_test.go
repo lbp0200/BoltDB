@@ -20,7 +20,10 @@ func BenchmarkSerializeCommand(b *testing.B) {
 // BenchmarkGenerateRDB_Empty tests GenerateRDB with empty store
 func BenchmarkGenerateRDB_Empty(b *testing.B) {
 	b.ReportAllocs()
-	testStore, _ := store.NewBadgerStore("/tmp/bench_empty")
+	testStore, err := store.NewBadgerStore(b.TempDir())
+	if err != nil {
+		b.Fatalf("NewBadgerStore: %v", err)
+	}
 	defer testStore.Close()
 
 	b.ResetTimer()
@@ -32,7 +35,10 @@ func BenchmarkGenerateRDB_Empty(b *testing.B) {
 // BenchmarkGenerateRDB_WithData tests GenerateRDB with data
 func BenchmarkGenerateRDB_WithData(b *testing.B) {
 	b.ReportAllocs()
-	testStore, _ := store.NewBadgerStore("/tmp/bench_data")
+	testStore, err := store.NewBadgerStore(b.TempDir())
+	if err != nil {
+		b.Fatalf("NewBadgerStore: %v", err)
+	}
 	defer testStore.Close()
 
 	// Add some data
@@ -49,7 +55,10 @@ func BenchmarkGenerateRDB_WithData(b *testing.B) {
 // BenchmarkReplicationManager_GetRole tests ReplicationManager GetRole
 func BenchmarkReplicationManager_GetRole(b *testing.B) {
 	b.ReportAllocs()
-	testStore, _ := store.NewBadgerStore("/tmp/bench_role")
+	testStore, err := store.NewBadgerStore(b.TempDir())
+	if err != nil {
+		b.Fatalf("NewBadgerStore: %v", err)
+	}
 	defer testStore.Close()
 	rm := NewReplicationManager(testStore)
 
@@ -62,7 +71,10 @@ func BenchmarkReplicationManager_GetRole(b *testing.B) {
 // BenchmarkReplicationManager_GetSlaves tests ReplicationManager GetSlaves
 func BenchmarkReplicationManager_GetSlaves(b *testing.B) {
 	b.ReportAllocs()
-	testStore, _ := store.NewBadgerStore("/tmp/bench_slaves")
+	testStore, err := store.NewBadgerStore(b.TempDir())
+	if err != nil {
+		b.Fatalf("NewBadgerStore: %v", err)
+	}
 	defer testStore.Close()
 	rm := NewReplicationManager(testStore)
 

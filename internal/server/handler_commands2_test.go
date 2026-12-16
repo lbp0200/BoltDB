@@ -41,6 +41,7 @@ func TestServerListCommands2(t *testing.T) {
 			cmd:  "LLEN",
 			args: [][]byte{[]byte("mylist")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer))
@@ -52,6 +53,7 @@ func TestServerListCommands2(t *testing.T) {
 			cmd:  "LINDEX",
 			args: [][]byte{[]byte("mylist"), []byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "value2", string(*bs))
@@ -105,6 +107,7 @@ func TestServerSetCommands2(t *testing.T) {
 			cmd:  "SCARD",
 			args: [][]byte{[]byte("myset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer))
@@ -116,6 +119,7 @@ func TestServerSetCommands2(t *testing.T) {
 			cmd:  "SISMEMBER",
 			args: [][]byte{[]byte("myset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 			},
@@ -126,6 +130,7 @@ func TestServerSetCommands2(t *testing.T) {
 			cmd:  "SMEMBERS",
 			args: [][]byte{[]byte("myset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -171,6 +176,7 @@ func TestServerSortedSetCommands2(t *testing.T) {
 			cmd:  "ZCARD",
 			args: [][]byte{[]byte("myzset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer))
@@ -182,6 +188,7 @@ func TestServerSortedSetCommands2(t *testing.T) {
 			cmd:  "ZSCORE",
 			args: [][]byte{[]byte("myzset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "1", string(*bs))
@@ -235,6 +242,7 @@ func TestServerHashCommands2(t *testing.T) {
 			cmd:  "HLEN",
 			args: [][]byte{[]byte("myhash")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer))
@@ -246,6 +254,7 @@ func TestServerHashCommands2(t *testing.T) {
 			cmd:  "HEXISTS",
 			args: [][]byte{[]byte("myhash"), []byte("field1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 			},
@@ -256,6 +265,7 @@ func TestServerHashCommands2(t *testing.T) {
 			cmd:  "HKEYS",
 			args: [][]byte{[]byte("myhash")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))

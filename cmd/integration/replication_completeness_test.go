@@ -311,6 +311,7 @@ func extractInfoValue(info, key string) int64 {
 // setupReplicationTest creates a master-slave pair and returns clients + cleanup.
 // Skips in -short mode. Uses independent servers (not the shared TestMain server).
 func setupReplicationTest(t *testing.T) (masterClient, slaveClient *redis.Client, masterAddr string, cleanup func()) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping replication completeness test in short mode")
 	}

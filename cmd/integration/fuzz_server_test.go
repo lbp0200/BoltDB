@@ -386,6 +386,8 @@ func FuzzServerRawBytes(f *testing.F) {
 }
 
 func executeFuzzOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, inTx *bool, subscribed *bool) bool {
+	t.Helper()
+
 	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15))
 
 	switch op {

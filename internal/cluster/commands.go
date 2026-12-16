@@ -385,7 +385,7 @@ func (cc *ClusterCommands) handleMeet(args []string) (string, error) {
 
 		// Establish reverse bus connection to the peer
 		if cc.cluster.Bus != nil {
-			busAddr := busAddrForPeer(addr)
+			busAddr := node.GetBusAddr()
 			if err := cc.cluster.Bus.Connect(busAddr, peerNodeID); err != nil {
 				logger.Logger.Warn().
 					Err(err).
@@ -463,6 +463,7 @@ func (cc *ClusterCommands) handleMeet(args []string) (string, error) {
 				node.UpdatePong()
 				cc.cluster.Nodes[realNodeID] = node
 			}
+			node := cc.cluster.Nodes[realNodeID]
 			cc.cluster.mu.Unlock()
 
 			// Clean up any stale bus connection under the old placeholder ID
@@ -476,7 +477,7 @@ func (cc *ClusterCommands) handleMeet(args []string) (string, error) {
 
 			// Establish persistent bus connection
 			if cc.cluster.Bus != nil {
-				busAddr := busAddrForPeer(addr)
+				busAddr := node.GetBusAddr()
 				if err := cc.cluster.Bus.Connect(busAddr, realNodeID); err != nil {
 					logger.Logger.Warn().Err(err).Str("peer", realNodeID).Str("bus", busAddr).Msg("cluster MEET: bus connect failed")
 				}

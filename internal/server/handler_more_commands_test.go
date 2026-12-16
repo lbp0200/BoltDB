@@ -42,6 +42,7 @@ func TestServerMoreStringCommands(t *testing.T) {
 			cmd:  "STRLEN",
 			args: [][]byte{[]byte("strkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(5), int64(*integer))
@@ -53,6 +54,7 @@ func TestServerMoreStringCommands(t *testing.T) {
 			cmd:  "APPEND",
 			args: [][]byte{[]byte("strkey"), []byte(" World")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(11), int64(*integer))
@@ -64,6 +66,7 @@ func TestServerMoreStringCommands(t *testing.T) {
 			cmd:  "GETRANGE",
 			args: [][]byte{[]byte("rangekey"), []byte("0"), []byte("4")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "Hello", string(*bulk))
@@ -75,6 +78,7 @@ func TestServerMoreStringCommands(t *testing.T) {
 			cmd:  "SETRANGE",
 			args: [][]byte{[]byte("rangekey"), []byte("5"), []byte("X")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(10), int64(*integer))
@@ -86,6 +90,7 @@ func TestServerMoreStringCommands(t *testing.T) {
 			cmd:  "SET",
 			args: [][]byte{[]byte("exkey"), []byte("value"), []byte("EX"), []byte("100")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -95,6 +100,7 @@ func TestServerMoreStringCommands(t *testing.T) {
 			cmd:  "SET",
 			args: [][]byte{[]byte("pxkey"), []byte("value"), []byte("PX"), []byte("100000")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -104,6 +110,7 @@ func TestServerMoreStringCommands(t *testing.T) {
 			cmd:  "SET",
 			args: [][]byte{[]byte("nxkey"), []byte("value"), []byte("NX")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -113,6 +120,7 @@ func TestServerMoreStringCommands(t *testing.T) {
 			cmd:  "SET",
 			args: [][]byte{[]byte("strkey"), []byte("newvalue"), []byte("XX")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -158,6 +166,7 @@ func TestServerKeyExpirationCommands(t *testing.T) {
 			cmd:  "EXPIRE",
 			args: [][]byte{[]byte("exkey"), []byte("100")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -169,6 +178,7 @@ func TestServerKeyExpirationCommands(t *testing.T) {
 			cmd:  "PEXPIRE",
 			args: [][]byte{[]byte("exkey"), []byte("100000")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -180,6 +190,7 @@ func TestServerKeyExpirationCommands(t *testing.T) {
 			cmd:  "EXPIREAT",
 			args: [][]byte{[]byte("exkey"), []byte("9999999999")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -191,6 +202,7 @@ func TestServerKeyExpirationCommands(t *testing.T) {
 			cmd:  "PEXPIREAT",
 			args: [][]byte{[]byte("exkey"), []byte("9999999999000")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -202,6 +214,7 @@ func TestServerKeyExpirationCommands(t *testing.T) {
 			cmd:  "TTL",
 			args: [][]byte{[]byte("exkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) > 0)
@@ -213,6 +226,7 @@ func TestServerKeyExpirationCommands(t *testing.T) {
 			cmd:  "PTTL",
 			args: [][]byte{[]byte("exkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) > 0)
@@ -224,6 +238,7 @@ func TestServerKeyExpirationCommands(t *testing.T) {
 			cmd:  "PERSIST",
 			args: [][]byte{[]byte("exkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -289,6 +304,7 @@ func TestServerTypeAndExistsCommands(t *testing.T) {
 			cmd:  "TYPE",
 			args: [][]byte{[]byte("stringkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				ss, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
 				assert.Equal(t, "string", string(*ss))
@@ -300,6 +316,7 @@ func TestServerTypeAndExistsCommands(t *testing.T) {
 			cmd:  "TYPE",
 			args: [][]byte{[]byte("hashkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				ss, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
 				assert.Equal(t, "hash", string(*ss))
@@ -311,6 +328,7 @@ func TestServerTypeAndExistsCommands(t *testing.T) {
 			cmd:  "TYPE",
 			args: [][]byte{[]byte("listkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				ss, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
 				assert.Equal(t, "list", string(*ss))
@@ -322,6 +340,7 @@ func TestServerTypeAndExistsCommands(t *testing.T) {
 			cmd:  "TYPE",
 			args: [][]byte{[]byte("setkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				ss, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
 				assert.Equal(t, "set", string(*ss))
@@ -333,6 +352,7 @@ func TestServerTypeAndExistsCommands(t *testing.T) {
 			cmd:  "TYPE",
 			args: [][]byte{[]byte("nonexistent")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				ss, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
 				assert.Equal(t, "none", string(*ss))
@@ -344,6 +364,7 @@ func TestServerTypeAndExistsCommands(t *testing.T) {
 			cmd:  "EXISTS",
 			args: [][]byte{[]byte("stringkey"), []byte("hashkey"), []byte("nonexistent")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer))
@@ -355,6 +376,7 @@ func TestServerTypeAndExistsCommands(t *testing.T) {
 			cmd:  "DEL",
 			args: [][]byte{[]byte("stringkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))

@@ -306,10 +306,10 @@ func TestSoakReplication(t *testing.T) {
 	// Barrier: connected slave + master/slave offsets match (lag <= 0)
 	converged := waitReplicationConvergence(
 		ctx,
+		t,
 		master,
 		slave,
 		120*time.Second,
-		t,
 	)
 	if !converged {
 		t.Logf("soak-repl: WARN — replication convergence barrier not met; dataset comparison may show false divergence")
@@ -498,10 +498,10 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 
 	converged := waitReplicationConvergence(
 		ctx,
+		t,
 		master,
 		slave,
 		120*time.Second,
-		t,
 	)
 	if !converged {
 		t.Logf("soak-repl-short: WARN — replication convergence barrier not met; " +
@@ -905,6 +905,7 @@ func runSoakReplLifecycle(
 	errCh chan<- error,
 	gracePeriod time.Duration,
 ) {
+	t.Helper()
 	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()+9999), 0x9e3779b97f4a7c15))
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -1057,10 +1058,10 @@ func TestReplicationOffsetsConverged(t *testing.T) {
 // positive lag is never treated as success; timeout with lag > 0 is failure.
 func waitReplicationConvergence(
 	ctx context.Context,
+	t *testing.T,
 	master,
 	slave *redis.Client,
 	timeout time.Duration,
-	t *testing.T,
 ) bool {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -1150,6 +1151,7 @@ func parseSlaveReplOffset(info string) int64 {
 // When strict is false (default), divergence is logged as informational
 // (allows for FULLRESYNC's known microsecond duplicate window).
 func compareDatasets(t *testing.T, master, slave *redis.Client, strict bool) {
+	t.Helper()
 	ctx := t.Context()
 
 	masterKeys, err := scanKeysWithRetry(master, "master")
@@ -1431,6 +1433,7 @@ func soakKeyType(key string) string {
 func profileDivergence(t *testing.T, master, slave *redis.Client,
 	missingOnSlave, extraOnSlave []string,
 	hasValueMiss bool) {
+	t.Helper()
 
 	ctx := context.Background()
 	p := divergenceProfile{
@@ -1634,6 +1637,7 @@ func profileDivergence(t *testing.T, master, slave *redis.Client,
 }
 
 func printTypeBreakdown(t *testing.T, m map[string]int) {
+	t.Helper()
 	total := 0
 	for _, c := range m {
 		total += c

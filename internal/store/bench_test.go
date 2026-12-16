@@ -7,6 +7,8 @@ import (
 
 // setupTestStoreBenchmark creates a store for benchmark testing
 func setupTestStoreBenchmark(b *testing.B) *BotreonStore {
+	b.Helper()
+
 	dbPath := b.TempDir()
 	store, err := NewBadgerStore(dbPath)
 	if err != nil {
@@ -100,6 +102,8 @@ func BenchmarkZAdd_100K(b *testing.B) {
 }
 
 func benchmarkZAddSized(b *testing.B, size int) {
+	b.Helper()
+
 	store := setupTestStoreBenchmark(b)
 	preloadZSet(
 		b,
@@ -139,6 +143,7 @@ func BenchmarkZRange_100K(b *testing.B) {
 }
 
 func benchmarkZRangeSized(b *testing.B, size int) {
+	b.Helper()
 	store := setupTestStoreBenchmark(b)
 	preloadZSet(
 		b,
@@ -177,6 +182,7 @@ func BenchmarkZRank_100K(b *testing.B) {
 }
 
 func benchmarkZRankSized(b *testing.B, size int) {
+	b.Helper()
 	store := setupTestStoreBenchmark(b)
 	preloadZSet(
 		b,

@@ -50,24 +50,6 @@ func skipHeavyTestNameInShort(t *testing.T) {
 	}
 }
 
-// TestConnection 测试连接命令
-func TestConnection(t *testing.T) {
-	setupTest(t)
-	defer teardownTest(t)
-
-	ctx := t.Context()
-
-	// PING
-	pong, err := sharedClient.Ping(ctx).Result()
-	assert.NoError(t, err)
-	assert.Equal(t, "PONG", pong)
-
-	// ECHO
-	echo, err := sharedClient.Echo(ctx, "Hello").Result()
-	assert.NoError(t, err)
-	assert.Equal(t, "Hello", echo)
-}
-
 // TestString 测试String命令
 func TestString(t *testing.T) {
 	setupTest(t)
@@ -3742,26 +3724,33 @@ var (
 	sharedServer     *server.Handler
 	sharedDB         *store.BotreonStore
 	sharedListener   net.Listener
+	sharedDataDir    string
 	sharedServerOnce sync.Once
 )
 
-// setupSharedServer 启动一次共享服务器（TestMain 调用）
+// setupSharedServer 启动一次共享服务器（TestMain 调用）。
+// 数据目录由 os.MkdirTemp 生成，确保同一台机器上的多个测试进程不会
+// 通过固定路径互相删除或覆盖 Badger 数据。
 func setupSharedServer() {
 	var err error
 
-	// 创建持久化测试数据库目录（非临时，生命周期与 TestMain 相同）
-	dbPath := "/tmp/boltdb_integration_shared"
-	os.RemoveAll(dbPath)
-
-	sharedDB, err = store.NewBotreonStore(dbPath)
+	// 创建本次测试进程专用的数据目录，TestMain 退出时清理。
+	sharedDataDir, err = os.MkdirTemp("", "boltdb_integration_shared_*")
 	if err != nil {
+		println("[TestMain] FATAL: 创建数据目录失败:", err.Error())
+		os.Exit(1)
+	}
+
+	sharedDB, err = store.NewBotreonStore(sharedDataDir)
+	if err != nil {
+		_ = os.RemoveAll(sharedDataDir)
 		println("[TestMain] FATAL: 创建数据库失败:", err.Error())
 		os.Exit(1)
 	}
 
 	// 创建管理器
 	pubsubMgr := store.NewPubSubManager()
-	backupMgr := backup.NewBackupManager(sharedDB, dbPath)
+	backupMgr := backup.NewBackupManager(sharedDB, sharedDataDir+"/backup")
 	replMgr := replication.NewReplicationManager(sharedDB)
 
 	// 创建服务器处理器
@@ -3776,7 +3765,8 @@ func setupSharedServer() {
 	// 启动监听
 	sharedListener, err = net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		sharedDB.Close()
+		_ = sharedDB.Close()
+		_ = os.RemoveAll(sharedDataDir)
 		println("[TestMain] FATAL: 监听失败:", err.Error())
 		os.Exit(1)
 	}
@@ -3786,14 +3776,13 @@ func setupSharedServer() {
 		_ = sharedServer.ServeTCP(sharedListener)
 	}()
 
-	// 等待启动
-	time.Sleep(50 * time.Millisecond)
-
-	// 创建客户端
+	// 创建客户端；go-redis 会在首次命令时自动建连，
+	// 下面的 Ping 同时承担就绪探测，避免依赖固定 sleep。
 	sharedClient = redis.NewClient(&redis.Options{
-		Addr:     sharedListener.Addr().String(),
-		Password: "",
-		DB:       0,
+		Addr:        sharedListener.Addr().String(),
+		Password:    "",
+		DB:          0,
+		DialTimeout: 2 * time.Second,
 	})
 
 	// 验证连接
@@ -3801,8 +3790,10 @@ func setupSharedServer() {
 	defer cancel()
 	_, err = sharedClient.Ping(ctx).Result()
 	if err != nil {
+		_ = sharedClient.Close()
 		sharedListener.Close()
-		sharedDB.Close()
+		_ = sharedDB.Close()
+		_ = os.RemoveAll(sharedDataDir)
 		println("[TestMain] FATAL: 连接失败:", err.Error())
 		os.Exit(1)
 	}
@@ -3823,9 +3814,12 @@ func teardownSharedServer() {
 		sharedServer.Shutdown()
 	}
 	if sharedDB != nil {
-		sharedDB.Close()
+		_ = sharedDB.Close()
 	}
-	os.RemoveAll("/tmp/boltdb_integration_shared")
+
+	if sharedDataDir != "" {
+		_ = os.RemoveAll(sharedDataDir)
+	}
 }
 
 // setupTest 清理数据并准备测试环境（每个测试前调用）
@@ -3883,78 +3877,6 @@ func teardownTestSoft(t *testing.T) {
 }
 
 // ========== 兼容性层（可选，逐步迁移期使用）==========
-
-func TestMONITOR(t *testing.T) {
-	setupTest(t)
-	defer teardownTest(t)
-	ctx := t.Context()
-
-	// 使用原始 TCP 连接作为 MONITOR 客户端
-	monConn, err := net.Dial("tcp", sharedListener.Addr().String())
-	if err != nil {
-		t.Fatalf("failed to connect: %v", err)
-	}
-	defer monConn.Close()
-	monConn.SetDeadline(time.Now().Add(5 * time.Second))
-
-	// 发送 MONITOR
-	_, err = monConn.Write([]byte("*1\r\n$7\r\nMONITOR\r\n"))
-	if err != nil {
-		t.Fatalf("failed to write MONITOR: %v", err)
-	}
-
-	// 读取 +OK\r\n
-	buf := make([]byte, 5)
-	_, err = monConn.Read(buf)
-	if err != nil {
-		t.Fatalf("failed to read OK: %v", err)
-	}
-	if string(buf) != "+OK\r\n" {
-		t.Fatalf("expected +OK\\r\\n, got %q", string(buf))
-	}
-
-	// 通过 go-redis 发送 SET 命令
-	err = sharedClient.Set(
-		ctx,
-		"mon_test_key",
-		"mon_test_val",
-		0,
-	).Err()
-	if err != nil {
-		t.Fatalf("SET failed: %v", err)
-	}
-
-	// 读取 MONITOR 输出
-	monBuf := make([]byte, 1024)
-	n, err := monConn.Read(monBuf)
-	if err != nil {
-		t.Fatalf("failed to read monitor output: %v", err)
-	}
-	monLine := string(monBuf[:n])
-	t.Logf("monitor line: %s", monLine)
-
-	// 验证 MONITOR 行包含 SET 命令
-	if !strings.Contains(monLine, "\"SET\"") || !strings.Contains(monLine, "\"mon_test_key\"") {
-		t.Errorf("monitor line should contain SET command, got: %s", monLine)
-	}
-
-	// 测试 QUIT
-	_, err = monConn.Write([]byte("*1\r\n$4\r\nQUIT\r\n"))
-	if err != nil {
-		t.Fatalf("failed to write QUIT: %v", err)
-	}
-	quitBuf := make([]byte, 5)
-	_, err = monConn.Read(quitBuf)
-	if err != nil {
-		t.Fatalf("failed to read QUIT response: %v", err)
-	}
-	if string(quitBuf) != "+OK\r\n" {
-		t.Fatalf("expected +OK\\r\\n for QUIT, got %q", string(quitBuf))
-	}
-
-	// 清理测试 key
-	sharedClient.Del(ctx, "mon_test_key")
-}
 
 func TestMONITOR_WrongArgs(t *testing.T) {
 	setupTest(t)

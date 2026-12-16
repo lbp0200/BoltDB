@@ -414,6 +414,7 @@ type dwMetrics struct {
 }
 
 func dwMeasure(ctx context.Context, t *testing.T, mc, sc *redis.Client) dwMetrics {
+	t.Helper()
 	var m dwMetrics
 
 	m.incrMaxGap = 0
@@ -760,6 +761,7 @@ func dwReadProbeEnabled() bool {
 // oracle 锁）。由 DW_READ_PROBE=1 启用（默认关——纯对照基线 0 失败 0 停滞不
 // 受影响）。读失败容忍（探针是测量注入——不因连接瞬断失败测试）。
 func dwReadProbe(ctx context.Context, t *testing.T, wg *sync.WaitGroup, stop <-chan struct{}, sc *redis.Client) {
+	t.Helper()
 	defer wg.Done()
 	rng := rand.New(rand.NewPCG(uint64(9000), 0x9e3779b97f4a7c15))
 	reads := 0

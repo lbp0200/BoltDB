@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -103,18 +104,20 @@ func TestBasinDepth_Healthy(t *testing.T) {
 		{4.0, 0, 0.49, 0.51},
 		{7.9, 0, 0.01, 0.02},
 	}
-	for _, tc := range tests {
-		s := PressureSample{LastL0Score: tc.l0, ActiveRetries: tc.retries}
-		d := computeBasinDepth(BasinHealthy, s)
-		if d < tc.wantMin || d > tc.wantMax {
-			t.Errorf(
-				"L0=%.1f: expected depth [%.2f,%.2f], got %.4f",
-				tc.l0,
-				tc.wantMin,
-				tc.wantMax,
-				d,
-			)
-		}
+	for i, tc := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			s := PressureSample{LastL0Score: tc.l0, ActiveRetries: tc.retries}
+			d := computeBasinDepth(BasinHealthy, s)
+			if d < tc.wantMin || d > tc.wantMax {
+				t.Errorf(
+					"L0=%.1f: expected depth [%.2f,%.2f], got %.4f",
+					tc.l0,
+					tc.wantMin,
+					tc.wantMax,
+					d,
+				)
+			}
+		})
 	}
 }
 
@@ -793,15 +796,17 @@ func TestBasinString(t *testing.T) {
 		{BasinUnknown, "unknown"},
 		{BasinType(99), "unknown"},
 	}
-	for _, tc := range tests {
-		if s := tc.b.String(); s != tc.exp {
-			t.Errorf(
-				"BasinType(%d).String() = %q, want %q",
-				tc.b,
-				s,
-				tc.exp,
-			)
-		}
+	for i, tc := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			if s := tc.b.String(); s != tc.exp {
+				t.Errorf(
+					"BasinType(%d).String() = %q, want %q",
+					tc.b,
+					s,
+					tc.exp,
+				)
+			}
+		})
 	}
 }
 

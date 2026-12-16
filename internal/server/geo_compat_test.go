@@ -30,15 +30,16 @@ func TestGEO_InvalidCoords(t *testing.T) {
 	setupGeoKey(t, handler, state)
 
 	cases := []struct {
+		name string
 		cmd  string
 		args [][]byte
 	}{
-		{"GEOADD", [][]byte{[]byte("geo_compat"), []byte("nan"), []byte("38"), []byte("m")}},
-		{"GEOADD", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("nan"), []byte("m")}},
-		{"GEOADD", [][]byte{[]byte("geo_compat"), []byte("200"), []byte("38"), []byte("m")}},
-		{"GEOADD", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("90"), []byte("m")}},
+		{"nan_lon", "GEOADD", [][]byte{[]byte("geo_compat"), []byte("nan"), []byte("38"), []byte("m")}},
+		{"nan_lat", "GEOADD", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("nan"), []byte("m")}},
+		{"lon_out_of_range", "GEOADD", [][]byte{[]byte("geo_compat"), []byte("200"), []byte("38"), []byte("m")}},
+		{"lat_out_of_range", "GEOADD", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("90"), []byte("m")}},
 		{
-			"GEOSEARCH",
+			"search_nan_lon", "GEOSEARCH",
 			[][]byte{
 				[]byte("geo_compat"),
 				[]byte("FROMLONLAT"),
@@ -50,7 +51,7 @@ func TestGEO_InvalidCoords(t *testing.T) {
 			},
 		},
 		{
-			"GEOSEARCH",
+			"search_inf_lat", "GEOSEARCH",
 			[][]byte{
 				[]byte("geo_compat"),
 				[]byte("FROMLONLAT"),
@@ -62,7 +63,7 @@ func TestGEO_InvalidCoords(t *testing.T) {
 			},
 		},
 		{
-			"GEOSEARCH",
+			"search_lon_out_of_range", "GEOSEARCH",
 			[][]byte{
 				[]byte("geo_compat"),
 				[]byte("FROMLONLAT"),
@@ -73,8 +74,8 @@ func TestGEO_InvalidCoords(t *testing.T) {
 				[]byte("km"),
 			},
 		},
-		{"GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("nan"), []byte("38"), []byte("100"), []byte("km")}},
-		{"GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("90"), []byte("100"), []byte("km")}},
+		{"radius_nan_lon", "GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("nan"), []byte("38"), []byte("100"), []byte("km")}},
+		{"radius_lat_out_of_range", "GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("90"), []byte("100"), []byte("km")}},
 	}
 
 	for _, tc := range cases {
@@ -97,11 +98,12 @@ func TestGEO_InvalidRadius(t *testing.T) {
 	setupGeoKey(t, handler, state)
 
 	cases := []struct {
+		name string
 		cmd  string
 		args [][]byte
 	}{
 		{
-			"GEOSEARCH",
+			"search_radius_nan", "GEOSEARCH",
 			[][]byte{
 				[]byte("geo_compat"),
 				[]byte("FROMLONLAT"),
@@ -113,6 +115,7 @@ func TestGEO_InvalidRadius(t *testing.T) {
 			},
 		},
 		{
+			"search_radius_negative",
 			"GEOSEARCH",
 			[][]byte{
 				[]byte("geo_compat"),
@@ -125,6 +128,7 @@ func TestGEO_InvalidRadius(t *testing.T) {
 			},
 		},
 		{
+			"search_box_negative",
 			"GEOSEARCH",
 			[][]byte{
 				[]byte("geo_compat"),
@@ -137,19 +141,21 @@ func TestGEO_InvalidRadius(t *testing.T) {
 				[]byte("km"),
 			},
 		},
-		{"GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("38"), []byte("nan"), []byte("km")}},
-		{"GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("38"), []byte("-1"), []byte("km")}},
+		{"radius_nan", "GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("38"), []byte("nan"), []byte("km")}},
+		{"radius_negative", "GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("38"), []byte("-1"), []byte("km")}},
 	}
 	for _, tc := range cases {
-		resp := handler.executeCommand(
-			state,
-			tc.cmd,
-			tc.args,
-			"127.0.0.1:12345",
-		)
-		errResp, ok := resp.(*proto.Error)
-		assert.True(t, ok)
-		assert.True(t, strings.Contains(string(*errResp), "radius"))
+		t.Run(tc.name, func(t *testing.T) {
+			resp := handler.executeCommand(
+				state,
+				tc.cmd,
+				tc.args,
+				"127.0.0.1:12345",
+			)
+			errResp, ok := resp.(*proto.Error)
+			assert.True(t, ok)
+			assert.True(t, strings.Contains(string(*errResp), "radius"))
+		})
 	}
 }
 
@@ -160,10 +166,12 @@ func TestGEO_InvalidUnit(t *testing.T) {
 	setupGeoKey(t, handler, state)
 
 	cases := []struct {
+		name string
 		cmd  string
 		args [][]byte
 	}{
 		{
+			"search_invalid_unit",
 			"GEOSEARCH",
 			[][]byte{
 				[]byte("geo_compat"),
@@ -175,19 +183,21 @@ func TestGEO_InvalidUnit(t *testing.T) {
 				[]byte("xx"),
 			},
 		},
-		{"GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("38"), []byte("100"), []byte("xx")}},
-		{"GEODIST", [][]byte{[]byte("geo_compat"), []byte("Palermo"), []byte("Catania"), []byte("xx")}},
+		{"radius_invalid_unit", "GEORADIUS", [][]byte{[]byte("geo_compat"), []byte("13"), []byte("38"), []byte("100"), []byte("xx")}},
+		{"dist_invalid_unit", "GEODIST", [][]byte{[]byte("geo_compat"), []byte("Palermo"), []byte("Catania"), []byte("xx")}},
 	}
 	for _, tc := range cases {
-		resp := handler.executeCommand(
-			state,
-			tc.cmd,
-			tc.args,
-			"127.0.0.1:12345",
-		)
-		errResp, ok := resp.(*proto.Error)
-		assert.True(t, ok)
-		assert.True(t, strings.Contains(string(*errResp), "unsupported unit"))
+		t.Run(tc.name, func(t *testing.T) {
+			resp := handler.executeCommand(
+				state,
+				tc.cmd,
+				tc.args,
+				"127.0.0.1:12345",
+			)
+			errResp, ok := resp.(*proto.Error)
+			assert.True(t, ok)
+			assert.True(t, strings.Contains(string(*errResp), "unsupported unit"))
+		})
 	}
 }
 
@@ -198,10 +208,12 @@ func TestGEO_CountZeroRejected(t *testing.T) {
 	setupGeoKey(t, handler, state)
 
 	cases := []struct {
+		name string
 		cmd  string
 		args [][]byte
 	}{
 		{
+			"search_count_zero",
 			"GEOSEARCH",
 			[][]byte{
 				[]byte("geo_compat"),
@@ -216,6 +228,7 @@ func TestGEO_CountZeroRejected(t *testing.T) {
 			},
 		},
 		{
+			"radius_count_zero",
 			"GEORADIUS",
 			[][]byte{
 				[]byte("geo_compat"),
@@ -229,15 +242,17 @@ func TestGEO_CountZeroRejected(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		resp := handler.executeCommand(
-			state,
-			tc.cmd,
-			tc.args,
-			"127.0.0.1:12345",
-		)
-		errResp, ok := resp.(*proto.Error)
-		assert.True(t, ok)
-		assert.True(t, strings.Contains(string(*errResp), "COUNT must be > 0"))
+		t.Run(tc.name, func(t *testing.T) {
+			resp := handler.executeCommand(
+				state,
+				tc.cmd,
+				tc.args,
+				"127.0.0.1:12345",
+			)
+			errResp, ok := resp.(*proto.Error)
+			assert.True(t, ok)
+			assert.True(t, strings.Contains(string(*errResp), "COUNT must be > 0"))
+		})
 	}
 }
 

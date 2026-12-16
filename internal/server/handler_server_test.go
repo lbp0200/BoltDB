@@ -24,6 +24,7 @@ func TestServerInfoCommand(t *testing.T) {
 			name: "INFO default",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*bulk), "redis_version"))
@@ -33,6 +34,7 @@ func TestServerInfoCommand(t *testing.T) {
 			name: "INFO SERVER",
 			args: [][]byte{[]byte("SERVER")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*bulk), "redis_version"))
@@ -42,6 +44,7 @@ func TestServerInfoCommand(t *testing.T) {
 			name: "INFO REPLICATION",
 			args: [][]byte{[]byte("REPLICATION")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.True(t, len(string(*bulk)) > 0)
@@ -51,6 +54,7 @@ func TestServerInfoCommand(t *testing.T) {
 			name: "INFO PERSISTENCE",
 			args: [][]byte{[]byte("PERSISTENCE")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.True(t, len(string(*bulk)) > 0)
@@ -60,6 +64,7 @@ func TestServerInfoCommand(t *testing.T) {
 			name: "INFO STATS",
 			args: [][]byte{[]byte("STATS")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.True(t, len(string(*bulk)) > 0)
@@ -69,6 +74,7 @@ func TestServerInfoCommand(t *testing.T) {
 			name: "INFO ALL",
 			args: [][]byte{[]byte("ALL")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*bulk), "redis_version"))
@@ -126,6 +132,7 @@ func TestServerManagementCommands(t *testing.T) {
 			cmd:  "DBSIZE",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) > 0)
@@ -137,6 +144,7 @@ func TestServerManagementCommands(t *testing.T) {
 			cmd:  "FLUSHDB",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -146,6 +154,7 @@ func TestServerManagementCommands(t *testing.T) {
 			cmd:  "TIME",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -195,6 +204,7 @@ func TestServerConnectionCommands(t *testing.T) {
 			cmd:  "ECHO",
 			args: [][]byte{[]byte("hello world")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "hello world", string(*bulk))
@@ -206,6 +216,7 @@ func TestServerConnectionCommands(t *testing.T) {
 			cmd:  "SELECT",
 			args: [][]byte{[]byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},

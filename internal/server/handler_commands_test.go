@@ -73,6 +73,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "GETSET",
 			args: [][]byte{[]byte("key2"), []byte("newvalue")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// Should return nil for new key or empty string
 				_, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
@@ -84,6 +85,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "SETNX",
 			args: [][]byte{[]byte("key3"), []byte("value3")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -95,6 +97,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "SETEX",
 			args: [][]byte{[]byte("key4"), []byte("60"), []byte("value4")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -104,6 +107,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "PSETEX",
 			args: [][]byte{[]byte("key5"), []byte("60000"), []byte("value5")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -113,6 +117,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "DECR",
 			args: [][]byte{[]byte("counter")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(-1), int64(*integer))
@@ -124,6 +129,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "DECRBY",
 			args: [][]byte{[]byte("counter"), []byte("5")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(-6), int64(*integer))
@@ -135,6 +141,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "INCRBYFLOAT",
 			args: [][]byte{[]byte("floatkey"), []byte("1.5")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "1.5", string(*bulk))
@@ -146,6 +153,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "MGET",
 			args: [][]byte{[]byte("key1"), []byte("key2"), []byte("nonexistent")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 3, len(arr.Args))
@@ -157,6 +165,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "MSET",
 			args: [][]byte{[]byte("mkey1"), []byte("mval1"), []byte("mkey2"), []byte("mval2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -166,6 +175,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "MSETNX",
 			args: [][]byte{[]byte("mkey3"), []byte("mval3"), []byte("mkey4"), []byte("mval4")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -177,6 +187,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "SET",
 			args: [][]byte{},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -187,6 +198,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "GET",
 			args: [][]byte{},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -198,6 +210,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "INCR",
 			args: [][]byte{[]byte("mylist")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -208,6 +221,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "INCR",
 			args: [][]byte{[]byte("myhash")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -218,6 +232,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "INCR",
 			args: [][]byte{[]byte("myset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -228,6 +243,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "INCR",
 			args: [][]byte{[]byte("myzset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -238,6 +254,7 @@ func TestServerStringCommands(t *testing.T) {
 			cmd:  "DECR",
 			args: [][]byte{[]byte("mylist")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -285,6 +302,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "EXPIRE",
 			args: [][]byte{[]byte("testkey"), []byte("60")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -296,6 +314,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "PEXPIRE",
 			args: [][]byte{[]byte("testkey"), []byte("60000")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -307,6 +326,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "EXPIREAT",
 			args: [][]byte{[]byte("testkey"), []byte("9999999999")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -318,6 +338,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "PEXPIREAT",
 			args: [][]byte{[]byte("testkey"), []byte("9999999999000")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -329,6 +350,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "TTL",
 			args: [][]byte{[]byte("testkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) > 0)
@@ -340,6 +362,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "PTTL",
 			args: [][]byte{[]byte("testkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) > 0)
@@ -351,6 +374,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "PERSIST",
 			args: [][]byte{[]byte("testkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -362,6 +386,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "RENAME",
 			args: [][]byte{[]byte("testkey"), []byte("newtestkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -371,6 +396,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "RENAMENX",
 			args: [][]byte{[]byte("newtestkey"), []byte("renamedkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -382,6 +408,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "KEYS",
 			args: [][]byte{[]byte("*")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 			},
@@ -392,6 +419,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "EXPIRE",
 			args: [][]byte{[]byte("testkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -402,6 +430,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "RENAME",
 			args: [][]byte{[]byte("onlyone")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -413,6 +442,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "EXPIRE",
 			args: [][]byte{[]byte("doesnotexist"), []byte("60")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -423,6 +453,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "TTL",
 			args: [][]byte{[]byte("doesnotexist")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(-2), int64(*integer))
@@ -433,6 +464,7 @@ func TestServerKeyCommands(t *testing.T) {
 			cmd:  "RENAME",
 			args: [][]byte{[]byte("doesnotexist"), []byte("newkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "no such key"))
@@ -480,6 +512,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HSET",
 			args: [][]byte{[]byte("myhash"), []byte("field1"), []byte("value1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -491,6 +524,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HGET",
 			args: [][]byte{[]byte("myhash"), []byte("field1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "value1", string(*bulk))
@@ -502,6 +536,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HDEL",
 			args: [][]byte{[]byte("myhash"), []byte("field1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -513,6 +548,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HEXISTS",
 			args: [][]byte{[]byte("myhash"), []byte("field1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -524,6 +560,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HLEN",
 			args: [][]byte{[]byte("myhash")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -535,6 +572,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HINCRBY",
 			args: [][]byte{[]byte("myhash"), []byte("counter"), []byte("10")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(10), int64(*integer))
@@ -546,6 +584,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HINCRBYFLOAT",
 			args: [][]byte{[]byte("myhash"), []byte("floatfield"), []byte("1.5")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "1.5", string(*bulk))
@@ -557,6 +596,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HMSET",
 			args: [][]byte{[]byte("myhash2"), []byte("f1"), []byte("v1"), []byte("f2"), []byte("v2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -566,6 +606,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HMGET",
 			args: [][]byte{[]byte("myhash2"), []byte("f1"), []byte("f2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -577,6 +618,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HKEYS",
 			args: [][]byte{[]byte("myhash2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -588,6 +630,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HVALS",
 			args: [][]byte{[]byte("myhash2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -599,6 +642,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HGETALL",
 			args: [][]byte{[]byte("myhash2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 4, len(arr.Args))
@@ -610,6 +654,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HSET",
 			args: [][]byte{[]byte("myhash"), []byte("f")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -620,6 +665,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HGET",
 			args: [][]byte{[]byte("myhash")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -631,6 +677,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HGET",
 			args: [][]byte{[]byte("strkey"), []byte("f")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -641,6 +688,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HSET",
 			args: [][]byte{[]byte("strkey"), []byte("f"), []byte("v")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -651,6 +699,7 @@ func TestServerHashCommands(t *testing.T) {
 			cmd:  "HLEN",
 			args: [][]byte{[]byte("strkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -698,6 +747,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SADD",
 			args: [][]byte{[]byte("myset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -709,6 +759,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SCARD",
 			args: [][]byte{[]byte("myset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -720,6 +771,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SISMEMBER",
 			args: [][]byte{[]byte("myset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -731,6 +783,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SISMEMBER",
 			args: [][]byte{[]byte("myset"), []byte("nonexistent")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -742,6 +795,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SMEMBERS",
 			args: [][]byte{[]byte("myset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 1, len(arr.Args))
@@ -753,6 +807,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SREM",
 			args: [][]byte{[]byte("myset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -764,6 +819,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SADD",
 			args: [][]byte{[]byte("myset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -774,6 +830,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SCARD",
 			args: [][]byte{},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -785,6 +842,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SADD",
 			args: [][]byte{[]byte("strkey"), []byte("m")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -795,6 +853,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SCARD",
 			args: [][]byte{[]byte("strkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -805,6 +864,7 @@ func TestServerSetCommands(t *testing.T) {
 			cmd:  "SISMEMBER",
 			args: [][]byte{[]byte("strkey"), []byte("m")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -852,6 +912,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZADD",
 			args: [][]byte{[]byte("myzset"), []byte("1"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -863,6 +924,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZCARD",
 			args: [][]byte{[]byte("myzset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -874,6 +936,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZSCORE",
 			args: [][]byte{[]byte("myzset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "1", string(*bulk))
@@ -885,6 +948,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZRANK",
 			args: [][]byte{[]byte("myzset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -896,6 +960,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZREVRANK",
 			args: [][]byte{[]byte("myzset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -907,6 +972,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZINCRBY",
 			args: [][]byte{[]byte("myzset"), []byte("2"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "3", string(*bulk))
@@ -918,6 +984,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZRANGE",
 			args: [][]byte{[]byte("myzset"), []byte("0"), []byte("-1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 1, len(arr.Args))
@@ -929,6 +996,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZCOUNT",
 			args: [][]byte{[]byte("myzset"), []byte("-inf"), []byte("+inf")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -940,6 +1008,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZREM",
 			args: [][]byte{[]byte("myzset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -951,6 +1020,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZADD",
 			args: [][]byte{[]byte("myzset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -961,6 +1031,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZSCORE",
 			args: [][]byte{[]byte("myzset")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -972,6 +1043,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZADD",
 			args: [][]byte{[]byte("strkey"), []byte("1"), []byte("m")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -982,6 +1054,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZSCORE",
 			args: [][]byte{[]byte("strkey"), []byte("m")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -992,6 +1065,7 @@ func TestServerSortedSetCommands(t *testing.T) {
 			cmd:  "ZCARD",
 			args: [][]byte{[]byte("strkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -1039,6 +1113,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "LPUSH",
 			args: [][]byte{[]byte("mylist"), []byte("value1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -1050,6 +1125,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "LLEN",
 			args: [][]byte{[]byte("mylist")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -1061,6 +1137,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "RPUSH",
 			args: [][]byte{[]byte("mylist"), []byte("value2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer))
@@ -1072,6 +1149,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "LRANGE",
 			args: [][]byte{[]byte("mylist"), []byte("0"), []byte("-1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -1083,6 +1161,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "LINDEX",
 			args: [][]byte{[]byte("mylist"), []byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "value1", string(*bulk))
@@ -1094,6 +1173,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "LPOP",
 			args: [][]byte{[]byte("mylist")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "value1", string(*bulk))
@@ -1105,6 +1185,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "RPOP",
 			args: [][]byte{[]byte("mylist")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "value2", string(*bulk))
@@ -1116,6 +1197,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "LPUSH",
 			args: [][]byte{[]byte("mylist")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -1127,6 +1209,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "LPUSH",
 			args: [][]byte{[]byte("strkey"), []byte("v")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -1137,6 +1220,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "LLEN",
 			args: [][]byte{[]byte("strkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))
@@ -1147,6 +1231,7 @@ func TestServerListCommands(t *testing.T) {
 			cmd:  "LPOP",
 			args: [][]byte{[]byte("strkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "WRONGTYPE"))

@@ -30,6 +30,7 @@ var _ net.Conn = (*errReadMock)(nil)
 
 // Helper to create a test server for NewMasterConnection test
 func startTestServer(t *testing.T) (string, func()) {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Failed to listen: %v", err)

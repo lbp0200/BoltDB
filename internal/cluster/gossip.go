@@ -145,7 +145,7 @@ func (g *Gossiper) pingRandomPeers() {
 	if g.cluster.Bus != nil {
 		for _, peer := range selected {
 			if !g.cluster.Bus.HasPeer(peer.ID) {
-				busAddr := busAddrForPeer(peer.Addr)
+				busAddr := peer.GetBusAddr()
 				if err := g.cluster.Bus.Connect(busAddr, peer.ID); err != nil {
 					logger.Logger.Debug().
 						Err(err).Str("peer", peer.ID).Str("bus", busAddr).

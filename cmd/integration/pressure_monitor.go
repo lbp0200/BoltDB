@@ -65,9 +65,6 @@ func FormatSnapshot(s monitor.PressureSample) string {
 	return monitor.FormatSnapshot(s)
 }
 
-// Keep the old method signatures working by adding them to a wrapper.
-// The soak tests reference these via the integration package.
-func init() {
-	// Ensure the monitor.TestingT interface is satisfied by *testing.T
-	_ = func(t *testing.T) monitor.TestingT { return t }
-}
+// Compile-time assertion: *testing.T satisfies monitor.TestingT (Log/Logf/
+// Errorf/FailNow) so soak tests can pass *testing.T directly to monitor helpers.
+var _ monitor.TestingT = (*testing.T)(nil)

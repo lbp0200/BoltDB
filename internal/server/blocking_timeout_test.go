@@ -17,58 +17,60 @@ func TestParseBlockTimeoutSeconds(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
+		name    string
 		in      string
 		wantMs  int64 // -1 marks "expect error reply"
 		wantErr string
 	}{
-		{"0", 0, ""},  // forever
-		{".0", 0, ""}, // exact zero still means forever
-		{"+1", 1000, ""},
-		{"00.5", 500, ""},
-		{"5.", 5000, ""},
-		{"1e3", 1000000, ""},
-		{"0.01", 10, ""},
-		// ms overflow → blocked in redis (huge), here capped as out of range? see note below
-		{"92233720368.5", -2, "ERR timeout is out of range"},
-		{"-1", -1, "ERR timeout is negative"},
-		{"-0.01", -1, "ERR timeout is negative"},
-		{"-inf", -1, "ERR timeout is negative"},
-		{"inf", -1, "ERR timeout is out of range"},
-		{"+inf", -1, "ERR timeout is out of range"},
-		{"18446744073709551616", -1, "ERR timeout is out of range"},
-		{"nan", -1, "ERR timeout is not a float or out of range"},
-		{"NaN", -1, "ERR timeout is not a float or out of range"},
-		{"abc", -1, "ERR timeout is not a float or out of range"},
-		{" 1", -1, "ERR timeout is not a float or out of range"},
-		{"1_000", -1, "ERR timeout is not a float or out of range"},
+		{"zero", "0", 0, ""}, // forever
+		{"explicit_zero", ".0", 0, ""},
+		{"plus_one", "+1", 1000, ""},
+		{"leading_zeros", "00.5", 500, ""},
+		{"trailing_decimal", "5.", 5000, ""},
+		{"scientific_notation", "1e3", 1000000, ""},
+		{"fractional_milliseconds", "0.01", 10, ""},
+		{"milliseconds_overflow", "92233720368.5", -2, "ERR timeout is out of range"},
+		{"negative", "-1", -1, "ERR timeout is negative"},
+		{"negative_fraction", "-0.01", -1, "ERR timeout is negative"},
+		{"negative_infinity", "-inf", -1, "ERR timeout is negative"},
+		{"infinity", "inf", -1, "ERR timeout is out of range"},
+		{"plus_infinity", "+inf", -1, "ERR timeout is out of range"},
+		{"uint64_overflow", "18446744073709551616", -1, "ERR timeout is out of range"},
+		{"nan", "nan", -1, "ERR timeout is not a float or out of range"},
+		{"nan_uppercase", "NaN", -1, "ERR timeout is not a float or out of range"},
+		{"alphabetic", "abc", -1, "ERR timeout is not a float or out of range"},
+		{"leading_space", " 1", -1, "ERR timeout is not a float or out of range"},
+		{"underscore_separator", "1_000", -1, "ERR timeout is not a float or out of range"},
 	}
 	for _, c := range cases {
-		ms, errReply, ok := parseBlockTimeoutSeconds([]byte(c.in))
-		if c.wantMs == -2 {
-			// huge-but-valid: must parse without error and block "forever-ish"
+		t.Run(c.name, func(t *testing.T) {
+			ms, errReply, ok := parseBlockTimeoutSeconds([]byte(c.in))
+			if c.wantMs == -2 {
+				// huge-but-valid: must parse without error and block "forever-ish"
+				if !ok {
+					t.Errorf("%q: unexpected error %v", c.in, errReply)
+				}
+				return
+			}
+			if c.wantErr != "" {
+				if ok {
+					t.Errorf(
+						"%q: expected error %q, got ms=%d",
+						c.in,
+						c.wantErr,
+						ms,
+					)
+					return
+				}
+				assert.Equal(t, c.wantErr, string(*(errReply.(*proto.Error))))
+				return
+			}
 			if !ok {
-				t.Errorf("%q: unexpected error %v", c.in, errReply)
+				t.Errorf("%q: unexpected error reply", c.in)
+				return
 			}
-			continue
-		}
-		if c.wantErr != "" {
-			if ok {
-				t.Errorf(
-					"%q: expected error %q, got ms=%d",
-					c.in,
-					c.wantErr,
-					ms,
-				)
-				continue
-			}
-			assert.Equal(t, c.wantErr, string(*(errReply.(*proto.Error))))
-			continue
-		}
-		if !ok {
-			t.Errorf("%q: unexpected error reply", c.in)
-			continue
-		}
-		assert.Equal(t, c.wantMs, ms)
+			assert.Equal(t, c.wantMs, ms)
+		})
 	}
 
 	// hex integers are accepted via strtold-compatible fallback

@@ -643,10 +643,12 @@ func TestObjectEncodingAllTypes(t *testing.T) {
 		{"obj_zset", "skiplist"}, // Redis 8+ reports skiplist for zsets (see a563653)
 	}
 
-	for _, tt := range tests {
-		enc, err := s.ObjectEncoding(tt.key)
-		assert.NoError(t, err)
-		assert.Equal(t, tt.val, enc)
+	for i, tt := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			enc, err := s.ObjectEncoding(tt.key)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.val, enc)
+		})
 	}
 }
 
@@ -1340,10 +1342,12 @@ func TestTypeAllTypes(t *testing.T) {
 		{"type_json", "json"},
 	}
 
-	for _, tt := range tests {
-		kt, err := s.Type(tt.key)
-		assert.NoError(t, err)
-		assert.Equal(t, tt.expect, kt)
+	for i, tt := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			kt, err := s.Type(tt.key)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expect, kt)
+		})
 	}
 }
 

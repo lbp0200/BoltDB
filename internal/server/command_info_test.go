@@ -381,20 +381,22 @@ func TestClusterSubcommandArity(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		args := make([]string, 0, 1+len(tt.args))
-		args = append(args, tt.subcommand)
-		args = append(args, tt.args...)
+		t.Run(tt.subcommand+"/"+strings.Join(tt.args, ","), func(t *testing.T) {
+			args := make([]string, 0, 1+len(tt.args))
+			args = append(args, tt.subcommand)
+			args = append(args, tt.args...)
 
-		_, err := cc.HandleCommand(args)
-		if tt.wantOK {
-			if err != nil && strings.Contains(err.Error(), "unknown subcommand") {
-				t.Errorf("CLUSTER %s: unexpected unknown subcommand error: %v", args, err)
+			_, err := cc.HandleCommand(args)
+			if tt.wantOK {
+				if err != nil && strings.Contains(err.Error(), "unknown subcommand") {
+					t.Errorf("CLUSTER %s: unexpected unknown subcommand error: %v", args, err)
+				}
+			} else {
+				if err == nil {
+					t.Errorf("CLUSTER %s: expected arity error, got nil", args)
+				}
 			}
-		} else {
-			if err == nil {
-				t.Errorf("CLUSTER %s: expected arity error, got nil", args)
-			}
-		}
+		})
 	}
 }
 
@@ -415,20 +417,22 @@ func TestCommandInfoFlagCheck(t *testing.T) {
 		{"GETEX", flagWrite, true},
 	}
 	for _, tt := range tests {
-		c, ok := commandMap[tt.name]
-		if !ok {
-			t.Fatalf("command %s missing from registry", tt.name)
-		}
-		found := slices.Contains(c.flags, tt.flag)
-		if found != tt.want {
-			t.Fatalf(
-				"command %s flag %s: got %v, want %v",
-				tt.name,
-				tt.flag,
-				found,
-				tt.want,
-			)
-		}
+		t.Run(tt.name+"/"+string(tt.flag), func(t *testing.T) {
+			c, ok := commandMap[tt.name]
+			if !ok {
+				t.Fatalf("command %s missing from registry", tt.name)
+			}
+			found := slices.Contains(c.flags, tt.flag)
+			if found != tt.want {
+				t.Fatalf(
+					"command %s flag %s: got %v, want %v",
+					tt.name,
+					tt.flag,
+					found,
+					tt.want,
+				)
+			}
+		})
 	}
 }
 

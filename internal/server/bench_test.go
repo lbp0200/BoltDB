@@ -11,6 +11,8 @@ import (
 
 // setupBenchmarkHandler creates a handler for benchmark testing
 func setupBenchmarkHandler(b *testing.B) (*Handler, *connState) {
+	b.Helper()
+
 	dbPath := b.TempDir()
 	testDB, err := store.NewBadgerStore(dbPath)
 	if err != nil {

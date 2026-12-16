@@ -27,6 +27,7 @@ func TestServerBitCommands(t *testing.T) {
 			cmd:  "SETBIT",
 			args: [][]byte{[]byte("bitkey"), []byte("0"), []byte("1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -38,6 +39,7 @@ func TestServerBitCommands(t *testing.T) {
 			cmd:  "GETBIT",
 			args: [][]byte{[]byte("bitkey"), []byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -49,6 +51,7 @@ func TestServerBitCommands(t *testing.T) {
 			cmd:  "BITCOUNT",
 			args: [][]byte{[]byte("bitkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -60,6 +63,7 @@ func TestServerBitCommands(t *testing.T) {
 			cmd:  "BITPOS",
 			args: [][]byte{[]byte("bitkey"), []byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) >= -1)
@@ -71,6 +75,7 @@ func TestServerBitCommands(t *testing.T) {
 			cmd:  "BITOP",
 			args: [][]byte{[]byte("AND"), []byte("dest"), []byte("bitkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) >= 0) // BITOP AND returns result length
@@ -105,16 +110,19 @@ func TestServerTransactionCommands(t *testing.T) {
 		check func(t *testing.T, resp proto.RESP)
 	}{
 		{"MULTI", "MULTI", nil, func(t *testing.T, resp proto.RESP) {
+			t.Helper()
 			ss, ok := resp.(*proto.SimpleString)
 			assert.True(t, ok)
 			assert.Equal(t, "OK", string(*ss))
 		}},
 		{"SET in transaction", "SET", [][]byte{[]byte("txkey"), []byte("txvalue")}, func(t *testing.T, resp proto.RESP) {
+			t.Helper()
 			ss, ok := resp.(*proto.SimpleString)
 			assert.True(t, ok)
 			assert.Equal(t, "QUEUED", string(*ss))
 		}},
 		{"EXEC", "EXEC", nil, func(t *testing.T, resp proto.RESP) {
+			t.Helper()
 			_, ok := resp.(*proto.NestedArray)
 			assert.True(t, ok)
 		}},
@@ -152,6 +160,7 @@ func TestServerGeoCommands(t *testing.T) {
 			cmd:  "GEOADD",
 			args: [][]byte{[]byte("cities"), []byte("-122.4194"), []byte("37.7749"), []byte("San Francisco")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -163,6 +172,7 @@ func TestServerGeoCommands(t *testing.T) {
 			cmd:  "GEODIST",
 			args: [][]byte{[]byte("cities"), []byte("San Francisco"), []byte("Los Angeles")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// Los Angeles not added — returns Error
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
@@ -174,6 +184,7 @@ func TestServerGeoCommands(t *testing.T) {
 			cmd:  "GEOHASH",
 			args: [][]byte{[]byte("cities"), []byte("San Francisco")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 1, len(arr.Args))
@@ -213,6 +224,7 @@ func TestServerStreamCommands(t *testing.T) {
 			cmd:  "XADD",
 			args: [][]byte{[]byte("mystream"), []byte("*"), []byte("field"), []byte("value")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.True(t, regexp.MustCompile("^[0-9]+-[0-9]+$").MatchString(string(*bulk)))
@@ -224,6 +236,7 @@ func TestServerStreamCommands(t *testing.T) {
 			cmd:  "XLEN",
 			args: [][]byte{[]byte("mystream")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -235,6 +248,7 @@ func TestServerStreamCommands(t *testing.T) {
 			cmd:  "XRANGE",
 			args: [][]byte{[]byte("mystream"), []byte("-"), []byte("+"), []byte("COUNT"), []byte("1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 			},
@@ -287,6 +301,7 @@ func TestServerScanCommands(t *testing.T) {
 			cmd:  "SCAN",
 			args: [][]byte{[]byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(proto.RawString)
 				assert.True(t, ok) // SCAN returns formatted RESP string
 			},
@@ -297,6 +312,7 @@ func TestServerScanCommands(t *testing.T) {
 			cmd:  "SSCAN",
 			args: [][]byte{[]byte("nonexistent"), []byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 			},
@@ -307,6 +323,7 @@ func TestServerScanCommands(t *testing.T) {
 			cmd:  "HSCAN",
 			args: [][]byte{[]byte("nonexistent"), []byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 			},
@@ -317,6 +334,7 @@ func TestServerScanCommands(t *testing.T) {
 			cmd:  "ZSCAN",
 			args: [][]byte{[]byte("nonexistent"), []byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 			},
@@ -363,6 +381,7 @@ func TestServerObjectCommands(t *testing.T) {
 			cmd:  "OBJECT",
 			args: [][]byte{[]byte("REFCOUNT"), []byte("objkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) >= 1)
@@ -374,6 +393,7 @@ func TestServerObjectCommands(t *testing.T) {
 			cmd:  "OBJECT",
 			args: [][]byte{[]byte("ENCODING"), []byte("objkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 			},
@@ -384,6 +404,7 @@ func TestServerObjectCommands(t *testing.T) {
 			cmd:  "OBJECT",
 			args: [][]byte{[]byte("IDLETIME"), []byte("objkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -423,6 +444,7 @@ func TestServerClientCommands(t *testing.T) {
 			cmd:  "CLIENT",
 			args: [][]byte{[]byte("LIST")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 			},
@@ -433,6 +455,7 @@ func TestServerClientCommands(t *testing.T) {
 			cmd:  "CLIENT",
 			args: [][]byte{[]byte("ID")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) > 0)
@@ -444,6 +467,7 @@ func TestServerClientCommands(t *testing.T) {
 			cmd:  "CLIENT",
 			args: [][]byte{[]byte("GETNAME")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// No name set — returns nil bulk string
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
@@ -456,6 +480,7 @@ func TestServerClientCommands(t *testing.T) {
 			cmd:  "CLIENT",
 			args: [][]byte{[]byte("SETNAME"), []byte("testclient")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -493,6 +518,7 @@ func TestServerConfigCommands(t *testing.T) {
 			cmd:  "CONFIG",
 			args: [][]byte{[]byte("GET"), []byte("maxmemory")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 			},
@@ -503,6 +529,7 @@ func TestServerConfigCommands(t *testing.T) {
 			cmd:  "CONFIG",
 			args: [][]byte{[]byte("HELP")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// CONFIG HELP is not supported — returns Error
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
@@ -542,6 +569,7 @@ func TestServerClusterCommands(t *testing.T) {
 			cmd:  "CLUSTER",
 			args: [][]byte{[]byte("INFO")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok) // cluster disabled
 			},
@@ -552,6 +580,7 @@ func TestServerClusterCommands(t *testing.T) {
 			cmd:  "CLUSTER",
 			args: [][]byte{[]byte("NODES")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok) // cluster disabled
 			},
@@ -562,6 +591,7 @@ func TestServerClusterCommands(t *testing.T) {
 			cmd:  "CLUSTER",
 			args: [][]byte{[]byte("MYID")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok) // cluster disabled
 			},
@@ -572,6 +602,7 @@ func TestServerClusterCommands(t *testing.T) {
 			cmd:  "CLUSTER",
 			args: [][]byte{[]byte("KEYSLOT"), []byte("testkey")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok) // cluster disabled
 			},
@@ -610,6 +641,7 @@ func TestServerReplConfCommands(t *testing.T) {
 			cmd:  "REPLCONF",
 			args: [][]byte{[]byte("LISTENING-PORT"), []byte("6379")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// Replication not enabled — returns Error
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
@@ -621,6 +653,7 @@ func TestServerReplConfCommands(t *testing.T) {
 			cmd:  "REPLCONF",
 			args: [][]byte{[]byte("CAPA"), []byte("eof")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// Replication not enabled — returns Error
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
@@ -660,6 +693,7 @@ func TestServerSaveCommands(t *testing.T) {
 			cmd:  "SAVE",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// Backup not enabled in tests — returns Error
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
@@ -671,6 +705,7 @@ func TestServerSaveCommands(t *testing.T) {
 			cmd:  "BGSAVE",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// Backup not enabled in tests — returns Error
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)

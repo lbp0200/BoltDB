@@ -3,7 +3,6 @@ package integration
 import (
 	"fmt"
 	"net"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +23,7 @@ func containsString(slice []string, item string) bool {
 
 // setupMasterSlaveServer 创建一个主从复制测试环境
 func setupMasterSlaveServer(t *testing.T) (masterClient, slaveClient *redis.Client, cleanup func()) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping master-slave replication in short mode (run via test-tier-b.sh)")
 	}
@@ -911,9 +911,7 @@ func TestReplicationChaos_Load(t *testing.T) {
 
 	ctx := t.Context()
 
-	time.Sleep(500 * time.Millisecond)
-	baseline := runtime.NumGoroutine()
-	t.Logf("baseline goroutines: %d", baseline)
+	guard := newGoroutineLeakGuard(t)
 
 	totalKeys := 300
 	written := make(map[string]string, totalKeys)
@@ -941,23 +939,7 @@ func TestReplicationChaos_Load(t *testing.T) {
 		}
 	}
 
-	time.Sleep(500 * time.Millisecond)
-	final := runtime.NumGoroutine()
-	leak := final - baseline
-	if leak > 20 {
-		t.Errorf(
-			"goroutine leak after load: %d (baseline=%d, final=%d)",
-			leak,
-			baseline,
-			final,
-		)
-	}
-	t.Logf(
-		"final goroutines: %d (baseline=%d, leak=%d)",
-		final,
-		baseline,
-		leak,
-	)
+	guard.checkWithTolerance(20)
 }
 
 // TestReplicationChaos_RapidWrite 测试高速写入下的 slave 同步正确性
@@ -968,9 +950,7 @@ func TestReplicationChaos_RapidWrite(t *testing.T) {
 
 	ctx := t.Context()
 
-	time.Sleep(500 * time.Millisecond)
-	baseline := runtime.NumGoroutine()
-	t.Logf("baseline goroutines: %d", baseline)
+	guard := newGoroutineLeakGuard(t)
 
 	// 多类型高速写入
 	n := 50
@@ -1046,23 +1026,7 @@ func TestReplicationChaos_RapidWrite(t *testing.T) {
 		}
 	}
 
-	time.Sleep(500 * time.Millisecond)
-	final := runtime.NumGoroutine()
-	leak := final - baseline
-	if leak > 20 {
-		t.Errorf(
-			"goroutine leak after rapid write: %d (baseline=%d, final=%d)",
-			leak,
-			baseline,
-			final,
-		)
-	}
-	t.Logf(
-		"final goroutines: %d (baseline=%d, leak=%d)",
-		final,
-		baseline,
-		leak,
-	)
+	guard.checkWithTolerance(20)
 }
 
 // TestReplicationChaos_SlowClient 测试慢客户端场景（输出缓冲区限制）

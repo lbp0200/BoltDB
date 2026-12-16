@@ -356,6 +356,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 	}
 	cases := []equivCase{
 		{"INCRBY", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			for _, n := range []int64{5, -2, 100} {
 				if _, err := s.INCRBY("sw:c", n); err != nil {
 					t.Fatal(err)
@@ -364,6 +365,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}, func(s *store.BotreonStore) string { return getOrMissing(s, "sw:c") }},
 
 		{"INCRBYFLOAT", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.INCRBYFLOAT("sw:if", 1.5); err != nil {
 				t.Fatal(err)
 			}
@@ -373,6 +375,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}, func(s *store.BotreonStore) string { return getOrMissing(s, "sw:if") }},
 
 		{"APPEND/SETRANGE/GETSET", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.Set("sw:s", "hello"); err != nil {
 				t.Fatal(err)
 			}
@@ -388,6 +391,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}, func(s *store.BotreonStore) string { return getOrMissing(s, "sw:s") }},
 
 		{"BITSET", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.SetBit("sw:bits", 7, 1); err != nil {
 				t.Fatal(err)
 			}
@@ -402,6 +406,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"RPUSH/LPUSH/LSET/LTRIM", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.RPush(
 				"sw:l",
 				"a",
@@ -426,6 +431,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"LINSERT/LMOVE", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.RPush(
 				"sw:la",
 				"1",
@@ -460,6 +466,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"HSET/HDEL/HINCRBY", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.HSet("sw:h", "f1", "v1"); err != nil {
 				t.Fatal(err)
 			}
@@ -480,6 +487,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"HINCRBYFLOAT", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.HIncrByFloat("sw:hf", "f1", 1.5); err != nil {
 				t.Fatal(err)
 			}
@@ -497,6 +505,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"SADD/SREM/SMOVE", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.SAdd(
 				"sw:set",
 				"a",
@@ -523,6 +532,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"ZADD/ZREM/ZINCRBY", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.ZAdd("sw:z", []store.ZSetMember{{Member: "m1", Score: 1}, {Member: "m2", Score: 2.5}}); err != nil {
 				t.Fatal(err)
 			}
@@ -542,6 +552,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"ZUNIONSTORE/ZINTERSTORE", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.ZAdd("sw:za", []store.ZSetMember{{Member: "m1", Score: 1}, {Member: "m2", Score: 2}}); err != nil {
 				t.Fatal(err)
 			}
@@ -579,6 +590,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"GEOADD/GEOSEARCH", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.GeoAdd("sw:g", []store.GeoMember{{Member: "p1", Lat: 38.11, Lon: 13.36}}); err != nil {
 				t.Fatal(err)
 			}
@@ -619,6 +631,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XADD/XTRIM", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.XAdd(
 				"sw:x",
 				store.StreamXAddOptions{},
@@ -644,6 +657,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"RENAME", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.Set("sw:from", "payload"); err != nil {
 				t.Fatal(err)
 			}
@@ -655,6 +669,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"MSET/MSETNX", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.MSet(
 				"sw:m1",
 				"1",
@@ -676,6 +691,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"DEL", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.Set("sw:del", "x"); err != nil {
 				t.Fatal(err)
 			}
@@ -693,6 +709,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"EXPIRE/PERSIST", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.Set("sw:ttl", "v"); err != nil {
 				t.Fatal(err)
 			}
@@ -705,6 +722,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"PERSIST", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.Set("sw:pp", "v"); err != nil {
 				t.Fatal(err)
 			}
@@ -720,6 +738,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"PEXPIRE/EXPIREAT", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.Set("sw:pe", "v"); err != nil {
 				t.Fatal(err)
 			}
@@ -739,6 +758,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"LREM", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.RPush(
 				"sw:lrem",
 				"a",
@@ -758,6 +778,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XACKDEL", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			id1, err := s.XAdd(
 				"sw:xack",
 				store.StreamXAddOptions{},
@@ -793,6 +814,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"GEOADD/GEOSEARCHSTORE", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.GeoAdd(
 				"sw:gs",
 				[]store.GeoMember{{Member: "p1", Lat: 38.11, Lon: 13.36}, {Member: "p2", Lat: 38.71, Lon: 15.52}},
@@ -824,6 +846,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XGROUP/XGROUP SETID/CREATECONSUMER/DESTROY", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.XAdd(
 				"sw:xg",
 				store.StreamXAddOptions{},
@@ -856,6 +879,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XREADGROUP/XNACK", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			id1, err := s.XAdd(
 				"sw:xn",
 				store.StreamXAddOptions{},
@@ -903,6 +927,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XCLAIM", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			id1, err := s.XAdd(
 				"sw:xc",
 				store.StreamXAddOptions{},
@@ -946,6 +971,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"XSETID", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.XAdd(
 				"sw:xsi",
 				store.StreamXAddOptions{},
@@ -968,6 +994,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"SETEX/PSETEX", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.SetEX("sw:se", "v1", 3600); err != nil {
 				t.Fatal(err)
 			}
@@ -981,6 +1008,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"MSET/MSETNX", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if err := s.MSet(
 				"sw:ms1",
 				"v1",
@@ -1006,6 +1034,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"SINTERSTORE/SUNIONSTORE/SDIFFSTORE", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.SAdd(
 				"sw:sa",
 				"a",
@@ -1036,6 +1065,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"RPOPLPUSH/LMOVE", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.RPush(
 				"sw:rs",
 				"a",
@@ -1065,6 +1095,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"LMPOP", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.RPush(
 				"sw:lm",
 				"a",
@@ -1082,6 +1113,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 		}},
 
 		{"SMOVE", func(t *testing.T, s *store.BotreonStore) {
+			t.Helper()
 			if _, err := s.SAdd("sw:ss1", "m1", "m2"); err != nil {
 				t.Fatal(err)
 			}

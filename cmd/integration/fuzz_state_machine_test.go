@@ -229,6 +229,8 @@ func testFSMSequence(t *testing.T, rng *rand.Rand, seq int) {
 }
 
 func executeFSMOp(t *testing.T, conn net.Conn, reader *bufio.Reader, op byte, rng *rand.Rand) bool {
+	t.Helper()
+
 	switch op {
 	case fsmPING:
 		sendRESP(conn, "PING")

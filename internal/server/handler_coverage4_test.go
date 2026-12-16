@@ -12,6 +12,7 @@ import (
 
 // setupHandlerWithConns creates a handler with registered connections for testing
 func setupHandlerWithConns(t *testing.T, states []*connState) *Handler {
+	t.Helper()
 	handler, _ := setupTestHandler(t)
 	for _, st := range states {
 		if st.ctx == nil {

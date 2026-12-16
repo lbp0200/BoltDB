@@ -19,8 +19,19 @@ import (
 	"github.com/zeebo/assert"
 )
 
+func TestMain(m *testing.M) {
+	// 隔离开发机/CI 环境中的认证密码，确保单元默认从空密码开始。
+	// 需要密码的测试自行在 TestMain 之外设置 Handler（不使用 t.Setenv，
+	// 因为绝大多数 server 测试都调用 t.Parallel）。
+	if os.Getenv("BOLTDB_PASSWORD") != "" {
+		_ = os.Setenv("BOLTDB_PASSWORD", "")
+	}
+	os.Exit(m.Run())
+}
+
 // setupTestHandler 创建测试用的Handler
 func setupTestHandler(t *testing.T) (*Handler, *connState) {
+	t.Helper()
 	dbPath := t.TempDir()
 	db, err := store.NewBotreonStore(dbPath)
 	assert.NoError(t, err)
@@ -56,6 +67,7 @@ func TestExecuteCommand(t *testing.T) {
 			cmd:  "PING",
 			args: nil,
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// PING should return "PONG"
 				ss, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
@@ -67,6 +79,7 @@ func TestExecuteCommand(t *testing.T) {
 			cmd:  "SET",
 			args: [][]byte{[]byte("key1"), []byte("value1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 				// Test GET
 				getResp := handler.executeCommand(
@@ -85,6 +98,7 @@ func TestExecuteCommand(t *testing.T) {
 			cmd:  "SET",
 			args: [][]byte{[]byte("key1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "wrong number of arguments"))
@@ -95,6 +109,7 @@ func TestExecuteCommand(t *testing.T) {
 			cmd:  "INCR",
 			args: [][]byte{[]byte("counter")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -105,6 +120,7 @@ func TestExecuteCommand(t *testing.T) {
 			cmd:  "EXISTS",
 			args: [][]byte{[]byte("nonexistent")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -115,6 +131,7 @@ func TestExecuteCommand(t *testing.T) {
 			cmd:  "UNKNOWN",
 			args: nil,
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, strings.Contains(string(*err), "unknown command"))
@@ -217,6 +234,7 @@ func TestTCPIntegration(t *testing.T) {
 			command: "PING",
 			args:    nil,
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				simple, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
 				assert.Equal(t, "PONG", string(*simple))
@@ -227,6 +245,7 @@ func TestTCPIntegration(t *testing.T) {
 			command: "SET",
 			args:    []string{"testkey", "testvalue"},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				simple, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
 				assert.Equal(t, "OK", string(*simple))
@@ -237,6 +256,7 @@ func TestTCPIntegration(t *testing.T) {
 			command: "GET",
 			args:    []string{"testkey"},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "testvalue", string(*bulk))
@@ -247,6 +267,7 @@ func TestTCPIntegration(t *testing.T) {
 			command: "GET",
 			args:    []string{"nonexistent"},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// GET nonexistent should return nil bulk string
 				bulk, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
@@ -258,6 +279,7 @@ func TestTCPIntegration(t *testing.T) {
 			command: "INCR",
 			args:    []string{"counter"},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -268,6 +290,7 @@ func TestTCPIntegration(t *testing.T) {
 			command: "INCRBY",
 			args:    []string{"counter", "5"},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(6), int64(*integer))
@@ -278,6 +301,7 @@ func TestTCPIntegration(t *testing.T) {
 			command: "EXISTS",
 			args:    []string{"testkey"},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -288,6 +312,7 @@ func TestTCPIntegration(t *testing.T) {
 			command: "TYPE",
 			args:    []string{"testkey"},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				simple, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
 				assert.Equal(t, "string", string(*simple))
@@ -298,6 +323,7 @@ func TestTCPIntegration(t *testing.T) {
 			command: "DEL",
 			args:    []string{"testkey"},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -661,6 +687,7 @@ func sendCommand(conn net.Conn, reader *bufio.Reader, cmd string, args ...string
 }
 
 func setupTestHandlerWithPubSub(t *testing.T) (*Handler, *connState) {
+	t.Helper()
 	h, state := setupTestHandler(t)
 	h.PubSub = store.NewPubSubManager()
 	return h, state

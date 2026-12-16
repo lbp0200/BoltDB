@@ -28,12 +28,12 @@ type IsolatedServer struct {
 
 // StartIsolatedServer creates a fresh BoltDB server at a random port on t.TempDir().
 // The server is cleaned up via t.Cleanup when the test finishes.
-func StartIsolatedServer(t testingTB) *IsolatedServer {
-	t.Helper()
+func StartIsolatedServer(tb testingTB) *IsolatedServer {
+	tb.Helper()
 
-	db, err := store.NewBotreonStore(t.TempDir())
+	db, err := store.NewBotreonStore(tb.TempDir())
 	if err != nil {
-		t.Fatalf("NewBotreonStore: %v", err)
+		tb.Fatalf("NewBotreonStore: %v", err)
 	}
 
 	h := &server.Handler{
@@ -45,7 +45,7 @@ func StartIsolatedServer(t testingTB) *IsolatedServer {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		_ = db.Close()
-		t.Fatalf("listen: %v", err)
+		tb.Fatalf("listen: %v", err)
 	}
 
 	go func() { _ = h.ServeTCP(listener) }()
@@ -62,7 +62,7 @@ func StartIsolatedServer(t testingTB) *IsolatedServer {
 		_ = listener.Close()
 		_ = client.Close()
 		_ = db.Close()
-		t.Fatalf("server not ready: %v", err)
+		tb.Fatalf("server not ready: %v", err)
 	}
 
 	srv := &IsolatedServer{
@@ -80,6 +80,6 @@ func StartIsolatedServer(t testingTB) *IsolatedServer {
 		_ = db.Close()
 	}
 
-	t.Cleanup(srv.cleanup)
+	tb.Cleanup(srv.cleanup)
 	return srv
 }

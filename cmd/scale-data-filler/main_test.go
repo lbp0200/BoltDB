@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/lbp0200/BoltDB/internal/cluster"
@@ -60,15 +61,17 @@ func TestOwnerAddr(t *testing.T) {
 		{10923, "10.0.0.3:6379"},
 		{16383, "10.0.0.3:6379"},
 	}
-	for _, c := range cases {
-		if got := ownerAddr(owners, c.slot); got != c.want {
-			t.Errorf(
-				"ownerAddr(%d) = %q, want %q",
-				c.slot,
-				got,
-				c.want,
-			)
-		}
+	for i, c := range cases {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			if got := ownerAddr(owners, c.slot); got != c.want {
+				t.Errorf(
+					"ownerAddr(%d) = %q, want %q",
+					c.slot,
+					got,
+					c.want,
+				)
+			}
+		})
 	}
 	// Unassigned slot → empty
 	if got := ownerAddr(owners, 20000); got != "" {

@@ -97,6 +97,7 @@ func TestExpireNonPositiveTTLDeletes(t *testing.T) {
 		{
 			name: "Expire-0",
 			run: func(t *testing.T, s *BotreonStore, key string) {
+				t.Helper()
 				if _, err := s.Expire(key, 0); err != nil {
 					t.Fatalf("Expire 0: %v", err)
 				}
@@ -105,6 +106,7 @@ func TestExpireNonPositiveTTLDeletes(t *testing.T) {
 		{
 			name: "Expire-negative",
 			run: func(t *testing.T, s *BotreonStore, key string) {
+				t.Helper()
 				if _, err := s.Expire(key, -5); err != nil {
 					t.Fatalf("Expire -5: %v", err)
 				}
@@ -113,6 +115,7 @@ func TestExpireNonPositiveTTLDeletes(t *testing.T) {
 		{
 			name: "PExpire-0",
 			run: func(t *testing.T, s *BotreonStore, key string) {
+				t.Helper()
 				if _, err := s.PExpire(key, 0); err != nil {
 					t.Fatalf("PExpire 0: %v", err)
 				}
@@ -121,6 +124,7 @@ func TestExpireNonPositiveTTLDeletes(t *testing.T) {
 		{
 			name: "PExpire-negative",
 			run: func(t *testing.T, s *BotreonStore, key string) {
+				t.Helper()
 				if _, err := s.PExpire(key, -5000); err != nil {
 					t.Fatalf("PExpire -5000: %v", err)
 				}

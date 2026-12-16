@@ -32,6 +32,7 @@ type persistedSlotMigration struct {
 type persistedNode struct {
 	ID       string   `json:"id"`
 	Addr     string   `json:"addr"`
+	BusAddr  string   `json:"bus_addr,omitempty"`
 	Flags    []string `json:"flags"`
 	MasterID string   `json:"master_id,omitempty"`
 	Epoch    int64    `json:"epoch"`
@@ -58,6 +59,7 @@ func (c *Cluster) saveConfigLocked() error {
 		state.Nodes[id] = &persistedNode{
 			ID:       node.ID,
 			Addr:     node.Addr,
+			BusAddr:  node.GetBusAddr(),
 			Flags:    flags,
 			MasterID: masterID,
 			Epoch:    epoch,
@@ -201,11 +203,21 @@ func (c *Cluster) loadState(state persistedClusterState) {
 
 	c.Epoch = state.Epoch
 
+	// 若配置使用旧版随机节点 ID，按持久化地址匹配当前节点，
+	// 保证 Myself 的 BusAddr 等扩展字段能正确恢复。
+	if c.Myself != nil && state.Addr != "" && c.Myself.Addr == state.Addr {
+		if pn, ok := state.Nodes[state.NodeID]; ok {
+			c.Myself.BusAddr = pn.BusAddr
+		}
+	}
+
 	for id, pn := range state.Nodes {
 		if node, exists := c.Nodes[id]; exists {
 			node.LoadFromPersisted(pn.Flags, pn.MasterID, pn.Epoch)
+			node.SetBusAddr(pn.BusAddr)
 		} else {
 			n := NewNode(pn.ID, pn.Addr)
+			n.SetBusAddr(pn.BusAddr)
 			n.LoadFromPersisted(pn.Flags, pn.MasterID, pn.Epoch)
 			c.Nodes[id] = n
 		}

@@ -215,6 +215,7 @@ func TestRegressionPsyncReconnectNoLoss(t *testing.T) {
 }
 
 func seedUniqueTokens(ctx context.Context, t *testing.T, c *redis.Client, n int) {
+	t.Helper()
 	for i := range n {
 		key := fmt.Sprintf("unq:seed:%d", i)
 		if err := c.Set(
@@ -267,6 +268,7 @@ func writeUniqueToken(ctx context.Context, wg *sync.WaitGroup, stop <-chan struc
 }
 
 func verifyUniqueTokenSet(ctx context.Context, t *testing.T, mc, sc *redis.Client, expectedCount uint64) {
+	t.Helper()
 	mKeys, err := mc.Keys(ctx, "unq:*").Result()
 	if err != nil {
 		t.Fatalf("master KEYS unq:* failed: %v", err)

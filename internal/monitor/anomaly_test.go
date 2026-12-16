@@ -406,6 +406,9 @@ func TestCorrelateCommits_OneRun(t *testing.T) {
 
 func TestCorrelateCommits_WithCommits(t *testing.T) {
 	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed, skipping commit correlation test")
+	}
 	repoDir := t.TempDir()
 
 	cmd := exec.Command("git", "init")

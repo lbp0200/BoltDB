@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/binary"
+	"fmt"
 	"math"
 	"testing"
 
@@ -879,10 +880,12 @@ func TestTypeAllTypesMcover90(t *testing.T) {
 		{"typ_mzset", "zset"},
 	}
 
-	for _, tt := range tests {
-		kt, err := s.Type(tt.key)
-		assert.NoError(t, err)
-		assert.Equal(t, tt.expected, kt)
+	for i, tt := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			kt, err := s.Type(tt.key)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expected, kt)
+		})
 	}
 }
 

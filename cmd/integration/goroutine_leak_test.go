@@ -17,8 +17,53 @@ import (
 const goroutineSettleTime = 1 * time.Second
 const goroutineTolerance = 10
 
+// goroutineLeakGuard provides a small, centralized policy for the
+// process-wide NumGoroutine checks used by integration tests. It keeps the
+// tolerance in one place and makes future migration to goleak mechanical.
+type goroutineLeakGuard struct {
+	t        *testing.T
+	baseline int
+}
+
+// newGoroutineLeakGuard starts the settle window and records the baseline.
+func newGoroutineLeakGuard(t *testing.T) goroutineLeakGuard {
+	t.Helper()
+	return goroutineLeakGuard{t: t, baseline: baselineGoroutines(t)}
+}
+
+// check verifies that goroutines returned to within the configured tolerance.
+// The final check also settles, so callers do not need a second sleep.
+func (g goroutineLeakGuard) check() {
+	g.checkWithTolerance(goroutineTolerance)
+}
+
+func (g goroutineLeakGuard) checkWithTolerance(tolerance int) {
+	g.t.Helper()
+	final := finalGoroutines()
+	leak := final - g.baseline
+	g.t.Logf(
+		"goroutine delta: %d (baseline=%d, final=%d)",
+		leak,
+		g.baseline,
+		final,
+	)
+	if leak > tolerance {
+		g.t.Errorf(
+			"goroutine leak: %d (baseline=%d, final=%d)",
+			leak,
+			g.baseline,
+			final,
+		)
+	}
+}
+
 func baselineGoroutines(t *testing.T) int {
 	t.Helper()
+	time.Sleep(goroutineSettleTime)
+	return runtime.NumGoroutine()
+}
+
+func finalGoroutines() int {
 	time.Sleep(goroutineSettleTime)
 	return runtime.NumGoroutine()
 }
@@ -40,7 +85,7 @@ func TestGoroutineLeak_PubSubSubscribeUnsubscribe(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
@@ -61,15 +106,14 @@ func TestGoroutineLeak_PubSubSubscribeUnsubscribe(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_PubSubSubscribeDisconnect(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
@@ -84,15 +128,14 @@ func TestGoroutineLeak_PubSubSubscribeDisconnect(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_PubSubPattern(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
@@ -113,15 +156,14 @@ func TestGoroutineLeak_PubSubPattern(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_PubSubMultipleChannels(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
@@ -143,8 +185,7 @@ func TestGoroutineLeak_PubSubMultipleChannels(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_PubSubWithPublish(t *testing.T) {
@@ -152,7 +193,7 @@ func TestGoroutineLeak_PubSubWithPublish(t *testing.T) {
 	defer teardownTest(t)
 
 	ctx := t.Context()
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		conn, reader := dialPubSub(t)
@@ -177,15 +218,14 @@ func TestGoroutineLeak_PubSubWithPublish(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_BlockingPopTimeout(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		ctx := t.Context()
@@ -193,15 +233,14 @@ func TestGoroutineLeak_BlockingPopTimeout(t *testing.T) {
 		assert.Equal(t, redis.Nil, err)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_BlockingPopWithPush(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		conn, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -220,15 +259,14 @@ func TestGoroutineLeak_BlockingPopWithPush(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_TransactionFullCycle(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 10 {
 		conn := dialConn(t)
@@ -247,15 +285,14 @@ func TestGoroutineLeak_TransactionFullCycle(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_TransactionDiscard(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 10 {
 		conn := dialConn(t)
@@ -274,15 +311,14 @@ func TestGoroutineLeak_TransactionDiscard(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_WatchUnwatch(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 10 {
 		conn := dialConn(t)
@@ -298,15 +334,14 @@ func TestGoroutineLeak_WatchUnwatch(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_WatchDisconnect(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 10 {
 		conn := dialConn(t)
@@ -321,15 +356,14 @@ func TestGoroutineLeak_WatchDisconnect(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_ConnectDisconnectCycle(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 20 {
 		conn, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -337,8 +371,7 @@ func TestGoroutineLeak_ConnectDisconnectCycle(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_ClientKill(t *testing.T) {
@@ -346,7 +379,7 @@ func TestGoroutineLeak_ClientKill(t *testing.T) {
 	defer teardownTest(t)
 
 	ctx := t.Context()
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		conn := dialConn(t)
@@ -363,15 +396,14 @@ func TestGoroutineLeak_ClientKill(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_XReadBlocking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		conn, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -396,15 +428,14 @@ func TestGoroutineLeak_XReadBlocking(t *testing.T) {
 		conn.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_MixedPubSubBlockingTx(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 	ctx := t.Context()
 
 	var wg sync.WaitGroup
@@ -456,15 +487,14 @@ func TestGoroutineLeak_MixedPubSubBlockingTx(t *testing.T) {
 	}
 
 	wg.Wait()
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_BRPopLPUSHBlocking(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		ctx := t.Context()
@@ -478,15 +508,14 @@ func TestGoroutineLeak_BRPopLPUSHBlocking(t *testing.T) {
 		assert.NoError(t, err)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_BlockingWithClientKill(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 	ctx := t.Context()
 
 	for range 5 {
@@ -509,15 +538,14 @@ func TestGoroutineLeak_BlockingWithClientKill(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_ReplconfRace(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 	ctx := t.Context()
 
 	for range 10 {
@@ -529,15 +557,14 @@ func TestGoroutineLeak_ReplconfRace(t *testing.T) {
 		)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_ServerGoroutineStability(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	measurements := make([]int, 5)
 	for i := range 5 {
@@ -548,12 +575,12 @@ func TestGoroutineLeak_ServerGoroutineStability(t *testing.T) {
 	}
 
 	for i, n := range measurements {
-		leak := n - baseline
+		leak := n - guard.baseline
 		if leak > goroutineTolerance {
 			t.Errorf(
 				"measurement %d: goroutine count drifted: baseline=%d, now=%d, leak=%d",
 				i,
-				baseline,
+				guard.baseline,
 				n,
 				leak,
 			)
@@ -565,7 +592,7 @@ func TestGoroutineLeak_RepeatSubscribeUnsubscribePattern(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 	ctx := t.Context()
 
 	for range 10 {
@@ -574,15 +601,14 @@ func TestGoroutineLeak_RepeatSubscribeUnsubscribePattern(t *testing.T) {
 		sub.Close()
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_PubSubGoRedisClient(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 	ctx := t.Context()
 
 	for range 5 {
@@ -595,24 +621,14 @@ func TestGoroutineLeak_PubSubGoRedisClient(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	final := runtime.NumGoroutine()
-	leak := final - baseline
-	if leak > goroutineTolerance {
-		t.Errorf(
-			"go-redis PubSub goroutine leak: %d (baseline=%d, final=%d)",
-			leak,
-			baseline,
-			final,
-		)
-	}
+	guard.check()
 }
 
 func TestGoroutineLeak_ConcurrentConnectDisconnect(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	var wg sync.WaitGroup
 	for range 20 {
@@ -631,15 +647,14 @@ func TestGoroutineLeak_ConcurrentConnectDisconnect(t *testing.T) {
 	}
 	wg.Wait()
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_TransactionDisconnectMidway(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 10 {
 		conn := dialConn(t)
@@ -657,15 +672,14 @@ func TestGoroutineLeak_TransactionDisconnectMidway(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_BlockingPopDisconnectMidway(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 10 {
 		conn, err := net.Dial("tcp", sharedListener.Addr().String())
@@ -680,15 +694,14 @@ func TestGoroutineLeak_BlockingPopDisconnectMidway(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_BRPopLPUSHBlockingTimeout(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	for range 5 {
 		conn := dialConn(t)
@@ -709,15 +722,14 @@ func TestGoroutineLeak_BRPopLPUSHBlockingTimeout(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_ConcurrentPublishSubscribe(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 	ctx := t.Context()
 
 	var wg sync.WaitGroup
@@ -751,15 +763,14 @@ func TestGoroutineLeak_ConcurrentPublishSubscribe(t *testing.T) {
 	}
 	wg.Wait()
 
-	time.Sleep(goroutineSettleTime)
-	assertNoLeak(t, baseline, runtime.NumGoroutine())
+	guard.check()
 }
 
 func TestGoroutineLeak_MultiTypeChaos(t *testing.T) {
 	setupTest(t)
 	defer teardownTest(t)
 
-	baseline := baselineGoroutines(t)
+	guard := newGoroutineLeakGuard(t)
 
 	var wg sync.WaitGroup
 	for range 3 {
@@ -818,18 +829,5 @@ func TestGoroutineLeak_MultiTypeChaos(t *testing.T) {
 	}
 
 	wg.Wait()
-	time.Sleep(goroutineSettleTime)
-
-	final := runtime.NumGoroutine()
-	leak := final - baseline
-	maxAllowed := goroutineTolerance + int(math.Round(float64(goroutineTolerance)*0.5))
-	if leak > maxAllowed {
-		t.Errorf(
-			"multi-type chaos goroutine leak: %d (baseline=%d, final=%d, max_allowed=%d)",
-			leak,
-			baseline,
-			final,
-			maxAllowed,
-		)
-	}
+	guard.checkWithTolerance(goroutineTolerance + int(math.Round(float64(goroutineTolerance)*0.5)))
 }

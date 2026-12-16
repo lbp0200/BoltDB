@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"testing"
 )
 
@@ -145,17 +146,19 @@ func TestComputeLCSLength(t *testing.T) {
 		{"ABCDEFGH", "ABCDEFGH", 8},
 		{"ABCDEFGH", "EFGH", 4},
 	}
-	for _, tt := range tests {
-		got := computeLCSLength(tt.a, tt.b)
-		if got != tt.want {
-			t.Errorf(
-				"computeLCSLength(%q, %q) = %d, want %d",
-				tt.a,
-				tt.b,
-				got,
-				tt.want,
-			)
-		}
+	for i, tt := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			got := computeLCSLength(tt.a, tt.b)
+			if got != tt.want {
+				t.Errorf(
+					"computeLCSLength(%q, %q) = %d, want %d",
+					tt.a,
+					tt.b,
+					got,
+					tt.want,
+				)
+			}
+		})
 	}
 }
 
@@ -179,6 +182,7 @@ func TestComputeLCSMatches(t *testing.T) {
 			minMatchLen: 1,
 			wantCount:   1,
 			check: func(t *testing.T, matches []LCIMatch) {
+				t.Helper()
 				m := matches[0]
 				if m.Value != "A" || m.StartA != 0 || m.EndA != 0 || m.StartB != 0 || m.EndB != 0 {
 					t.Errorf("unexpected match: %+v", m)
@@ -197,6 +201,7 @@ func TestComputeLCSMatches(t *testing.T) {
 			minMatchLen: 1,
 			wantCount:   1, // greedy: finds first LCS "ABAB" = entire string
 			check: func(t *testing.T, matches []LCIMatch) {
+				t.Helper()
 				if matches[0].Value != "ABAB" {
 					t.Errorf("expected 'ABAB', got %q", matches[0].Value)
 				}
@@ -208,6 +213,7 @@ func TestComputeLCSMatches(t *testing.T) {
 			minMatchLen: 1,
 			wantCount:   3, // "A" (len1), "CD" (len2), "F" (len1)
 			check: func(t *testing.T, matches []LCIMatch) {
+				t.Helper()
 				if len(matches) < 2 {
 					return
 				}
@@ -230,6 +236,7 @@ func TestComputeLCSMatches(t *testing.T) {
 			minMatchLen: 1,
 			wantCount:   2, // "AB" and "CD"
 			check: func(t *testing.T, matches []LCIMatch) {
+				t.Helper()
 				if len(matches) < 2 {
 					t.Fatal("expected 2 matches")
 				}
@@ -255,6 +262,7 @@ func TestComputeLCSMatches(t *testing.T) {
 			a:    "abcdefgh", b: "aXcYeGgh",
 			minMatchLen: 2,
 			check: func(t *testing.T, matches []LCIMatch) {
+				t.Helper()
 				for _, m := range matches {
 					if m.MatchLen < 2 {
 						t.Errorf("match len %d < minMatchLen 2", m.MatchLen)
@@ -268,6 +276,7 @@ func TestComputeLCSMatches(t *testing.T) {
 			minMatchLen: 1,
 			wantCount:   1,
 			check: func(t *testing.T, matches []LCIMatch) {
+				t.Helper()
 				m := matches[0]
 				if m.Value != "HELLO" || m.StartA != 0 || m.EndA != 4 {
 					t.Errorf("unexpected match for identical: %+v", m)

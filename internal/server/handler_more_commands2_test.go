@@ -27,6 +27,7 @@ func TestServerGeoCommands2(t *testing.T) {
 			cmd:  "GEOADD",
 			args: [][]byte{[]byte("mygeo"), []byte("122.4194"), []byte("37.7749"), []byte("sanfrancisco")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -38,6 +39,7 @@ func TestServerGeoCommands2(t *testing.T) {
 			cmd:  "GEOPOS",
 			args: [][]byte{[]byte("mygeo"), []byte("sanfrancisco")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 				assert.Equal(t, 1, len(arr.Elems))
@@ -49,6 +51,7 @@ func TestServerGeoCommands2(t *testing.T) {
 			cmd:  "GEOHASH",
 			args: [][]byte{[]byte("mygeo"), []byte("sanfrancisco")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 1, len(arr.Args))
@@ -60,6 +63,7 @@ func TestServerGeoCommands2(t *testing.T) {
 			cmd:  "GEODIST",
 			args: [][]byte{[]byte("mygeo"), []byte("sanfrancisco"), []byte("sanfrancisco")}, // same city = 0 dist
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.True(t, len(*bs) > 0)
@@ -79,6 +83,7 @@ func TestServerGeoCommands2(t *testing.T) {
 				[]byte("km"),
 			},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.True(t, len(arr.Args) > 0) // sanfrancisco within 100km
@@ -118,6 +123,7 @@ func TestServerHyperLogLogCommands(t *testing.T) {
 			cmd:  "PFADD",
 			args: [][]byte{[]byte("myhll"), []byte("a"), []byte("b"), []byte("c")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -129,6 +135,7 @@ func TestServerHyperLogLogCommands(t *testing.T) {
 			cmd:  "PFCOUNT",
 			args: [][]byte{[]byte("myhll")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) >= 0)
@@ -140,6 +147,7 @@ func TestServerHyperLogLogCommands(t *testing.T) {
 			cmd:  "PFINFO",
 			args: [][]byte{[]byte("myhll")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.True(t, len(arr.Args) >= 2)
@@ -193,6 +201,7 @@ func TestServerStreamCommands2(t *testing.T) {
 			cmd:  "XLEN",
 			args: [][]byte{[]byte("mystream")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -204,6 +213,7 @@ func TestServerStreamCommands2(t *testing.T) {
 			cmd:  "XRANGE",
 			args: [][]byte{[]byte("mystream"), []byte("-"), []byte("+")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 			},
@@ -214,6 +224,7 @@ func TestServerStreamCommands2(t *testing.T) {
 			cmd:  "XREVRANGE",
 			args: [][]byte{[]byte("mystream"), []byte("+"), []byte("-")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 			},
@@ -224,6 +235,7 @@ func TestServerStreamCommands2(t *testing.T) {
 			cmd:  "XREAD",
 			args: [][]byte{[]byte("STREAMS"), []byte("mystream"), []byte("0")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 			},
@@ -234,6 +246,7 @@ func TestServerStreamCommands2(t *testing.T) {
 			cmd:  "XINFO",
 			args: [][]byte{[]byte("STREAM"), []byte("mystream")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				na, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 				assert.True(t, len(na.Elems) >= 2)
@@ -245,6 +258,7 @@ func TestServerStreamCommands2(t *testing.T) {
 			cmd:  "XPENDING",
 			args: [][]byte{[]byte("mystream"), []byte("mygroup")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 			},
@@ -297,6 +311,7 @@ func TestServerSetCommands3(t *testing.T) {
 			cmd:  "SINTER",
 			args: [][]byte{[]byte("set1"), []byte("set2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args)) // intersection of {a,b,c} and {b,c,d} = {b,c}
@@ -308,6 +323,7 @@ func TestServerSetCommands3(t *testing.T) {
 			cmd:  "SUNION",
 			args: [][]byte{[]byte("set1"), []byte("set2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 4, len(arr.Args)) // {a,b,c,d}
@@ -319,6 +335,7 @@ func TestServerSetCommands3(t *testing.T) {
 			cmd:  "SDIFF",
 			args: [][]byte{[]byte("set1"), []byte("set2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 1, len(arr.Args)) // {a}
@@ -330,6 +347,7 @@ func TestServerSetCommands3(t *testing.T) {
 			cmd:  "SMISMEMBER",
 			args: [][]byte{[]byte("set1"), []byte("a"), []byte("b")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				nested, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(nested.Elems))
@@ -341,6 +359,7 @@ func TestServerSetCommands3(t *testing.T) {
 			cmd:  "SPOP",
 			args: [][]byte{[]byte("set1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 			},
@@ -351,6 +370,7 @@ func TestServerSetCommands3(t *testing.T) {
 			cmd:  "SRANDMEMBER",
 			args: [][]byte{[]byte("set1"), []byte("2")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -362,6 +382,7 @@ func TestServerSetCommands3(t *testing.T) {
 			cmd:  "SMOVE",
 			args: [][]byte{[]byte("set1"), []byte("set2"), []byte("e")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer)) // 'e' not in set1
@@ -408,6 +429,7 @@ func TestServerSortedSetCommands3(t *testing.T) {
 			cmd:  "ZRANK",
 			args: [][]byte{[]byte("myzset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer)) // member1 is first
@@ -419,6 +441,7 @@ func TestServerSortedSetCommands3(t *testing.T) {
 			cmd:  "ZREVRANK",
 			args: [][]byte{[]byte("myzset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer)) // member1 is last in reverse
@@ -430,6 +453,7 @@ func TestServerSortedSetCommands3(t *testing.T) {
 			cmd:  "ZCOUNT",
 			args: [][]byte{[]byte("myzset"), []byte("1"), []byte("3")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(3), int64(*integer)) // all 3 members in [1,3]
@@ -441,6 +465,7 @@ func TestServerSortedSetCommands3(t *testing.T) {
 			cmd:  "ZPOPMIN",
 			args: [][]byte{[]byte("myzset"), []byte("1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args)) // [member, score]
@@ -452,6 +477,7 @@ func TestServerSortedSetCommands3(t *testing.T) {
 			cmd:  "ZPOPMAX",
 			args: [][]byte{[]byte("myzset"), []byte("1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args)) // [member, score]
@@ -463,6 +489,7 @@ func TestServerSortedSetCommands3(t *testing.T) {
 			cmd:  "ZINCRBY",
 			args: [][]byte{[]byte("myzset"), []byte("1"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				// member1 was popped by ZPOPMIN, so ZINCRBY creates it with score 1
@@ -475,6 +502,7 @@ func TestServerSortedSetCommands3(t *testing.T) {
 			cmd:  "ZMSCORE",
 			args: [][]byte{[]byte("myzset"), []byte("member1")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 1, len(arr.Args))

@@ -25,6 +25,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "string_value_63_bytes",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val := make([]byte, 63)
 				for i := range val {
 					val[i] = 'a' + byte(i%26)
@@ -33,6 +34,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val, err := s.Get("k63")
 				assert.NoError(t, err)
 				assert.Equal(t, 63, len(val))
@@ -41,6 +43,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "string_value_64_bytes",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val := make([]byte, 64)
 				for i := range val {
 					val[i] = 'a' + byte(i%26)
@@ -49,6 +52,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val, err := s.Get("k64")
 				assert.NoError(t, err)
 				assert.Equal(t, 64, len(val))
@@ -57,6 +61,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "string_value_16383_bytes",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val := make([]byte, 16383)
 				for i := range val {
 					val[i] = 'x'
@@ -65,6 +70,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val, err := s.Get("k16383")
 				assert.NoError(t, err)
 				assert.Equal(t, 16383, len(val))
@@ -73,6 +79,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "string_value_16384_bytes",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val := make([]byte, 16384)
 				for i := range val {
 					val[i] = 'y'
@@ -81,6 +88,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val, err := s.Get("k16384")
 				assert.NoError(t, err)
 				assert.Equal(t, 16384, len(val))
@@ -89,6 +97,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "string_value_100000_bytes",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val := make([]byte, 100000)
 				for i := range val {
 					val[i] = 'z'
@@ -97,6 +106,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val, err := s.Get("k100k")
 				assert.NoError(t, err)
 				assert.Equal(t, 100000, len(val))
@@ -105,12 +115,14 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "set_members_63",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				for i := range 63 {
 					_, err := s.SAdd("set63", memberName(i))
 					assert.NoError(t, err)
 				}
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				count, err := s.SCard("set63")
 				assert.NoError(t, err)
 				assert.Equal(t, int64(63), count)
@@ -119,12 +131,14 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "set_members_64",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				for i := range 64 {
 					_, err := s.SAdd("set64", memberName(i))
 					assert.NoError(t, err)
 				}
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				count, err := s.SCard("set64")
 				assert.NoError(t, err)
 				assert.Equal(t, int64(64), count)
@@ -133,6 +147,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "list_elements_16383",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				vals := make([]string, 16383)
 				for i := range vals {
 					vals[i] = "v"
@@ -141,6 +156,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				len, err := s.LLen("list16383")
 				assert.NoError(t, err)
 				assert.Equal(t, int64(16383), len)
@@ -149,6 +165,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "list_elements_16384",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				vals := make([]string, 16384)
 				for i := range vals {
 					vals[i] = "w"
@@ -157,6 +174,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				len, err := s.LLen("list16384")
 				assert.NoError(t, err)
 				assert.Equal(t, int64(16384), len)
@@ -165,12 +183,14 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "hash_fields_63",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				for i := range 63 {
 					err := s.HSet("h63", fieldName(i), "v")
 					assert.NoError(t, err)
 				}
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				count, err := s.HLen("h63")
 				assert.NoError(t, err)
 				assert.Equal(t, uint64(63), count)
@@ -179,12 +199,14 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "hash_fields_64",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				for i := range 64 {
 					err := s.HSet("h64", fieldName(i), "v")
 					assert.NoError(t, err)
 				}
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				count, err := s.HLen("h64")
 				assert.NoError(t, err)
 				assert.Equal(t, uint64(64), count)
@@ -193,6 +215,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "hash_large_field_value_64_bytes",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val := make([]byte, 64)
 				for i := range val {
 					val[i] = 'b'
@@ -201,6 +224,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val, err := s.HGet("hf64", "f")
 				assert.NoError(t, err)
 				assert.Equal(t, 64, len(val))
@@ -209,6 +233,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "hash_large_field_value_16384_bytes",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val := make([]byte, 16384)
 				for i := range val {
 					val[i] = 'c'
@@ -217,6 +242,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				val, err := s.HGet("hf16384", "f")
 				assert.NoError(t, err)
 				assert.Equal(t, 16384, len(val))
@@ -225,6 +251,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "zset_members_16383",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				members := make([]store.ZSetMember, 16383)
 				for i := range members {
 					members[i] = store.ZSetMember{Member: memberName(i), Score: float64(i)}
@@ -233,6 +260,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				count, err := s.ZCard("z16383")
 				assert.NoError(t, err)
 				assert.Equal(t, int64(16383), int64(count))
@@ -241,6 +269,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 		{
 			name: "zset_members_16384",
 			setup: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				members := make([]store.ZSetMember, 16384)
 				for i := range members {
 					members[i] = store.ZSetMember{Member: memberName(i), Score: float64(i)}
@@ -249,6 +278,7 @@ func TestRDBLengthEncoding_Roundtrip(t *testing.T) {
 				assert.NoError(t, err)
 			},
 			verify: func(t *testing.T, s *store.BotreonStore) {
+				t.Helper()
 				count, err := s.ZCard("z16384")
 				assert.NoError(t, err)
 				assert.Equal(t, int64(16384), int64(count))

@@ -31,6 +31,8 @@ var (
 
 // setupClusterTestServer 启动带集群模式的测试服务器
 func setupClusterTestServer(t *testing.T) {
+	t.Helper()
+
 	var err error
 
 	// 创建临时数据库目录
@@ -95,6 +97,7 @@ func setupClusterTestServer(t *testing.T) {
 
 // teardownClusterTestServer 关闭测试服务器
 func teardownClusterTestServer(t *testing.T) {
+	t.Helper()
 	if clusterClient != nil {
 		clusterClient.Close()
 	}

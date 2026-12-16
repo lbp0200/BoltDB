@@ -3312,6 +3312,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "SET",
 			args: [][]byte{[]byte("key1"), []byte("value1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -3320,6 +3321,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "GET",
 			args: [][]byte{[]byte("key1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "value1", string(*bs))
@@ -3330,6 +3332,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "GET",
 			args: [][]byte{[]byte("nonexistent")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Nil(t, *bs)
@@ -3340,6 +3343,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "DEL",
 			args: [][]byte{[]byte("key1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -3350,6 +3354,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "DEL",
 			args: [][]byte{[]byte("key1"), []byte("key2")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -3360,6 +3365,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "INCR",
 			args: [][]byte{[]byte("counter")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -3370,6 +3376,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "DECR",
 			args: [][]byte{[]byte("counter2")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(-1), int64(*integer))
@@ -3380,6 +3387,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "INCRBY",
 			args: [][]byte{[]byte("counter3"), []byte("5")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(5), int64(*integer))
@@ -3390,6 +3398,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "DECRBY",
 			args: [][]byte{[]byte("counter4"), []byte("3")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(-3), int64(*integer))
@@ -3400,6 +3409,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "SET",
 			args: [][]byte{[]byte("mykey"), []byte("hello")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -3408,6 +3418,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "APPEND",
 			args: [][]byte{[]byte("mykey"), []byte("world")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(10), int64(*integer))
@@ -3418,6 +3429,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "STRLEN",
 			args: [][]byte{[]byte("mykey")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.True(t, int64(*integer) > 0)
@@ -3428,6 +3440,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "EXISTS",
 			args: [][]byte{[]byte("mykey")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -3438,6 +3451,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "EXISTS",
 			args: [][]byte{[]byte("nonexistent")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(0), int64(*integer))
@@ -3448,6 +3462,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "TYPE",
 			args: [][]byte{[]byte("mykey")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				ss, ok := resp.(*proto.SimpleString)
 				assert.True(t, ok)
 				assert.Equal(t, "string", string(*ss))
@@ -3458,6 +3473,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "LPUSH",
 			args: [][]byte{[]byte("mylist"), []byte("value1"), []byte("value2")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer))
@@ -3468,6 +3484,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "RPUSH",
 			args: [][]byte{[]byte("mylist2"), []byte("value1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -3478,6 +3495,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "LLEN",
 			args: [][]byte{[]byte("mylist")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer))
@@ -3488,6 +3506,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "LRANGE",
 			args: [][]byte{[]byte("mylist"), []byte("0"), []byte("-1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -3498,6 +3517,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "HSET",
 			args: [][]byte{[]byte("myhash"), []byte("field1"), []byte("value1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -3508,6 +3528,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "HGET",
 			args: [][]byte{[]byte("myhash"), []byte("field1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "value1", string(*bs))
@@ -3518,6 +3539,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "HGET",
 			args: [][]byte{[]byte("myhash"), []byte("nonexistent")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Nil(t, *bs)
@@ -3528,6 +3550,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "HGETALL",
 			args: [][]byte{[]byte("myhash")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -3538,6 +3561,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "HDEL",
 			args: [][]byte{[]byte("myhash"), []byte("field1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -3548,6 +3572,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "SADD",
 			args: [][]byte{[]byte("myset"), []byte("member1"), []byte("member2")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(2), int64(*integer))
@@ -3558,6 +3583,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "SMEMBERS",
 			args: [][]byte{[]byte("myset")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.Equal(t, 2, len(arr.Args))
@@ -3568,6 +3594,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "SISMEMBER",
 			args: [][]byte{[]byte("myset"), []byte("member1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -3578,6 +3605,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "ZADD",
 			args: [][]byte{[]byte("myzset"), []byte("1"), []byte("member1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -3588,6 +3616,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "ZSCORE",
 			args: [][]byte{[]byte("myzset"), []byte("member1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
 				assert.Equal(t, "1", string(*bs))
@@ -3598,6 +3627,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "ZSCORE",
 			args: [][]byte{[]byte("nonexistent_zset"), []byte("member")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// Non-existent key should return nil bulk string
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
@@ -3610,6 +3640,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "ZCARD",
 			args: [][]byte{[]byte("myzset")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				integer, ok := resp.(*proto.Integer)
 				assert.True(t, ok)
 				assert.Equal(t, int64(1), int64(*integer))
@@ -3620,6 +3651,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 			cmd:  "UNKNOWN",
 			args: [][]byte{[]byte("arg1")},
 			validate: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				err, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 				assert.True(t, len(*err) > 0)

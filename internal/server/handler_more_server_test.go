@@ -28,6 +28,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "SHUTDOWN",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// SHUTDOWN 已实现：返回 OK 并触发 OnShutdown 钩子
 				// （此前是 NOREADONLY 错误占位）
 				assert.Equal(t, proto.OK, resp)
@@ -39,6 +40,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "FLUSHALL",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -48,6 +50,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "MEMORY",
 			args: [][]byte{[]byte("USAGE"), []byte("nonexistent")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// Nonexistent key returns nil bulk string
 				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
@@ -60,6 +63,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "MEMORY",
 			args: [][]byte{[]byte("DOCTOR")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.True(t, len(arr.Args) > 0)
@@ -71,6 +75,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "MEMORY",
 			args: [][]byte{[]byte("HELP")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.True(t, len(arr.Args) > 0)
@@ -82,6 +87,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "LATENCY",
 			args: [][]byte{[]byte("LATEST")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 			},
@@ -92,6 +98,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "LATENCY",
 			args: [][]byte{[]byte("HELP")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.True(t, len(arr.Args) > 0)
@@ -103,6 +110,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "LATENCY",
 			args: [][]byte{[]byte("DOCTOR")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.True(t, len(arr.Args) > 0)
@@ -114,6 +122,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "READONLY",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -123,6 +132,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "READWRITE",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -132,6 +142,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "LASTSAVE",
 			args: nil,
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// Backup not enabled — returns Error
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
@@ -143,6 +154,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "SLOWLOG",
 			args: [][]byte{[]byte("GET"), []byte("10")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.NestedArray)
 				assert.True(t, ok)
 			},
@@ -153,6 +165,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "SLOWLOG",
 			args: [][]byte{[]byte("RESET")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				assert.Equal(t, proto.OK, resp)
 			},
 		},
@@ -162,6 +175,7 @@ func TestServerAdditionalCommands(t *testing.T) {
 			cmd:  "SLOWLOG",
 			args: [][]byte{[]byte("HELP")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
 				assert.True(t, len(arr.Args) > 0)
@@ -201,6 +215,7 @@ func TestServerPubSubCommands(t *testing.T) {
 			cmd:  "PUBSUB",
 			args: [][]byte{[]byte("CHANNELS")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				// PubSub not enabled — returns Error
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
@@ -212,6 +227,7 @@ func TestServerPubSubCommands(t *testing.T) {
 			cmd:  "PUBSUB",
 			args: [][]byte{[]byte("CHANNELS"), []byte("test*")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 			},
@@ -222,6 +238,7 @@ func TestServerPubSubCommands(t *testing.T) {
 			cmd:  "PUBSUB",
 			args: [][]byte{[]byte("NUMSUB"), []byte("testchannel")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 			},
@@ -232,6 +249,7 @@ func TestServerPubSubCommands(t *testing.T) {
 			cmd:  "PUBSUB",
 			args: [][]byte{[]byte("NUMPAT")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 			},
@@ -242,6 +260,7 @@ func TestServerPubSubCommands(t *testing.T) {
 			cmd:  "PUBSUB",
 			args: [][]byte{[]byte("HELP")},
 			check: func(t *testing.T, resp proto.RESP) {
+				t.Helper()
 				_, ok := resp.(*proto.Error)
 				assert.True(t, ok)
 			},

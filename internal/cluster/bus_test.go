@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"slices"
 	"strings"
@@ -26,8 +27,10 @@ func TestBusAddrForPeer(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		result := busAddrForPeer(tc.input)
-		assert.Equal(t, tc.expected, result)
+		t.Run(tc.input, func(t *testing.T) {
+			result := busAddrForPeer(tc.input)
+			assert.Equal(t, tc.expected, result)
+		})
 	}
 }
 
@@ -103,10 +106,33 @@ func TestFormatSlotsBrief(t *testing.T) {
 		{[]SlotRange{{Start: 0, End: 10}, {Start: 20, End: 30}, {Start: 40, End: 50}}, "3 ranges"},
 	}
 
-	for _, tc := range tests {
-		result := formatSlotsBrief(tc.ranges)
-		assert.Equal(t, tc.expected, result)
+	for i, tc := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			result := formatSlotsBrief(tc.ranges)
+			assert.Equal(t, tc.expected, result)
+		})
 	}
+}
+
+func TestClusterBusStartAdvertisesActualBusAddr(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	bus := NewClusterBus(t.Context(), cluster)
+	assert.NoError(t, bus.Start("127.0.0.1", 0))
+	defer bus.Stop()
+
+	assert.Equal(t, bus.Addr(), cluster.Myself.GetBusAddr())
+	assert.NotEqual(t, busAddrForPeer("127.0.0.1:0"), cluster.Myself.GetBusAddr())
+}
+
+func TestNodeBusAddrPrefersAdvertisedAddr(t *testing.T) {
+	t.Parallel()
+	node := NewNode("node1", "127.0.0.1:6380")
+	assert.Equal(t, "127.0.0.1:16380", node.GetBusAddr())
+	node.SetBusAddr("127.0.0.1:26380")
+	assert.Equal(t, "127.0.0.1:26380", node.GetBusAddr())
+	assert.Equal(t, "127.0.0.1:26380", nodeBusAddrLocked(node.BusAddr, node.Addr))
 }
 
 func TestNewClusterBus(t *testing.T) {

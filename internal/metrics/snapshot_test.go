@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -112,9 +113,11 @@ func TestBytesStr(t *testing.T) {
 		{1125899906842624, "1.0PB"},
 	}
 
-	for _, tt := range tests {
-		got := bytesStr(tt.input)
-		assert.Equal(t, tt.want, got)
+	for i, tt := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			got := bytesStr(tt.input)
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
 

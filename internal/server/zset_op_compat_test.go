@@ -38,17 +38,19 @@ func TestZSetOp_NumKeysBounds(t *testing.T) {
 		{"ZDIFFSTORE", [][]byte{[]byte("dst"), []byte("2"), []byte("zo_a")}},
 	}
 	for _, tc := range cases {
-		// A panic here would crash the test process (executeCommand bypasses
-		// the per-connection recover in handleConnection).
-		resp := handler.executeCommand(
-			state,
-			tc.cmd,
-			tc.args,
-			"127.0.0.1:12345",
-		)
-		errResp, ok := resp.(*proto.Error)
-		assert.True(t, ok)
-		assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+		t.Run(tc.cmd, func(t *testing.T) {
+			// A panic here would crash the test process (executeCommand bypasses
+			// the per-connection recover in handleConnection).
+			resp := handler.executeCommand(
+				state,
+				tc.cmd,
+				tc.args,
+				"127.0.0.1:12345",
+			)
+			errResp, ok := resp.(*proto.Error)
+			assert.True(t, ok)
+			assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+		})
 	}
 }
 
@@ -247,20 +249,25 @@ func TestZMPOP_RejectsTrailingTokens(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 
-	cases := [][][]byte{
-		{[]byte("1"), []byte("zm_a"), []byte("MIN"), []byte("FOO")},
-		{[]byte("1"), []byte("zm_a"), []byte("MIN"), []byte("COUNT"), []byte("1"), []byte("X")},
+	cases := []struct {
+		name string
+		args [][]byte
+	}{
+		{"unknown_min_aggregation", [][]byte{[]byte("1"), []byte("zm_a"), []byte("MIN"), []byte("FOO")}},
+		{"trailing_token_after_count", [][]byte{[]byte("1"), []byte("zm_a"), []byte("MIN"), []byte("COUNT"), []byte("1"), []byte("X")}},
 	}
-	for _, args := range cases {
-		resp := handler.executeCommand(
-			state,
-			"ZMPOP",
-			args,
-			"127.0.0.1:12345",
-		)
-		errResp, ok := resp.(*proto.Error)
-		assert.True(t, ok)
-		assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := handler.executeCommand(
+				state,
+				"ZMPOP",
+				tc.args,
+				"127.0.0.1:12345",
+			)
+			errResp, ok := resp.(*proto.Error)
+			assert.True(t, ok)
+			assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+		})
 	}
 
 	// COUNT 0 → "count should be greater than 0".

@@ -84,7 +84,7 @@ func TestRDBSnapshot_RoundTripFidelity(t *testing.T) {
 	seed(0)
 
 	// ---- 阶段 A：静默点全量比对 ----
-	if mismatches := snapshotCompare(s, t, "A/quiescent"); mismatches > 0 {
+	if mismatches := snapshotCompare(t, s, "A/quiescent"); mismatches > 0 {
 		t.Errorf("阶段 A：RDB 往返失配 %d 处——生成/载入侧丢条目", mismatches)
 	}
 
@@ -120,7 +120,7 @@ func TestRDBSnapshot_RoundTripFidelity(t *testing.T) {
 	total := 0
 	const rounds = 30
 	for r := range rounds {
-		total += snapshotCompare(s, t, fmt.Sprintf("B/round%d", r))
+		total += snapshotCompare(t, s, fmt.Sprintf("B/round%d", r))
 		seed(int64(r + 2))
 	}
 	if total > 0 {
@@ -131,7 +131,7 @@ func TestRDBSnapshot_RoundTripFidelity(t *testing.T) {
 }
 
 // snapshotCompare 在写锁内生成 RDB、载入全新 store、逐键比对主/载状态，返回失配处数。
-func snapshotCompare(src *store.BotreonStore, t *testing.T, tag string) int {
+func snapshotCompare(t *testing.T, src *store.BotreonStore, tag string) int {
 	t.Helper()
 
 	src.SnapshotMuLock()

@@ -11,6 +11,7 @@ import (
 )
 
 func setupTestCluster(t *testing.T) (*Cluster, func()) {
+	t.Helper()
 	dbPath := t.TempDir()
 	s, err := store.NewBotreonStore(dbPath)
 	assert.NoError(t, err)

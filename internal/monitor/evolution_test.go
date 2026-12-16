@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"strings"
@@ -385,17 +386,19 @@ func TestClassifyDirection(t *testing.T) {
 		{0.01, false, trendDegrading},
 		{-0.01, false, trendImproving},
 	}
-	for _, tt := range tests {
-		got := classifyDirection(tt.slope, tt.isHealth)
-		if got != tt.want {
-			t.Errorf(
-				"classifyDirection(%v, %v) = %s, want %s",
-				tt.slope,
-				tt.isHealth,
-				got,
-				tt.want,
-			)
-		}
+	for i, tt := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			got := classifyDirection(tt.slope, tt.isHealth)
+			if got != tt.want {
+				t.Errorf(
+					"classifyDirection(%v, %v) = %s, want %s",
+					tt.slope,
+					tt.isHealth,
+					got,
+					tt.want,
+				)
+			}
+		})
 	}
 }
 
@@ -414,17 +417,19 @@ func TestFixTrendDirection(t *testing.T) {
 		{"", 0.01, false, trendDegrading},
 		{"", -0.01, false, trendImproving},
 	}
-	for _, tt := range tests {
-		trend := fixTrendDirection(tt.slope, tt.isHealth)
-		if trend != tt.want {
-			t.Errorf(
-				"fixTrendDirection(%v, %v) = %s, want %s",
-				tt.slope,
-				tt.isHealth,
-				trend,
-				tt.want,
-			)
-		}
+	for i, tt := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			trend := fixTrendDirection(tt.slope, tt.isHealth)
+			if trend != tt.want {
+				t.Errorf(
+					"fixTrendDirection(%v, %v) = %s, want %s",
+					tt.slope,
+					tt.isHealth,
+					trend,
+					tt.want,
+				)
+			}
+		})
 	}
 }
 
@@ -522,16 +527,18 @@ func TestClassifySlope(t *testing.T) {
 		{-0.01, "L0Final", trendImproving},
 		{0.01, "basin_depth", trendDegrading},
 	}
-	for _, tt := range tests {
-		got := classifySlope(tt.slope, tt.metric)
-		if got != tt.want {
-			t.Errorf(
-				"classifySlope(%v, %s) = %s, want %s",
-				tt.slope,
-				tt.metric,
-				got,
-				tt.want,
-			)
-		}
+	for i, tt := range tests {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+			got := classifySlope(tt.slope, tt.metric)
+			if got != tt.want {
+				t.Errorf(
+					"classifySlope(%v, %s) = %s, want %s",
+					tt.slope,
+					tt.metric,
+					got,
+					tt.want,
+				)
+			}
+		})
 	}
 }

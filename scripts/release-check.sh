@@ -20,13 +20,16 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
-echo "=== [1/3] golangci-lint ==="
+echo "=== [1/4] golangci-lint ==="
 golangci-lint run --timeout 5m
 
-echo "=== [2/3] govulncheck ==="
+echo "=== [2/4] test-only lint ==="
+golangci-lint run --timeout 5m -c .golangci-test.yml ./...
+
+echo "=== [3/4] govulncheck ==="
 go tool govulncheck ./...
 
-echo "=== [3/3] 全量测试 on 内网 2.16 (remote-test.sh --full) ==="
+echo "=== [4/4] 全量测试 on 内网 2.16 (remote-test.sh --full) ==="
 bash scripts/remote-test.sh --full "$@"
 
-echo "✅ 发版前检查通过（lint + govulncheck + 全量测试）"
+echo "✅ 发版前检查通过（lint + test-only lint + govulncheck + 全量测试）"

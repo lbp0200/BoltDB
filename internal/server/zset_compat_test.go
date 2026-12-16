@@ -341,22 +341,25 @@ func TestZRangeStore_RejectsConflictingOrInvalidOptions(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 
-	cases := [][][]byte{
-		// BYSCORE and BYLEX together.
-		{[]byte("zrs_dst2"), []byte("zrs_src2"), []byte("1"), []byte("2"), []byte("BYSCORE"), []byte("BYLEX")},
-		// LIMIT without BYSCORE/BYLEX.
-		{[]byte("zrs_dst2"), []byte("zrs_src2"), []byte("0"), []byte("1"), []byte("LIMIT"), []byte("0"), []byte("1")},
+	cases := []struct {
+		name string
+		args [][]byte
+	}{
+		{"byscore_and_bylex", [][]byte{[]byte("zrs_dst2"), []byte("zrs_src2"), []byte("1"), []byte("2"), []byte("BYSCORE"), []byte("BYLEX")}},
+		{"limit_without_score_options", [][]byte{[]byte("zrs_dst2"), []byte("zrs_src2"), []byte("0"), []byte("1"), []byte("LIMIT"), []byte("0"), []byte("1")}},
 	}
-	for _, args := range cases {
-		resp := handler.executeCommand(
-			state,
-			"ZRANGESTORE",
-			args,
-			"127.0.0.1:12345",
-		)
-		errResp, ok := resp.(*proto.Error)
-		assert.True(t, ok)
-		assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := handler.executeCommand(
+				state,
+				"ZRANGESTORE",
+				tc.args,
+				"127.0.0.1:12345",
+			)
+			errResp, ok := resp.(*proto.Error)
+			assert.True(t, ok)
+			assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+		})
 	}
 }
 
@@ -377,15 +380,17 @@ func TestZRemRange_RejectsExtraArgs(t *testing.T) {
 		{"ZREMRANGEBYLEX", [][]byte{[]byte("nokey"), []byte("-"), []byte("+"), []byte("3")}},
 	}
 	for _, tc := range cases {
-		resp := handler.executeCommand(
-			state,
-			tc.cmd,
-			tc.args,
-			"127.0.0.1:12345",
-		)
-		errResp, ok := resp.(*proto.Error)
-		assert.True(t, ok)
-		assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
+		t.Run(tc.cmd, func(t *testing.T) {
+			resp := handler.executeCommand(
+				state,
+				tc.cmd,
+				tc.args,
+				"127.0.0.1:12345",
+			)
+			errResp, ok := resp.(*proto.Error)
+			assert.True(t, ok)
+			assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
+		})
 	}
 }
 

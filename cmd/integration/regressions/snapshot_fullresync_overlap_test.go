@@ -344,6 +344,7 @@ func TestRegressionSnapshotFullresyncOffset(t *testing.T) {
 
 // seedKeys writes multi-type data before replication starts
 func seedKeys(ctx context.Context, t *testing.T, c *redis.Client) {
+	t.Helper()
 	for i := range 50 {
 		c.Set(
 			ctx,
@@ -494,6 +495,7 @@ func writeHash(ctx context.Context, wg *sync.WaitGroup, stop <-chan struct{}, c 
 }
 
 func verifyIncr(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
+	t.Helper()
 	for i := range 5 {
 		key := fmt.Sprintf("t:incr:%d", i)
 		mv, err := mc.Get(ctx, key).Int64()
@@ -528,6 +530,7 @@ func verifyIncr(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 // dominated by birthday collisions the master produces too (~950 expected at
 // n≈13.8k over a 100k space), so it failed even under perfect replication.
 func verifyList(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
+	t.Helper()
 	for i := range 5 {
 		key := fmt.Sprintf("t:list:%d", i)
 		mLen, _ := mc.LLen(ctx, key).Result()
@@ -598,6 +601,7 @@ func verifyList(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 }
 
 func verifyZSet(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
+	t.Helper()
 	for i := range 3 {
 		key := fmt.Sprintf("t:zset:%d", i)
 		mcrd, _ := mc.ZCard(ctx, key).Result()
@@ -648,6 +652,7 @@ func verifyZSet(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
 }
 
 func verifyHash(ctx context.Context, t *testing.T, mc, sc *redis.Client) {
+	t.Helper()
 	for i := range 3 {
 		key := fmt.Sprintf("t:hash:%d", i)
 		mh, _ := mc.HGetAll(ctx, key).Result()

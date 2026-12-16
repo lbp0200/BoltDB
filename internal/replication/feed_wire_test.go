@@ -76,28 +76,30 @@ func TestEncodeReplconfAck(t *testing.T) {
 		{9223372036854775807, 18446744073709551615}, // 极值
 	}
 	for _, c := range cases {
-		data := EncodeReplconfAck(c.offset, c.ts)
-		req, err := proto.ReadRESP(bufio.NewReader(bytes.NewReader(data)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(req.Args) != 4 {
-			t.Fatalf("args = %d, want 4 (offset, ts dual-track)", len(req.Args))
-		}
-		if string(req.Args[0]) != "REPLCONF" || string(req.Args[1]) != "ACK" {
-			t.Fatalf("unexpected args: %v", req.Args)
-		}
-		gotOffset, _ := strconv.ParseInt(string(req.Args[2]), 10, 64)
-		gotTS, _ := strconv.ParseUint(string(req.Args[3]), 10, 64)
-		if gotOffset != c.offset || gotTS != c.ts {
-			t.Fatalf(
-				"roundtrip (%d, %d) != (%d, %d)",
-				gotOffset,
-				gotTS,
-				c.offset,
-				c.ts,
-			)
-		}
+		t.Run(fmt.Sprintf("offset=%d,ts=%d", c.offset, c.ts), func(t *testing.T) {
+			data := EncodeReplconfAck(c.offset, c.ts)
+			req, err := proto.ReadRESP(bufio.NewReader(bytes.NewReader(data)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(req.Args) != 4 {
+				t.Fatalf("args = %d, want 4 (offset, ts dual-track)", len(req.Args))
+			}
+			if string(req.Args[0]) != "REPLCONF" || string(req.Args[1]) != "ACK" {
+				t.Fatalf("unexpected args: %v", req.Args)
+			}
+			gotOffset, _ := strconv.ParseInt(string(req.Args[2]), 10, 64)
+			gotTS, _ := strconv.ParseUint(string(req.Args[3]), 10, 64)
+			if gotOffset != c.offset || gotTS != c.ts {
+				t.Fatalf(
+					"roundtrip (%d, %d) != (%d, %d)",
+					gotOffset,
+					gotTS,
+					c.offset,
+					c.ts,
+				)
+			}
+		})
 	}
 }
 

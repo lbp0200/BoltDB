@@ -22,6 +22,7 @@ const (
 type Node struct {
 	ID       string      // 节点ID（40字符的十六进制字符串）
 	Addr     string      // 节点地址，格式: "host:port"
+	BusAddr  string      // 集群总线地址；为空时按 Addr 端口 + BusPortOffset 推导
 	Flags    []string    // 节点标志，如: FlagMaster, FlagSlave, FlagMyself, FlagFail
 	MasterID string      // 如果是slave，指向master的ID
 	PingSent int64       // 最后一次ping发送时间（Unix时间戳，毫秒）
@@ -258,6 +259,7 @@ func (n *Node) LoadFromPersisted(flags []string, masterID string, epoch int64) {
 type NewNodeFromGossipOptions struct {
 	ID       string
 	Addr     string
+	BusAddr  string
 	Flags    []string
 	Epoch    int64
 	PingSent int64
@@ -274,6 +276,7 @@ func NewNodeFromGossip(opts NewNodeFromGossipOptions) *Node {
 	pongRecv := opts.PongRecv
 	node := NewNode(id, addr)
 	node.mu.Lock()
+	node.BusAddr = opts.BusAddr
 	node.Flags = copyFlags(flags)
 	node.Epoch = epoch
 	node.PingSent = pingSent
@@ -373,6 +376,20 @@ func (n *Node) String() string {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	return fmt.Sprintf("%s %s", n.ID, n.Addr)
+}
+
+// SetBusAddr sets the advertised cluster bus address.
+func (n *Node) SetBusAddr(addr string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.BusAddr = addr
+}
+
+// GetBusAddr 返回节点集群总线地址；未显式设置时由数据端口推导。
+func (n *Node) GetBusAddr() string {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return nodeBusAddrLocked(n.BusAddr, n.Addr)
 }
 
 // GetHostPort 解析地址，返回host和port

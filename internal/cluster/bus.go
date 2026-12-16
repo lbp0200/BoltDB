@@ -36,6 +36,7 @@ const (
 type GossipNodeInfo struct {
 	ID       string   `json:"id"`
 	Addr     string   `json:"addr"`
+	BusAddr  string   `json:"bus_addr,omitempty"`
 	Flags    []string `json:"flags"`
 	Epoch    int64    `json:"epoch"`
 	PingSent int64    `json:"ping_sent"`
@@ -146,6 +147,13 @@ func (b *ClusterBus) Start(host string, dataPort int) error {
 	}
 	b.listener = ln
 	b.addr = ln.Addr().String()
+
+	// 广播/持久化真实总线地址，而不是始终假设 dataPort + BusPortOffset。
+	// 当首选端口被占用时 Start 会回退到随机端口，此赋值保证 gossip 中的
+	// BusAddr 与实际监听端口一致。
+	b.cluster.mu.Lock()
+	b.cluster.Myself.BusAddr = b.addr
+	b.cluster.mu.Unlock()
 
 	logger.Logger.Info().Str("addr", b.addr).Msg("cluster bus: listening")
 	b.wg.Go(b.acceptLoop)
@@ -425,6 +433,7 @@ func (b *ClusterBus) BuildGossipPayload() *GossipPayload {
 			payload.Nodes[i] = GossipNodeInfo{
 				ID:       node.ID,
 				Addr:     node.Addr,
+				BusAddr:  node.GetBusAddr(),
 				Flags:    make([]string, len(node.Flags)),
 				Epoch:    node.Epoch,
 				PingSent: node.PingSent,
@@ -712,14 +721,25 @@ func writeBusMsg(conn net.Conn, cmd, nodeID string, payload *GossipPayload) erro
 	return err
 }
 
+//nolint:unused // 仅 bus_test.go 使用；linter 默认跳过 _test.go
 func busAddrForPeer(peerAddr string) string {
-	host, portStr, err := net.SplitHostPort(peerAddr)
+	return nodeBusAddrLocked("", peerAddr)
+}
+
+// nodeBusAddrLocked computes the cluster bus address for a data address.
+// An explicitly advertised BusAddr always wins; otherwise the legacy
+// dataPort + BusPortOffset derivation is retained for compatibility.
+func nodeBusAddrLocked(busAddr, dataAddr string) string {
+	if busAddr != "" {
+		return busAddr
+	}
+	host, portStr, err := net.SplitHostPort(dataAddr)
 	if err != nil {
-		return peerAddr
+		return dataAddr
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
-		return peerAddr
+		return dataAddr
 	}
 	return net.JoinHostPort(host, strconv.Itoa(port+BusPortOffset))
 }

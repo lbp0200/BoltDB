@@ -1,0 +1,25 @@
+# Test-only supplemental lint.  Production code remains `tests: false`;
+# this narrow config enables helper hygiene checks only for _test.go.
+#
+# 只启用 thelper（t.Helper()/b.Helper() 卫生检查）。曾评估 paralleltest，但本仓库
+# 大量使用「表格驱动 + 顺序子测试」且 cmd/integration 为单共享服务器架构，paralleltest
+# 会产出 100+ 条低价值告警（顺序子测试是合法模式），故不纳入硬门禁。
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+# 关闭默认 issue 上限，确保 thelper 告警一次性全部暴露（避免 cap 截断掩盖后续问题）。
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: none
+  enable:
+    - thelper
+
+formatters:
+  enable:
+    - gofmt

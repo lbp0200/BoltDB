@@ -509,6 +509,7 @@ func runClusterSlotChaos(
 	interval time.Duration,
 	errCh chan<- error,
 ) {
+	t.Helper()
 	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15))
 	nodeCount := len(env.nodes)
 

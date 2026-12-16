@@ -206,3 +206,30 @@ func TestSaveLoad_UsurpedSlots_RoundTrip(t *testing.T) {
 	assert.Equal(t, uint32(1000), ranges[0].Start)
 	assert.Equal(t, uint32(2000), ranges[0].End)
 }
+
+func TestPersistedNodeBusAddrRoundTrip(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+
+	cluster.mu.Lock()
+	cluster.Myself.SetBusAddr("127.0.0.1:26379")
+	peer := NewNode("peer-bus", "127.0.0.1:6380")
+	peer.SetBusAddr("127.0.0.1:26380")
+	cluster.Nodes["peer-bus"] = peer
+	cluster.mu.Unlock()
+
+	assert.NoError(t, cluster.SaveConfig())
+
+	reloaded := &Cluster{
+		Myself:       NewNode(cluster.Myself.ID, "127.0.0.1:6379"),
+		Nodes:        make(map[string]*Node),
+		Store:        cluster.Store,
+		usurpedSlots: make(map[string][]SlotRange),
+	}
+	found, err := reloaded.LoadConfig()
+	assert.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, "127.0.0.1:26379", reloaded.Myself.GetBusAddr())
+	assert.Equal(t, "127.0.0.1:26380", reloaded.Nodes["peer-bus"].GetBusAddr())
+}

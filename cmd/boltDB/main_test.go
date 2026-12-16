@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -14,63 +15,60 @@ import (
 	"github.com/zeebo/assert"
 )
 
-var (
-	testClient *redis.Client
-	testServer *server.Handler
-	testDB     *store.BotreonStore
-	listener   net.Listener
-)
-
-// setupTestServer 启动测试服务器
-func setupTestServer(t *testing.T) {
-	var err error
-
-	// 创建临时数据库目录
-	dbPath := t.TempDir()
-
-	// 创建数据库
-	testDB, err = store.NewBotreonStore(dbPath)
-	assert.NoError(t, err)
-
-	// 创建服务器处理器
-	testServer = &server.Handler{Db: testDB}
-
-	// 启动服务器（使用随机端口）
-	listener, err = net.Listen("tcp", "127.0.0.1:0")
-	assert.NoError(t, err)
-
-	// 在goroutine中运行服务器
-	go func() {
-		_ = testServer.ServeTCP(listener)
-	}()
-
-	// 等待服务器启动
-	time.Sleep(50 * time.Millisecond)
-
-	// 创建Redis客户端
-	testClient = redis.NewClient(&redis.Options{
-		Addr:     listener.Addr().String(),
-		Password: "", // 无密码
-		DB:       0,  // 默认数据库
-	})
-
-	// 测试连接
-	ctx := t.Context()
-	_, err = testClient.Ping(ctx).Result()
-	assert.NoError(t, err)
+// testServerFixture 持有一次测试启动的独立服务器，避免测试间共享包级状态。
+// 关闭顺序与生产 shutdownServer 一致：先关闭客户端连接并等待 Handler
+// goroutine 退出，再关闭数据库。
+type testServerFixture struct {
+	Client *redis.Client
+	Server *server.Handler
+	DB     *store.BotreonStore
 }
 
-// teardownTestServer 清理测试服务器
-func teardownTestServer(t *testing.T) {
-	if testClient != nil {
-		_ = testClient.Close()
+// setupTestServer 启动一个使用临时目录和随机端口的测试服务器。
+func setupTestServer(t *testing.T) *testServerFixture {
+	t.Helper()
+
+	dbPath := t.TempDir()
+	db, err := store.NewBotreonStore(dbPath)
+	if err != nil {
+		t.Fatalf("NewBotreonStore: %v", err)
 	}
-	if listener != nil {
-		_ = listener.Close()
+
+	handler := &server.Handler{Db: db}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = db.Close()
+		t.Fatalf("listen: %v", err)
 	}
-	if testDB != nil {
-		_ = testDB.Close()
+
+	go func() {
+		_ = handler.ServeTCP(ln)
+	}()
+
+	client := redis.NewClient(&redis.Options{
+		Addr:        ln.Addr().String(),
+		DialTimeout: 2 * time.Second,
+	})
+
+	pingCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if _, err := client.Ping(pingCtx).Result(); err != nil {
+		_ = client.Close()
+		handler.Shutdown()
+		_ = ln.Close()
+		_ = db.Close()
+		t.Fatalf("test server not ready: %v", err)
 	}
+
+	fixture := &testServerFixture{Client: client, Server: handler, DB: db}
+	t.Cleanup(fixture.close)
+	return fixture
+}
+
+func (f *testServerFixture) close() {
+	_ = f.Client.Close()
+	f.Server.Shutdown()
+	_ = f.DB.CloseWithTimeout(store.CloseTimeout)
 }
 
 // TestMain 测试入口
@@ -81,8 +79,10 @@ func TestMain(m *testing.M) {
 
 // TestStringCommands 测试String类型命令
 func TestStringCommands(t *testing.T) {
-	setupTestServer(t)
-	defer teardownTestServer(t)
+	t.Parallel()
+
+	testServer := setupTestServer(t)
+	testClient := testServer.Client
 
 	ctx := t.Context()
 
@@ -219,8 +219,10 @@ func TestStringCommands(t *testing.T) {
 
 // TestHashCommands 测试Hash类型命令
 func TestHashCommands(t *testing.T) {
-	setupTestServer(t)
-	defer teardownTestServer(t)
+	t.Parallel()
+
+	testServer := setupTestServer(t)
+	testClient := testServer.Client
 
 	ctx := t.Context()
 
@@ -338,8 +340,10 @@ func TestHashCommands(t *testing.T) {
 
 // TestListCommands 测试List类型命令
 func TestListCommands(t *testing.T) {
-	setupTestServer(t)
-	defer teardownTestServer(t)
+	t.Parallel()
+
+	testServer := setupTestServer(t)
+	testClient := testServer.Client
 
 	ctx := t.Context()
 
@@ -419,8 +423,10 @@ func TestListCommands(t *testing.T) {
 
 // TestSetCommands 测试Set类型命令
 func TestSetCommands(t *testing.T) {
-	setupTestServer(t)
-	defer teardownTestServer(t)
+	t.Parallel()
+
+	testServer := setupTestServer(t)
+	testClient := testServer.Client
 
 	ctx := t.Context()
 
@@ -491,8 +497,10 @@ func TestSetCommands(t *testing.T) {
 
 // TestSortedSetCommands 测试SortedSet类型命令
 func TestSortedSetCommands(t *testing.T) {
-	setupTestServer(t)
-	defer teardownTestServer(t)
+	t.Parallel()
+
+	testServer := setupTestServer(t)
+	testClient := testServer.Client
 
 	ctx := t.Context()
 
@@ -604,8 +612,10 @@ func TestSortedSetCommands(t *testing.T) {
 
 // TestGeneralCommands 测试通用命令
 func TestGeneralCommands(t *testing.T) {
-	setupTestServer(t)
-	defer teardownTestServer(t)
+	t.Parallel()
+
+	testServer := setupTestServer(t)
+	testClient := testServer.Client
 
 	ctx := t.Context()
 
@@ -676,10 +686,12 @@ func TestGeneralCommands(t *testing.T) {
 
 // TestDataPersistence 测试数据持久化
 func TestDataPersistence(t *testing.T) {
-	ctx := t.Context()
+	t.Parallel()
 
-	// 第一次写入数据
-	setupTestServer(t)
+	ctx := t.Context()
+	testServer := setupTestServer(t)
+	testClient := testServer.Client
+
 	err := testClient.Set(
 		ctx,
 		"persist_key",
@@ -694,17 +706,21 @@ func TestDataPersistence(t *testing.T) {
 		"value1",
 	).Err()
 	assert.NoError(t, err)
-	teardownTestServer(t)
-
-	// 重新启动服务器（使用相同的数据库路径）
-	// 注意：这里需要保存数据库路径以便重用
-	// 为了简化，我们只测试数据确实被写入了
+	val, err := testClient.HGet(
+		ctx,
+		"persist_hash",
+		"field1",
+	).Result()
+	assert.NoError(t, err)
+	assert.Equal(t, "value1", val)
 }
 
 // TestConcurrentOperations 测试并发操作
 func TestConcurrentOperations(t *testing.T) {
-	setupTestServer(t)
-	defer teardownTestServer(t)
+	t.Parallel()
+
+	testServer := setupTestServer(t)
+	testClient := testServer.Client
 
 	ctx := t.Context()
 
@@ -742,8 +758,10 @@ func TestConcurrentOperations(t *testing.T) {
 
 // TestErrorHandling 测试错误处理
 func TestErrorHandling(t *testing.T) {
-	setupTestServer(t)
-	defer teardownTestServer(t)
+	t.Parallel()
+
+	testServer := setupTestServer(t)
+	testClient := testServer.Client
 
 	ctx := t.Context()
 
