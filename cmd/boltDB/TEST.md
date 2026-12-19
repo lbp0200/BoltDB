@@ -9,7 +9,7 @@
 在运行测试之前，需要安装 Redis 客户端库：
 
 ```bash
-go get github.com/go-redis/redis/v8
+go get github.com/redis/go-redis/v9
 go mod tidy
 ```
 
@@ -164,10 +164,10 @@ ok      github.com/lbp0200/BoltDB/cmd/boltDB    0.280s
 
 ### 1. 依赖问题
 
-如果遇到 `could not import github.com/go-redis/redis/v8` 错误：
+如果遇到 `could not import github.com/redis/go-redis/v9` 错误：
 
 ```bash
-go get github.com/go-redis/redis/v8
+go get github.com/redis/go-redis/v9
 go mod tidy
 ```
 
@@ -198,7 +198,7 @@ go test ./cmd/boltDB -timeout 30s
 # .github/workflows/test.yml
 - name: Run Integration Tests
   run: |
-    go get github.com/go-redis/redis/v8
+    go get github.com/redis/go-redis/v9
     go test ./cmd/boltDB -v
 ```
 

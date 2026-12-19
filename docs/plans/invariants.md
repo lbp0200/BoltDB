@@ -1,5 +1,13 @@
 # BoltDB System Invariants
 
+> ⚠️ **Historical snapshot (2026-05-17).** This document records the v1.0
+> invariant set while the in-memory 1 MB backlog ring still existed. The backlog
+> ring and the byte-offset API were retired in A4 S2 (`476d6d9`); replication is
+> now ts-domain (`REPLLOG_` keys, `ReplLogStartTS/CurrentTS/DoneTS`). See
+> [docs/replication/architecture.md](../replication/architecture.md) for the
+> current contract.
+
+
 > 正式化的系统行为契约。违反任意一条即为 bug。
 > 所有代码变更必须保持这些不变式，或在本文档中显式修订。
 

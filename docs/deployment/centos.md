@@ -161,7 +161,7 @@ BoltDB accepts an optional **TOML** config file (`-config`). Generate the annota
 
 ```bash
 # Generate and edit the TOML template
-boltDB --dump-config 2> /etc/bolt/boltdb.toml   # writes to stderr
+sudo boltDB --dump-config > /etc/bolt/boltdb.toml   # writes template to stdout
 sudo nano /etc/bolt/boltdb.toml
 ```
 

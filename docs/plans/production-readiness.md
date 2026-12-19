@@ -1,5 +1,10 @@
 # 生产就绪评估与下一步路线（v8.60.0 后，2026-09-11）
 
+> **Historical assessment (2026-09-11, v8.60.0).** Superseded by v8.62.0
+> (2026-12-16): test-suite hardening, test-only lint gate, CI reduced to
+> lint+release, deployment on 118 / 2.16. Kept as the 2026-09 readiness record.
+
+
 > 状态：TODO 待办区已清空（§2/§3/§8/§9 收口；§6 记录移除，守卫保留）。
 > 本文档回答“离生产就绪还差什么”，以及下一步的可选项。
 

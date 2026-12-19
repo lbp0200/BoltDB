@@ -1,5 +1,9 @@
 # BoltDB vs Redis 8 命令对比
 
+> **Snapshot date: 2026-02-11.** For the authoritative command list and arity
+> flags see `internal/server/command_info.go` and `internal/server/handler_dispatch.go`.
+
+
 本文档详细对比 BoltDB 与 Redis 8 支持的命令，包括时间复杂度和支持状态。
 
 ## 符号说明

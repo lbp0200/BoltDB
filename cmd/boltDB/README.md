@@ -64,8 +64,8 @@ boltDB -addr :6380 -dir /path/to/data
 - `-metrics-addr`: Prometheus 指标监听地址（默认: 空 = 禁用）
   - 示例: `-metrics-addr :6338`
 
-- `-config`: TOML 配置文件路径（未知键会被拒绝；`-dump-config` 输出模板到 stderr）
-  - 示例: `-dump-config 2> boltdb.toml`，然后 `-config boltdb.toml`
+- `-config`: TOML 配置文件路径（未知键会被拒绝；`-dump-config` 输出模板到 stdout）
+  - 示例: `-dump-config > boltdb.toml`，然后 `-config boltdb.toml`
 
 - `-maxclients`: 最大并发连接数（默认: 10000，0 = 不限制）
 

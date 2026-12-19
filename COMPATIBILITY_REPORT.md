@@ -1,5 +1,10 @@
 # BoltDB Redis Compatibility Report
 
+> **Snapshot date: 2026-06-21.** The suites cited below are re-run by the
+> compatibility scripts (`scripts/redis_cli_compat.sh`, `scripts/redis_py_compat.py`,
+> `scripts/redis_node_compat.mjs`) and the RESP shape contract tests.
+
+
 > Analysis based on go-redis integration tests, redis-cli verification, RESP Shape test suite, and node-redis compatibility.
 > Generated: 2026-06-21
 

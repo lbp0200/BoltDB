@@ -6,8 +6,8 @@ BoltDB 实现了完整的 Redis Cluster 核心功能：槽位分片、真实 TCP
 
 | 模块 | 状态 | 说明 |
 |------|------|------|
-| **Cluster Bus（独立 TCP 连接）** | ✅ | 独立端口 `dataPort+10000`，持久 TCP 连接管理，自动重连 |
-| **Gossip 真实 PING/PONG** | ✅ | 通过 Bus TCP 发送真实 PING/PONG，JSON payload 携带元数据 |
+| **Cluster Bus（独立 TCP 连接）** | ✅ | 独立端口 `dataPort+10000`（支持 `Node.BusAddr` 广播真实地址），持久 TCP 连接管理，自动重连 |
+| **Gossip 真实 PING/PONG** | ✅ | 通过 Bus TCP 发送真实 PING/PONG，payload 为 gob 二进制（`G` 前缀，兼容旧 JSON `J` 前缀），携带元数据 |
 | **Gossip Payload** | ✅ | epoch / slot_owners / PFAIL / gossip section 全量交换 |
 | **PFAIL → FAIL 晋升** | ✅ | 多节点确认阈值 → FAIL 标记 + 槽位接管 |
 | **槽位视图同步** | ✅ | epoch 仲裁，`applyGossipPayload` 冲突解决 |
@@ -18,8 +18,8 @@ BoltDB 实现了完整的 Redis Cluster 核心功能：槽位分片、真实 TCP
 | **ASKING 命令** | ✅ | 客户端声明 ASKING 后允许访问迁移中的键 |
 | **MIGRATE 命令** | ✅ | `MIGRATE host port key db timeout [COPY] [REPLACE]` |
 | **CLUSTER MEET** | ✅ | 内部 MEET + 用户 MEET 都触发 `Bus.Connect()` |
-| **Cluster 持久化** | ✅ | 状态每 30s 写入 BadgerDB，重启自动恢复 |
-| **集成测试** | ✅ | 33 个测试覆盖全链路 |
+| **Cluster 持久化** | ✅ | 节点/槽位/epoch 每次变更即 `SaveConfig` 写入 BadgerDB，重启自动恢复 |
+| **集成测试** | ✅ | `internal/cluster` 单元测试 118 个 + `cmd/integration` 集群链路测试 |
 | **CLUSTER ADDSLOTS / DELSLOTS** | ✅ | 槽位分配管理 |
 | **CLUSTER FORGET** | ✅ | 节点移除 |
 | **Hash Tag 支持** | ✅ | `{tag}` 语法，同 tag 键映射相同槽位 |

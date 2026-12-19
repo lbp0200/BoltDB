@@ -46,7 +46,7 @@ sudo chown bolt:bolt /var/log/bolt
 Create `/etc/systemd/system/bolt.service` and adjust `ExecStart` to run under a dedicated user.
 
 > Optional: use a TOML config file instead of CLI flags:
-> `boltDB --dump-config 2> /etc/bolt/boltdb.toml`, then
+> `boltDB --dump-config > /etc/bolt/boltdb.toml`, then
 > `ExecStart=/usr/local/bin/boltDB -config /etc/bolt/boltdb.toml`
 > (CLI flags override config file values).
 

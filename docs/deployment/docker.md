@@ -155,7 +155,7 @@ services:
       - "6380:6337"
     volumes:
       - slave-data:/data
-    command: ["-addr", ":6337", "-dir", "/data", "-replicaof", "bolt-master", "6337"]
+    command: ["-addr", ":6337", "-dir", "/data", "-replicaof", "bolt-master:6337"]
     depends_on:
       - bolt-master
     restart: unless-stopped
@@ -188,7 +188,7 @@ services:
       - "6380:6337"
     volumes:
       - slave1-data:/data
-    command: ["-addr", ":6337", "-dir", "/data", "-replicaof", "bolt-master", "6337"]
+    command: ["-addr", ":6337", "-dir", "/data", "-replicaof", "bolt-master:6337"]
     depends_on:
       - bolt-master
     restart: unless-stopped

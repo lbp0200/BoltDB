@@ -82,7 +82,7 @@ pkill -9 boltDB
 修复方法:
 - 在 `internal/store/keylock.go` 中实现基于 Key 的分片锁管理器 (256 个分片)
 - 在 `internal/store/string.go` 中为 INCR、INCRBY 添加 Key-Level 锁
-- 在 `internal/store/list.go` 中为 LPUSH、RPUSH 添加 Key-Level 锁
+- 在 `internal/store/` 中为 LPUSH、RPUSH 添加 Key-Level 锁
 - 使用 FNV 哈希将 Key 映射到不同分片，减少锁竞争
 
 2. **缓存并发问题**: LRU 缓存更新存在竞态条件
