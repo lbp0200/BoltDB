@@ -91,16 +91,26 @@ func TestZRangeByLexMaxPlain(t *testing.T) {
 		{Member: "c", Score: 0},
 	})
 
-	// max = "c" (plain, inclusive)
+	// max = "[c" (inclusive; Redis requires [ or ( prefix)
 	results, err := s.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zrbl_mp",
+		Min:      "-",
+		Max:      "[c",
+		Offset:   0,
+		Count:    -1,
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, 3, len(results)) // a, b, c
+
+	// Plain "c" bound is invalid in Redis.
+	_, err = s.ZRangeByLex(ZRangeByLexOptions{
 		ZSetName: "zrbl_mp",
 		Min:      "-",
 		Max:      "c",
 		Offset:   0,
 		Count:    -1,
 	})
-	assert.NoError(t, err)
-	assert.Equal(t, 3, len(results)) // a, b, c
+	assert.Error(t, err)
 }
 
 // ================== sorted_set.go ZRank / ZRevRank ==================

@@ -97,6 +97,24 @@ func TestRDBEncoder_WriteSortedSetKeyValue(t *testing.T) {
 	assert.True(t, enc.buf.Len() > 9)
 }
 
+func TestRDBEncoder_WriteSortedSetKeyValueKeepsPrecision(t *testing.T) {
+	t.Parallel()
+	enc := NewRDBEncoder()
+
+	// 0.30000000000000004 used to be emitted as "0.3" (%.10g), losing digits
+	// that survive a round trip through the RDB loader.
+	members := []store.ZSetMember{
+		{Member: "precise", Score: 0.30000000000000004},
+		{Member: "tiny", Score: 1e-7},
+	}
+	err := enc.WriteSortedSetKeyValue("myzset", members, 0)
+	assert.NoError(t, err)
+
+	data := enc.Bytes()
+	assert.True(t, bytes.Contains(data, []byte("0.30000000000000004")))
+	assert.True(t, bytes.Contains(data, []byte("1e-07")))
+}
+
 func TestRDBEncoder_Bytes(t *testing.T) {
 	t.Parallel()
 	enc := NewRDBEncoder()

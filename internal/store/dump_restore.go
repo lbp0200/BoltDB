@@ -453,7 +453,7 @@ func (s *BotreonStore) dumpSimpleKeyValue(txn *badger.Txn, key, keyType string, 
 		writeRDBLength(buf, uint64(len(members)))
 		for _, m := range members {
 			writeRDBString(buf, m.Member)
-			scoreBytes := []byte(fmt.Sprintf("%.10g", m.Score))
+			scoreBytes := []byte(FormatScoreStorage(m.Score))
 			writeRDBBytes(buf, scoreBytes)
 		}
 
@@ -715,7 +715,10 @@ func (s *BotreonStore) restorePrimitiveValue(
 			if err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
 			}
-			score, _ := strconv.ParseFloat(string(scoreBytes), 64)
+			score, err := strconv.ParseFloat(string(scoreBytes), 64)
+			if err != nil {
+				return fmt.Errorf("ERR invalid RDB score %q: %v", scoreBytes, err)
+			}
 			members = append(members, ZSetMember{Member: member, Score: score})
 		}
 		if len(members) > 0 {

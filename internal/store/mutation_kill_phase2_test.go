@@ -284,16 +284,26 @@ func TestZRangByLexPlainUpperBound(t *testing.T) {
 		{Member: "c", Score: 0},
 	})
 
-	// [a c → a, b, c (plain upper bound, inclusive)
+	// [a [c → a, b, c (inclusive upper bound; Redis requires [ or ( prefix)
 	results, err := s.ZRangeByLex(ZRangeByLexOptions{
+		ZSetName: "zbl_plain",
+		Min:      "[a",
+		Max:      "[c",
+		Offset:   0,
+		Count:    -1,
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, 3, len(results))
+
+	// Plain bound "c" is rejected like Redis.
+	_, err = s.ZRangeByLex(ZRangeByLexOptions{
 		ZSetName: "zbl_plain",
 		Min:      "[a",
 		Max:      "c",
 		Offset:   0,
 		Count:    -1,
 	})
-	assert.NoError(t, err)
-	assert.Equal(t, 3, len(results))
+	assert.Error(t, err)
 }
 
 // ---------- ZRANGE: negative rank normalization (sorted_set.go 370-387) ----------

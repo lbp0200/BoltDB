@@ -172,12 +172,67 @@ func formatRESPDouble(f float64) string {
 	case math.IsNaN(f):
 		return "nan"
 	}
-	return strconv.FormatFloat(
-		f,
-		'g',
-		-1,
-		64,
-	)
+	return FormatRedisDouble(f)
+}
+
+// FormatRedisDouble matches Redis d2string(): exact integers within ±2^62
+// print as integer digits (double2ll fast path); otherwise the shortest
+// round-trip digits are formatted with fpconv's rules (fixed when
+// |exp| < ndigits+7 and K>=0, or K<0 && (K>-7 || |exp|<4); scientific with an
+// explicit exponent sign otherwise).
+func FormatRedisDouble(f float64) string {
+	if math.IsInf(f, 1) {
+		return "inf"
+	}
+	if math.IsInf(f, -1) {
+		return "-inf"
+	}
+	if math.IsNaN(f) {
+		return "nan"
+	}
+	if f == 0 {
+		return "0"
+	}
+	if f == math.Trunc(f) && f >= -(1<<62) && f <= (1<<62) {
+		return strconv.FormatInt(int64(f), 10)
+	}
+	sci := strconv.FormatFloat(f, 'e', -1, 64)
+	mant, expStr, _ := strings.Cut(sci, "e")
+	exp, _ := strconv.Atoi(expStr)
+	neg := strings.HasPrefix(mant, "-")
+	if neg {
+		mant = mant[1:]
+	}
+	digits := strings.Replace(mant, ".", "", 1)
+	ndigits := len(digits)
+	K := exp - (ndigits - 1)
+	absExp := exp
+	if absExp < 0 {
+		absExp = -absExp
+	}
+	sign := ""
+	if neg {
+		sign = "-"
+	}
+	if K >= 0 && absExp < ndigits+7 {
+		return sign + digits + strings.Repeat("0", K)
+	}
+	if K < 0 && (K > -7 || absExp < 4) {
+		offset := ndigits + K
+		if offset <= 0 {
+			return sign + "0." + strings.Repeat("0", -offset) + digits
+		}
+		return sign + digits[:offset] + "." + digits[offset:]
+	}
+	out := sign + digits[:1]
+	if ndigits > 1 {
+		out += "." + digits[1:]
+	}
+	expSign := "+"
+	if exp < 0 {
+		expSign = "-"
+	}
+	return out + "e" + expSign + strconv.Itoa(absExp)
 }
 
 // Boolean represents a RESP3 Boolean value, wire prefix '#'

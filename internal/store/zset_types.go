@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"strconv"
 )
 
 const (
@@ -36,6 +37,11 @@ type ZSetsMetaValue struct {
 
 // encodeScoreInto 把 score 编码写入 dst[:8]（调用方保证 len(dst) >= 8）。
 func encodeScoreInto(dst []byte, score float64) {
+	// Redis normalizes -0 to 0 for sorted-set scores; preserving the sign bit
+	// would make decodeScore turn the key back into NaN.
+	if score == 0 {
+		score = 0
+	}
 	bits := math.Float64bits(score)
 	if score >= 0 {
 		bits ^= 0x8000000000000000
@@ -43,6 +49,15 @@ func encodeScoreInto(dst []byte, score float64) {
 		bits = ^bits
 	}
 	binary.BigEndian.PutUint64(dst, bits)
+}
+
+// FormatScoreStorage formats a score for RDB/DUMP persistence with full
+// round-trip precision (Redis stores the shortest decimal representation).
+func FormatScoreStorage(score float64) string {
+	if score == 0 {
+		return "0"
+	}
+	return strconv.FormatFloat(score, 'g', -1, 64)
 }
 
 // encodeScore 优化分数编码，确保负分数正确排序

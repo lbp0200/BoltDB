@@ -14,8 +14,12 @@ func (s *BotreonStore) ZScore(zSetName, member string) (float64, bool, error) {
 	var score float64
 	var exists bool
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+		readable, err := s.zsetReadableInTxn(txn, zSetName)
+		if err != nil {
 			return err
+		}
+		if !readable {
+			return nil
 		}
 		item, err := txn.Get(sortedSetKeyMember(zSetName, member))
 		if errors.Is(err, badger.ErrKeyNotFound) {
@@ -38,22 +42,9 @@ func (s *BotreonStore) ZScore(zSetName, member string) (float64, bool, error) {
 
 // ZCard 实现 Redis ZCARD 命令
 func (s *BotreonStore) ZCard(zSetName string) (int64, error) {
-	typeKey := TypeOfKeyGet(zSetName)
 	if err := s.db.View(func(txn *badger.Txn) error {
-		typeItem, err := txn.Get(typeKey)
-		if err == nil {
-			typeVal, err := typeItem.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(typeVal)
-			if keyType != "" && keyType != KeyTypeSortedSet {
-				return ErrWrongType
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
-		}
-		return nil
+		_, err := s.zsetReadableInTxn(txn, zSetName)
+		return err
 	}); err != nil {
 		return 0, err
 	}
@@ -100,8 +91,12 @@ func (s *BotreonStore) ZCount(options ZCountOptions) (int64, error) {
 	maxExclusive := options.MaxExclusive
 	var count int64
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+		readable, err := s.zsetReadableInTxn(txn, zSetName)
+		if err != nil {
 			return err
+		}
+		if !readable {
+			return nil
 		}
 		opts := badger.DefaultIteratorOptions
 		prefix := keyBadgerGet(prefixKeySortedSetBytes, []byte(zSetName+sortedSetIndex))
@@ -134,12 +129,25 @@ func (s *BotreonStore) ZCount(options ZCountOptions) (int64, error) {
 	return count, err
 }
 
-// ZMScore 实现 Redis ZMSCORE 命令
+// ZMScore 实现 Redis ZMSCORE 命令（返回分数，缺失成员为 0）。
 func (s *BotreonStore) ZMScore(zSetName string, members ...string) ([]float64, error) {
+	scores, _, err := s.ZMScoreEx(zSetName, members...)
+	return scores, err
+}
+
+// ZMScoreEx returns scores plus per-member existence flags. Expired keys are
+// treated as absent (all flags false); a live key of another type is
+// ErrWrongType.
+func (s *BotreonStore) ZMScoreEx(zSetName string, members ...string) ([]float64, []bool, error) {
 	scores := make([]float64, len(members))
+	found := make([]bool, len(members))
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+		readable, err := s.zsetReadableInTxn(txn, zSetName)
+		if err != nil {
 			return err
+		}
+		if !readable {
+			return nil
 		}
 		for i, member := range members {
 			item, err := txn.Get(sortedSetKeyMember(zSetName, member))
@@ -149,6 +157,7 @@ func (s *BotreonStore) ZMScore(zSetName string, members ...string) ([]float64, e
 			if err != nil {
 				return err
 			}
+			found[i] = true
 			err = item.Value(func(val []byte) error {
 				scores[i], _ = decodeDataValue(val)
 				return nil
@@ -159,7 +168,7 @@ func (s *BotreonStore) ZMScore(zSetName string, members ...string) ([]float64, e
 		}
 		return nil
 	})
-	return scores, err
+	return scores, found, err
 }
 
 // ZIncrBy 实现 Redis ZINCRBY 命令
@@ -167,11 +176,20 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 	s.keyLockMgr.Lock(zSetName)
 	defer s.keyLockMgr.Unlock(zSetName)
 	var newScore float64
+	var addedMember bool
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		newScore = 0
-		badgerTypeKey := TypeOfKeyGet(zSetName)
-		if err := txn.Set(badgerTypeKey, []byte(KeyTypeSortedSet)); err != nil {
+		addedMember = false
+		alive, err := s.zsetAliveInTxn(txn, zSetName)
+		if err != nil {
 			return err
+		}
+		if !alive {
+			// Expired zset: purge lingering members/index so old members are
+			// not resurrected by this write.
+			if err := purgeExpiredZSet(txn, zSetName); err != nil {
+				return err
+			}
 		}
 
 		dataKey := sortedSetKeyMember(zSetName, member)
@@ -213,6 +231,10 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 			return err
 		}
 
+		if err := txn.Set(TypeOfKeyGet(zSetName), []byte(KeyTypeSortedSet)); err != nil {
+			return err
+		}
+
 		meta.Version++
 		if memberExists {
 			oldIndexKey := sortedSetKeyIndex(
@@ -226,6 +248,7 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 			}
 		} else {
 			meta.Card++
+			addedMember = true
 		}
 
 		if err := txn.Set(dataKey, encodeDataValue(newScore, meta.Version)); err != nil {
@@ -241,7 +264,7 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 			return err
 		}
 
-		return txn.Set(metaKey, encodeMeta(meta))
+		return setEntryPreserveTTL(txn, metaKey, encodeMeta(meta))
 	}, 20, encodePropagateCommand(
 		[]byte("ZINCRBY"),
 		[]byte(zSetName),
@@ -253,6 +276,9 @@ func (s *BotreonStore) ZIncrBy(zSetName, member string, increment float64) (floa
 		)),
 		[]byte(member),
 	))
+	if err == nil && addedMember {
+		s.notifyBlockingZPop(zSetName)
+	}
 	s.markZSetDirty(zSetName)
 	return newScore, err
 }

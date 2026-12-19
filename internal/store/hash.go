@@ -101,7 +101,7 @@ func (s *BotreonStore) HSet(key, field string, value any) error {
 		if !exists {
 			currentCount++
 		}
-		return txn.Set(countKey, helper.Uint64ToBytes(currentCount))
+		return setEntryPreserveTTL(txn, countKey, helper.Uint64ToBytes(currentCount))
 	}, 30, encodePropagateCommand(
 		[]byte("HSET"),
 		[]byte(key),
@@ -113,28 +113,18 @@ func (s *BotreonStore) HGet(key, field string) ([]byte, error) {
 	if err := s.checkErrorInjector("HGet"); err != nil {
 		return nil, err
 	}
-	// Check key type before retrieving field
-	typeKey := TypeOfKeyGet(key)
-	var keyType string
+	// Check key type before retrieving field (expired keys are absent).
+	var live bool
 	err := s.db.View(func(txn *badger.Txn) error {
-		item, err := txn.Get(typeKey)
-		if err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
-		}
-		if err == nil {
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType = string(val)
-		}
-		return nil
+		var liveErr error
+		live, liveErr = s.checkLiveKeyType(txn, key, KeyTypeHash)
+		return liveErr
 	})
 	if err != nil {
 		return nil, err
 	}
-	if keyType != "" && keyType != KeyTypeHash {
-		return nil, ErrWrongType
+	if !live {
+		return nil, nil
 	}
 
 	hkey := s.hashKey(key, field)
@@ -214,7 +204,7 @@ func (s *BotreonStore) HDel(key string, fields ...string) (int, error) {
 
 		// 更新计数器（即使计数器为0也要保留）
 		if deletedCount > 0 {
-			return txn.Set(countKey, helper.Uint64ToBytes(currentCount))
+			return setEntryPreserveTTL(txn, countKey, helper.Uint64ToBytes(currentCount))
 		}
 		return nil
 	}, 30, encodePropagateStringArgs([]byte("HDEL"), append([]string{key}, fields...)))
@@ -225,8 +215,12 @@ func (s *BotreonStore) HDel(key string, fields ...string) (int, error) {
 func (s *BotreonStore) HLen(key string) (uint64, error) {
 	var count uint64
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeHash); err != nil {
-			return err
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeHash)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			return nil
 		}
 		countKey := s.hashCountKey(key)
 		item, err := txn.Get(countKey)
@@ -252,8 +246,12 @@ func (s *BotreonStore) HGetAll(key string) (map[string][]byte, error) {
 	result := make(map[string][]byte)
 	prefix := fmt.Sprintf("%s:%s:", KeyTypeHash, key)
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeHash); err != nil {
-			return err
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeHash)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			return nil
 		}
 		iter := txn.NewIterator(badger.DefaultIteratorOptions)
 		defer iter.Close()
@@ -329,8 +327,12 @@ func (s *BotreonStore) getAllHashFields(txn *badger.Txn, key string) ([]string, 
 func (s *BotreonStore) HExists(key, field string) (bool, error) {
 	exists := false
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeHash); err != nil {
-			return err
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeHash)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			return nil
 		}
 		hkey := s.hashKey(key, field)
 		_, err := txn.Get(hkey)
@@ -350,8 +352,12 @@ func (s *BotreonStore) HExists(key, field string) (bool, error) {
 func (s *BotreonStore) HKeys(key string) ([]string, error) {
 	fields := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeHash); err != nil {
-			return err
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeHash)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			return nil
 		}
 		var err error
 		fields, err = s.getAllHashFields(txn, key)
@@ -365,8 +371,12 @@ func (s *BotreonStore) HVals(key string) ([][]byte, error) {
 	values := [][]byte{}
 	prefix := fmt.Sprintf("%s:%s:", KeyTypeHash, key)
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeHash); err != nil {
+		live, err := s.checkLiveKeyType(txn, key, KeyTypeHash)
+		if err != nil {
 			return err
+		}
+		if !live {
+			return nil
 		}
 		iter := txn.NewIterator(badger.DefaultIteratorOptions)
 		defer iter.Close()
@@ -442,7 +452,7 @@ func (s *BotreonStore) HMSet(key string, fieldValues map[string]any) error {
 		// 更新计数器
 		if newFields > 0 {
 			currentCount += uint64(newFields)
-			return txn.Set(countKey, helper.Uint64ToBytes(currentCount))
+			return setEntryPreserveTTL(txn, countKey, helper.Uint64ToBytes(currentCount))
 		}
 		return nil
 	}, 30, func() []byte {
@@ -466,6 +476,13 @@ func (s *BotreonStore) HMSet(key string, fieldValues map[string]any) error {
 func (s *BotreonStore) HMGet(key string, fields ...string) ([][]byte, error) {
 	values := make([][]byte, len(fields))
 	err := s.db.View(func(txn *badger.Txn) error {
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeHash)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			return nil
+		}
 		for i, field := range fields {
 			hkey := s.hashKey(key, field)
 			item, err := txn.Get(hkey)
@@ -553,7 +570,7 @@ func (s *BotreonStore) HSetNX(key, field string, value any) (bool, error) {
 			currentCount = helper.BytesToUint64(val)
 		}
 		currentCount++
-		if err := txn.Set(countKey, helper.Uint64ToBytes(currentCount)); err != nil {
+		if err := setEntryPreserveTTL(txn, countKey, helper.Uint64ToBytes(currentCount)); err != nil {
 			return err
 		}
 
@@ -646,7 +663,7 @@ func (s *BotreonStore) HIncrBy(key, field string, increment int64) (int64, error
 				currentCount = helper.BytesToUint64(val)
 			}
 			currentCount++
-			if err := txn.Set(countKey, helper.Uint64ToBytes(currentCount)); err != nil {
+			if err := setEntryPreserveTTL(txn, countKey, helper.Uint64ToBytes(currentCount)); err != nil {
 				return err
 			}
 		}
@@ -744,7 +761,7 @@ func (s *BotreonStore) HIncrByFloat(key, field string, increment float64) (float
 				currentCount = helper.BytesToUint64(val)
 			}
 			currentCount++
-			if err := txn.Set(countKey, helper.Uint64ToBytes(currentCount)); err != nil {
+			if err := setEntryPreserveTTL(txn, countKey, helper.Uint64ToBytes(currentCount)); err != nil {
 				return err
 			}
 		}
@@ -768,8 +785,12 @@ func (s *BotreonStore) HIncrByFloat(key, field string, increment float64) (float
 func (s *BotreonStore) HStrLen(key, field string) (int, error) {
 	var length int
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeHash); err != nil {
-			return err
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeHash)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			return nil
 		}
 		hkey := s.hashKey(key, field)
 		item, err := txn.Get(hkey)
@@ -1038,20 +1059,12 @@ func (s *BotreonStore) HScan(key string, cursor uint64, pattern string, count in
 	s.scanBookmarkRelease(cursor)
 
 	err := s.db.View(func(txn *badger.Txn) error {
-		typeKey := TypeOfKeyGet(key)
-		item, err := txn.Get(typeKey)
-		if err != nil {
-			if errors.Is(err, badger.ErrKeyNotFound) {
-				return nil
-			}
-			return err
-		}
-		val, err := item.ValueCopy(nil)
+		live, err := s.checkLiveKeyType(txn, key, KeyTypeHash)
 		if err != nil {
 			return err
 		}
-		if len(val) != 0 && string(val) != KeyTypeHash {
-			return ErrWrongType
+		if !live {
+			return nil
 		}
 
 		prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, key))
@@ -1064,6 +1077,9 @@ func (s *BotreonStore) HScan(key string, cursor uint64, pattern string, count in
 
 		if seekKey != nil {
 			iter.Seek(seekKey)
+			if iter.ValidForPrefix(prefix) {
+				iter.Next()
+			}
 		} else {
 			iter.Seek(prefix)
 		}

@@ -253,7 +253,7 @@ func (s *BotreonStore) SAdd(key string, members ...string) (int, error) {
 
 		// 更新计数器
 		if added > 0 {
-			return txn.Set([]byte(countKey), helper.Uint64ToBytes(count))
+			return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(count))
 		}
 		return nil
 	}, 30, encodePropagateStringArgs([]byte("SADD"), append([]string{key}, members...))) // 最多重试 30 次（高并发时需要更多重试）
@@ -314,7 +314,7 @@ func (s *BotreonStore) SRem(key string, members ...string) (int, error) {
 
 		// 更新计数器（即使计数器为0也要保留）
 		if removed > 0 {
-			return txn.Set([]byte(countKey), helper.Uint64ToBytes(count))
+			return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(count))
 		}
 		return nil
 	}, 30, encodePropagateStringArgs([]byte("SREM"), append([]string{key}, members...))) // 最多重试 30 次（高并发时需要更多重试）
@@ -325,22 +325,13 @@ func (s *BotreonStore) SRem(key string, members ...string) (int, error) {
 func (s *BotreonStore) SCard(key string) (uint64, error) {
 	var count uint64
 	err := s.db.View(func(txn *badger.Txn) error {
-		// Check if key already exists with a different type
-		typeKey := TypeOfKeyGet(key)
-		typeItem, typeErr := txn.Get(typeKey)
-		if typeErr == nil {
-			typeVal, err := typeItem.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(typeVal)
-			if keyType != "" && keyType != KeyTypeSet {
-				return ErrWrongType
-			}
-		} else if !errors.Is(typeErr, badger.ErrKeyNotFound) {
-			return typeErr
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeSet)
+		if liveErr != nil {
+			return liveErr
 		}
-
+		if !live {
+			return nil
+		}
 		countKey := s.setKey(key, "count")
 		item, err := txn.Get([]byte(countKey))
 		if errors.Is(err, badger.ErrKeyNotFound) {
@@ -363,20 +354,12 @@ func (s *BotreonStore) SCard(key string) (uint64, error) {
 func (s *BotreonStore) SIsMember(key string, member string) (bool, error) {
 	exists := false
 	err := s.db.View(func(txn *badger.Txn) error {
-		// Check if key already exists with a different type
-		typeKey := TypeOfKeyGet(key)
-		typeItem, typeErr := txn.Get(typeKey)
-		if typeErr == nil {
-			typeVal, err := typeItem.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(typeVal)
-			if keyType != "" && keyType != KeyTypeSet {
-				return ErrWrongType
-			}
-		} else if !errors.Is(typeErr, badger.ErrKeyNotFound) {
-			return typeErr
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeSet)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			return nil
 		}
 
 		memberKey := s.setKey(key, "member", member)
@@ -418,22 +401,13 @@ func (s *BotreonStore) getAllMembers(txn *badger.Txn, key string) ([]string, err
 func (s *BotreonStore) SMembers(key string) ([]string, error) {
 	members := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		// Check if key already exists with a different type
-		typeKey := TypeOfKeyGet(key)
-		typeItem, typeErr := txn.Get(typeKey)
-		if typeErr == nil {
-			typeVal, err := typeItem.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(typeVal)
-			if keyType != "" && keyType != KeyTypeSet {
-				return ErrWrongType
-			}
-		} else if !errors.Is(typeErr, badger.ErrKeyNotFound) {
-			return typeErr
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeSet)
+		if liveErr != nil {
+			return liveErr
 		}
-
+		if !live {
+			return nil
+		}
 		var err error
 		members, err = s.getAllMembers(txn, key)
 		return err
@@ -493,7 +467,7 @@ func (s *BotreonStore) SPop(key string) (string, error) {
 							return err
 						}
 						count--
-						return txn.Set([]byte(countKey), helper.Uint64ToBytes(count))
+						return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(count))
 					}
 				}
 				currentIndex++
@@ -521,7 +495,7 @@ func (s *BotreonStore) SPop(key string) (string, error) {
 							return err
 						}
 						count--
-						return txn.Set([]byte(countKey), helper.Uint64ToBytes(count))
+						return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(count))
 					}
 				}
 				currentFromEnd++
@@ -589,7 +563,7 @@ func (s *BotreonStore) SPopN(key string, count int) ([]string, error) {
 				// #nosec G115 - popCount is bounded by practical set size limits
 				if currentCount >= uint64(popCount) {
 					currentCount -= uint64(popCount)
-					return txn.Set([]byte(countKey), helper.Uint64ToBytes(currentCount))
+					return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(currentCount))
 				}
 			}
 		}
@@ -707,7 +681,7 @@ func (s *BotreonStore) SMove(source, destination, member string) (bool, error) {
 			count := helper.BytesToUint64(countBytes)
 			if count > 0 {
 				count--
-				if err := txn.Set([]byte(sourceCountKey), helper.Uint64ToBytes(count)); err != nil {
+				if err := setEntryPreserveTTL(txn, []byte(sourceCountKey), helper.Uint64ToBytes(count)); err != nil {
 					return err
 				}
 			}
@@ -734,7 +708,7 @@ func (s *BotreonStore) SMove(source, destination, member string) (bool, error) {
 				destCount = helper.BytesToUint64(countBytes)
 			}
 			destCount++
-			if err := txn.Set([]byte(destCountKey), helper.Uint64ToBytes(destCount)); err != nil {
+			if err := setEntryPreserveTTL(txn, []byte(destCountKey), helper.Uint64ToBytes(destCount)); err != nil {
 				return err
 			}
 		}
@@ -913,7 +887,7 @@ func (s *BotreonStore) SInterStore(destination string, keys ...string) (int, err
 		count = len(result)
 		countKey := s.setKey(destination, "count")
 		// #nosec G115 - count is bounded by practical set size limits
-		return txn.Set([]byte(countKey), helper.Uint64ToBytes(uint64(count)))
+		return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(uint64(count)))
 	}, 30, encodePropagateStringArgs([]byte("SINTERSTORE"), append([]string{destination}, keys...)))
 	return count, err
 }
@@ -969,7 +943,7 @@ func (s *BotreonStore) SUnionStore(destination string, keys ...string) (int, err
 		count = len(result)
 		countKey := s.setKey(destination, "count")
 		// #nosec G115 - count is bounded by practical set size limits
-		return txn.Set([]byte(countKey), helper.Uint64ToBytes(uint64(count)))
+		return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(uint64(count)))
 	}, 30, encodePropagateStringArgs([]byte("SUNIONSTORE"), append([]string{destination}, keys...)))
 	return count, err
 }
@@ -1038,7 +1012,7 @@ func (s *BotreonStore) SDiffStore(destination string, keys ...string) (int, erro
 		count = len(result)
 		countKey := s.setKey(destination, "count")
 		// #nosec G115 - count is bounded by practical set size limits
-		return txn.Set([]byte(countKey), helper.Uint64ToBytes(uint64(count)))
+		return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(uint64(count)))
 	}, 30, encodePropagateStringArgs([]byte("SDIFFSTORE"), append([]string{destination}, keys...)))
 	return count, err
 }
@@ -1134,6 +1108,13 @@ func (s *BotreonStore) SScan(key string, cursor uint64, pattern string, count in
 	s.scanBookmarkRelease(cursor)
 
 	err := s.db.View(func(txn *badger.Txn) error {
+		live, err := s.checkLiveKeyType(txn, key, KeyTypeSet)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return nil
+		}
 		opts := badger.DefaultIteratorOptions
 		prefix := []byte(KeyTypeSet + ":" + key + ":member:")
 		opts.Prefix = prefix
@@ -1144,6 +1125,9 @@ func (s *BotreonStore) SScan(key string, cursor uint64, pattern string, count in
 
 		if seekKey != nil {
 			iter.Seek(seekKey)
+			if iter.ValidForPrefix(prefix) {
+				iter.Next()
+			}
 		} else {
 			iter.Seek(prefix)
 		}

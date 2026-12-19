@@ -400,7 +400,7 @@ func (enc *RDBEncoder) WriteSortedSetKeyValue(key string, members []store.ZSetMe
 	enc.writeLength(uint64(len(members)))
 	for _, m := range members {
 		enc.writeString(m.Member)
-		scoreBytes := []byte(fmt.Sprintf("%.10g", m.Score))
+		scoreBytes := []byte(store.FormatScoreStorage(m.Score))
 		enc.writeBytes(scoreBytes)
 	}
 	return nil

@@ -2589,11 +2589,19 @@ func TestExecuteCommand_ZMPOP_Coverage(t *testing.T) {
 		[][]byte{[]byte("1"), []byte("zset1"), []byte("MIN")},
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
+	arr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	if ok && len(arr.Args) >= 3 {
-		assert.Equal(t, "zset1", string(arr.Args[0]))
-		assert.Equal(t, "one", string(arr.Args[1]))
+	if ok && len(arr.Elems) >= 2 {
+		keyBulk, okKey := arr.Elems[0].(*proto.BulkString)
+		assert.True(t, okKey)
+		assert.Equal(t, "zset1", string(*keyBulk))
+		pairs, okPairs := arr.Elems[1].(*proto.NestedArray)
+		assert.True(t, okPairs)
+		first, okFirst := pairs.Elems[0].(*proto.NestedArray)
+		assert.True(t, okFirst)
+		memberBulk, okM := first.Elems[0].(*proto.BulkString)
+		assert.True(t, okM)
+		assert.Equal(t, "one", string(*memberBulk))
 	}
 
 	// Test ZMPOP MAX with COUNT
@@ -2609,12 +2617,16 @@ func TestExecuteCommand_ZMPOP_Coverage(t *testing.T) {
 		[][]byte{[]byte("1"), []byte("zset2"), []byte("MAX"), []byte("COUNT"), []byte("2")},
 		"127.0.0.1:12345",
 	)
-	arr2, ok2 := resp2.(*proto.Array)
+	arr2, ok2 := resp2.(*proto.NestedArray)
 	assert.True(t, ok2)
-	if ok2 && len(arr2.Args) >= 5 {
-		assert.Equal(t, "zset2", string(arr2.Args[0]))
-		assert.Equal(t, "c", string(arr2.Args[1]))
-		assert.Equal(t, "b", string(arr2.Args[3]))
+	if ok2 && len(arr2.Elems) >= 2 {
+		keyBulk, _ := arr2.Elems[0].(*proto.BulkString)
+		assert.Equal(t, "zset2", string(*keyBulk))
+		pairs, okPairs := arr2.Elems[1].(*proto.NestedArray)
+		assert.True(t, okPairs)
+		first, _ := pairs.Elems[0].(*proto.NestedArray)
+		memberBulk, _ := first.Elems[0].(*proto.BulkString)
+		assert.Equal(t, "c", string(*memberBulk))
 	}
 
 	// Test ZMPOP on empty set -> nil array

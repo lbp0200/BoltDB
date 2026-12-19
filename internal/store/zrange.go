@@ -19,14 +19,14 @@ type zRangeMembersByScoreInTxnOptions struct {
 }
 
 // zRangeMembersByScoreInTxn returns members with scores in the inclusive score range.
-func zRangeMembersByScoreInTxn(options zRangeMembersByScoreInTxnOptions) ([]ZSetMember, error) {
+func (s *BotreonStore) zRangeMembersByScoreInTxn(options zRangeMembersByScoreInTxnOptions) ([]ZSetMember, error) {
 	txn := options.Txn
 	zSetName := options.ZSetName
 	minScore := options.MinScore
 	maxScore := options.MaxScore
 	minExclusive := options.MinExclusive
 	maxExclusive := options.MaxExclusive
-	if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+	if err := s.checkKeyTypeOrAbsent(txn, zSetName); err != nil {
 		return nil, err
 	}
 	prefix := keyBadgerGet(prefixKeySortedSetBytes, []byte(zSetName+sortedSetIndex))
@@ -59,12 +59,17 @@ func zRangeMembersByScoreInTxn(options zRangeMembersByScoreInTxnOptions) ([]ZSet
 	return results, nil
 }
 
+// applyZSetScoreOffsetCount implements Redis LIMIT offset count semantics:
+// negative offset yields nothing, count == 0 yields nothing, count < 0 means
+// "all remaining".
 func applyZSetScoreOffsetCount(members []ZSetMember, offset, count int) []ZSetMember {
-	if offset > 0 && offset < len(members) {
-		members = members[offset:]
-	} else if offset >= len(members) {
+	if offset < 0 || count == 0 {
 		return nil
 	}
+	if offset >= len(members) {
+		return nil
+	}
+	members = members[offset:]
 	if count > 0 && count < len(members) {
 		members = members[:count]
 	}
@@ -93,7 +98,14 @@ func (s *BotreonStore) ZRangeByScore(opts ZRangeByScoreOptions) ([]ZSetMember, e
 	maxExclusive := opts.MaxExclusive
 	results := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		members, err := zRangeMembersByScoreInTxn(zRangeMembersByScoreInTxnOptions{
+		readable, err := s.zsetReadableInTxn(txn, zSetName)
+		if err != nil {
+			return err
+		}
+		if !readable {
+			return nil
+		}
+		members, err := s.zRangeMembersByScoreInTxn(zRangeMembersByScoreInTxnOptions{
 			Txn:          txn,
 			ZSetName:     zSetName,
 			MinScore:     minScore,
@@ -234,7 +246,7 @@ func zRevRangeMembersByRankInTxn(txn *badger.Txn, zSetName string, revStart, rev
 func (s *BotreonStore) ZRange(zSetName string, start, stop int64) ([]*ZSetMember, error) {
 	members := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+		if err := s.checkKeyTypeOrAbsent(txn, zSetName); err != nil {
 			return err
 		}
 		var err error
@@ -265,7 +277,7 @@ func (s *BotreonStore) ZRange(zSetName string, start, stop int64) ([]*ZSetMember
 func (s *BotreonStore) ZRevRange(zSetName string, start, stop int64) ([]*ZSetMember, error) {
 	members := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+		if err := s.checkKeyTypeOrAbsent(txn, zSetName); err != nil {
 			return err
 		}
 		var err error
@@ -310,7 +322,14 @@ func (s *BotreonStore) ZRevRangeByScore(opts ZRevRangeByScoreOptions) ([]ZSetMem
 	maxExclusive := opts.MaxExclusive
 	results := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		members, err := zRangeMembersByScoreInTxn(zRangeMembersByScoreInTxnOptions{
+		readable, err := s.zsetReadableInTxn(txn, zSetName)
+		if err != nil {
+			return err
+		}
+		if !readable {
+			return nil
+		}
+		members, err := s.zRangeMembersByScoreInTxn(zRangeMembersByScoreInTxnOptions{
 			Txn:          txn,
 			ZSetName:     zSetName,
 			MinScore:     minScore,

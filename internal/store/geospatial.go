@@ -981,7 +981,7 @@ func (s *BotreonStore) GeoSearchStore(opts GeoSearchStoreOptions) (int64, error)
 			members = append(members, ZSetMember{Member: result.Member, Score: float64(hash)})
 		}
 
-		addedNewMember, err = zAddMembersInTxn(txn, dstKey, members)
+		addedNewMember, err = s.zAddMembersInTxn(txn, dstKey, members)
 		if err != nil {
 			return err
 		}

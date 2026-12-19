@@ -32,6 +32,23 @@ func (s *BotreonStore) Del(key string) (int64, error) {
 		}
 		keyType := string(valCopy)
 		delKeyType = keyType
+		// Expired key (TTL-carrying value key gone): Redis treats as absent;
+		// still purge any stale container keys below, but report deleted=0.
+		alive, _, liveErr := s.keyIsAliveInTxn(txn, key)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !alive {
+			if keyType == KeyTypeSortedSet {
+				if err := deleteByPrefix(txn, []byte(prefixKeySortedSetBytes+key+":")); err != nil {
+					return err
+				}
+			}
+			if err := txn.Delete(typeKey); err != nil {
+				return err
+			}
+			return nil
+		}
 
 		switch keyType {
 		case KeyTypeString:

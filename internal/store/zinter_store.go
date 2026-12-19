@@ -68,7 +68,7 @@ func (s *BotreonStore) ZUnionStore(
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		count = 0
 		notify = false
-		memberScores, err := zUnionScoresInTxn(
+		memberScores, err := s.zUnionScoresInTxn(
 			txn,
 			keys,
 			weights,
@@ -77,7 +77,7 @@ func (s *BotreonStore) ZUnionStore(
 		if err != nil {
 			return err
 		}
-		if err := zStoreReplaceFromScores(txn, destination, memberScores); err != nil {
+		if err := s.zStoreReplaceFromScores(txn, destination, memberScores); err != nil {
 			return err
 		}
 		count = int64(len(memberScores))
@@ -112,9 +112,9 @@ func (s *BotreonStore) ZInterStore(
 		count = 0
 		notify = false
 		if len(keys) == 0 {
-			return zSetDelInTxn(txn, destination)
+			return s.zSetDelInTxn(txn, destination)
 		}
-		memberScores, err := zInterScoresInTxn(
+		memberScores, err := s.zInterScoresInTxn(
 			txn,
 			keys,
 			weights,
@@ -123,7 +123,7 @@ func (s *BotreonStore) ZInterStore(
 		if err != nil {
 			return err
 		}
-		if err := zStoreReplaceFromScores(txn, destination, memberScores); err != nil {
+		if err := s.zStoreReplaceFromScores(txn, destination, memberScores); err != nil {
 			return err
 		}
 		count = int64(len(memberScores))
@@ -153,13 +153,13 @@ func (s *BotreonStore) ZDiffStore(destination string, keys []string) (int64, err
 		count = 0
 		notify = false
 		if len(keys) == 0 {
-			return zSetDelInTxn(txn, destination)
+			return s.zSetDelInTxn(txn, destination)
 		}
-		members, err := zDiffMembersInTxn(txn, keys)
+		members, err := s.zDiffMembersInTxn(txn, keys)
 		if err != nil {
 			return err
 		}
-		if err := zStoreReplaceFromMembers(txn, destination, members); err != nil {
+		if err := s.zStoreReplaceFromMembers(txn, destination, members); err != nil {
 			return err
 		}
 		count = int64(len(members))
@@ -183,7 +183,7 @@ func (s *BotreonStore) ZDiffStore(destination string, keys []string) (int64, err
 func (s *BotreonStore) ZInter(keys []string, weights []float64, aggregate string) ([]ZSetMember, error) {
 	result := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		memberScores, err := zInterScoresInTxn(
+		memberScores, err := s.zInterScoresInTxn(
 			txn,
 			keys,
 			weights,
@@ -217,7 +217,16 @@ func (s *BotreonStore) ZInterCard(keys []string, limit int64) (int64, error) {
 		if len(keys) == 0 {
 			return nil
 		}
-		firstMembers, err := zReadZSetMembersInTxn(txn, keys[0])
+		for _, key := range keys {
+			if _, err := s.zsetReadableInTxn(txn, key); err != nil {
+				return err
+			}
+		}
+		readable0, _ := s.zsetReadableInTxn(txn, keys[0])
+		if !readable0 {
+			return nil
+		}
+		firstMembers, err := s.zReadZSetMembersInTxn(txn, keys[0])
 		if err != nil {
 			return err
 		}
@@ -250,7 +259,7 @@ func (s *BotreonStore) ZInterCard(keys []string, limit int64) (int64, error) {
 func (s *BotreonStore) ZUnion(keys []string, weights []float64, aggregate string) ([]ZSetMember, error) {
 	result := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		memberScores, err := zUnionScoresInTxn(
+		memberScores, err := s.zUnionScoresInTxn(
 			txn,
 			keys,
 			weights,
@@ -285,8 +294,166 @@ func (s *BotreonStore) ZDiff(keys []string) ([]ZSetMember, error) {
 	result := []ZSetMember{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		var err error
-		result, err = zDiffMembersInTxn(txn, keys)
+		result, err = s.zDiffMembersInTxn(txn, keys)
 		return err
 	})
 	return result, err
+}
+
+// ZRangeStoreOptions holds parameters for ZRangeStore (ZRANGESTORE command).
+type ZRangeStoreOptions struct {
+	DstKey       string
+	SrcKey       string
+	Min          string
+	Max          string
+	ByScore      bool
+	ByLex        bool
+	Rev          bool
+	LimitOffset  int64
+	LimitCount   int64
+	MinScore     float64
+	MaxScore     float64
+	MinExclusive bool
+	MaxExclusive bool
+}
+
+// ZRangeStore implements ZRANGESTORE atomically: selects members from SrcKey
+// and replaces DstKey in one update transaction. Semantics match Redis:
+//   - default (rank): Min/Max are integer ranks; with Rev they address the
+//     reversed (highest-first) ordering.
+//   - BYSCORE: Min/Max are score bounds (supports "(x"); with Rev the caller
+//     passes max then min, like ZREVRANGEBYSCORE.
+//   - BYLEX: Min/Max are lex bounds; scores of the selected members are
+//     preserved (equal-score sets as Redis requires for BYLEX); with Rev the
+//     caller passes max then min.
+//   - LIMIT offset count only with BYSCORE/BYLEX; offset<0 or count==0 yield
+//     nothing; count<0 means all.
+//   - Wrong type source returns ErrWrongType and leaves destination intact.
+func (s *BotreonStore) ZRangeStore(opts ZRangeStoreOptions) (int64, error) {
+	unlock := s.keyLockMgr.LockMulti([]string{opts.DstKey, opts.SrcKey})
+	defer unlock()
+	var count int64
+	err := s.retryUpdate(func(txn *badger.Txn) error {
+		count = 0
+		readable, err := s.zsetReadableInTxn(txn, opts.SrcKey)
+		if err != nil {
+			return err
+		}
+		var members []ZSetMember
+		if readable {
+			switch {
+			case opts.ByLex:
+				if err := ValidateLexBound(opts.Min); err != nil {
+					return err
+				}
+				if err := ValidateLexBound(opts.Max); err != nil {
+					return err
+				}
+				all, rErr := s.zReadZSetMembersInTxn(txn, opts.SrcKey)
+				if rErr != nil {
+					return rErr
+				}
+				min, max := opts.Min, opts.Max
+				if opts.Rev {
+					min, max = opts.Max, opts.Min
+				}
+				for _, m := range all {
+					if memberInLexRange(m.Member, min, max) {
+						members = append(members, m)
+					}
+				}
+				if opts.Rev {
+					// Apply LIMIT in the reversed (high-to-low) order, like Redis.
+					slices.Reverse(members)
+				}
+				members = applyLexOffsetCountMembers(members, int(opts.LimitOffset), int(opts.LimitCount))
+			case opts.ByScore:
+				all, rErr := s.zRangeMembersByScoreInTxn(zRangeMembersByScoreInTxnOptions{
+					Txn:          txn,
+					ZSetName:     opts.SrcKey,
+					MinScore:     opts.MinScore,
+					MaxScore:     opts.MaxScore,
+					MinExclusive: opts.MinExclusive,
+					MaxExclusive: opts.MaxExclusive,
+				})
+				if rErr != nil {
+					return rErr
+				}
+				if opts.Rev {
+					slices.Reverse(all)
+				}
+				members = applyZSetScoreOffsetCount(all, int(opts.LimitOffset), int(opts.LimitCount))
+			default:
+				start, sErr := strconv.ParseInt(opts.Min, 10, 64)
+				if sErr != nil {
+					return sErr
+				}
+				stop, sErr := strconv.ParseInt(opts.Max, 10, 64)
+				if sErr != nil {
+					return sErr
+				}
+				var rankMembers []ZSetMember
+				if opts.Rev {
+					rankMembers, err = zRevRangeMembersByRankInTxn(txn, opts.SrcKey, start, stop)
+				} else {
+					rankMembers, err = zRangeMembersByRankInTxn(txn, opts.SrcKey, start, stop)
+				}
+				if err != nil {
+					return err
+				}
+				members = applyRankOffsetCount(rankMembers, int(opts.LimitOffset), int(opts.LimitCount))
+			}
+		}
+		if err := s.zSetDelInTxn(txn, opts.DstKey); err != nil {
+			return err
+		}
+		count = int64(len(members))
+		if len(members) == 0 {
+			return nil
+		}
+		_, err = s.zAddMembersInTxn(txn, opts.DstKey, members)
+		return err
+	}, 20, func() []byte {
+		// Replay as canonical ZRANGESTORE with explicit bounds preserved.
+		args := [][]byte{[]byte("ZRANGESTORE"), []byte(opts.DstKey), []byte(opts.SrcKey), []byte(opts.Min), []byte(opts.Max)}
+		if opts.ByScore {
+			args = append(args, []byte("BYSCORE"))
+		}
+		if opts.ByLex {
+			args = append(args, []byte("BYLEX"))
+		}
+		if opts.Rev {
+			args = append(args, []byte("REV"))
+		}
+		if opts.LimitOffset != 0 || opts.LimitCount != -1 {
+			args = append(args, []byte("LIMIT"),
+				[]byte(strconv.FormatInt(opts.LimitOffset, 10)),
+				[]byte(strconv.FormatInt(opts.LimitCount, 10)))
+		}
+		return encodePropagateCommand(args...)
+	}())
+	s.markZSetDirty(opts.DstKey)
+	return count, err
+}
+
+func applyLexOffsetCountMembers(items []ZSetMember, offset, count int) []ZSetMember {
+	if offset < 0 || count == 0 || offset >= len(items) {
+		return nil
+	}
+	items = items[offset:]
+	if count > 0 && count < len(items) {
+		items = items[:count]
+	}
+	return items
+}
+
+func applyRankOffsetCount(items []ZSetMember, offset, count int) []ZSetMember {
+	if offset < 0 || count == 0 || offset >= len(items) {
+		return nil
+	}
+	items = items[offset:]
+	if count > 0 && count < len(items) {
+		items = items[:count]
+	}
+	return items
 }

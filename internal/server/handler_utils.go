@@ -235,12 +235,12 @@ func formatScore(f float64) string {
 	case math.IsNaN(f):
 		return "nan"
 	}
-	return strconv.FormatFloat(
-		f,
-		'f',
-		-1,
-		64,
-	)
+	return formatFloatRedis(f)
+}
+
+// formatFloatRedis delegates to proto.FormatRedisDouble (Redis d2string).
+func formatFloatRedis(f float64) string {
+	return proto.FormatRedisDouble(f)
 }
 
 // markDirtyKeys 标记键为脏（被修改）

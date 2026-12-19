@@ -1731,117 +1731,83 @@ func (s *BotreonStore) writeCmdStreamGroup(ctx context.Context, cmd string, args
 
 // writeCmdZRangeStore handles a group of replicated write commands.
 func (s *BotreonStore) writeCmdZRangeStore(ctx context.Context, cmd string, args [][]byte) error {
-	if cmd == "ZRANGESTORE" {
-		if len(args) >= 5 {
-			dstKey := string(args[1])
-			srcKey := string(args[2])
-			min := string(args[3])
-			max := string(args[4])
-			byScore := false
-			byLex := false
-			rev := false
-			var limitOffset, limitCount int64 = 0, -1
-			i := 5
-			for i < len(args) {
-				opt := strings.ToUpper(string(args[i]))
-				switch opt {
-				case "BYSCORE":
-					byScore = true
-					i++
-				case "BYLEX":
-					byLex = true
-					i++
-				case "REV":
-					rev = true
-					i++
-				case "LIMIT":
-					if i+2 >= len(args) {
-						return nil
-					}
-					var parseErr error
-					limitOffset, parseErr = strconv.ParseInt(string(args[i+1]), 10, 64)
-					if parseErr != nil {
-						return fmt.Errorf("invalid LIMIT offset %q: %w", args[i+1], parseErr)
-					}
-					limitCount, parseErr = strconv.ParseInt(string(args[i+2]), 10, 64)
-					if parseErr != nil {
-						return fmt.Errorf("invalid LIMIT count %q: %w", args[i+2], parseErr)
-					}
-					i += 3
-				default:
-					i++
-				}
-			}
-			var members []ZSetMember
-			var zErr error
-			if byLex {
-				lexMembers, lErr := s.ZRangeByLex(ZRangeByLexOptions{
-					ZSetName: srcKey,
-					Min:      min,
-					Max:      max,
-					Offset:   int(limitOffset),
-					Count:    int(limitCount),
-				})
-				if lErr != nil {
-					return lErr
-				}
-				members = make([]ZSetMember, len(lexMembers))
-				for i, m := range lexMembers {
-					members[i] = ZSetMember{Member: m, Score: 0}
-				}
-			} else if byScore {
-				minScore, _ := strconv.ParseFloat(min, 64)
-				maxScore, _ := strconv.ParseFloat(max, 64)
-				members, zErr = s.ZRangeByScore(ZRangeByScoreOptions{
-					ZSetName:     srcKey,
-					MinScore:     minScore,
-					MaxScore:     maxScore,
-					Offset:       int(limitOffset),
-					Count:        int(limitCount),
-					MinExclusive: false,
-					MaxExclusive: false,
-				})
-				if zErr != nil {
-					return zErr
-				}
-			} else {
-				start, _ := strconv.ParseInt(min, 10, 64)
-				stop, _ := strconv.ParseInt(max, 10, 64)
-				if rev {
-					start, stop = stop, start
-				}
-				ptrMembers, rErr := s.ZRange(srcKey, start, stop)
-				if rErr != nil {
-					return rErr
-				}
-				if limitCount >= 0 && int64(len(ptrMembers)) > limitOffset {
-					if limitCount == 0 || limitOffset+int64(limitCount) > int64(len(ptrMembers)) {
-						ptrMembers = ptrMembers[limitOffset:]
-					} else {
-						ptrMembers = ptrMembers[limitOffset : limitOffset+int64(limitCount)]
-					}
-				}
-				members = make([]ZSetMember, len(ptrMembers))
-				for i, m := range ptrMembers {
-					members[i] = ZSetMember{Member: m.Member, Score: m.Score}
-				}
-			}
-			if rev && (byScore || byLex) {
-				for i, j := 0, len(members)-1; i < j; i, j = i+1, j-1 {
-					members[i], members[j] = members[j], members[i]
-				}
-			}
-			if _, dErr := s.Del(dstKey); dErr != nil {
-				logger.Logger.Warn().Err(dErr).Str("dstKey", dstKey).Msg("ZRANGESTORE: failed to clear destination before ZAdd")
-			}
-			if len(members) > 0 {
-				return s.ZAdd(dstKey, members)
-			}
-			return nil
-		}
-
+	if cmd != "ZRANGESTORE" || len(args) < 5 {
+		return nil
 	}
-	return nil
+	dstKey := string(args[1])
+	srcKey := string(args[2])
+	minArg := string(args[3])
+	maxArg := string(args[4])
+	var opts ZRangeStoreOptions
+	opts.DstKey = dstKey
+	opts.SrcKey = srcKey
+	opts.Min = minArg
+	opts.Max = maxArg
+	opts.LimitCount = -1
+	i := 5
+	for i < len(args) {
+		opt := strings.ToUpper(string(args[i]))
+		switch opt {
+		case "BYSCORE":
+			opts.ByScore = true
+			i++
+		case "BYLEX":
+			opts.ByLex = true
+			i++
+		case "REV":
+			opts.Rev = true
+			i++
+		case "LIMIT":
+			if i+2 >= len(args) {
+				return nil
+			}
+			off, err := strconv.ParseInt(string(args[i+1]), 10, 64)
+			if err != nil {
+				return fmt.Errorf("invalid LIMIT offset %q: %w", args[i+1], err)
+			}
+			cnt, err := strconv.ParseInt(string(args[i+2]), 10, 64)
+			if err != nil {
+				return fmt.Errorf("invalid LIMIT count %q: %w", args[i+2], err)
+			}
+			opts.LimitOffset, opts.LimitCount = off, cnt
+			i += 3
+		case "WITHSCORES":
+			i++
+		default:
+			i++
+		}
+	}
+	if opts.ByScore {
+		minS, maxS := minArg, maxArg
+		if opts.Rev {
+			minS, maxS = maxArg, minArg
+		}
+		var err error
+		opts.MinScore, opts.MinExclusive, err = parseScoreForStore(minS)
+		if err != nil {
+			return err
+		}
+		opts.MaxScore, opts.MaxExclusive, err = parseScoreForStore(maxS)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := s.ZRangeStore(opts)
+	return err
+}
+
+// parseScoreForStore parses a score bound that may be prefixed with "(".
+func parseScoreForStore(s string) (float64, bool, error) {
+	exclusive := false
+	if len(s) > 0 && s[0] == '(' {
+		exclusive = true
+		s = s[1:]
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false, fmt.Errorf("invalid score %q: %w", s, err)
+	}
+	return v, exclusive, nil
 }
 
 // writeCmdCopy handles a group of replicated write commands.

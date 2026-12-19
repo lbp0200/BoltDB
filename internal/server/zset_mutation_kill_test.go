@@ -65,7 +65,7 @@ func TestZINTERCARD_NumKeysZero(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
+	assert.True(t, strings.Contains(string(*errResp), "at least 1 input key is needed"))
 }
 
 func TestZINTERCARD_TooFewKeys(t *testing.T) {
@@ -205,7 +205,7 @@ func TestZINTERCARD_NegativeLimit(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
+	assert.True(t, strings.Contains(string(*errResp), "LIMIT can't be negative"))
 }
 
 func TestZINTERCARD_WRONGTYPE(t *testing.T) {
@@ -498,9 +498,12 @@ func TestZMPOP_WithCount(t *testing.T) {
 		[][]byte{[]byte("1"), []byte("zmpop1"), []byte("MIN"), []byte("COUNT"), []byte("2")},
 		"127.0.0.1:12345",
 	)
-	arrResp, ok := resp.(*proto.Array)
+	arrResp, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.True(t, len(arrResp.Args) > 0)
+	assert.Equal(t, 2, len(arrResp.Elems))
+	pairs, ok := arrResp.Elems[1].(*proto.NestedArray)
+	assert.True(t, ok)
+	assert.Equal(t, 2, len(pairs.Elems))
 }
 
 func TestZMPOP_CountMissingValue(t *testing.T) {
@@ -850,7 +853,8 @@ func TestZRANGESTORE_WithRev(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 
-	// REV swaps start/stop: 2,0 → 0,2, then ZRange(0,2) returns a,b,c
+	// REV rank range is applied to the reversed ordering: 2..0 is empty
+	// (start > stop in reversed indices), while 0..2 selects all three.
 	resp := handler.executeCommand(
 		state,
 		"ZRANGESTORE",
@@ -859,7 +863,16 @@ func TestZRANGESTORE_WithRev(t *testing.T) {
 	)
 	intResp, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
-	// REV swaps: 2,0 → 0,2, ZRange(0,2) = 3 elements
+	assert.Equal(t, int64(0), int64(*intResp))
+
+	resp = handler.executeCommand(
+		state,
+		"ZRANGESTORE",
+		[][]byte{[]byte("zrsrev_dst"), []byte("zrsrev_src"), []byte("0"), []byte("2"), []byte("REV")},
+		"127.0.0.1:12345",
+	)
+	intResp, ok = resp.(*proto.Integer)
+	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*intResp))
 }
 
@@ -1216,7 +1229,7 @@ func TestZSCAN_InvalidCursor(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "not an integer"))
+	assert.True(t, strings.Contains(string(*errResp), "invalid cursor"))
 }
 
 func TestZSCAN_Success(t *testing.T) {

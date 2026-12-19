@@ -456,7 +456,7 @@ func TestZRangeByScore(t *testing.T) {
 		MinScore:     1.0,
 		MaxScore:     3.0,
 		Offset:       0,
-		Count:        0,
+		Count:        -1, // no LIMIT (Redis LIMIT 0 0 returns empty)
 		MinExclusive: false,
 		MaxExclusive: false,
 	})
@@ -499,7 +499,7 @@ func TestZRevRangeByScore(t *testing.T) {
 		MaxScore:     3.0,
 		MinScore:     1.0,
 		Offset:       0,
-		Count:        0,
+		Count:        -1, // no LIMIT (Redis LIMIT 0 0 returns empty)
 		MinExclusive: false,
 		MaxExclusive: false,
 	})
@@ -775,7 +775,7 @@ func TestSortedSetOperations(t *testing.T) {
 		MinScore:     1.0,
 		MaxScore:     3.0,
 		Offset:       0,
-		Count:        0,
+		Count:        -1, // no LIMIT (Redis LIMIT 0 0 returns empty)
 		MinExclusive: false,
 		MaxExclusive: false,
 	})
@@ -954,7 +954,7 @@ func TestZRangeByLex(t *testing.T) {
 		Min:      "[a",
 		Max:      "[c",
 		Offset:   0,
-		Count:    0,
+		Count:    -1, // no LIMIT
 	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))
@@ -993,7 +993,7 @@ func TestZRevRangeByLex(t *testing.T) {
 		Max:      "[c",
 		Min:      "[a",
 		Offset:   0,
-		Count:    0,
+		Count:    -1, // no LIMIT
 	})
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(members))

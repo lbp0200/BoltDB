@@ -772,6 +772,8 @@ func TestExecuteCommand_ZRANGESTORE_REV_Coverage(t *testing.T) {
 		[]store.ZSetMember{{Member: "a", Score: 1}, {Member: "b", Score: 2}, {Member: "c", Score: 3}},
 	)
 
+	// Redis REV rank ranges address the reversed ordering: 2..0 is empty
+	// (start > stop), while 0..2 selects all three members.
 	resp := handler.executeCommand(
 		state,
 		"ZRANGESTORE",
@@ -780,13 +782,21 @@ func TestExecuteCommand_ZRANGESTORE_REV_Coverage(t *testing.T) {
 	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
+	assert.Equal(t, int64(0), int64(*integer))
+
+	resp = handler.executeCommand(
+		state,
+		"ZRANGESTORE",
+		[][]byte{[]byte("zrangestore_result4"), []byte("zrangestore4"), []byte("0"), []byte("2"), []byte("REV")},
+		"127.0.0.1:12345",
+	)
+	integer, ok = resp.(*proto.Integer)
+	assert.True(t, ok)
 	assert.Equal(t, int64(3), int64(*integer))
 
-	// REV from 2 to 0 gives indices 2,1,0 - but ZRANGESTORE stores values, not order
 	// The stored zset has members with their scores (a:1, b:2, c:3)
 	destMembers, _ := handler.Db.ZRange("zrangestore_result4", 0, -1)
 	assert.Equal(t, 3, len(destMembers))
-	// Verify all members exist (order is by score ascending)
 	memberSet := make(map[string]bool)
 	for _, m := range destMembers {
 		memberSet[m.Member] = true
@@ -1996,12 +2006,22 @@ func TestExecuteCommand_ZREMRANGEBYLEX_Coverage(t *testing.T) {
 	resp := handler.executeCommand(
 		state,
 		"ZREMRANGEBYLEX",
-		[][]byte{[]byte("zrembylextest"), []byte("-"), []byte("b")},
+		[][]byte{[]byte("zrembylextest"), []byte("-"), []byte("[b")},
 		"127.0.0.1:12345",
 	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), int64(*integer))
+
+	// Invalid lex bound (plain "b") must be rejected like Redis.
+	bad := handler.executeCommand(
+		state,
+		"ZREMRANGEBYLEX",
+		[][]byte{[]byte("zrembylextest"), []byte("-"), []byte("b")},
+		"127.0.0.1:12345",
+	)
+	_, isErr := bad.(*proto.Error)
+	assert.True(t, isErr)
 }
 
 // TestExecuteCommand_ZSCAN_Coverage tests ZSCAN command

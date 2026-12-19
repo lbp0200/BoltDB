@@ -51,16 +51,12 @@ func (s *BotreonStore) getKeyValueKey(key string, keyType string) ([]byte, error
 func (s *BotreonStore) Exists(key string) (bool, error) {
 	exists := false
 	err := s.db.View(func(txn *badger.Txn) error {
-		typeKey := TypeOfKeyGet(key)
-		_, err := txn.Get(typeKey)
-		if err == nil {
-			exists = true
-			return nil
+		alive, _, err := s.keyIsAliveInTxn(txn, key)
+		if err != nil {
+			return err
 		}
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			return nil
-		}
-		return err
+		exists = alive
+		return nil
 	})
 	return exists, err
 }
@@ -72,6 +68,15 @@ func (s *BotreonStore) Type(key string) (string, error) {
 		return "none", err
 	}
 	if raw == "none" {
+		return "none", nil
+	}
+	// TYPE_ can outlive the TTL-carrying value key; treat expired as none.
+	alive := false
+	if vErr := s.db.View(func(txn *badger.Txn) error {
+		var err error
+		alive, _, err = s.keyIsAliveInTxn(txn, key)
+		return err
+	}); vErr == nil && !alive {
 		return "none", nil
 	}
 	switch raw {

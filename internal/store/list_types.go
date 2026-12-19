@@ -43,6 +43,14 @@ func (s *BotreonStore) listLength(key string) (uint64, error) {
 		} else if !errors.Is(err, badger.ErrKeyNotFound) {
 			return err
 		}
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeList)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			length = 0
+			return nil
+		}
 		lengthItem, err := txn.Get([]byte(s.listKey(key, "length")))
 		if err != nil {
 			if errors.Is(err, badger.ErrKeyNotFound) {
@@ -127,7 +135,7 @@ func (s *BotreonStore) listUpdateMeta(opts listUpdateMetaOptions) error {
 	length := opts.Length
 	start := opts.Start
 	end := opts.End
-	if err := txn.Set([]byte(s.listKey(key, "length")), helper.Uint64ToBytes(length)); err != nil {
+	if err := setEntryPreserveTTL(txn, []byte(s.listKey(key, "length")), helper.Uint64ToBytes(length)); err != nil {
 		return err
 	}
 	if err := txn.Set([]byte(s.listKey(key, "start")), []byte(start)); err != nil {

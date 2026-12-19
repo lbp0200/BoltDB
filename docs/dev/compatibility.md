@@ -22,6 +22,7 @@ All items below have been verified via automated compatibility test suites
 | `WAIT` | Returns 0 (no-op) | Blocks until replicas acknowledge | No replication ACK protocol |
 | `LATENCY` | Returns empty | Hardware-level latency tracking | Not applicable |
 | `OBJECT` | Partial | Full internal encoding info | Low priority |
+| `GEO*` / `Z*` cross-type | GEO keys use a separate `GEOHASH` type: `TYPE` reports `zset`, but `ZADD`/`ZRANGE`/`ZSCORE`/`ZCARD` on a GEO key return `WRONGTYPE` (Redis allows Z* commands on GEO keys) | GEO keys are zsets with geo payload | Storage separation kept for now (audit ZS-23) |
 
 ## Test Coverage
 

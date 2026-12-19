@@ -9,6 +9,18 @@ import (
 // ZRank 实现 Redis ZRANK 命令
 // 使用 in-memory rank cache 实现 O(1) 平均（O(n log n) 首次/写后重建）
 func (s *BotreonStore) ZRank(zSetName, member string) (int64, error) {
+	// Check liveness/type first (expired -> absent, other live type -> WRONGTYPE).
+	var readable bool
+	if err := s.db.View(func(txn *badger.Txn) error {
+		var err error
+		readable, err = s.zsetReadableInTxn(txn, zSetName)
+		return err
+	}); err != nil {
+		return -1, err
+	}
+	if !readable {
+		return -1, nil
+	}
 	// 先查缓存（命中且未 dirty 则 O(1) 返回）
 	rank, err := s.getZSetRank(zSetName, member, 0)
 	if err != nil {

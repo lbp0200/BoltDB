@@ -19,7 +19,7 @@ func (s *BotreonStore) ZPopMax(zSetName string, count int) ([]ZSetMember, error)
 		results = nil
 		// key 存在但类型不是 zset（如 string）时返回 WRONGTYPE，
 		// 否则 BZPOP 会把它当作空 zset 走阻塞路径而丢失类型错误。
-		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+		if err := s.checkKeyTypeOrAbsent(txn, zSetName); err != nil {
 			return err
 		}
 		members, err := zRevRangeMembersByRankInTxn(
@@ -32,7 +32,7 @@ func (s *BotreonStore) ZPopMax(zSetName string, count int) ([]ZSetMember, error)
 			return err
 		}
 		for _, member := range members {
-			n, err := zRemMemberInTxn(txn, zSetName, member.Member)
+			n, err := s.zRemMemberInTxn(txn, zSetName, member.Member)
 			if err != nil {
 				return err
 			}
@@ -57,7 +57,7 @@ func (s *BotreonStore) ZPopMin(zSetName string, count int) ([]ZSetMember, error)
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		results = nil
 		// key 存在但类型不是 zset（如 string）时返回 WRONGTYPE。
-		if err := checkKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+		if err := s.checkKeyTypeOrAbsent(txn, zSetName); err != nil {
 			return err
 		}
 		members, err := zRangeMembersByRankInTxn(
@@ -70,7 +70,7 @@ func (s *BotreonStore) ZPopMin(zSetName string, count int) ([]ZSetMember, error)
 			return err
 		}
 		for _, member := range members {
-			n, err := zRemMemberInTxn(txn, zSetName, member.Member)
+			n, err := s.zRemMemberInTxn(txn, zSetName, member.Member)
 			if err != nil {
 				return err
 			}

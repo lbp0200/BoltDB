@@ -1,8 +1,22 @@
 package store
 
 import (
+	"errors"
+
 	"github.com/dgraph-io/badger/v4"
 )
+
+// ValidateLexBound checks a Redis lexicographic range bound: "-", "+",
+// "[value" or "(value". Returns an error message matching Redis.
+func ValidateLexBound(bound string) error {
+	if bound == "-" || bound == "+" {
+		return nil
+	}
+	if len(bound) >= 2 && (bound[0] == '[' || bound[0] == '(') {
+		return nil
+	}
+	return errors.New("ERR min or max not valid string range item")
+}
 
 // memberInLexRange checks if a member is within a lexicographic range.
 func memberInLexRange(memberStr, min, max string) bool {
@@ -96,9 +110,15 @@ func zFilterMemberNamesByLex(members []ZSetMember, min, max string) []string {
 
 // ZLexCount 实现 Redis ZLEXCOUNT 命令
 func (s *BotreonStore) ZLexCount(zSetName, min, max string) (int64, error) {
+	if err := ValidateLexBound(min); err != nil {
+		return 0, err
+	}
+	if err := ValidateLexBound(max); err != nil {
+		return 0, err
+	}
 	var count int64
 	err := s.db.View(func(txn *badger.Txn) error {
-		members, err := zReadZSetMembersInTxn(txn, zSetName)
+		members, err := s.zReadZSetMembersInTxn(txn, zSetName)
 		if err != nil {
 			return err
 		}
@@ -128,9 +148,22 @@ func (s *BotreonStore) ZRangeByLex(opts ZRangeByLexOptions) ([]string, error) {
 	max := opts.Max
 	offset := opts.Offset
 	count := opts.Count
+	if err := ValidateLexBound(min); err != nil {
+		return nil, err
+	}
+	if err := ValidateLexBound(max); err != nil {
+		return nil, err
+	}
 	filtered := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		members, err := zReadZSetMembersInTxn(txn, zSetName)
+		readable, err := s.zsetReadableInTxn(txn, zSetName)
+		if err != nil {
+			return err
+		}
+		if !readable {
+			return nil
+		}
+		members, err := s.zReadZSetMembersInTxn(txn, zSetName)
 		if err != nil {
 			return err
 		}
@@ -141,18 +174,19 @@ func (s *BotreonStore) ZRangeByLex(opts ZRangeByLexOptions) ([]string, error) {
 		return nil, err
 	}
 
-	results := []string{}
-	if offset < 0 {
-		offset = 0
+	return applyLexOffsetCount(filtered, offset, count), nil
+}
+
+// applyLexOffsetCount applies Redis LIMIT offset count semantics to a slice.
+func applyLexOffsetCount(items []string, offset, count int) []string {
+	if offset < 0 || count == 0 || offset >= len(items) {
+		return []string{}
 	}
-	if offset < len(filtered) {
-		end := offset + count
-		if count <= 0 || end > len(filtered) {
-			end = len(filtered)
-		}
-		results = filtered[offset:end]
+	items = items[offset:]
+	if count > 0 && count < len(items) {
+		items = items[:count]
 	}
-	return results, nil
+	return items
 }
 
 // ZRevRangeByLexOptions holds parameters for ZRevRangeByLex.
@@ -171,9 +205,22 @@ func (s *BotreonStore) ZRevRangeByLex(opts ZRevRangeByLexOptions) ([]string, err
 	min := opts.Min
 	offset := opts.Offset
 	count := opts.Count
+	if err := ValidateLexBound(min); err != nil {
+		return nil, err
+	}
+	if err := ValidateLexBound(max); err != nil {
+		return nil, err
+	}
 	filtered := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		members, err := zReadZSetMembersInTxn(txn, zSetName)
+		readable, err := s.zsetReadableInTxn(txn, zSetName)
+		if err != nil {
+			return err
+		}
+		if !readable {
+			return nil
+		}
+		members, err := s.zReadZSetMembersInTxn(txn, zSetName)
 		if err != nil {
 			return err
 		}
@@ -188,28 +235,26 @@ func (s *BotreonStore) ZRevRangeByLex(opts ZRevRangeByLexOptions) ([]string, err
 		filtered[i], filtered[j] = filtered[j], filtered[i]
 	}
 
-	results := []string{}
-	if offset < 0 {
-		offset = 0
-	}
-	if offset < len(filtered) {
-		end := offset + count
-		if count <= 0 || end > len(filtered) {
-			end = len(filtered)
-		}
-		results = filtered[offset:end]
-	}
-	return results, nil
+	return applyLexOffsetCount(filtered, offset, count), nil
 }
 
 // ZRemRangeByLex 实现 Redis ZREMRANGEBYLEX 命令
 func (s *BotreonStore) ZRemRangeByLex(zSetName, min, max string) (int64, error) {
+	if err := ValidateLexBound(min); err != nil {
+		return 0, err
+	}
+	if err := ValidateLexBound(max); err != nil {
+		return 0, err
+	}
 	s.keyLockMgr.Lock(zSetName)
 	defer s.keyLockMgr.Unlock(zSetName)
 	var removed int64
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		removed = 0
-		members, err := zRangeAllMembersInTxn(txn, zSetName)
+		if _, err := s.checkLiveKeyType(txn, zSetName, KeyTypeSortedSet); err != nil {
+			return err
+		}
+		members, err := s.zRangeAllMembersInTxn(txn, zSetName)
 		if err != nil {
 			return err
 		}
@@ -218,7 +263,7 @@ func (s *BotreonStore) ZRemRangeByLex(zSetName, min, max string) (int64, error) 
 			if !memberInLexRange(member.Member, min, max) {
 				continue
 			}
-			n, err := zRemMemberInTxn(txn, zSetName, member.Member)
+			n, err := s.zRemMemberInTxn(txn, zSetName, member.Member)
 			if err != nil {
 				return err
 			}

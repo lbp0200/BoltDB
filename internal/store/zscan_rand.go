@@ -1,8 +1,6 @@
 package store
 
 import (
-	"errors"
-
 	"github.com/dgraph-io/badger/v4"
 )
 
@@ -25,6 +23,13 @@ func (s *BotreonStore) ZScan(zSetName string, cursor uint64, pattern string, cou
 	s.scanBookmarkRelease(cursor)
 
 	err := s.db.View(func(txn *badger.Txn) error {
+		readable, err := s.zsetReadableInTxn(txn, zSetName)
+		if err != nil {
+			return err
+		}
+		if !readable {
+			return nil
+		}
 		opts := badger.DefaultIteratorOptions
 		prefix := keyBadgerGet(prefixKeySortedSetBytes, []byte(zSetName+sortedSetIndex))
 		opts.Prefix = prefix
@@ -35,6 +40,9 @@ func (s *BotreonStore) ZScan(zSetName string, cursor uint64, pattern string, cou
 
 		if seekKey != nil {
 			iter.Seek(seekKey)
+			if iter.ValidForPrefix(prefix) {
+				iter.Next()
+			}
 		} else {
 			iter.Seek(prefix)
 		}
@@ -72,24 +80,16 @@ func (s *BotreonStore) ZScan(zSetName string, cursor uint64, pattern string, cou
 func (s *BotreonStore) ZRandMember(zSetName string, count int) ([]ZSetMember, error) {
 	members := []ZSetMember{}
 
-	typeKey := TypeOfKeyGet(zSetName)
+	var readable bool
 	if err := s.db.View(func(txn *badger.Txn) error {
-		typeItem, err := txn.Get(typeKey)
-		if err == nil {
-			typeVal, err := typeItem.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(typeVal)
-			if keyType != "" && keyType != KeyTypeSortedSet {
-				return ErrWrongType
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
-		}
-		return nil
+		var err error
+		readable, err = s.zsetReadableInTxn(txn, zSetName)
+		return err
 	}); err != nil {
 		return nil, err
+	}
+	if !readable {
+		return members, nil
 	}
 
 	err := s.db.View(func(txn *badger.Txn) error {

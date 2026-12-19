@@ -166,9 +166,10 @@ func TestRESPShape_ZSCAN(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 	na := shapeNestedArray(t, resp, 2)
-	// Element 0: cursor as Integer
-	_, ok := na.Elems[0].(proto.Integer)
+	// Element 0: cursor as BulkString (Redis SCAN family wire format)
+	cursorBulk, ok := na.Elems[0].(*proto.BulkString)
 	assert.True(t, ok)
+	assert.Equal(t, "0", string(*cursorBulk))
 	// Element 1: members as Array of [member, score, ...]
 	membersArr, ok := na.Elems[1].(*proto.Array)
 	assert.True(t, ok)
