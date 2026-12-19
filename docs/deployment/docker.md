@@ -15,12 +15,12 @@
 ## Build Image
 
 ```bash
-# Build from source
+# Build from source (build context is the repo root)
 cd deploy/docker
-docker build -t lbp0200/boltDB:latest .
+docker build -t lbp0200/boltdb:latest -f Dockerfile ../..
 
-# Or pull from Docker Hub (when available)
-docker pull lbp0200/boltDB:latest
+# Or pull from Docker Hub
+docker pull lbp0200/boltdb:latest
 ```
 
 ## Quick Start Examples
@@ -29,7 +29,7 @@ docker pull lbp0200/boltDB:latest
 cd deploy/docker
 
 # Standalone
-docker-compose -f docker-compose.yml -f docker-compose.standalone.yml up -d
+docker-compose up -d   # docker-compose.yml is standalone by default
 
 # Master-Slave
 docker-compose -f docker-compose.yml -f docker-compose.master-slave.yml up -d
@@ -56,7 +56,7 @@ docker run -d \
   --name boltdb \
   -p 6337:6337 \
   -v /tmp/bolt:/data \
-  lbp0200/boltDB
+  lbp0200/boltdb
 
 # Verify it's running
 docker ps
@@ -70,7 +70,7 @@ docker run -d \
   -p 6380:6337 \
   -v /var/lib/bolt:/data \
   -e BOLTDB_LOG_LEVEL=info \
-  lbp0200/boltDB -addr=:6337 -dir=/data
+  lbp0200/boltdb -addr=:6337 -dir=/data
 ```
 
 ## Docker Compose
@@ -84,7 +84,7 @@ version: '3.8'
 
 services:
   bolt:
-    image: lbp0200/boltDB
+    image: lbp0200/boltdb
     container_name: boltdb
     ports:
       - "6337:6337"
@@ -110,7 +110,7 @@ version: '3.8'
 
 services:
   bolt-node1:
-    image: lbp0200/boltDB
+    image: lbp0200/boltdb
     ports:
       - "7001:6337"
     volumes:
@@ -119,7 +119,7 @@ services:
     restart: unless-stopped
 
   bolt-node2:
-    image: lbp0200/boltDB
+    image: lbp0200/boltdb
     ports:
       - "7002:6337"
     volumes:
@@ -141,7 +141,7 @@ version: '3.8'
 
 services:
   bolt-master:
-    image: lbp0200/boltDB
+    image: lbp0200/boltdb
     ports:
       - "6337:6337"
     volumes:
@@ -150,7 +150,7 @@ services:
     restart: unless-stopped
 
   bolt-slave:
-    image: lbp0200/boltDB
+    image: lbp0200/boltdb
     ports:
       - "6380:6337"
     volumes:
@@ -172,7 +172,7 @@ version: '3.8'
 
 services:
   bolt-master:
-    image: lbp0200/boltDB
+    image: lbp0200/boltdb
     ports:
       - "6337:6337"
     volumes:
@@ -183,7 +183,7 @@ services:
       - bolt-net
 
   bolt-slave1:
-    image: lbp0200/boltDB
+    image: lbp0200/boltdb
     ports:
       - "6380:6337"
     volumes:
@@ -226,9 +226,9 @@ sentinel failover-timeout mymaster 180000
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `BOLTDB_LOG_LEVEL` | Log level (debug/info/warn/error) | `warning` |
+| `BOLTDB_LOG_LEVEL` | Log level (DEBUG/INFO/WARNING/ERROR) | `WARNING` |
 | `BOLTDB_ADDR` | Server address | `:6337` |
-| `BOLTDB_DIR` | Data directory | `./data` |
+| `BOLTDB_DIR` | Data directory | system temp dir (`/data` via Dockerfile default args) |
 
 ## Data Persistence
 
@@ -275,7 +275,7 @@ docker exec -it boltdb redis-cli -p 6337 PING
 docker run -d \
   -p 192.168.1.100:6337:6337 \
   -v /tmp/bolt:/data \
-  lbp0200/boltDB
+  lbp0200/boltdb
 ```
 
 ### Use Host Network
@@ -284,7 +284,7 @@ docker run -d \
 docker run -d \
   --network host \
   -v /tmp/bolt:/data \
-  lbp0200/boltDB
+  lbp0200/boltdb
 ```
 
 ## Security
@@ -296,12 +296,26 @@ docker run -d \
   --user 1000:1000 \
   -p 6337:6337 \
   -v /tmp/bolt:/data \
-  lbp0200/boltDB
+  lbp0200/boltdb
 ```
 
-### Enable TLS (Future)
+### Enable TLS
 
-TLS support is planned for future versions.
+TLS is supported (see the [Deployment Guide](README.md#tls-configuration)).
+Mount the certificate/key into the container and pass the TLS flags:
+
+```bash
+docker run -d \
+  --name boltdb \
+  -p 6337:6337 \
+  -v /tmp/bolt:/data \
+  -v /path/to/certs:/certs:ro \
+  lbp0200/boltdb:latest \
+  -addr=:6337 -dir=/data \
+  -tls-cert=/certs/server-cert.pem -tls-key=/certs/server-key.pem
+```
+
+To also require client certificates, add `-tls-ca=/certs/ca-cert.pem`.
 
 ## Building Custom Image
 
@@ -324,7 +338,7 @@ Add health check to your compose file:
 ```yaml
 services:
   bolt:
-    image: lbp0200/boltDB
+    image: lbp0200/boltdb
     healthcheck:
       test: ["CMD", "redis-cli", "PING"]
       interval: 30s

@@ -12,18 +12,17 @@
 #### Download .deb Package
 
 ```bash
-# Download the latest release
-wget https://github.com/lbp0200/BoltDB/releases/latest/download/boltdb_latest_amd64.deb
-
-# Or download a specific version
-wget https://github.com/lbp0200/BoltDB/releases/download/v1.0.0/boltdb_1.0.0_amd64.deb
+# Download a specific release (asset name embeds the release tag; check the
+# "Assets" section of the GitHub Release page for the current tag)
+VERSION=v8.62.0
+wget https://github.com/lbp0200/BoltDB/releases/download/${VERSION}/boltDB-${VERSION}-amd64.deb
 ```
 
 #### Install the Package
 
 ```bash
 # Install with dpkg
-sudo dpkg -i boltdb_latest_amd64.deb
+sudo dpkg -i boltDB-${VERSION}-amd64.deb
 
 # Fix any dependency issues
 sudo apt-get install -f
@@ -33,35 +32,14 @@ sudo apt-get install -f
 
 ```bash
 # Check version
-boltDB --version
+redis-cli -p 6337 INFO server  # shows redis_version:boltdb-<version>
 
 # Test connection
 boltDB -addr=:6337 &
 redis-cli -p 6337 PING
 ```
 
-### Method 2: Install from Repository
-
-#### Add Repository
-
-```bash
-# Add BoltDB GPG key
-curl -fsSL https://github.com/lbp0200/BoltDB/gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/boltdb.gpg
-
-# Add repository
-echo "deb [signed-by=/usr/share/keyrings/boltdb.gpg] https://lbp0200.github.io/boltdeb ./" | sudo tee /etc/apt/sources.list.d/boltdb.list
-
-# Update package index
-sudo apt update
-```
-
-#### Install BoltDB
-
-```bash
-sudo apt install boltdb
-```
-
-### Method 3: Build from Source
+### Method 2: Build from Source
 
 ```bash
 # Install Go (if not installed)
@@ -110,7 +88,7 @@ boltDB -cluster -addr=:6337 -dir=/var/lib/bolt
 
 # Master-slave replication
 boltDB -addr=:6337 -dir=/var/lib/bolt  # Master
-boltDB -addr=:6380 -dir=/var/lib/bolt-slave -replicaof 127.0.0.1 6337  # Slave
+boltDB -addr=:6380 -dir=/var/lib/bolt-slave -replicaof 127.0.0.1:6337  # Slave
 ```
 
 ### With systemd
@@ -186,27 +164,37 @@ sudo journalctl -u bolt -f
 
 ## Configuration File
 
-BoltDB doesn't use a config file by default, but you can create one:
+BoltDB accepts an optional **TOML** config file (`-config`). Generate the annotated default template with `boltDB --dump-config > boltdb.toml`, then keep the sections you need:
 
 ```bash
-# Create config file
-sudo nano /etc/bolt/bolt.conf
+# Generate and edit the TOML template
+boltDB --dump-config 2> /etc/bolt/boltdb.toml   # writes to stderr
+sudo nano /etc/bolt/boltdb.toml
 ```
 
-Add your options:
+Example (only the keys you want to override; omit the rest):
 
-```conf
-# BoltDB Configuration
-addr=:6337
-dir=/var/lib/bolt
-log-level=info
-cluster=false
+```toml
+[server]
+addr = ":6337"
+dir = "/var/lib/bolt"
+log-level = "info"
+
+[memory]
+max-input-bytes = "1GB"
+
+[replication]
+replicaof = ""
+
+[tls]
+cert = ""
+key = ""
 ```
 
-Run with config:
+Run with config (unknown keys are rejected):
 
 ```bash
-boltDB -config /etc/bolt/bolt.conf
+boltDB -config /etc/bolt/boltdb.toml
 ```
 
 ## Upgrading
@@ -215,20 +203,14 @@ boltDB -config /etc/bolt/bolt.conf
 
 ```bash
 # Download new version
-wget https://github.com/lbp0200/BoltDB/releases/latest/download/boltdb_latest_amd64.deb
+VERSION=v8.62.0
+wget https://github.com/lbp0200/BoltDB/releases/download/${VERSION}/boltDB-${VERSION}-amd64.deb
 
 # Install
-sudo dpkg -i boltdb_latest_amd64.deb
+sudo dpkg -i boltDB-${VERSION}-amd64.deb
 
 # Restart service
 sudo systemctl restart bolt
-```
-
-### From Repository
-
-```bash
-sudo apt update
-sudo apt upgrade boltdb
 ```
 
 ## Uninstalling
@@ -236,11 +218,6 @@ sudo apt upgrade boltdb
 ```bash
 # Remove package
 sudo dpkg -r boltdb
-
-# Remove repository (if added)
-sudo rm /etc/apt/sources.list.d/boltdb.list
-sudo rm /usr/share/keyrings/boltdb.gpg
-sudo apt update
 ```
 
 ## Firewall Configuration

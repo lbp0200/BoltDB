@@ -25,7 +25,7 @@ RDB generation. Under concurrent writes, this assumption was false.
 (backlog window `[snapshotOffset, currentOffset)`), though early versions
 still had a lost-write window.
 
-**Related:** [failure-modes.md](failure-modes.md#snapshot-offset-ordering)
+**Related:** [failure-modes.md](failure-modes.md#snapshot-offset-ordering-three-historical-bugs)
 
 ---
 

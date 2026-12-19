@@ -48,6 +48,8 @@
 exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或先重定向到文件再取 `$?`）。
 与判据教训同一类：**测量通道的可信度要先于测量结论。**
 
+<a id="arch-boundaries"></a>
+
 ## 架构边界（已决策：不做）
 
 | 边界 | 原因 |
@@ -61,6 +63,8 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | Lock Sharding / Lock-Free | 复杂度指数级，有明确瓶颈时再碰 |
 | ACL (partial) / FUNCTION / MIGRATE | FUNCTION 随 Lua 排除；MIGRATE 不适用（嵌入式）；ACL 仅实现 CAT/LIST/USERS/WHOAMI/HELP |
 | 1TB+ 规模化验证 | 无硬件条件（仅有 256GB HDD 测试环境） |
+
+<a id="closed-index"></a>
 
 ## 已收口（索引——细节见指向文档 + git log）
 

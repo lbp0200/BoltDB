@@ -282,14 +282,14 @@ func TestRegressionMultiExecSPOPCanonical(t *testing.T) {
 // Visibility barrier: replication offset equality (slaveOff >= masterOff)
 // does NOT imply data visibility. Stream writes are visible only after
 // executeReplicatedCommand commits to BadgerDB. Test polls XLEN instead
-// of relying on WaitForReplicaSync + sleep. See docs/replication/correctness.md
-// § "Offset Equality Is Not Visibility Equality".
+// of relying on WaitForReplicaSync + sleep. See docs/replication/architecture.md
+// (snapshot consistency section).
 //
-// Note: a SET fence is written before XADD to push the master offset past
-// the snapshotOffset boundary. Without this, XADD's offset can equal the
-// FULLRESYNC snapshotOffset, causing it to fall through the RDB/backlog
-// gap (streams are not in RDB). See docs/replication/correctness.md
-// § "FULLRESYNC Semantics" for the offset boundary guarantee.
+// Note: a SET fence is written before XADD to push the master watermark past
+// the snapshotTS boundary. Without this, XADD can equal the FULLRESYNC
+// snapshotTS, causing it to fall through the RDB/log-feed gap (streams are
+// not in RDB). See docs/replication/architecture.md (PSYNC FULLRESYNC) for
+// the snapshot boundary guarantee.
 func TestRegressionCanonicalXAdd(t *testing.T) {
 	master := StartRegression(t)
 	defer master.Close()

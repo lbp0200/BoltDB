@@ -1,5 +1,11 @@
 # Backlog Exhaustion
 
+> **Historical note:** the in-memory backlog ring (1 MB default) was retired in
+> A4 S2 (`476d6d9`); replication now uses a persisted log (`REPLLOG_` ts keys) in
+> Badger. This post-mortem is kept for the failure mode it records; current
+> architecture is in [docs/replication/architecture.md](../replication/architecture.md).
+
+
 ## Symptom
 
 Under heavy write load during slave disconnection:

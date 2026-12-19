@@ -64,6 +64,15 @@ boltDB -addr :6380 -dir /path/to/data
 - `-metrics-addr`: Prometheus 指标监听地址（默认: 空 = 禁用）
   - 示例: `-metrics-addr :6338`
 
+- `-config`: TOML 配置文件路径（未知键会被拒绝；`-dump-config` 输出模板到 stderr）
+  - 示例: `-dump-config 2> boltdb.toml`，然后 `-config boltdb.toml`
+
+- `-maxclients`: 最大并发连接数（默认: 10000，0 = 不限制）
+
+- `-timeout`: 空闲连接超时秒数（默认: 0 = 不超时）
+
+- `-proto-max-bulk-len` / `-max-input-bytes` / `-client-output-buffer-limit`: RESP/连接内存保护（默认 64MB / 1GB / 32MB）
+
 ## 使用示例
 
 ### 1. 启动服务器（默认配置）
@@ -233,7 +242,7 @@ sudo systemctl stop boltDB
 | [写背压](../../docs/backpressure.md) | L0 写节流机制、阈值说明 |
 | [包结构概览](../../docs/package-overview.md) | 入口点、内部包职责、存储前缀、部署 |
 | [复制架构](../../docs/replication/architecture.md) | PSYNC、backlog、FULLRESYNC、RDB 快照、关闭生命周期 |
-| [测试分 tiers](../../docs/plans/test-tiers.md) | Tier A/B/C 测试策略与命令 |
+| [测试分 tiers](../../scripts/test-tier-a.sh) | Tier A/B/C 测试策略与命令（`scripts/test-tier-{a,b,c}.sh`） |
 | [设计约束](../../docs/design-constraints.md) | 架构决策、关闭顺序、退化门禁 |
 | [部署文档](../../docs/deployment/) | Docker、systemd、Ubuntu、CentOS、Homebrew |
 | [故障模式](../../docs/failures/) | L0 坍缩、backlog 耗尽、写超时风暴等已知故障分析 |

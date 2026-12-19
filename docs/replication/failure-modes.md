@@ -7,7 +7,11 @@ causes, fixes, and how to detect them.
 
 ## TOCTOU: Offset Capture vs Slave Registration
 
-**Status:** ✅ Fixed (May 2026)
+**Status:** ✅ Fixed (May 2026); the byte-offset gap-fill described below was
+replaced by the ts-domain `CatchUpAndEnableSlaveTS` (see `architecture.md`) —
+the race class (capture-then-register) is closed structurally because catch-up
+replays `[resumeTS+1, currentTS]` from the persisted `REPLLOG_` log after
+`AddSlave`.
 
 **Bug:** `currentOffset` was captured BEFORE `AddSlave` in both FULLRESYNC and
 CONTINUE paths. Writes that propagated between capture and registration were
@@ -63,10 +67,12 @@ backlog.
 
 ### Bug 4 — Linearizable Boundary (Issue #3)
 
-`store.snapshotMu` RWMutex atomically binds `GetMasterReplOffset()` →
+`store.snapshotMu` RWMutex atomically binds `ReplLogCurrentTS()` →
 `GenerateRDBWithSnapshotLock(View)`. FULLRESYNC holds the write lock across
 the capture+View, normal writes hold a read lock via `retryUpdate`. No write
-can land in both RDB and backlog — **zero duplicate window**.
+can land in both RDB and the replication log — **zero duplicate window**.
+(In the ts domain the snapshot point is `snapshotTS`, advertised as the 4th
+field of `+FULLRESYNC <replid> <offset> <snapshotTS>`.)
 
 **Commit:** `d5e210d` (followed by doc sync in this patch)
 
@@ -118,13 +124,15 @@ definition**. The slave will finish loading and drain the TCP buffer. A timed-ou
 
 ## Backlog Exhaustion / Replication Thrash
 
-**Status:** ✅ Bounded (known envelope)
+**Status:** ✅ Retired with the backlog ring (A4 S2, `476d6d9`). The replication
+log is now persisted in Badger (`REPLLOG_` keys, ts domain) and is only trimmed
+by FLUSHDB/FLUSHALL, so there is no 1 MB wraparound.
 
-**Mechanism:** Under heavy write load during a slave disconnection, the fixed-size
-backlog ring buffer (default 1 MB) overflows. When the slave reconnects, its
-offset is no longer in the backlog, forcing FULLRESYNC instead of PSYNC CONTINUE.
-Repeated FULLRESYNCs under high write throughput prevent replication lag from
-ever closing.
+**Historical mechanism:** Under heavy write load during a slave disconnection,
+the fixed-size backlog ring buffer (default 1 MB) overflowed. When the slave
+reconnected, its offset was no longer in the backlog, forcing FULLRESYNC instead
+of PSYNC CONTINUE. Repeated FULLRESYNCs under high write throughput prevented
+replication lag from ever closing.
 
 **Related failure:** Same root cause as the write-deadline storm — any mechanism
 that disconnects the slave under sustained write load will exhaust the backlog.
@@ -150,12 +158,12 @@ every PSYNC attempt result in a FULLRESYNC.
 **Fix:** `readCommandLoop` now handles PING (→PONG), REPLCONF GETACK (→ACK
 offset), and SELECT (ignored) without incrementing `lastOffset`.
 
-**After FULLRESYNC:** `lastOffset` is reset from the offset in the `+FULLRESYNC
-replid <snapshotOffset>` response.
+**After FULLRESYNC:** `lastAppliedTS` is initialized from the 4th field of the
+`+FULLRESYNC <replid> <offset> <snapshotTS>` response (see `architecture.md`).
 
 **Commit:** `8b05096` (part of a larger correctness fix)
 
-**See:** [architecture.md](architecture.md#slave-offset-tracking)
+**See:** [architecture.md](architecture.md#replica-watermark-tracking)
 
 ---
 
@@ -201,5 +209,5 @@ backlog. This is now closed by the RWMutex binding described above.
 **Current assertion:** `TestRegressionDuplicateWindowMeasurement` asserts
 **zero** window (`gap == 0`, `dup ratio == 0`).
 
-**See:** [verification.md](verification.md#tier-3-duplicate-window-regression),
+**See:** [verification.md](verification.md#tier-3-duplicate-window-regression-30-60s--now-zero-window),
 `docs/failures/snapshot-inconsistency.md §4`.

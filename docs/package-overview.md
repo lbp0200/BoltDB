@@ -4,12 +4,14 @@
 
 | Entry | Description |
 |-------|-------------|
-| `cmd/boltDB/` | Main server binary. CLI: `-addr`, `-dir`, `-log-level`, `-cluster`, `-replicaof`, `-skip-startup-cleanup`, `-metrics-addr`, `-client-output-buffer-limit`, `-max-clients`, `-max-input-bytes`, `-idle-timeout` |
-| `cmd/sentinel/main.go` | Standalone sentinel mode |
+| `cmd/boltDB/` | Main server binary. CLI flags: `-addr`, `-dir`, `-log-level`, `-cluster`, `-replicaof`, `-skip-startup-cleanup`, `-config`, `-dump-config`, `-metrics-addr`, `-pprof`, `-pprof-user`, `-pprof-pass`, `-client-output-buffer-limit`, `-maxclients`, `-timeout`, `-proto-max-bulk-len`, `-max-input-bytes`, `-tls-cert`, `-tls-key`, `-tls-ca`, `-tls-require`, `-gossip-interval`, `-query-budget-max-scan` |
+| `cmd/sentinel/` | Standalone sentinel binary (`cmd/sentinel/main.go`) |
 | `cmd/benchmark/` | Standalone benchmark tool |
 | `cmd/evolution/` | Evolution trend analysis for soak results |
 | `cmd/benchclean/` | Benchmark cleanup helper |
 | `cmd/debug/` | Debug client tool |
+| `cmd/integration/` | Integration/soak/regression test suite (shared-server harness) |
+| `cmd/scale-data-filler/` | Data filler for scale validation runs |
 
 ## Internal Packages
 
@@ -17,7 +19,7 @@
 |---------|----------------|
 | `internal/server/` | Redis protocol handler — command dispatch, client state, pub/sub, monitor |
 | `internal/store/` | BadgerDB storage layer — all data types (string, list, hash, set, zset, geo, stream, JSON, timeseries, HLL) |
-| `internal/replication/` | PSYNC replication — RDB snapshot, backlog, offset tracking |
+| `internal/replication/` | PSYNC replication — RDB snapshot, ts-domain `REPLLOG_` feed, watermark tracking |
 | `internal/cluster/` | Redis Cluster — 16384 slots, CRC-16/XModem, gossip, config persistence |
 | `internal/sentinel/` | Built-in sentinel — gossip, failover, master monitoring |
 | `internal/proto/` | RESP protocol parser |
@@ -25,7 +27,8 @@
 | `internal/metrics/` | Prometheus HTTP endpoint, periodic snapshots |
 | `internal/monitor/` | Pressure/degradation monitoring for soak tests |
 | `internal/backup/` | Live backup — RDB + Badger BGSAVE |
-| `internal/helper/` | Test helpers and tools |
+| `internal/helper/` | Byte/interface conversion helpers used by store |
+| `internal/testutil/` | Test-only helpers (`Poll`, etc.) |
 
 ## Environment Variables
 
@@ -33,11 +36,15 @@
 |----------|-------------|---------|
 | `BOLTDB_DIR` | Data directory path | temp dir |
 | `BOLTDB_ADDR` | Listen address | `:6337` |
-| `BOLTDB_LOG_LEVEL` | Log level | `warning` |
+| `BOLTDB_LOG_LEVEL` | Log level | `WARNING` |
+| `BOLTDB_LOG_FILE` | Log file path (empty = console) | empty |
+| `BOLTDB_PASSWORD` | AUTH password | empty (no auth) |
+| `BOLTDB_PPROF_USER` / `BOLTDB_PPROF_PASS` | Basic-auth credentials for pprof | empty |
+| `GOMEMLIMIT` | Go heap soft limit (overrides auto-derived) | auto-derived |
 
 ## Storage Key Prefixes
 
-BadgerDB key prefixes, defined in `internal/store/define.go` and `sorted_set.go`:
+BadgerDB key prefixes, defined in `internal/store/define.go`, `zset_types.go`, `geospatial.go` and `stream_types.go`:
 
 `STRING`, `LIST`, `HASH`, `SET`, `JSON`, `TIMESERIES`, `STREAM`, `zset` (SortedSet), `geo:`, `hll:`
 
@@ -46,6 +53,7 @@ BadgerDB key prefixes, defined in `internal/store/define.go` and `sorted_set.go`
 
 ## Deployment
 
-- Docker: `deploy/docker/Dockerfile` (multi-stage, builds `./cmd/boltDB`)
+- Docker: `deploy/docker/Dockerfile` (multi-stage, builds `./cmd/boltDB`; image on Docker Hub: `lbp0200/boltdb`)
 - Systemd: `docs/deployment/systemd.md`
 - Docs: `docs/deployment/` — Ubuntu, CentOS, Docker, Homebrew guides
+- Release workflow: `.github/workflows/go.yml` (lint + release; binary assets embed the tag, e.g. `boltDB-v8.62.0-linux-amd64`)

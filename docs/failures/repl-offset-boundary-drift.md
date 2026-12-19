@@ -1,5 +1,10 @@
 # Replication Offset Boundary Drift
 
+> **Historical note:** the test `repl_offset_boundary_test.go` referenced below was
+> removed in `f48c449` when the byte-offset logic moved to the ts domain; the
+> surviving boundary guard is `internal/replication/fullresync_boundary_test.go`.
+
+
 **Status: fixed (2026-08-30).** The replication offset is now the backlog's
 contiguous write watermark — one source of truth instead of two. See
 "Fix (implemented)" below.

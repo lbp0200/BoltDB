@@ -56,7 +56,7 @@ After stress stops, the system must recover within these bounds:
 | Threshold | Value | Behavior |
 |-----------|-------|----------|
 | Soft (delay) | 8.0 | Pre-write delay proportional to score, max 1s |
-| Hard (reject) | 20.0 | Writes rejected with `ErrWriteRejected` |
+| Hard (reject) | 20.0 | Writes rejected with `write rejected: L0 score ... exceeds hard threshold ...` (increments `L0Rejected`) |
 | Critical (stall) | 25.0 | Must never be reached; if hit, manual intervention needed |
 
 ### 3.2 writeSlot Semaphore
@@ -80,19 +80,21 @@ After stress stops, the system must recover within these bounds:
 
 ## 4. Replication Design Constraints
 
-### 4.1 Backlog Coverage
+### 4.1 Replication Log Retention
+
+The 1 MB backlog ring was retired in A4 S2 (`476d6d9`). Replication now uses a
+persisted log in Badger (`REPLLOG_<ts>` keys) with a ts-domain cursor:
 
 | Property | Value | Constraint |
 |----------|-------|------------|
-| Default backlog size | 1 MB | Must cover `max_expected_throughput × max_expected_partition_duration` |
-| Max backlog size | 512 MB | Hard limit to prevent OOM |
-| Backlog eviction | ring buffer | Oldest entries dropped when full; FULLRESYNC forced if slave offset evicted |
+| Log storage | Badger `REPLLOG_` keys | Grows with write volume; no fixed ring |
+| Trimming | FLUSHDB / FLUSHALL only | Clears log → connected replicas FULLRESYNC |
+| Resume point | Replica's `lastAppliedTS` | CONTINUE only when `ts ∈ [ReplLogStartTS(), ReplLogCurrentTS()]` |
 
-**Design rule:** `backlog_size > write_throughput × expected_max_partition_duration`
-
-For default settings (1 MB backlog, ~200 KB/s write throughput @ 4 writers):
-- Safe partition duration: ~5s before FULLRESYNC risk
-- At 8 writers (~400 KB/s): ~2.5s safe window
+**Design rule:** the replication log is not capacity-bounded in memory; disk
+growth from `REPLLOG_` keys must be accounted for in capacity planning. A
+replica disconnected longer than the log's retention (e.g. across FLUSHDB or a
+master restart with a cleared log) falls back to FULLRESYNC.
 
 ### 4.2 Reconnect Behavior
 
@@ -194,7 +196,7 @@ Any new feature must answer these questions before merging:
 ### 7.2 Replication Impact
 - Does this touch the write path? → Must propagate to slaves
 - Does it change RDB format? → Version bump needed, backward compat test
-- Does it change offset semantics? → Verify backlog + FULLRESYNC logic
+- Does it change offset/ts semantics? → Verify `REPLLOG_` + FULLRESYNC logic
 - Are there new data types? → Must implement RDB encode/decode + Check()
 
 ### 7.3 Convergence Impact

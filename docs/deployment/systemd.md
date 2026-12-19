@@ -12,8 +12,9 @@ This guide covers running BoltDB as a systemd service on Linux.
 ### 1. Install BoltDB Binary
 
 ```bash
-# Download and install BoltDB
-sudo curl -L -o /usr/local/bin/boltDB https://github.com/lbp0200/BoltDB/releases/latest/download/boltDB
+# Download and install BoltDB (asset name embeds the release tag)
+VERSION=v8.62.0
+sudo curl -L -o /usr/local/bin/boltDB https://github.com/lbp0200/BoltDB/releases/download/${VERSION}/boltDB-${VERSION}-linux-amd64
 
 # Make executable
 sudo chmod +x /usr/local/bin/boltDB
@@ -42,7 +43,12 @@ sudo chown bolt:bolt /var/log/bolt
 
 ### Standalone Mode
 
-Create `/etc/systemd/system/bolt.service`:
+Create `/etc/systemd/system/bolt.service` and adjust `ExecStart` to run under a dedicated user.
+
+> Optional: use a TOML config file instead of CLI flags:
+> `boltDB --dump-config 2> /etc/bolt/boltdb.toml`, then
+> `ExecStart=/usr/local/bin/boltDB -config /etc/bolt/boltdb.toml`
+> (CLI flags override config file values).
 
 ```ini
 [Unit]
@@ -147,7 +153,7 @@ After=network.target
 Type=simple
 User=bolt
 Group=bolt
-ExecStart=/usr/local/bin/boltDB -addr=:6380 -dir=/var/lib/bolt-slave -replicaof 127.0.0.1 6337 -log-level info
+ExecStart=/usr/local/bin/boltDB -addr=:6380 -dir=/var/lib/bolt-slave -replicaof 127.0.0.1:6337 -log-level info
 WorkingDirectory=/var/lib/bolt-slave
 Restart=always
 RestartSec=5

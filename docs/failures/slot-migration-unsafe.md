@@ -2,7 +2,7 @@
 
 > ⚠️ `CLUSTER MIGRATESLOT` 当前为**预览特性**，**不应用于生产环境**。
 > 完整修复（两阶段提交 + WAL）预计需要 2-3 周开发。
-> 参见 [TODO.md#问题-2-cluster-slot-迁移已实现但不可靠](../plans/TODO.md#-cluster-slot-迁移已实现但不可靠)
+> 参见 [TODO.md 已收口索引](../plans/TODO.md#closed-index)（问题 2「cluster slot 迁移已实现但不可靠」已收口：写围栏缓解见下文「附加」与 CHANGELOG v8.37.0 / v8.61.0）。
 
 ---
 
@@ -59,7 +59,7 @@ AssignSlot()  // 最后才切换槽归属
 
 ## 预期修复
 
-详见 [TODO.md 问题 2 阶段 2](../plans/TODO.md#阶段-22-3-周完整修复两阶段提交--wal)。
+详见 [TODO.md 已收口索引](../plans/TODO.md#closed-index)。原「问题 2 阶段 2（两阶段提交 + WAL）」计划已被写围栏缓解方案取代（见上方「附加」）；两阶段提交 + WAL 仍为未实施的后续方案，如下保留作设计参考。
 
 **修复方案**：两阶段提交 + WAL
 

@@ -1,5 +1,10 @@
 # Replication Thrash
 
+> **Historical note:** the backlog ring referenced below was retired in A4 S2
+> (`476d6d9`); replication now uses a persisted `REPLLOG_` ts log. Kept as a
+> post-mortem; current architecture in [architecture.md](../replication/architecture.md).
+
+
 ## Symptom
 - Master and slave repeatedly perform FULLRESYNC instead of CONTINUE
 - Reconnect count (`reconnectCount`) rises continuously

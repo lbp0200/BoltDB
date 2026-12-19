@@ -7,33 +7,25 @@
 
 ## Installation Methods
 
-### Method 1: Install from RPM Package
+### Method 1: Install from Release Binary
 
-#### Download RPM Package
-
-```bash
-# Download the latest release
-curl -LO https://github.com/lbp0200/BoltDB/releases/latest/download/boltdb_latest_amd64.rpm
-
-# Or download a specific version
-curl -LO https://github.com/lbp0200/BoltDB/releases/download/v1.0.0/boltdb_1.0.0_amd64.rpm
-```
-
-#### Install the Package
+> Note: Release assets include a `.deb` package for Debian-family systems
+> (e.g. `boltDB-v8.62.0-amd64.deb`) but no `.rpm` asset yet; on CentOS/RHEL use
+> the statically linked binary or build from source.
 
 ```bash
-# Install with dnf (CentOS 8+)
-sudo dnf install -y boltdb_latest_amd64.rpm
-
-# Or with yum (CentOS 7)
-sudo yum install -y boltdb_latest_amd64.rpm
+# Download the statically linked binary instead (also works on CentOS/RHEL)
+VERSION=v8.62.0
+curl -LO https://github.com/lbp0200/BoltDB/releases/download/${VERSION}/boltDB-${VERSION}-linux-amd64
+chmod +x boltDB-${VERSION}-linux-amd64
+sudo mv boltDB-${VERSION}-linux-amd64 /usr/local/bin/boltDB
 ```
 
 #### Verify Installation
 
 ```bash
 # Check version
-boltDB --version
+redis-cli -p 6337 INFO server  # shows redis_version:boltdb-<version>
 
 # Test connection
 boltDB -addr=:6337 &
@@ -55,16 +47,6 @@ go build -o ./build/boltDB ./cmd/boltDB/
 
 # Install
 sudo mv ./build/boltDB /usr/local/bin/boltDB
-```
-
-### Method 3: Using COPR (Future)
-
-```bash
-# Enable COPR repository (when available)
-sudo dnf copr enable lbp0200/boltDB
-
-# Install
-sudo dnf install -y boltdb
 ```
 
 ## Configuration
@@ -99,7 +81,7 @@ boltDB -cluster -addr=:6337 -dir=/var/lib/bolt
 
 # Master-slave replication
 boltDB -addr=:6337 -dir=/var/lib/bolt  # Master
-boltDB -addr=:6380 -dir=/var/lib/bolt-slave -replicaof 127.0.0.1 6337  # Slave
+boltDB -addr=:6380 -dir=/var/lib/bolt-slave -replicaof 127.0.0.1:6337  # Slave
 ```
 
 ### With systemd
@@ -175,40 +157,49 @@ sudo journalctl -u bolt -f
 
 ## Configuration File
 
-BoltDB doesn't use a config file by default, but you can create one:
+BoltDB accepts an optional **TOML** config file (`-config`). Generate the annotated default template with `boltDB --dump-config > boltdb.toml`, then keep the sections you need:
 
 ```bash
-# Create config file
-sudo mkdir -p /etc/bolt
-sudo nano /etc/bolt/bolt.conf
+# Generate and edit the TOML template
+boltDB --dump-config 2> /etc/bolt/boltdb.toml   # writes to stderr
+sudo nano /etc/bolt/boltdb.toml
 ```
 
-Add your options:
+Example (only the keys you want to override; omit the rest):
 
-```conf
-# BoltDB Configuration
-addr=:6337
-dir=/var/lib/bolt
-log-level=info
-cluster=false
+```toml
+[server]
+addr = ":6337"
+dir = "/var/lib/bolt"
+log-level = "info"
+
+[memory]
+max-input-bytes = "1GB"
+
+[replication]
+replicaof = ""
+
+[tls]
+cert = ""
+key = ""
 ```
 
-Run with config:
+Run with config (unknown keys are rejected):
 
 ```bash
-boltDB -config /etc/bolt/bolt.conf
+boltDB -config /etc/bolt/boltdb.toml
 ```
 
 ## Upgrading
 
-### From RPM Package
+### From Binary
 
 ```bash
 # Download new version
-curl -LO https://github.com/lbp0200/BoltDB/releases/latest/download/boltdb_latest_amd64.rpm
-
-# Upgrade
-sudo dnf upgrade -y boltdb_latest_amd64.rpm
+VERSION=v8.62.0
+curl -LO https://github.com/lbp0200/BoltDB/releases/download/${VERSION}/boltDB-${VERSION}-linux-amd64
+chmod +x boltDB-${VERSION}-linux-amd64
+sudo mv boltDB-${VERSION}-linux-amd64 /usr/local/bin/boltDB
 
 # Restart service
 sudo systemctl restart bolt

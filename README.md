@@ -16,15 +16,15 @@
 
 ## Introduction | 简介
 
-BoltDB is a **high-performance, disk-persistent key-value database** fully compatible with the Redis protocol. Built on **BadgerDB** for storage, it overcomes Redis's memory limitations, supporting **tens-of-gigabytes-scale** data on disk while maintaining full Redis protocol compatibility.
+BoltDB is a **high-performance, disk-persistent key-value database** fully compatible with the Redis protocol. Built on **BadgerDB** for storage, it overcomes Redis's memory limitations, storing data on disk (capacity limited by disk, not RAM) while maintaining full Redis protocol compatibility.
 
-**BoltDB** 是一个 **高性能、磁盘持久化的键值数据库**，完全兼容 Redis 协议。基于 **BadgerDB** 构建，克服了 Redis 的内存限制，支持在磁盘上存储 **数十 GB 级** 的数据，同时保持完整的 Redis 协议兼容性。
+**BoltDB** 是一个 **高性能、磁盘持久化的键值数据库**，完全兼容 Redis 协议。基于 **BadgerDB** 构建，克服了 Redis 的内存限制，将数据存储在磁盘上（容量受磁盘而非内存限制），同时保持完整的 Redis 协议兼容性。
 
-> 💡 **Memory Redis can only store 64GB? BoltDB can handle tens of GB of data!**
+> 💡 **Memory Redis can only store 64GB? BoltDB stores data on disk!**
 >
 > On pure HDD, BoltDB's GET performance approaches 50% of Redis memory version, and SET is even higher (because Badger's sequential writes dominate).
 >
-> ⚠️ **Current verification**: tested at tens-of-GB scale. Larger-scale validation (TB+) is ongoing. See [scaling plan](docs/plans/TODO.md#-100tb-宣称与零规模化验证之间的鸿沟).
+> ⚠️ **Verification status**: the formal Tier-1 scale validation covered **1GB** (1,018,730 keys; see the [Tier-1 scaling report](docs/scaling/scale-tier1-report.md)). Larger scales (TB+) are **not yet validated** (no suitable hardware available); see [architecture boundaries](docs/plans/TODO.md#arch-boundaries).
 
 ---
 
@@ -32,7 +32,7 @@ BoltDB is a **high-performance, disk-persistent key-value database** fully compa
 
 | Scenario | Redis (Memory) | BoltDB (Disk) |
 |----------|---------------|---------------|
-| Storage Capacity | Limited by RAM (~64GB typical) | Tens-of-GB verified, architected for larger (disk limit) |
+| Storage Capacity | Limited by RAM (~64GB typical) | Disk-limited; Tier-1 validated at 1GB scale |
 | Cost | High (RAM expensive) | Low (HDD/SSD affordable) |
 | Persistence | RDB/AOF snapshot | Continuous write |
 | Latency | < 1ms | < 5ms (SSD recommended) |
@@ -72,11 +72,13 @@ BoltDB is a **high-performance, disk-persistent key-value database** fully compa
 
 ### Install from GitHub Release | 从 GitHub Release 安装
 
+Replace `8.62.0` below with the [latest release](https://github.com/lbp0200/BoltDB/releases) tag (release asset names embed the tag, e.g. `boltDB-v8.62.0-linux-amd64`).
+
 #### Linux (amd64)
 
 ```bash
 # Download
-curl -L https://github.com/lbp0200/BoltDB/releases/latest/download/boltDB-1.0.0-linux-amd64 -o boltDB
+curl -L https://github.com/lbp0200/BoltDB/releases/download/v8.62.0/boltDB-v8.62.0-linux-amd64 -o boltDB
 chmod +x boltDB
 
 # Start server
@@ -87,7 +89,7 @@ chmod +x boltDB
 
 ```bash
 # Download
-curl -L https://github.com/lbp0200/BoltDB/releases/latest/download/boltDB-1.0.0-linux-arm64 -o boltDB
+curl -L https://github.com/lbp0200/BoltDB/releases/download/v8.62.0/boltDB-v8.62.0-linux-arm64 -o boltDB
 chmod +x boltDB
 
 # Start server
@@ -98,7 +100,7 @@ chmod +x boltDB
 
 ```bash
 # Download
-curl -L https://github.com/lbp0200/BoltDB/releases/latest/download/boltDB-1.0.0-darwin-amd64 -o boltDB
+curl -L https://github.com/lbp0200/BoltDB/releases/download/v8.62.0/boltDB-v8.62.0-darwin-amd64 -o boltDB
 chmod +x boltDB
 
 # Start server
@@ -109,7 +111,7 @@ chmod +x boltDB
 
 ```bash
 # Download
-curl -L https://github.com/lbp0200/BoltDB/releases/latest/download/boltDB-1.0.0-darwin-arm64 -o boltDB
+curl -L https://github.com/lbp0200/BoltDB/releases/download/v8.62.0/boltDB-v8.62.0-darwin-arm64 -o boltDB
 chmod +x boltDB
 
 # Start server
@@ -119,8 +121,8 @@ chmod +x boltDB
 #### Windows
 
 ```powershell
-# Download from https://github.com/lbp0200/BoltDB/releases
-# Extract and run:
+# Download from https://github.com/lbp0200/BoltDB/releases (asset: boltDB-v<tag>-windows-amd64.exe)
+# Rename and run:
 .\boltDB.exe --dir=.\data --addr=:6337
 ```
 
@@ -267,14 +269,14 @@ docker run -d \
   -p 6337:6337 \
   -v /path/to/data:/data \
   --name boltdb \
-  lbp0200/boltDB:latest
+  lbp0200/boltdb:latest
 
 # Or with docker-compose
 cat > docker-compose.yml << EOF
 version: '3.8'
 services:
   boltDB:
-    image: lbp0200/boltDB:latest
+    image: lbp0200/boltdb:latest
     ports:
       - "6337:6337"
     volumes:
@@ -319,7 +321,7 @@ BoltDB supports replication. You can set up master-slave topology.
 ./boltDB --dir=/tmp/bolt_master --addr=:6337
 
 # Terminal 2: Start Slave on port 6380 (replicates from master)
-./boltDB --dir=/tmp/bolt_slave --addr=:6380 --replicaof 127.0.0.1 6337
+./boltDB --dir=/tmp/bolt_slave --addr=:6380 --replicaof 127.0.0.1:6337
 
 # Test replication
 redis-cli -p 6337 SET key "value"
@@ -377,7 +379,7 @@ SENTINEL MASTER mymaster
 ./boltDB --dir=/tmp/bolt_master --addr=:6337
 
 # Terminal 2: Start Slave
-./boltDB --dir=/tmp/bolt_slave --addr=:6380 --replicaof 127.0.0.1 6337
+./boltDB --dir=/tmp/bolt_slave --addr=:6380 --replicaof 127.0.0.1:6337
 ```
 
 #### Sentinel Commands
@@ -444,11 +446,27 @@ redis-cli -p 6337 GET "{user:1}:name"
 
 ### Command Line Options | 命令行参数
 
+单破折号与双破折号形式等价（Go `flag` 包）。
+
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `--dir` | `./data` | Data directory |
-| `--addr` | `:6337` | Listen address |
-| `--log-level` | `warning` | Log level (debug/info/warning/error) |
+| `-addr` | `:6337`（或 `BOLTDB_ADDR`） | Listen address |
+| `-dir` | 系统临时目录（或 `BOLTDB_DIR`，生产环境务必指定持久化路径） | Data directory |
+| `-log-level` | `WARNING`（或 `BOLTDB_LOG_LEVEL`） | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
+| `-cluster` | `false` | Enable cluster mode |
+| `-replicaof` | - | Replication master in `host:port` form |
+| `-config` | - | Path to TOML config file |
+| `-dump-config` | `false` | Print the default TOML config template and exit |
+| `-metrics-addr` | - | Prometheus metrics listen addr (e.g. `:6338`) |
+| `-maxclients` | `10000` | Max concurrent clients (0 = unlimited) |
+| `-timeout` | `0` | Idle client timeout in seconds (0 = no timeout) |
+| `-proto-max-bulk-len` | `64MB` (`67108864`) | Max RESP bulk string length |
+| `-max-input-bytes` | `1GB` (`1073741824`) | Per-client cumulative input limit (0 = unlimited) |
+| `-client-output-buffer-limit` | `32MB` (`33554432`) | Per-client output buffer hard limit (0 = unlimited) |
+| `-tls-cert` / `-tls-key` / `-tls-ca` | - | TLS cert / key / client-CA PEM paths |
+| `-tls-require` | `false` | Reject non-TLS connections |
+
+Full list: `boltDB --help`, or `boltDB --dump-config` for the TOML template.
 
 ### Environment Variables | 环境变量
 
@@ -457,7 +475,10 @@ redis-cli -p 6337 GET "{user:1}:name"
 | `BOLTDB_DIR` | Data directory |
 | `BOLTDB_ADDR` | Listen address |
 | `BOLTDB_LOG_LEVEL` | Log level |
+| `BOLTDB_LOG_FILE` | Log file path (empty = console) |
 | `BOLTDB_PASSWORD` | AUTH password (requires AUTH command from clients) |
+| `BOLTDB_PPROF_USER` / `BOLTDB_PPROF_PASS` | Basic-auth credentials for pprof |
+| `GOMEMLIMIT` | Go heap soft limit (overrides auto-derived value) |
 
 ---
 
@@ -597,15 +618,16 @@ redis-benchmark -h localhost -p 6337 -t PING,SET,GET,INCR,LPUSH -c 50 -n 10000
 
 ### Storage Limits | 存储限制
 
+BoltDB applies no per-key or per-collection size limit of its own (no fixed 1GB value cap, no 512MB string cap); limits are imposed by the RESP parser and by available disk/RAM:
+
 | Metric | Limit |
 |--------|-------|
-| Max Keys | ~10^12 (practical) |
-| Max Value Size | 1GB |
-| Max String Size | 512MB |
-| Max List Size | 2^32-1 elements |
-| Max Set Size | 2^32-1 members |
-| Max Hash Size | 2^32-1 fields |
-| Max Sorted Set Size | 2^32-1 members |
+| Max keys / elements per collection | Bound by disk space (no hard-coded cap) |
+| Max value / string size | Bounded by `-proto-max-bulk-len` (default 64MB), tunable up to available memory |
+| Max RESP array length | 1,048,576 (`MaxArrayLen`) |
+| Max RESP line length | 64MB (`MaxLineLen`) |
+| Per-client input budget | `-max-input-bytes` (default 1GB, 0 = unlimited) |
+| Per-client output buffer | `-client-output-buffer-limit` (default 32MB, 0 = unlimited) |
 
 ---
 
@@ -638,7 +660,7 @@ redis-benchmark -h localhost -p 6337 -t PING,SET,GET,INCR,LPUSH -c 50 -n 10000
 - **Storage Engine**: [BadgerDB v4](https://github.com/dgraph-io/badger) - LSM-tree based KV store
 - **Protocol**: Redis RESP2/RESP3 compatible
 - **Clustering**: Redis Cluster protocol (CRC16 hashing, 16384 slots)
-- **Replication**: Redis Replication (PSYNC, backlog)
+- **Replication**: Redis Replication (PSYNC, ts-domain replication log)
 - **Logging**: [zerolog](https://github.com/rs/zerolog)
 - **Language**: Go 1.27+
 
@@ -679,6 +701,22 @@ This means:
 - **Not ideal for:** Workloads requiring sub-millisecond latency on sorted set / geo / set operations
 - Before using `ZRANK`/`ZRANGE` on large sorted sets, benchmark with your actual data volume
 - For Redis-like performance characteristics, use SSD and keep datasets at reasonable scale
+
+---
+
+## Documentation | 文档
+
+| Topic | Link |
+|-------|------|
+| Architecture & packages | [docs/package-overview.md](docs/package-overview.md) |
+| Replication | [docs/replication/architecture.md](docs/replication/architecture.md) · [failure-modes.md](docs/replication/failure-modes.md) · [verification.md](docs/replication/verification.md) |
+| Backpressure (L0 write throttling) | [docs/backpressure.md](docs/backpressure.md) |
+| Monitoring (Prometheus metrics) | [docs/monitoring.md](docs/monitoring.md) |
+| Deployment (Docker / systemd / Ubuntu / CentOS / Homebrew) | [docs/deployment/](docs/deployment/) |
+| Redis compatibility deviations | [docs/dev/compatibility.md](docs/dev/compatibility.md) |
+| Failure post-mortems | [docs/failures/](docs/failures/) |
+| Design constraints | [docs/design-constraints.md](docs/design-constraints.md) |
+| TODOs & open items | [docs/plans/TODO.md](docs/plans/TODO.md) |
 
 ---
 

@@ -9,7 +9,7 @@ This directory contains deployment guides for different platforms and package ma
 | macOS | [brew.md](brew.md) | Install via Homebrew |
 | Docker | [docker.md](docker.md) | Deploy using Docker |
 | Ubuntu/Debian | [ubuntu.md](ubuntu.md) | Install via .deb package |
-| CentOS/RHEL | [centos.md](centos.md) | Install via RPM package |
+| CentOS/RHEL | [centos.md](centos.md) | Install from release binary / build from source |
 | Linux (systemd) | [systemd.md](systemd.md) | Configure as systemd service |
 
 ## Docker Files
@@ -35,14 +35,13 @@ brew install lbp0200/boltdb/boltdb
 
 # Docker (build from source)
 cd deploy/docker
-docker build -t lbp0200/boltDB:latest .
-docker run -d -p 6337:6337 -v /tmp/bolt:/data lbp0200/boltDB:latest
+docker build -t lbp0200/boltdb:latest .
+docker run -d -p 6337:6337 -v /tmp/bolt:/data lbp0200/boltdb:latest
 
 # Ubuntu/Debian
-sudo dpkg -i boltdb_*.deb
-
-# CentOS/RHEL
-sudo rpm -i boltdb-*.rpm
+VERSION=v8.62.0
+wget https://github.com/lbp0200/BoltDB/releases/download/${VERSION}/boltDB-${VERSION}-amd64.deb
+sudo dpkg -i boltDB-${VERSION}-amd64.deb
 ```
 
 ## TLS Configuration

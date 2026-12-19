@@ -34,7 +34,7 @@ go install ./cmd/boltDB
 ## Starting BoltDB
 
 ```bash
-# Start with default settings (port 6337, data dir ./data)
+# Start with defaults (listen :6337, data dir = system temp dir unless -dir/env is set)
 boltDB
 
 # Start with custom settings
@@ -146,10 +146,12 @@ For cluster mode, use this plist:
 | Flag | Description | Default |
 |------|-------------|---------|
 | `-addr` | Server address | `:6337` |
-| `-dir` | Data directory | `./data` |
-| `-log-level` | Log level (debug/info/warn/error) | `warning` |
+| `-dir` | Data directory | system temp dir (the brew formula wrapper sets a per-user dir) |
+| `-log-level` | Log level (DEBUG/INFO/WARNING/ERROR) | `WARNING` |
 | `-cluster` | Enable cluster mode | `false` |
-| `-replicaof` | Master address (for slave mode) | - |
+| `-replicaof` | Master address (for slave mode), `host:port` | - |
+| `-config` | TOML config file path | - |
+| `-metrics-addr` | Prometheus metrics listen addr | - |
 
 ## Upgrading
 

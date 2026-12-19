@@ -16,13 +16,13 @@
 
 ## 简介
 
-BoltDB 是一个**高性能、磁盘持久化的键值数据库**，完全兼容 Redis 协议。基于 **BadgerDB** 构建，克服了 Redis 的内存限制，支持在磁盘上存储 **数十 GB 级** 的数据，同时保持完整的 Redis 协议兼容性。
+BoltDB 是一个**高性能、磁盘持久化的键值数据库**，完全兼容 Redis 协议。基于 **BadgerDB** 构建，克服了 Redis 的内存限制，将数据存储在磁盘上（容量受磁盘而非内存限制），同时保持完整的 Redis 协议兼容性。
 
-> 💡 **内存版 Redis 只能存储 64GB？BoltDB 可以处理数十 GB 级数据！**
+> 💡 **内存版 Redis 只能存储 64GB？BoltDB 把数据存在磁盘上！**
 >
 > 在纯 HDD 上，BoltDB 的 GET 性能接近内存版 Redis 的 50%，而 SET 性能更高（因为 Badger 的顺序写入占优势）。
 >
-> ⚠️ **当前验证规模**：已在数十 GB 级验证通过。更大规模（TB+）的验证正在进行中。详见[规模化验证计划](docs/plans/TODO.md#-100tb-宣称与零规模化验证之间的鸿沟)。
+> ⚠️ **验证状态**：正式的第 1 级规模化验证覆盖 **1GB**（1,018,730 keys，见[第 1 级规模化报告](docs/scaling/scale-tier1-report.md)）。更大规模（TB+）**尚未验证**（暂无对应硬件条件）；详见[架构边界](docs/plans/TODO.md#arch-boundaries)。
 
 ---
 
@@ -30,7 +30,7 @@ BoltDB 是一个**高性能、磁盘持久化的键值数据库**，完全兼容
 
 | 场景 | Redis (内存) | BoltDB (磁盘) |
 |----------|---------------|---------------|
-| 存储容量 | 受限于 RAM（约 64GB） | 已验证数十 GB 级，架构设计支持水平扩展（磁盘限制） |
+| 存储容量 | 受限于 RAM（约 64GB） | 受磁盘限制；第 1 级验证覆盖 1GB 规模 |
 | 成本 | 高（内存昂贵） | 低（HDD/SSD 价格实惠） |
 | 持久化 | RDB/AOF 快照 | 持续写入 |
 | 延迟 | < 1ms | < 5ms（推荐 SSD） |
@@ -70,11 +70,13 @@ BoltDB 是一个**高性能、磁盘持久化的键值数据库**，完全兼容
 
 ### 从 GitHub Release 安装
 
+请将下文的 `8.62.0` 替换为 [最新 Release](https://github.com/lbp0200/BoltDB/releases) 的 tag（发布资产名包含 tag，如 `boltDB-v8.62.0-linux-amd64`）。
+
 #### Linux (amd64)
 
 ```bash
 # 下载
-curl -L https://github.com/lbp0200/BoltDB/releases/latest/download/boltDB-1.0.0-linux-amd64 -o boltDB
+curl -L https://github.com/lbp0200/BoltDB/releases/download/v8.62.0/boltDB-v8.62.0-linux-amd64 -o boltDB
 chmod +x boltDB
 
 # 启动服务器
@@ -85,18 +87,18 @@ chmod +x boltDB
 
 ```bash
 # 下载
-curl -L https://github.com/lbp0200/BoltDB/releases/latest/download/boltDB-1.0.0-linux-arm64 -o boltDB
+curl -L https://github.com/lbp0200/BoltDB/releases/download/v8.62.0/boltDB-v8.62.0-linux-arm64 -o boltDB
 chmod +x boltDB
 
 # 启动服务器
-./boltDB --dir=./data --addr=:637 macOS (Intel)
-
-9
+./boltDB --dir=./data --addr=:6337
 ```
 
-####```bash
+#### macOS (Intel)
+
+```bash
 # 下载
-curl -L https://github.com/lbp0200/BoltDB/releases/latest/download/boltDB-1.0.0-darwin-amd64 -o boltDB
+curl -L https://github.com/lbp0200/BoltDB/releases/download/v8.62.0/boltDB-v8.62.0-darwin-amd64 -o boltDB
 chmod +x boltDB
 
 # 启动服务器
@@ -107,7 +109,7 @@ chmod +x boltDB
 
 ```bash
 # 下载
-curl -L https://github.com/lbp0200/BoltDB/releases/latest/download/boltDB-1.0.0-darwin-arm64 -o boltDB
+curl -L https://github.com/lbp0200/BoltDB/releases/download/v8.62.0/boltDB-v8.62.0-darwin-arm64 -o boltDB
 chmod +x boltDB
 
 # 启动服务器
@@ -117,8 +119,8 @@ chmod +x boltDB
 #### Windows
 
 ```powershell
-# 从 https://github.com/lbp0200/BoltDB/releases 下载
-# 解压并运行：
+# 从 https://github.com/lbp0200/BoltDB/releases 下载（资产名：boltDB-v<tag>-windows-amd64.exe）
+# 重命名后运行：
 .\boltDB.exe --dir=.\data --addr=:6337
 ```
 
@@ -294,7 +296,7 @@ BoltDB 支持复制，可以设置主从拓扑。
 ./boltDB --dir=/tmp/bolt_master --addr=:6337
 
 # 终端 2: 启动从节点 (端口 6380，从主节点复制)
-./boltDB --dir=/tmp/bolt_slave --addr=:6380 --replicaof 127.0.0.1 6337
+./boltDB --dir=/tmp/bolt_slave --addr=:6380 --replicaof 127.0.0.1:6337
 
 # 测试复制
 redis-cli -p 6337 SET key "value"
@@ -352,7 +354,7 @@ SENTINEL MASTER mymaster
 ./boltDB --dir=/tmp/bolt_master --addr=:6337
 
 # 终端 2: 启动从节点
-./boltDB --dir=/tmp/bolt_slave --addr=:6380 --replicaof 127.0.0.1 6337
+./boltDB --dir=/tmp/bolt_slave --addr=:6380 --replicaof 127.0.0.1:6337
 ```
 
 #### 哨兵命令
@@ -419,13 +421,27 @@ redis-cli -p 6337 GET "{user:1}:name"
 
 ### 命令行参数
 
+单破折号与双破折号形式等价（Go `flag` 包）。
+
 | 参数 | 默认值 | 说明 |
 |-----------|---------|-------------|
-| `--dir` | `./data` | 数据目录 |
-| `--addr` | `:6337` | 监听地址 |
-| `--log-level` | `warning` | 日志级别 (debug/info/warning/error) |
-| `--cluster` | `false` | 启用集群模式 |
-| `--replicaof` | - | 主节点地址（从节点模式） |
+| `-addr` | `:6337`（或 `BOLTDB_ADDR`） | 监听地址 |
+| `-dir` | 系统临时目录（或 `BOLTDB_DIR`，生产环境务必指定持久化路径） | 数据目录 |
+| `-log-level` | `WARNING`（或 `BOLTDB_LOG_LEVEL`） | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
+| `-cluster` | `false` | 启用集群模式 |
+| `-replicaof` | - | 主节点地址（`host:port` 格式） |
+| `-config` | - | TOML 配置文件路径 |
+| `-dump-config` | `false` | 打印默认 TOML 配置模板后退出 |
+| `-metrics-addr` | - | Prometheus 指标监听地址（如 `:6338`） |
+| `-maxclients` | `10000` | 最大并发连接数（0 = 不限制） |
+| `-timeout` | `0` | 空闲连接超时秒数（0 = 不超时） |
+| `-proto-max-bulk-len` | `64MB` (`67108864`) | RESP bulk string 最大长度 |
+| `-max-input-bytes` | `1GB` (`1073741824`) | 每连接累计输入字节上限（0 = 不限制） |
+| `-client-output-buffer-limit` | `32MB` (`33554432`) | 每连接输出缓冲区硬上限（0 = 不限制） |
+| `-tls-cert` / `-tls-key` / `-tls-ca` | - | TLS 证书 / 私钥 / 客户端 CA 的 PEM 路径 |
+| `-tls-require` | `false` | 拒绍非 TLS 连接 |
+
+完整列表：`boltDB --help`，或 `boltDB --dump-config` 查看 TOML 模板。
 
 ### 环境变量
 
@@ -434,7 +450,10 @@ redis-cli -p 6337 GET "{user:1}:name"
 | `BOLTDB_DIR` | 数据目录 |
 | `BOLTDB_ADDR` | 监听地址 |
 | `BOLTDB_LOG_LEVEL` | 日志级别 |
+| `BOLTDB_LOG_FILE` | 日志文件路径（为空则输出到控制台） |
 | `BOLTDB_PASSWORD` | AUTH 密码（客户端需通过 AUTH 命令认证） |
+| `BOLTDB_PPROF_USER` / `BOLTDB_PPROF_PASS` | pprof 的 BasicAuth 凭据 |
+| `GOMEMLIMIT` | Go 堆内存软限制（覆盖自动推导值） |
 
 ---
 
@@ -544,15 +563,16 @@ redis-benchmark -h localhost -p 6379 -t PING,SET,GET,INCR,LPUSH -c 50 -n 10000
 
 ### 存储限制
 
+BoltDB 自身不施加每键或每集合大小上限（无固定 1GB 值上限、无 512MB 字符串上限）；实际限制来自 RESP 解析器与可用磁盘/内存：
+
 | 指标 | 限制 |
 |--------|-------|
-| 最大键数 | 约 10^12 (实际) |
-| 最大值大小 | 1GB |
-| 最大字符串大小 | 512MB |
-| 最大列表大小 | 2^32-1 元素 |
-| 最大集合大小 | 2^32-1 成员 |
-| 最大哈希大小 | 2^32-1 字段 |
-| 最大有序集合大小 | 2^32-1 成员 |
+| 最大键数 / 每集合元素数 | 受磁盘空间限制（无硬编码上限） |
+| 最大值 / 字符串大小 | 受 `-proto-max-bulk-len` 限制（默认 64MB），可调至可用内存 |
+| 最大 RESP 数组长度 | 1,048,576 (`MaxArrayLen`) |
+| 最大 RESP 行长度 | 64MB (`MaxLineLen`) |
+| 每连接输入预算 | `-max-input-bytes`（默认 1GB，0 = 不限制） |
+| 每连接输出缓冲区 | `-client-output-buffer-limit`（默认 32MB，0 = 不限制） |
 
 ---
 
@@ -585,7 +605,7 @@ redis-benchmark -h localhost -p 6379 -t PING,SET,GET,INCR,LPUSH -c 50 -n 10000
 - **存储引擎**: [BadgerDB v4](https://github.com/dgraph-io/badger) - 基于 LSM 树的键值存储
 - **协议**: Redis RESP2/RESP3 兼容
 - **集群**: Redis Cluster 协议 (CRC16 哈希, 16384 槽位)
-- **复制**: Redis 复制 (PSYNC, backlog)
+- **复制**: Redis 复制 (PSYNC, ts 域复制日志)
 - **日志**: [zerolog](https://github.com/rs/zerolog)
 - **语言**: Go 1.27+
 
@@ -626,6 +646,22 @@ set operations   → O(n·k)
 - **不适合场景：** 对排序集合/地理位置/集合运算有毫秒级低延迟要求的场景
 - 在大型排序集合上执行 `ZRANK`/`ZRANGE` 前，建议先通过实际数据量评估延迟
 - 如需要接近 Redis 的性能特征，建议使用 SSD 并保持数据集在合理规模
+
+---
+
+## 文档索引
+
+| 主题 | 链接 |
+|------|------|
+| 架构与包结构 | [docs/package-overview.md](docs/package-overview.md) |
+| 复制 | [docs/replication/architecture.md](docs/replication/architecture.md) · [failure-modes.md](docs/replication/failure-modes.md) · [verification.md](docs/replication/verification.md) |
+| 写背压（L0 写节流） | [docs/backpressure.md](docs/backpressure.md) |
+| 监控（Prometheus 指标） | [docs/monitoring.md](docs/monitoring.md) |
+| 部署（Docker / systemd / Ubuntu / CentOS / Homebrew） | [docs/deployment/](docs/deployment/) |
+| Redis 兼容性偏差 | [docs/dev/compatibility.md](docs/dev/compatibility.md) |
+| 故障复盘 | [docs/failures/](docs/failures/) |
+| 设计约束 | [docs/design-constraints.md](docs/design-constraints.md) |
+| 待办与未完成项 | [docs/plans/TODO.md](docs/plans/TODO.md) |
 
 ---
 

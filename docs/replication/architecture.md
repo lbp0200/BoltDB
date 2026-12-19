@@ -6,25 +6,47 @@ BoltDB implements Redis-compatible master-replica replication using the PSYNC pr
 A BoltDB instance can act as a replica of a Redis master (or another BoltDB master) via
 `SLAVEOF` / `REPLICAOF`.
 
-## Dual-Timeline Architecture
+## Replication Log (ts domain)
 
-Unlike single-threaded Redis, BoltDB has two independent timelines:
-
-| Timeline | Mechanism | Granularity |
-|----------|-----------|-------------|
-| MVCC snapshot | BadgerDB transaction version | Per-write commit timestamp |
-| Replication offset | backlog write watermark (`GetMasterReplOffset` = `backlog.GetCurrentOffset`) | Per-propagated command bytes |
-
-This duality is the source of both flexibility and complexity.
-The write ordering invariant that connects them is:
+Replication uses a **ts-domain feed** backed by BadgerDB, not an in-memory ring buffer.
+The write path commits the *propagation log entry* in the same Badger transaction as
+the data change:
 
 ```
-store.Set() (badger commit) → PropagateCommand() (backlog.Append = offset)
+REPLLOG_<8-byte big-endian ts> → RESP-encoded command
 ```
 
-Any write that committed to BadgerDB before `GetMasterReplOffset()` was called is
-guaranteed visible in the MVCC snapshot. Writes that committed after are covered
-by the backlog.
+- Each write command gets a commit timestamp `ts` and writes `REPLLOG_<ts>` **in the
+  same managed transaction** as the data change (log-in-commit, kvrocks-style).
+- Key order = ts order, so a prefix scan drains in ts order.
+- `ReplLogCurrentTS()` is the max log ts (master watermark);
+  `GetMasterReplOffset()` returns that ts.
+- `ReplLogStartTS()` is the min log ts (range lower bound for PSYNC CONTINUE).
+- `ReplLogDoneTS()` is the contiguous completed watermark (`tsSource.done`); the
+  feed reader uses it as the read upper bound so in-flight ts values are never
+  observed as a hole (`ReplLogEntriesRange(since, done)`).
+- NOOP tombstones (`*1 NOOP`) occupy a ts when a write allocated a ts but produced
+  no replayable frame (empty SPOP, aborted attempt) — feed ts continuity requires
+  exactly one log key per allocated ts.
+
+The propagation log is persisted in Badger and is **not trimmed** except by
+FLUSHDB/FLUSHALL. This retired the old fixed-size backlog ring (A4 S2, `476d6d9`)
+and therefore the wrap/`offset too old` FULLRESYNC failure mode.
+
+### Dual-timeline note (historical)
+
+Earlier versions had two independent timelines: Badger MVCC snapshot vs a
+byte-offset backlog ring. That design is gone (feed-only, ts domain):
+`PropagateCommand` now drives `FeedSlave`, which reads `REPLLOG_` entries and
+sends them to each `Ready` slave. See the corrected snapshot-consistency note
+below — the durable ordering invariant is:
+
+```
+store.Set() (badger commit, same txn as REPLLOG_<ts>)
+```
+
+Any write committed before a `ReplLogCurrentTS()` read is visible in the
+snapshot; writes committed after are covered by the `REPLLOG_` log.
 
 ### What actually makes the snapshot consistent (corrected 2026-09-05)
 
@@ -73,25 +95,32 @@ PSYNC <replid> <offset>       → FULLRESYNC | CONTINUE
 
 ### PSYNC CONTINUE
 
-If the master has the slave's replication ID and the slave's offset is still in
-the backlog, a CONTINUE response is sent. The master then streams backlog data
-from the slave's offset to current.
+`PSYNC <replid> <offset> [ts]` (the 3rd argument is the replica's `lastAppliedTS`;
+old replicas omit it and use byte mode). The master replies `+CONTINUE <replid>` when
+the replica's replid matches and its `ts` is within `[ReplLogStartTS(), ReplLogCurrentTS()]`;
+otherwise it falls back to FULLRESYNC.
 
-**Gap-fill mechanism:** `AddSlave` is performed after `SendBacklogData`. Any
-commands that arrived between the offset capture and the slave registration
-are gap-filled: `[capturedOffset, postAddOffset)` is replayed after the slave
-is registered in the propagation snapshot.
+**Gap-fill mechanism:** `AddSlave` is followed by
+`CatchUpAndEnableSlaveTS(slave, resumeTS)` which streams `[resumeTS+1, currentTS]`
+from the `REPLLOG_` log via `FeedSlave`, then marks the slave `Ready`. All feed
+sends for one slave serialize on a per-slave `feedMu` cursor (`feedSinceTS`) so
+live push and catch-up cannot send the same ts range twice (the slave has **no**
+ts-based dedup — apply executes unconditionally).
 
 ### PSYNC FULLRESYNC
 
-If the slave's offset is no longer in the backlog (or the replication ID changed),
-a FULLRESYNC is triggered:
+If the replica has `ts == 0`, a different replid, or a ts outside the log
+range, a FULLRESYNC is triggered:
 
 ```
-+FULLRESYNC <replid> <snapshotOffset>
++FULLRESYNC <replid> <offset> <snapshotTS>
 <RDB binary data>
-<backlog from snapshotOffset to currentOffset>
+<REPLLOG_ entries from snapshotTS+1 to currentTS>
 ```
+
+`snapshotTS` is this master's `ReplLogCurrentTS()` read *inside* the `snapshotMu`
+write lock (same critical section as the RDB iteration) — the 4-field response is
+backward-compatible: old peers read the 3rd field (offset) and ignore the 4th.
 
 **snapshotOffset** is captured BEFORE `db.View()`, not after. This eliminates
 the lost-write window that was present in earlier versions (see
@@ -113,38 +142,43 @@ Badger (`REPLLOG_` keys) and is not trimmed except by FLUSHDB/FLUSHALL, so sendi
 without the lock no longer has a wrap/`offset too old` failure mode. A FLUSH during a
 slow send can drop log frames and forces a clean FULLRESYNC retry.
 
-If `CatchUpAndEnableSlave` fails after the RDB (or `+CONTINUE`) is already
+If `CatchUpAndEnableSlaveTS` fails after the RDB (or `+CONTINUE`) is already
 on the wire, the master must **not** write `-ERR` (the replica's `ReadRESP`
 would desync on the extra error) and must **not** leave the slave installed.
-Returning nil closes the TCP connection so the replica reconnects.
+Returning nil closes the TCP connection so the replica reconnects. The code
+removes the slave (`RemoveSlave`) and returns `nil` so the connection is closed.
 
-## Backlog
+## Replication Log Range (was: Backlog)
 
-The backlog is a fixed-size ring buffer of replicated commands. Default size:
-1 MB. When the buffer wraps, the oldest entries are evicted. If a slave's offset
-falls outside the current backlog range, a FULLRESYNC is forced.
+There is no in-memory backlog ring anymore. The replication log lives in Badger
+(`REPLLOG_` keys). A replica whose ts is below `ReplLogStartTS()` (e.g. the master
+restarted with an empty log, or FLUSHDB cleared the log) gets a FULLRESYNC.
 
 Key interactions:
-- Backlog overflow under heavy write load during slave disconnection → FULLRESYNC
-- FULLRESYNC storms under sustained write + reconnect cycling (see [failure-modes.md](failure-modes.md))
+- `FLUSHDB`/`FLUSHALL` clears the log → forcing a clean FULLRESYNC retry
+- Long disconnections no longer exhaust a 1 MB ring; the log persists on disk
+- FULLRESYNC under sustained write + reconnect cycling is tracked by soak
+  invariants (see [failure-modes.md](failure-modes.md) and [verification.md](verification.md))
 
-## Slave Offset Tracking
+## Replica Watermark Tracking
 
-The slave maintains `lastOffset` tracking the last byte offset acknowledged from
-the master. This must match `GetMasterReplOffset()` (the backlog watermark)
-byte-for-byte for PSYNC to work.
+The replica tracks two cursors:
 
-**Commands NOT counted in offset (by either master or slave):**
+- `lastAppliedTS` — the ts of the last `REPLLOG_` entry applied (primary cursor;
+  sent as the 3rd `PSYNC` argument on reconnect and reported in `ACK`).
+- `lastOffset` — a byte-offset shadow kept for wire compatibility with Redis-format
+  peers; it may drift in feed mode and is not the resume truth.
+
+**Commands NOT counted in the log (by either master or slave):**
 - PING
 - REPLCONF GETACK
 - SELECT
 
-These are excluded because `PropagateCommand` (master) only counts data-changing
-commands. If the slave counted them while the master did not, the slave's offset
-would drift ahead, forcing spurious FULLRESYNCs.
+These are excluded because the master only logs data-changing commands. Counting
+them on the replica would drift the watermark and force spurious FULLRESYNCs.
 
-After a FULLRESYNC, the slave's `lastOffset` is reset from the offset in the
-`+FULLRESYNC` response.
+After a FULLRESYNC, the replica's `lastAppliedTS` is initialized from the
+`+FULLRESYNC <replid> <offset> <snapshotTS>` response (the 4th field).
 
 ## RDB Snapshot (GenerateRDB)
 

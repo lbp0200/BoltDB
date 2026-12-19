@@ -2,7 +2,7 @@
 
 ## Symptom
 - L0 score climbs above 20 (hard threshold)
-- All writes are rejected with `ErrWriteRejected`
+- All writes are rejected (`write rejected: L0 score ... exceeds hard threshold ...`)
 - `L0Rejected` counter spikes
 - Retry goroutines accumulate, `ActiveRetries` stays high
 - Compaction cannot keep up because writes keep coming

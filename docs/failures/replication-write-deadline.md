@@ -1,5 +1,10 @@
 # Premature Write Deadline Destroys Replication Semantics
 
+> **Historical note:** describes the v8.19.0 write-deadline failure; references to
+> `SendBacklogData`/backlog ring are pre-A4-S2. The replication log is now the
+> persisted `REPLLOG_` ts log — see [architecture.md](../replication/architecture.md).
+
+
 **Date:** 2026-06-02
 **Scope:** `internal/replication/slave.go`, `internal/replication/psync.go`
 **Root cause:** Misapplied defensive programming — `SetWriteDeadline` before `bufio.Writer.Flush()` breaks the replication connection rather than protecting it, causing a reconnect/FULLRESYNC storm.
