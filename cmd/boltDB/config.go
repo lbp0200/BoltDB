@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -207,10 +208,15 @@ func applyConfigOverlay(cfg *Config, seenFlags map[string]bool) map[string]bool 
 
 // dumpConfigTemplate 将默认配置以 TOML 格式写入标准输出（供 --dump-config 使用）
 func dumpConfigTemplate() {
+	dumpConfigTemplateTo(os.Stdout)
+}
+
+// dumpConfigTemplateTo 将默认配置模板写入 w（拆出便于单测）。
+func dumpConfigTemplateTo(w io.Writer) {
 	cfg := DefaultConfig()
 	// 使用 fmt.Fprintf + 逐行输出替代多行字符串，保证注释完整性
 	out := func(format string, args ...any) {
-		fmt.Fprintf(os.Stderr, format, args...)
+		_, _ = fmt.Fprintf(w, format, args...)
 	}
 
 	out("##############################################\n")

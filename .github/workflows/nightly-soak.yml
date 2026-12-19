@@ -23,6 +23,12 @@ concurrency:
   group: nightly-soak-${{ github.ref }}
   cancel-in-progress: true
 
+# Explicit bash shell => GitHub runs `bash --noprofile --norc -eo pipefail {0}`.
+# Without it, `go test ... | tee log` would mask a failing test behind tee's exit 0.
+defaults:
+  run:
+    shell: bash
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   CI_NIGHTLY_SOAK: '1'

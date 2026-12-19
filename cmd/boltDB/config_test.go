@@ -134,3 +134,43 @@ func TestApplyConfigOverlay(t *testing.T) {
 	assert.False(t, set["addr"])
 	assert.True(t, set["dir"])
 }
+
+func TestDumpConfigTemplateTo(t *testing.T) {
+	t.Parallel()
+	var buf strings.Builder
+	dumpConfigTemplateTo(&buf)
+	out := buf.String()
+	assert.True(t, strings.Contains(out, "[server]"))
+	assert.True(t, strings.Contains(out, "[memory]"))
+	assert.True(t, strings.Contains(out, "[replication]"))
+	assert.True(t, strings.Contains(out, "[tls]"))
+	assert.True(t, strings.Contains(out, "boltDB --dump-config > boltdb.toml"))
+	assert.False(t, strings.Contains(out, "backlog-size"))
+
+	// The dumped template must load cleanly (no unknown keys, no syntax error).
+	path := filepath.Join(t.TempDir(), "boltdb.toml")
+	assert.Nil(t, os.WriteFile(path, []byte(out), 0o600))
+	cfg, err := loadConfigFile(path)
+	assert.Nil(t, err)
+	assert.Equal(t, ":6337", cfg.Server.Addr)
+	assert.Equal(t, "1GB", cfg.Memory.MaxInputBytes)
+}
+
+func TestCheckNoPositionalArgs(t *testing.T) {
+	t.Parallel()
+	assert.Nil(t, checkNoPositionalArgs(nil))
+	assert.Nil(t, checkNoPositionalArgs([]string{}))
+	assert.NotNil(t, checkNoPositionalArgs([]string{"6379"}))
+}
+
+func TestDeployBoltDBTomlLoads(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join("..", "..", "deploy", "boltdb.toml")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("deploy config missing: %v", err)
+	}
+	cfg, err := loadConfigFile(path)
+	assert.Nil(t, err)
+	assert.Equal(t, ":6337", cfg.Server.Addr)
+	assert.Equal(t, "1GB", cfg.Memory.MaxInputBytes)
+}

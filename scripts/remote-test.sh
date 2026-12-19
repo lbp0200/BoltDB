@@ -18,7 +18,7 @@ usage() {
     echo "  $0 -race -timeout 600s ./cmd/integration/...   # explicit full-form (no -short)"
     echo "  $0 -race -timeout 30s -run TestRESPShape ./internal/server/..."
     echo ""
-    echo "Note: GitHub CI uses scripts/test-tier-a.sh (lightweight). Run this with --full"
+    echo "Note: scripts/test-tier-a.sh is a local/manual lightweight tier (GHA only runs lint + release). Run this with --full"
     echo "      for the full suite before releases."
 }
 

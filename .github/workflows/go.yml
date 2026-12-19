@@ -83,7 +83,7 @@ jobs:
 
           # Create control file for deb
           mkdir -p pkg/boltDB/DEBIAN
-          printf 'Package: boltdb\nVersion: %s\nSection: database\nPriority: optional\nArchitecture: amd64\nDepends: libc6\nMaintainer: BoltDB Team <lbp@boltdb.dev>\nDescription: Redis-compatible key-value database with 100TB storage\n A high-performance, disk-persistent key-value database.\n' "$VERSION_NUM" > pkg/boltDB/DEBIAN/control
+          printf 'Package: boltdb\nVersion: %s\nSection: database\nPriority: optional\nArchitecture: amd64\nDepends: libc6\nMaintainer: BoltDB Team <lbp@boltdb.dev>\nDescription: Redis-compatible disk-persistent key-value database\n A high-performance, disk-persistent key-value database.\n' "$VERSION_NUM" > pkg/boltDB/DEBIAN/control
 
           # Create postinst script for deb
           printf '#!/bin/sh\ncase "$1" in\n    configure)\n        mkdir -p /var/lib/boltdb\n        ;;\nesac\nexit 0\n' > pkg/boltDB/DEBIAN/postinst
@@ -137,7 +137,7 @@ jobs:
           # Write formula file
           cd /tmp/homebrew-boltdb
           echo 'class Boltdb < Formula' > Formula/boltdb.rb
-          echo '  desc "Redis-compatible key-value database with 100TB storage"' >> Formula/boltdb.rb
+          echo '  desc "Redis-compatible disk-persistent key-value database"' >> Formula/boltdb.rb
           echo '  homepage "https://github.com/lbp0200/BoltDB"' >> Formula/boltdb.rb
           echo "  version \"$VERSION_NUM\"" >> Formula/boltdb.rb
           echo '  license "MIT"' >> Formula/boltdb.rb

@@ -9,7 +9,7 @@ services:
     volumes:
       - node1-data:/data
     restart: unless-stopped
-    command: ["-cluster", "-addr", ":6379", "-dir", "/data"]
+    command: ["-cluster", "-addr", "bolt-node1:6379", "-dir", "/data"]
     networks:
       - bolt-cluster
 
@@ -21,7 +21,7 @@ services:
     volumes:
       - node2-data:/data
     restart: unless-stopped
-    command: ["-cluster", "-addr", ":6379", "-dir", "/data"]
+    command: ["-cluster", "-addr", "bolt-node2:6379", "-dir", "/data"]
     networks:
       - bolt-cluster
 
@@ -33,7 +33,7 @@ services:
     volumes:
       - node3-data:/data
     restart: unless-stopped
-    command: ["-cluster", "-addr", ":6379", "-dir", "/data"]
+    command: ["-cluster", "-addr", "bolt-node3:6379", "-dir", "/data"]
     networks:
       - bolt-cluster
 
@@ -49,15 +49,18 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
+        set -e
         echo "Waiting for nodes to be ready..."
-        sleep 5
+        for node in bolt-node1 bolt-node2 bolt-node3; do
+          until redis-cli -h "$$node" -p 6379 PING >/dev/null 2>&1; do sleep 1; done
+        done
         echo "Connecting nodes..."
-        redis-cli -p 7002 CLUSTER MEET 172.18.0.2 6379
-        redis-cli -p 7003 CLUSTER MEET 172.18.0.2 6379
+        redis-cli -h bolt-node1 -p 6379 CLUSTER MEET bolt-node2 6379
+        redis-cli -h bolt-node1 -p 6379 CLUSTER MEET bolt-node3 6379
         echo "Adding slots..."
-        redis-cli -p 7001 CLUSTER ADDSLOTS {0..5460}
-        redis-cli -p 7002 CLUSTER ADDSLOTS {5461..10922}
-        redis-cli -p 7003 CLUSTER ADDSLOTS {10923..16383}
+        redis-cli -h bolt-node1 -p 6379 CLUSTER ADDSLOTS $$(seq 0 5460)
+        redis-cli -h bolt-node2 -p 6379 CLUSTER ADDSLOTS $$(seq 5461 10922)
+        redis-cli -h bolt-node3 -p 6379 CLUSTER ADDSLOTS $$(seq 10923 16383)
         echo "Cluster initialized!"
 
 networks:

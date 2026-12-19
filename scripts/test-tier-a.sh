@@ -3,6 +3,14 @@
 # Lint, unit tests, fast integration tests.
 set -euo pipefail
 
+# -race on macOS (Apple Silicon) deadlocks — see AGENTS.md. Route through
+# scripts/remote-test.sh or override explicitly for non-race debugging.
+if [ "$(uname -s)" = "Darwin" ] && [ "${ALLOW_LOCAL_DARWIN_RACE:-0}" != "1" ]; then
+    echo "ERROR: $0 runs go test -race; on macOS this can deadlock." >&2
+    echo "       Use scripts/remote-test.sh, or set ALLOW_LOCAL_DARWIN_RACE=1 to force." >&2
+    exit 1
+fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 

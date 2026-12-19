@@ -286,8 +286,20 @@ func main() {
 	logger.Logger.Info().Msg("关闭序列完成")
 }
 
+// checkNoPositionalArgs 拒绝意外的位置参数（例如把 -replicaof 写成
+// `-replicaof host port` 两个参数时，port 会成为位置参数而被静默忽略）。
+func checkNoPositionalArgs(args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("unexpected positional arguments %q (did you mean -replicaof host:port?)", args)
+	}
+	return nil
+}
+
 func configureStartupFlags() {
 	flag.Parse()
+	if err := checkNoPositionalArgs(flag.Args()); err != nil {
+		logger.Logger.Fatal().Err(err).Msg("invalid command line")
+	}
 
 	// 记录哪些 flag 被用户显式设置（用于后续 auto-config 判断：手动设置优先）
 	seenFlags := make(map[string]bool)

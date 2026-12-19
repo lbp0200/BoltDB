@@ -71,12 +71,6 @@
   # proto-max-bulk-len = "64MB"
 
 [replication]
-  # 复制积压缓冲区大小，格式如 "100mb"、"1gb"
-  # 决定 PARTIAL RESYNC (PSYNC) 能补多大范围的丢失数据
-  # 积压越大，从节点短时断连后越可能走 CONTINUE 而非 FULLRESYNC
-  # 默认: 1MB，高写入量建议: 100MB 或更大
-  # backlog-size = ""
-
   # 主从复制: 指定主节点地址 host:port
   # 设置后本节点启动后自动连接主节点并执行 PSYNC
   # 运行时也可通过 SLAVEOF / REPLICAOF 命令动态切换

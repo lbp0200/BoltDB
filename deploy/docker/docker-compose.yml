@@ -79,7 +79,7 @@ volumes:
 #     restart: unless-stopped
 #     depends_on:
 #       - bolt-master
-#     command: ["-addr", ":6379", "-dir", "/data", "-replicaof", "bolt-master", "6379"]
+#     command: ["-addr", ":6379", "-dir", "/data", "-replicaof", "bolt-master:6379"]
 
 # volumes:
 #   master-data:
@@ -152,7 +152,7 @@ volumes:
 #     restart: unless-stopped
 #     depends_on:
 #       - bolt-master
-#     command: ["-addr", ":6379", "-dir", "/data", "-replicaof", "bolt-master", "6379"]
+#     command: ["-addr", ":6379", "-dir", "/data", "-replicaof", "bolt-master:6379"]
 #     networks:
 #       - bolt-net
 

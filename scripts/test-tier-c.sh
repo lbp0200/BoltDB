@@ -3,6 +3,14 @@
 # Soak, heavy regression, long fuzz, evolution gate.
 set -euo pipefail
 
+# -race on macOS (Apple Silicon) deadlocks — see AGENTS.md. Route through
+# scripts/remote-test.sh or override explicitly for non-race debugging.
+if [ "$(uname -s)" = "Darwin" ] && [ "${ALLOW_LOCAL_DARWIN_RACE:-0}" != "1" ]; then
+    echo "ERROR: $0 runs go test -race; on macOS this can deadlock." >&2
+    echo "       Use scripts/remote-test.sh, or set ALLOW_LOCAL_DARWIN_RACE=1 to force." >&2
+    exit 1
+fi
+
 DURATION="${SOAK_DURATION:-5m}"
 REPL_DURATION="${SOAK_REPL_DURATION:-5m}"
 CLUSTER_DURATION="${SOAK_CLUSTER_DURATION:-5m}"
