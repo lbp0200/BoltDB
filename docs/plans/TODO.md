@@ -27,13 +27,10 @@
 >
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
+> - **sorted set 审核保留 3 项修复计划（2026-12-20 决策，ZS-23 采用方案 A 统一存储）**：详见下节「sorted set 审核保留项修复计划」。
 >
 > **已知观察项（非阻塞，不属发版门禁）**：
 >
-> - **sorted set 审核保留项（2026-12-19，详见 `docs/audits/zset-code-audit-2026-12-19.md`）**：
->   - **ZS-23 GEO 键与 Z* 命令类型隔离**：`GEOADD` 后 `TYPE` 报 `zset`，但 `ZCARD/ZRANGE/ZSCORE/ZADD` 返回 `WRONGTYPE`（内部 `TYPE_`=GEOHASH，geo:* 与 zset:* 双份键）。若要与 Redis 完全一致需统一 GEO/zset 存储模型（写命令同步维护两侧、RENAME/COPY/RESTORE/DEL/EXPIRE 分支及历史数据兼容），属设计决策，已记录在 `docs/dev/compatibility.md` Known Deviations。
->   - **ZS-26 ZRANDMEMBER/ZSCAN 边界**：随机输出无法逐字节比对（语义已对齐：负数 count 允许重复、WITHSCORES 形状）；`ZSCAN COUNT` 是 Redis hint 非硬保证，BoltDB 按 COUNT 分页且无重复/遗漏（已修翻页重复与游标类型）；`ZSCAN MATCH` glob 未做全族（SCAN/HSCAN/SSCAN/ZSCAN）专项对照。
->   - **ZS-27 写路径/缓存性能观察**：`zset_rank_cache.go` 并发重建/淘汰窗口（结果正确、可能重复重建）；`ZPOPMAX/ZPOPMIN count=N` 逐成员 `zRemMemberInTxn` 对 meta 读写 N 次（同事务内写放大，正确性无问题，待基准测试后批量化）；`ZMSCORE` 冗余读已随 ZS-14 修复。
 > - **`TestClusterFailover` 在 `-count=10` 连续压测下的 mesh flake**：单次运行与 `--full` 均通过
 >   （`-race` 无竞态）；仅在同一进程快速重跑 10 次时约 3/10 次在 15s 等待内未形成 3 节点 mesh
 >   （上轮节点 bus 端口复用导致一次性 `CLUSTER MEET` 连接失败后不重试）。如需彻底消除，可让
@@ -67,6 +64,81 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | Lock Sharding / Lock-Free | 复杂度指数级，有明确瓶颈时再碰 |
 | ACL (partial) / FUNCTION / MIGRATE | FUNCTION 随 Lua 排除；MIGRATE 不适用（嵌入式）；ACL 仅实现 CAT/LIST/USERS/WHOAMI/HELP |
 | 1TB+ 规模化验证 | 无硬件条件（仅有 256GB HDD 测试环境） |
+
+## sorted set 审核保留项修复计划（2026-12-20）
+
+> 来源：`docs/audits/zset-code-audit-2026-12-19.md` 的 ZS-23 / ZS-26 / ZS-27。
+> **决策：ZS-23 采用方案 A（统一存储模型，GEO 键 = zset，geo:* 前缀退役）**，不再是「保留偏差」。
+> 顺序：**阶段 1–3（低风险，独立 PR）→ 阶段 4（ZS-23 存储重构，独立 PR + 迁移/回滚演练）**。
+> 每阶段验收基线：`gofmt`/`go vet`/`go fix -diff`/`golangci-lint`（prod+test）0 issues、
+> `go tool govulncheck ./...` 无漏洞、本地 `-short` 全包 ok、远程 `-race`（受影响包）全绿。
+
+### 阶段 1 — ZS-26：`matchPattern` 全族 Redis `stringmatchlen` 对齐（P2，0.5–1 天）
+
+- **范围**：`internal/store/scan.go:159 matchPattern`（当前只支持 `*`/`?`/字面量 rune DP，不支持 `[abc]`/`[^a]`/`[a-c]`/`\` 转义/`\xhh`）。共用方：`SCAN`、`HSCAN`（`hash.go:1100`）、`SSCAN`（`set.go:1144`）、`ZSCAN`（`zscan_rand.go:55`）、`PUBSUB` 模式（`pubsub.go:330,438,452`）。**PUBSUB 语义需单独确认 Redis 是否共用同一 glob 规则后再纳入**。
+- **实施**：按 Redis `util.c stringmatchlen` 实现字节级匹配（大小写敏感、支持 `[]`/`[^]`/range、`\` 转义含 `\xhh`、未闭合 `[` 按字面量）；保留 `pattern == "*"` 快路径。
+- **测试**：`internal/store/scan_match_test.go` 表驱动差分用例（`a?c`、`a\*c`、`\[`、`\xhh`、`[abc]`、`[^a]`、`[a-c]`、未闭合 `[`、空模式、UTF-8、pattern 含 NUL）；对同一组成员名跑 `SCAN/HSCAN/SSCAN/ZSCAN MATCH` 断言一致。
+- **验收**：新增用例与 Redis 8.2.1 行为一致（本地差分脚本 `/tmp/zset_probe*` 补充 MATCH 用例）；不改变 `ZSCAN COUNT` 分页语义（hint，非硬保证）。
+
+### 阶段 2 — ZS-27a：rank cache 代际化 + 有界淘汰（P1，1 天）
+
+- **范围**：`internal/store/zset_rank_cache.go`、`internal/store/define.go:83-90 zsetRankCache{mu,dirty,members,scores}`。
+- **实施**：
+  - 新增 `epoch uint64`（store 侧单调递增，每次 zset 写 +1）；`zsetRankCache` 保存 `builtEpoch`，`getZSetRank` 重建时持 `c.mu.Lock` 二次检查「当前 epoch 是否仍等于开始重建时的 epoch」，不等则重新扫描（消除并发重建/淘汰窗口，避免读旧 cache 做无用重建）。
+  - `markZSetDirty` 不再 `delete` map 项（避免读者持旧指针重建）；改为置 `dirty` + 记录 epoch。缓存数量仍上限 128，淘汰时清 `members/scores` 释放内存并保留条目（避免「写过一次就永久驻留」与直接 delete 的竞态）。
+  - 不改变 ZRANK/ZREVRANK 结果语义（只保证「读到的是某次一致重建结果」，与 Redis 一致，无需跨命令强一致）。
+- **测试**：并发压测（多 goroutine `ZADD`/`ZREM` 与 `ZRANK` 交错，`-race` + rank 结果与全量扫描对比）；`BenchmarkZRankWriteHeavy` 对比改前/改后重建次数与耗时。
+- **验收**：远程 `-race ./internal/store/...` 全绿；无重复重建导致的 rank 错误。
+
+### 阶段 3 — ZS-27b：`ZPOPMIN/ZPOPMAX/ZMPOP` 批量 meta 写（P1，0.5 天）
+
+- **范围**：`internal/store/zpop.go`（`ZPopMax`/`ZPopMin` 逐成员 `zRemMemberInTxn`，同一事务内 meta 读写 N 次）。
+- **实施**：一次读 meta（count/version/TTL）→ 循环只做「读旧 index key → 删旧 index → 删 data」→ 循环末一次性 `setEntryPreserveTTL(meta)`（count -= 实际删除数，version++），保留 TTL 与 `zsetAliveInTxn` 语义；空结果不建 meta；`zRemMemberInTxn` 保留给 `ZREM` 单成员用。
+- **测试**：`BenchmarkZPopMaxCount{1,100,1000}`（对比改前/改后 Badger 写次数与耗时）；正确性断言「count=N 后 meta count/version 正确、TTL 保留、BZPOPMIN/MAX 唤醒」。
+- **验收**：现有 `TestZPopMaxMin`/`BZPOP` 集成测试通过；写放大随 N 线性下降为常数 meta 写。
+
+### 阶段 4 — ZS-23 方案 A：GEO 统一为 zset 存储（P1，3–5 天，独立 PR）
+
+**目标**：废弃 `KeyTypeGeo` 与 `geo:` 前缀；GEO 键的 `TYPE_` = `sortedset`，score = 52-bit geohash（与 Redis 相同）；所有 Z* 命令（含 `ZADD/ZREM/ZINCRBY/ZRANGESTORE/ZPOP*/BZPOP*`）可直接作用于 GEO 键；GEO 专用命令从 `zset:` 索引派生坐标。
+
+#### 4.1 写入路径
+
+- `GeoAddWithOptions` 重写为 `zAddMembersInTxnOpts` 封装（`internal/store/zadd_zrem.go:131`），score = `float64(encodeGeoHash(lat,lon))`；同一事务写 `zset:<k>:data|index|meta` 与 `TYPE_=sortedset`；保留 NX/XX/CH 语义、propagate 命令仍为 `GEOADD`（从侧重放走同一入口）。
+- 删除 `geoaddEnsureType`（`geospatial.go:1380-1403`）中的 `KeyTypeGeo` 写入；GEO 入口类型校验改为 `checkKeyType(txn,key,KeyTypeSortedSet)`。
+- **语义声明**（写入 `docs/dev/compatibility.md`）：`GEOADD` 后再 `ZADD` 会用新 score 替代 geohash，后续 `GEOPOS` 可能返回空或按普通 score 解码（与 Redis 一致）；这是兼容预期行为。
+
+#### 4.2 读取路径
+
+- `geoAllPositionsInTxn`/`GeoPos`/`GeoHash`/`GeoDist`/`GeoSearch` 改读 `zset:<k>:index:*`（或复用 `zReadZSetMembersInTxn`），score → `DecodeGeoHash`；`GEOSEARCH` 的边界 range 沿用现有实现（当前已扫 zset index）。
+- 删除 `geo:` 专用读（`geoIndexKey`/`geoKey`/`geoHashToCoordKey` 只保留给迁移用）。
+
+#### 4.3 删除 / RENAME / DUMP / RESTORE / RDB / TTL
+
+- `DEL`：GEO 键走 `zSetDelInTxn`（完整 `zset:` 前缀），不再走 geo 前缀分支。
+- `RENAME`/`COPY`（`internal/store/rename.go:138,253,587`）、`DUMP/RESTORE`（`dump_restore.go:364,514`）、RDB（`internal/replication/rdb.go:106,598,657`）移除 `KeyTypeGeo` 分支，统一 zset。
+- TTL：GEO 键的 TTL 与 zset 一样挂在 `TYPE_`/meta（`setEntryPreserveTTL` 已支持），不再有 `geo:meta` TTL。
+
+#### 4.4 历史数据惰性迁移（必须，不能丢数据）
+
+- 新增 `migrateLegacyGeoInTxn(txn,key)`：当 `TYPE_` 仍为 `GEOHASH` 或发现 `geo:` 前缀键时，在同一事务内把 `geo:meta/index` 转换到 `zset:` 布局（score = 现有 geohash），写 `TYPE_=sortedset`，删除 `geo:*` 键，然后按 zset 处理。
+- 触发点：GEO 命令与 Z* 命令入口（`checkLiveKeyType` 之前）各调用一次；默认**惰性**（不做启动全量扫描，避免 OOM）；可选后台迁移开关后续再议。
+- **回滚**：迁移可逆（zset score 即 geohash，可重建 geo 索引），但**版本回滚**需旧二进制重新启用 GEOHASH 读取 → 发版前必须演练：部署新版 → 触发迁移 → 回滚 `.prev` → 验证 GEO/Z* 仍可读。
+
+#### 4.5 测试与发布
+
+- 单元：`TestGeoAddUsesZSetLayout`、`TestZCommandsOnGeoKey`（ZCARD/ZRANGE/ZSCORE/ZADD/ZREM/ZINCRBY/ZRANGESTORE/ZPOPMIN/MAX）、`TestLegacyGeoMigration`（构造旧 `geo:` 键 → 读/写后迁移 → 断言坐标与 Z* 结果）。
+- 集成：GEO/Z* 交叉差分（Redis 8.2.1）、RDB 往返（含 GEO 键）、`--full` 全量（恢复 `testing.Short()` 跳过的 GEO/复制用例）。
+- 发布：单独 PR；合并后先在 2.16 部署并做 GEO/Z* 交叉验证 + 迁移/回滚演练，再考虑 118 与发版（v8.63.0 或更高）。
+
+#### 4.6 风险与工作量
+
+| 风险 | 说明 | 缓解 |
+|---|---|---|
+| 历史 GEO 数据 | 118/2.16 现存 geo 键 | 惰性迁移 + 迁移测试 + 回滚演练 |
+| RDB/DUMP 兼容 | 旧 RDB 中 GEOHASH 类型字节 | 读取时识别并转 zset；写出统一 zset |
+| GEOSEARCH 精度 | geohash→坐标边界 | 复用现有 `geoHashToBoundingBox` + 与 Redis 差分 |
+| 复制重放 | 从侧 `GEOADD` 重放 | propagate 保持 `GEOADD`，从侧走同一新入口；跑 `--full` 复制用例 |
+| 写放大回归 | 统一后 GEOADD 不再双写 | 阶段 3 的批量 meta 优化同步受益 |
 
 <a id="closed-index"></a>
 
