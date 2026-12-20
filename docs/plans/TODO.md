@@ -20,7 +20,7 @@
 
 ## 待办
 
-> **待办现状（2026-12-16，v8.62.0 之后；HEAD `6cd2e07`）**：§2 + §3 + §8 + §9 均已收口/通过（收口结果见下方「已收口」索引），
+> **待办现状（2026-12-20，v8.62.0 之后；HEAD `96c3e5c`）**：§2 + §3 + §8 + §9 均已收口/通过（收口结果见下方「已收口」索引），
 > §6 lost=1 已从跟踪列表移除（19 次串行零复现、无定向手段，守卫 `concurrent_feed_slave_test.go` 保留）。
 >
 > **当前未完成项**：
@@ -30,6 +30,10 @@
 >
 > **已知观察项（非阻塞，不属发版门禁）**：
 >
+> - **sorted set 审核保留项（2026-12-19，详见 `docs/audits/zset-code-audit-2026-12-19.md`）**：
+>   - **ZS-23 GEO 键与 Z* 命令类型隔离**：`GEOADD` 后 `TYPE` 报 `zset`，但 `ZCARD/ZRANGE/ZSCORE/ZADD` 返回 `WRONGTYPE`（内部 `TYPE_`=GEOHASH，geo:* 与 zset:* 双份键）。若要与 Redis 完全一致需统一 GEO/zset 存储模型（写命令同步维护两侧、RENAME/COPY/RESTORE/DEL/EXPIRE 分支及历史数据兼容），属设计决策，已记录在 `docs/dev/compatibility.md` Known Deviations。
+>   - **ZS-26 ZRANDMEMBER/ZSCAN 边界**：随机输出无法逐字节比对（语义已对齐：负数 count 允许重复、WITHSCORES 形状）；`ZSCAN COUNT` 是 Redis hint 非硬保证，BoltDB 按 COUNT 分页且无重复/遗漏（已修翻页重复与游标类型）；`ZSCAN MATCH` glob 未做全族（SCAN/HSCAN/SSCAN/ZSCAN）专项对照。
+>   - **ZS-27 写路径/缓存性能观察**：`zset_rank_cache.go` 并发重建/淘汰窗口（结果正确、可能重复重建）；`ZPOPMAX/ZPOPMIN count=N` 逐成员 `zRemMemberInTxn` 对 meta 读写 N 次（同事务内写放大，正确性无问题，待基准测试后批量化）；`ZMSCORE` 冗余读已随 ZS-14 修复。
 > - **`TestClusterFailover` 在 `-count=10` 连续压测下的 mesh flake**：单次运行与 `--full` 均通过
 >   （`-race` 无竞态）；仅在同一进程快速重跑 10 次时约 3/10 次在 15s 等待内未形成 3 节点 mesh
 >   （上轮节点 bus 端口复用导致一次性 `CLUSTER MEET` 连接失败后不重试）。如需彻底消除，可让
@@ -95,4 +99,5 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | **v8.61.0 发版（迁移写围栏 gossip 修复 + zset/geo 兼容 + 错误前缀/重连退避 + 热路径优化 + CI 收敛）** | 2026-12-15 | `CHANGELOG.md` v8.61.0——`481fbec`（bus.go gossip 清迁移状态前校验 epoch 仲裁后 owner；`TestClusterMigrateSlotUnderLoad` 回归）+ `dff4def`（cluster 测试节点 stop 停 Gossip/Bus 防串扰）+ `93de08e` tag v8.61.0——1.251 全量 `-race -timeout 3600s` 34:47 全绿（internal 全包 + cmd/integration 2012s + regressions 1241s）+ lint 0 issues——GHA CI/CD + Docker 绿，release 资产 7 个 |
 | **v8.61.0 部署 118/2.16 + code style 第 2+3 轮 + modernize 第 2 轮 + govulncheck 安全修复** | 2026-12-15 | `4f84e6f`（Go 1.27.5、otel 1.48.0、无可达漏洞）部署 118/2.16；`ce540f3` + `5929fd0` + `477a423`（style 收口：非测试长函数 0、longline 0/0、4+ 实参单行、测试重排）；`02f4519`（modernize：Go 1.27.5、测试现代化、CI `go fix -diff` 门禁）——远程 `--full` 全绿 + CI/CD success |
 | **测试套件加固 P0/P1/P2（隔离/真实 bus 地址/单测/子测试/泄漏 guard/测试 lint/环境隔离/Poll+synctest）** | 2026-12-15 | cmd/boltDB fixture 化（去全局 + client→Shutdown→CloseWithTimeout）；integration 唯一临时目录 + TestConnection 迁 StartIsolatedServer；ClusterBus 回退端口经 `Node.BusAddr`/gossip `bus_addr` 广播真实地址；config/main 单测；表格命名子测试；goroutineLeakGuard；`.golangci-test.yml`（thelper，338 处 t.Helper 补齐）接入 release-check/GHA；bench `b.TempDir` + `testutil.Poll`/synctest；BOLTDB_PASSWORD/git/sentinel 隔离——本地全门禁绿 + 远程 `--full` 全绿（cmd/integration 1176s/regressions 1015s）+ govulncheck 0 漏洞 |
+| **sorted set 审核（27 项，24 修复）+ 回归守卫** | 2026-12-19 | `docs/audits/zset-code-audit-2026-12-19.md`——`96c3e5c`（P0×6：zSetDelInTxn 前缀/ZINCRBY 类型/写保留 TTL/过期不可见+不复活/ZADD 重复成员与幽灵键/RDB-DUMP 精度；P1×16：ZRANGESTORE 原子化、LIMIT 语义、-0、ZMSCORE 形状、ZPOP 参数/RESP3、ZMPOP 形状、ZRANK WITHSCORE、ZSCAN 游标/分页、FormatRedisDouble、ZINCRBY 唤醒、NaN 聚合、lex 校验、错误文案；新增 store/server/proto/rdb 回归；保留 ZS-23/26/27 记入上方观察项）；远程 `-race` store/server/proto/replication/cmd/boltDB 全绿（remote-rc=0）；lint/govulncheck 0 issues |
 | **v8.62.0 发版 + 部署 118/2.16（测试套件加固 + otel 可达漏洞修复 + 现代化/风格收口）** | 2026-12-16 | `CHANGELOG.md` v8.62.0——`68bce3b`（测试加固 P0/P1/P2）+ `9aca1c7` tag v8.62.0（附注 tag）——发版门禁全绿（本地 lint/thelper/`go fix -diff` 0 issues + 远程 `--full` 全绿 + govulncheck 0 漏洞）；GHA CI/CD + Docker Build 绿（release 资产在 GitHub）；部署 118 `/usr/local/bin/bolt`、2.16 `/usr/local/bin/boltDB`（Go 1.27.5 交叉编译，`boltdb-8.62.0 / 9aca1c7 / go1.27.5`，PING/DBSIZE 57/657/SET-GET-DEL 验证通过，`.prev` 保留为回滚点） |
