@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -352,4 +353,79 @@ func TestKeyLockManager_LockUnlockDifferentKeysSameShard(t *testing.T) {
 	klm.Unlock("a")
 	klm.Unlock("b")
 	// Should not deadlock if keys share a shard (Lock is not reentrant)
+}
+
+// TestLockListKeysOrdered_ShardOrderNoDeadlock guards against the old
+// key-name sorting in lockListKeysOrdered: two multi-key list operations can
+// request the same two shards in opposite order and deadlock. It must lock in
+// shard order (via LockMulti), like every other multi-key store operation.
+func TestLockListKeysOrdered_ShardOrderNoDeadlock(t *testing.T) {
+	t.Parallel()
+	s := setupTestStore(t)
+	klm := s.keyLockMgr
+
+	// Find x<y with shard(x)>shard(y), then u<v with shard(u)==shard(y)
+	// and shard(v)==shard(x) so key-ordered locking requests the shard pair
+	// in opposite orders.
+	var x, y, u, v string
+	keys := make([]string, 0, 512)
+	for i := range 512 {
+		keys = append(keys, fmt.Sprintf("lk:%03d", i))
+	}
+	for i := range keys {
+		for j := i + 1; j < len(keys); j++ {
+			if klm.getShard(keys[i]) > klm.getShard(keys[j]) {
+				x, y = keys[i], keys[j]
+				break
+			}
+		}
+		if x != "" {
+			break
+		}
+	}
+	if x == "" {
+		t.Fatal("could not find reversed-shard key pair")
+	}
+	sx, sy := klm.getShard(x), klm.getShard(y)
+	for i := range keys {
+		if klm.getShard(keys[i]) != sy {
+			continue
+		}
+		for j := i + 1; j < len(keys); j++ {
+			if klm.getShard(keys[j]) == sx {
+				u, v = keys[i], keys[j]
+				break
+			}
+		}
+		if u != "" {
+			break
+		}
+	}
+	if u == "" {
+		t.Fatal("could not find reverse order shard pair")
+	}
+
+	start := make(chan struct{})
+	done := make(chan struct{}, 2)
+	var wg sync.WaitGroup
+	for _, pair := range [][]string{{x, y}, {u, v}} {
+		wg.Go(func() {
+			<-start
+			unlock := s.lockListKeysOrdered(pair...)
+			unlock()
+			done <- struct{}{}
+		})
+	}
+	close(start)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("lockListKeysOrdered deadlocked across shard order")
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("lockListKeysOrdered deadlocked across shard order")
+	}
+	wg.Wait()
 }

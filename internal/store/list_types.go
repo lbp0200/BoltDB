@@ -2,7 +2,6 @@ package store
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"uuid"
 
@@ -177,24 +176,12 @@ func (s *BotreonStore) deleteNode(txn *badger.Txn, key, nodeID string) error {
 }
 
 func (s *BotreonStore) lockListKeysOrdered(keys ...string) func() {
-	unique := make([]string, 0, len(keys))
-	seen := make(map[string]struct{}, len(keys))
-	for _, key := range keys {
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		unique = append(unique, key)
-	}
-	slices.Sort(unique)
-	for _, key := range unique {
-		s.keyLockMgr.Lock(key)
-	}
-	return func() {
-		for _, u := range slices.Backward(unique) {
-			s.keyLockMgr.Unlock(u)
-		}
-	}
+	// Delegate to LockMulti: it orders locks by shard index (not by key
+	// name). Sorting key names was unsafe because different keys can map to
+	// arbitrary shards, so two goroutines holding different key pairs could
+	// acquire them in opposite shard order and deadlock (caught by
+	// TestFuzzServerConcurrentStateChaos under -race).
+	return s.keyLockMgr.LockMulti(keys)
 }
 
 // deleteList 删除整个列表

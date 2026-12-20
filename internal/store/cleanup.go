@@ -137,14 +137,6 @@ func (s *BotreonStore) checkDataExists(txn *badger.Txn, key, keyType string) (bo
 			return false, nil
 		}
 		return err == nil, err
-	case KeyTypeGeo:
-		// Geo检查meta键
-		metaKey := []byte("geo:" + key + ":meta")
-		_, err := txn.Get(metaKey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			return false, nil
-		}
-		return err == nil, err
 	default:
 		return true, nil
 	}

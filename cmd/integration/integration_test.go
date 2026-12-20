@@ -3105,8 +3105,8 @@ func TestZRangeStore(t *testing.T) {
 		"ZRANGESTORE",
 		"lexdst",
 		"lexzset",
-		"a",
-		"c",
+		"[a",
+		"[c",
 		"BYLEX",
 	).Result()
 	assert.NoError(t, err)

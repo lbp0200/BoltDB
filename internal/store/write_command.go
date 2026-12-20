@@ -1850,7 +1850,7 @@ func (s *BotreonStore) writeCmdCopy(ctx context.Context, cmd string, args [][]by
 // copyComplexKeyByType to keep each helper focused.
 func (s *BotreonStore) copyKeyValueByType(srcKey, dstKey, srcType string) error {
 	switch srcType {
-	case "stream", "hyperloglog", "TIMESERIES", "TSDB-TYPE", "TSDB", "GEOHASH":
+	case "stream", "hyperloglog", "TIMESERIES", "TSDB-TYPE", "TSDB":
 		return s.copyComplexKeyByType(srcKey, dstKey, srcType)
 	}
 	switch srcType {
@@ -1986,7 +1986,7 @@ func (s *BotreonStore) copyComplexKeyByType(srcKey, dstKey, srcType string) erro
 			}
 		}
 		return nil
-	case "hyperloglog", "GEOHASH":
+	case "hyperloglog":
 		data, dErr := s.Dump(srcKey)
 		if dErr != nil {
 			return dErr

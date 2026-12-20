@@ -135,10 +135,6 @@ func copyKeysByPrefix(options copyKeysByPrefixOptions) error {
 				newKey,
 				oldKeyStr[len(oldKeyPrefix):],
 			)
-		case KeyTypeGeo:
-			// GEO: geo:oldKey:... → geo:newKey:...
-			oldKeyPrefix := fmt.Sprintf("geo:%s:", oldKey)
-			newKeyStr = fmt.Sprintf("geo:%s:%s", newKey, oldKeyStr[len(oldKeyPrefix):])
 		case KeyTypeStream:
 			// Stream: stream:oldKey:... → stream:newKey:...
 			oldKeyPrefix := fmt.Sprintf("stream:%s:", oldKey)
@@ -245,16 +241,6 @@ func (s *BotreonStore) renameDeleteTarget(txn *badger.Txn, newKey string, newTyp
 		}
 	case KeyTypeStream:
 		if err := deleteByPrefix(txn, []byte("stream:"+newKey+":")); err != nil {
-			return err
-		}
-		if err := txn.Delete(newTypeKey); err != nil {
-			return err
-		}
-	case KeyTypeGeo:
-		if err := deleteByPrefix(txn, []byte("geo:"+newKey+":")); err != nil {
-			return err
-		}
-		if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, newKey))); err != nil {
 			return err
 		}
 		if err := txn.Delete(newTypeKey); err != nil {
@@ -583,49 +569,10 @@ func (s *BotreonStore) renameCopyComplexKeys(
 	typeKey,
 	newTypeKey []byte,
 ) error {
-	switch keyType {
-	case KeyTypeGeo:
-		prefix := []byte("geo:" + key + ":")
-		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-			Txn:       txn,
-			OldPrefix: prefix,
-			OldKey:    key,
-			NewKey:    newKey,
-			KeyType:   KeyTypeGeo,
-		}); err != nil {
-			return err
-		}
-		// GEO additionally stores zset index/data keys (zset:<key>:*) for range queries.
-		zsetPrefix := []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key))
-		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
-			Txn:       txn,
-			OldPrefix: zsetPrefix,
-			OldKey:    key,
-			NewKey:    newKey,
-			KeyType:   KeyTypeSortedSet,
-		}); err != nil {
-			return err
-		}
-		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-			return err
-		}
-		if err := deleteByPrefix(txn, prefix); err != nil {
-			return err
-		}
-		if err := deleteByPrefix(txn, zsetPrefix); err != nil {
-			return err
-		}
-		if err := txn.Delete(typeKey); err != nil {
-			return err
-		}
-		// GEO 复用 zset rank cache 前缀，同步失效避免脏读。
-		s.markZSetDirty(key)
-		s.markZSetDirty(newKey)
-		return nil
-	default:
-		if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
-			return err
-		}
-		return txn.Delete(typeKey)
+	_ = key
+	_ = newKey
+	if err := txn.Set(newTypeKey, []byte(keyType)); err != nil {
+		return err
 	}
+	return txn.Delete(typeKey)
 }

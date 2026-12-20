@@ -361,7 +361,7 @@ func (s *BotreonStore) dumpKeyValue(txn *badger.Txn, key, keyType string, buf *b
 			keyType,
 			buf,
 		)
-	case KeyTypeStream, KeyTypeJSON, KeyTypeGeo, KeyTypeHyperLogLog, KeyTypeTimeSeries:
+	case KeyTypeStream, KeyTypeJSON, KeyTypeHyperLogLog, KeyTypeTimeSeries:
 		return s.dumpComplexKeyValue(
 			txn,
 			key,
@@ -510,26 +510,6 @@ func (s *BotreonStore) dumpComplexKeyValue(txn *badger.Txn, key, keyType string,
 		buf.WriteByte(7) // JSON
 		writeRDBString(buf, key)
 		writeRDBString(buf, string(dec))
-
-	case KeyTypeGeo:
-		// 通过 GeoGetAllPositions 获取 lat/lon（注意：返回值为 map[string][2]float64）
-		posMap, err := s.GeoGetAllPositions(key)
-		if err != nil {
-			return err
-		}
-		memberNames, err := s.GeoMembers(key)
-		if err != nil {
-			return err
-		}
-		buf.WriteByte(6) // GEO
-		writeRDBString(buf, key)
-		writeRDBLength(buf, uint64(len(memberNames)))
-		for _, m := range memberNames {
-			writeRDBString(buf, m)
-			pos := posMap[m]
-			_ = binary.Write(buf, binary.LittleEndian, pos[0])
-			_ = binary.Write(buf, binary.LittleEndian, pos[1])
-		}
 
 	case KeyTypeHyperLogLog:
 		hllKey := []byte(HyperLogLogPrefix + key)

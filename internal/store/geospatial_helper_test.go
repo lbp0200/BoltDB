@@ -21,11 +21,6 @@ func stringToGeoHash(s string) (uint64, error) {
 	return hash, nil
 }
 
-// geoMembersKey returns the key for storing geo member set.
-func geoMembersKey(key string) []byte {
-	return []byte(prefixKeyGeoBytes + key + geoMembers + ":")
-}
-
 // TestStringToGeoHash tests stringToGeoHash
 func TestStringToGeoHash(t *testing.T) {
 	t.Parallel()
@@ -99,21 +94,6 @@ func TestStringToGeoHash(t *testing.T) {
 	}
 }
 
-// TestGeoMembersKey tests geoMembersKey
-func TestGeoMembersKey(t *testing.T) {
-	t.Parallel()
-	key := geoMembersKey("mykey")
-	expected := "geo:mykey:members:"
-	if string(key) != expected {
-		t.Errorf(
-			"geoMembersKey(%q) = %q, want %q",
-			"mykey",
-			string(key),
-			expected,
-		)
-	}
-}
-
 // TestExtractMembers tests extractMembers
 func TestExtractMembers(t *testing.T) {
 	t.Parallel()
@@ -164,11 +144,11 @@ func TestGeoHashRoundTrip(t *testing.T) {
 		{"london", 51.5074, -0.1278},
 		{"tokyo", 35.6762, 139.6503},
 		{"sydney", -33.8688, 151.2093},
-		{"north pole", 90, 0},
-		{"south pole", -90, 0},
+		{"north edge", 85.05112878, 0},
+		{"south edge", -85.05112878, 0},
 		{"prime meridian", 0, 0},
 		{"date line", 0, 180},
-		{"max lat", 90, 0},
+		{"max lat", 85.05112878, 0},
 		{"max lon", 0, 180},
 	}
 
@@ -376,4 +356,25 @@ func abs(x float64) float64 {
 		return -x
 	}
 	return x
+}
+
+// TestGeoHashMatchesRedisKnownVectors locks the WGS84/Web-Mercator geohash
+// encoding to Redis 8.2.1 outputs (Palermo = 3479099956230698 / sqc8b49rny0).
+func TestGeoHashMatchesRedisKnownVectors(t *testing.T) {
+	t.Parallel()
+	hash := encodeGeoHash(38.115556, 13.361389)
+	if hash != 3479099956230698 {
+		t.Fatalf("Palermo hash = %d, want 3479099956230698", hash)
+	}
+	if got := geoHashToString(hash); got != "sqc8b49rny0" {
+		t.Fatalf("Palermo geohash = %q, want sqc8b49rny0", got)
+	}
+	lat, lon := DecodeGeoHash(hash)
+	if abs(lat-38.1155563954963) > 1e-12 || abs(lon-13.361389338970184) > 1e-12 {
+		t.Fatalf("Palermo decode = (%v, %v)", lat, lon)
+	}
+	// Missing/zero hash still yields an 11-char string.
+	if got := geoHashToString(0); len(got) != 11 {
+		t.Fatalf("zero geohash length = %d", len(got))
+	}
 }

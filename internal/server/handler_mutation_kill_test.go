@@ -125,8 +125,10 @@ func TestGeoMutationKill_GeoradiusOptions(t *testing.T) {
 	for _, elem := range nested.Elems {
 		entry, ok := elem.(*proto.NestedArray)
 		assert.True(t, ok)
-		hashStr := string(*entry.Elems[1].(*proto.BulkString))
-		assert.True(t, len(hashStr) > 0)
+		// WITHHASH replies with the 52-bit geohash integer (Redis RESP integer).
+		hashVal, ok := entry.Elems[1].(*proto.Integer)
+		assert.True(t, ok)
+		assert.True(t, *hashVal > 0)
 	}
 
 	// --- COUNT: 验证返回数量限制 ---

@@ -8,8 +8,7 @@ import (
 )
 
 // maxZSetRankCaches 限制缓存的 zset 数量（每个缓存持有全量 members/scores map）。
-// 超出时任意逐出一个（Go map 遍历随机）；写/删/重命名也会直接移除对应项，
-// 避免「写过一次就永久驻留」。
+// 超出时清空被淘汰项的 map 以释放内存（留 dirty 标记避免持旧指针的读者误用）。
 const maxZSetRankCaches = 128
 
 // getZSetRankCache 返回指定 zset 的 rank cache（如不存在则创建空缓存，标记 dirty）。
@@ -17,36 +16,43 @@ const maxZSetRankCaches = 128
 // 调用方应持读锁（zsetRankMu.RLock）或写锁。
 func (s *BotreonStore) getZSetRankCache(zsetName string) *zsetRankCache {
 	c, ok := s.zsetRankCaches[zsetName]
-	if !ok {
-		if len(s.zsetRankCaches) >= maxZSetRankCaches {
-			for victim := range s.zsetRankCaches {
-				delete(s.zsetRankCaches, victim)
-				break
-			}
-		}
-		c = &zsetRankCache{
-			dirty:   true,
-			members: make(map[string]int64),
-			scores:  make(map[string]float64),
-		}
-		s.zsetRankCaches[zsetName] = c
+	if ok {
+		return c
 	}
+	if len(s.zsetRankCaches) >= maxZSetRankCaches {
+		for victimName, victim := range s.zsetRankCaches {
+			victim.mu.Lock()
+			victim.dirty = true
+			victim.epoch++
+			victim.members = nil
+			victim.scores = nil
+			victim.mu.Unlock()
+			delete(s.zsetRankCaches, victimName)
+			break
+		}
+	}
+	c = &zsetRankCache{dirty: true}
+	s.zsetRankCaches[zsetName] = c
 	return c
 }
 
-// markZSetDirty 在 zset 被修改后使其 rank cache 失效：
-// 直接从缓存表删除（下次 ZRANK 重建），不再只置 dirty 保留旧 map——
-// 否则写过的 zset 会永久占着 members/scores 内存（无界增长）。
+// markZSetDirty 在 zset 被修改后使其 rank cache 失效：在缓存对象内递增 epoch
+// 并置 dirty、释放 members/scores，但保留缓存条目。
+// 这样不会让正在重建的读者持有被摘除的缓存指针继续写入孤立缓存，也不会
+// 让写过一次的大 zset 永久占着内存。
 func (s *BotreonStore) markZSetDirty(zsetName string) {
 	s.zsetRankMu.RLock()
-	_, ok := s.zsetRankCaches[zsetName]
+	c, ok := s.zsetRankCaches[zsetName]
 	s.zsetRankMu.RUnlock()
 	if !ok {
 		return
 	}
-	s.zsetRankMu.Lock()
-	delete(s.zsetRankCaches, zsetName)
-	s.zsetRankMu.Unlock()
+	c.mu.Lock()
+	c.epoch++
+	c.dirty = true
+	c.members = nil
+	c.scores = nil
+	c.mu.Unlock()
 }
 
 // buildZSetRankCache 从 BadgerDB 扫描构建 zset 的 rank cache。
@@ -102,6 +108,8 @@ func (s *BotreonStore) clearAllZSetRankCaches() {
 // 如果缓存不存在或 dirty，则从 BadgerDB 重建。
 // 返回 -1 表示成员不存在。
 func (s *BotreonStore) getZSetRank(zsetName, member string, score float64) (int64, error) {
+	_ = score // kept for signature compatibility; rank comes from the cache
+
 	s.zsetRankMu.RLock()
 	c, ok := s.zsetRankCaches[zsetName]
 	s.zsetRankMu.RUnlock()
@@ -113,18 +121,19 @@ func (s *BotreonStore) getZSetRank(zsetName, member string, score float64) (int6
 	}
 
 	c.mu.RLock()
-	dirty := c.dirty
-	rank, hasMember := c.members[member]
-	c.mu.RUnlock()
-
-	if !dirty && hasMember {
+	if !c.dirty {
+		rank, hasMember := c.members[member]
+		c.mu.RUnlock()
+		if !hasMember {
+			return -1, nil
+		}
 		return rank, nil
 	}
-	if !dirty && !hasMember {
-		return -1, nil
-	}
+	c.mu.RUnlock()
 
-	// Rebuild from BadgerDB
+	// Rebuild from BadgerDB. Holding c.mu across the scan serializes with
+	// markZSetDirty (which takes c.mu to bump epoch), so a concurrent write
+	// either happens before the scan (seen here) or after (marks dirty again).
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.dirty {

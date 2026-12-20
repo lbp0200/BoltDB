@@ -85,6 +85,7 @@ type StreamReadResult struct {
 type zsetRankCache struct {
 	mu      sync.RWMutex
 	dirty   bool
+	epoch   uint64           // bumped on every invalidation (write to the zset)
 	members map[string]int64 // member → forward rank (0-based)
 	scores  map[string]float64
 }

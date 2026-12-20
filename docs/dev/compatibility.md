@@ -22,7 +22,8 @@ All items below have been verified via automated compatibility test suites
 | `WAIT` | Returns 0 (no-op) | Blocks until replicas acknowledge | No replication ACK protocol |
 | `LATENCY` | Returns empty | Hardware-level latency tracking | Not applicable |
 | `OBJECT` | Partial | Full internal encoding info | Low priority |
-| `GEO*` / `Z*` cross-type | GEO keys use a separate `GEOHASH` type: `TYPE` reports `zset`, but `ZADD`/`ZRANGE`/`ZSCORE`/`ZCARD` on a GEO key return `WRONGTYPE` (Redis allows Z* commands on GEO keys) | GEO keys are zsets with geo payload | Storage separation kept for now (audit ZS-23) |
+
+> Note: `GEO*` keys are stored as ordinary sorted sets (`TYPE` = `zset`, score = 52-bit WGS84/Web-Mercator geohash, matching Redis), so `Z*` commands operate on GEO keys and vice versa. `GEOHASH`/`GEOPOS`/`GEODIST`/`GEOSEARCH` use the same coordinate ranges, earth radius (`6372797.560856 m`) and unit factors (`1609.34 m/mi`, `0.3048 m/ft`) as Redis.
 
 ## Test Coverage
 

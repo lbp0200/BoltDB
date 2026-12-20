@@ -38,8 +38,6 @@ func (s *BotreonStore) getKeyValueKey(key string, keyType string) ([]byte, error
 		return tsMetaKey(key), nil
 	case KeyTypeStream:
 		return streamKey(key), nil
-	case KeyTypeGeo:
-		return geoKey(key), nil
 	case KeyTypeHyperLogLog:
 		return []byte(HyperLogLogPrefix + key), nil
 	default:
@@ -98,8 +96,6 @@ func (s *BotreonStore) Type(key string) (string, error) {
 		return "stream", nil
 	case KeyTypeHyperLogLog:
 		return "string", nil // HyperLogLog 内部存储为 string
-	case KeyTypeGeo:
-		return "zset", nil // Geo 底层为 zset+hash，TYPE 兼容返回 zset
 	default:
 		return "none", nil
 	}

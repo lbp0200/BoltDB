@@ -114,16 +114,6 @@ func (s *BotreonStore) Del(key string) (int64, error) {
 			if err := txn.Delete(typeKey); err != nil {
 				return err
 			}
-		case KeyTypeGeo:
-			if err := deleteByPrefix(txn, []byte("geo:"+key+":")); err != nil {
-				return err
-			}
-			if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key))); err != nil {
-				return err
-			}
-			if err := txn.Delete(typeKey); err != nil {
-				return err
-			}
 		default:
 			if err := txn.Delete(typeKey); err != nil {
 				return err
@@ -132,7 +122,7 @@ func (s *BotreonStore) Del(key string) (int64, error) {
 		deleted = 1
 		return nil
 	}, 30, encodePropagateCommand([]byte("DEL"), []byte(key)))
-	if err == nil && deleted > 0 && (delKeyType == KeyTypeSortedSet || delKeyType == KeyTypeGeo) {
+	if err == nil && deleted > 0 && delKeyType == KeyTypeSortedSet {
 		s.markZSetDirty(key)
 	}
 

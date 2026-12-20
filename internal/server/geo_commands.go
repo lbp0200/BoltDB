@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -147,8 +148,8 @@ func (h *Handler) handleGEOPOS(state *connState, args [][]byte, remoteAddr strin
 		} else {
 			results[i] = &proto.NestedArray{
 				Elems: []proto.RESP{
-					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", pos[1]))),
-					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", pos[0]))),
+					proto.NewBulkString([]byte(proto.FormatRedisDouble(pos[1]))),
+					proto.NewBulkString([]byte(proto.FormatRedisDouble(pos[0]))),
 				},
 			}
 		}
@@ -183,9 +184,25 @@ func (h *Handler) handleGEOHASH(state *connState, args [][]byte, remoteAddr stri
 			h.recordKeyspaceHit()
 		}
 	}
+	hasMissing := slices.Contains(hashes, "")
+	if hasMissing && state.respVersion == 3 {
+		elems := make([]proto.RESP, len(hashes))
+		for i, hv := range hashes {
+			if hv == "" {
+				elems[i] = &proto.Null{}
+			} else {
+				elems[i] = proto.NewBulkString([]byte(hv))
+			}
+		}
+		return &proto.NestedArray{Elems: elems}
+	}
 	hashResults := make([][]byte, len(hashes))
-	for i, h := range hashes {
-		hashResults[i] = []byte(h)
+	for i, hv := range hashes {
+		if hv == "" {
+			hashResults[i] = nil
+		} else {
+			hashResults[i] = []byte(hv)
+		}
 	}
 	return &proto.Array{Args: hashResults}
 }
@@ -525,13 +542,13 @@ func (h *Handler) geoRadiusSearch(
 			elems = append(elems, proto.NewBulkString([]byte(fmt.Sprintf("%.4f", r.Dist))))
 		}
 		if parsed.withHash {
-			elems = append(elems, proto.NewBulkString([]byte(r.Hash)))
+			elems = append(elems, proto.NewInteger(int64(r.HashBits)))
 		}
 		if parsed.withCoord {
 			elems = append(elems, &proto.NestedArray{
 				Elems: []proto.RESP{
-					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", r.Lon))),
-					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", r.Lat))),
+					proto.NewBulkString([]byte(proto.FormatRedisDouble(r.Lon))),
+					proto.NewBulkString([]byte(proto.FormatRedisDouble(r.Lat))),
 				},
 			})
 		}
@@ -762,13 +779,13 @@ func (h *Handler) execGeoSearch(state *connState, query geoSearchArgs) proto.RES
 			elems = append(elems, proto.NewBulkString([]byte(fmt.Sprintf("%.4f", r.Dist))))
 		}
 		if query.withHash {
-			elems = append(elems, proto.NewBulkString([]byte(r.Hash)))
+			elems = append(elems, proto.NewInteger(int64(r.HashBits)))
 		}
 		if query.withCoord {
 			elems = append(elems, &proto.NestedArray{
 				Elems: []proto.RESP{
-					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", r.Lon))),
-					proto.NewBulkString([]byte(fmt.Sprintf("%.6f", r.Lat))),
+					proto.NewBulkString([]byte(proto.FormatRedisDouble(r.Lon))),
+					proto.NewBulkString([]byte(proto.FormatRedisDouble(r.Lat))),
 				},
 			})
 		}

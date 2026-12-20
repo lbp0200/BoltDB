@@ -154,50 +154,113 @@ func (s *BotreonStore) Keys(pattern string) ([]string, error) {
 	return keys, err
 }
 
-// matchPattern 实现通配符匹配（*和?），确定性 O(len(key)×len(pattern)) 动态规划
-// 避免原回溯算法在 *a*b*c*d 等模式下的灾难性指数回溯
+// matchPattern 按 Redis stringmatchlen() 语义做通配符匹配：字节级、大小写敏感，
+// 支持 '*'、'?'、字符类（[abc]、[^a]、[a-z]）与反斜杠转义。递归实现与
+// skipLongerMatches 剪枝照搬 Redis util.c，避免 *a*b*c*d 这类模式的指数回溯。
 func matchPattern(key, pattern string) bool {
+	// Redis' KEYS/SCAN treat the single-"*" pattern as "all keys" without
+	// calling stringmatchlen, so it also matches the empty key ("**" does not).
 	if pattern == "*" {
 		return true
 	}
-	keyRunes := []rune(key)
-	patRunes := []rune(pattern)
-	n, m := len(keyRunes), len(patRunes)
+	skipLongerMatches := false
+	return stringMatchLen(pattern, key, &skipLongerMatches, 0)
+}
 
-	if m == 0 {
-		return n == 0
+// stringMatchLen 是 Redis util.c stringmatchlen 的逐字节移植。
+func stringMatchLen(pattern, str string, skipLongerMatches *bool, depth int) bool {
+	if depth > 1000 {
+		return false
 	}
-
-	// DP 状态压缩：只保留两行，O(m) 空间
-	prev := make([]bool, m+1)
-	curr := make([]bool, m+1)
-	prev[0] = true
-	for j := 1; j <= m; j++ {
-		if patRunes[j-1] == '*' {
-			prev[j] = prev[j-1]
-		}
-	}
-
-	for i := 1; i <= n; i++ {
-		curr[0] = false
-		for j := 1; j <= m; j++ {
-			switch patRunes[j-1] {
-			case '*':
-				curr[j] = curr[j-1] || prev[j]
-			case '?':
-				curr[j] = prev[j-1]
-			default:
-				if patRunes[j-1] == keyRunes[i-1] {
-					curr[j] = prev[j-1]
-				} else {
-					curr[j] = false
-				}
+	pi, si := 0, 0
+	for pi < len(pattern) && si < len(str) {
+		switch pattern[pi] {
+		case '*':
+			for pi+1 < len(pattern) && pattern[pi+1] == '*' {
+				pi++
 			}
+			if pi+1 == len(pattern) {
+				return true
+			}
+			for si < len(str) {
+				if stringMatchLen(pattern[pi+1:], str[si:], skipLongerMatches, depth+1) {
+					return true
+				}
+				if *skipLongerMatches {
+					return false
+				}
+				si++
+			}
+			*skipLongerMatches = true
+			return false
+		case '?':
+			si++
+		case '[':
+			pi++
+			negate := false
+			if pi < len(pattern) && pattern[pi] == '^' {
+				negate = true
+				pi++
+			}
+			match := false
+			for {
+				if pi >= len(pattern) {
+					// Redis: pattern--; patternLen++ (outer increment restores end).
+					pi = len(pattern) - 1
+					break
+				}
+				if pattern[pi] == '\\' && pi+1 < len(pattern) {
+					pi++
+					if pattern[pi] == str[si] {
+						match = true
+					}
+				} else if pattern[pi] == ']' {
+					break
+				} else if pi+2 < len(pattern) && pattern[pi+1] == '-' {
+					start, end := int(pattern[pi]), int(pattern[pi+2])
+					c := int(str[si])
+					if start > end {
+						start, end = end, start
+					}
+					if c >= start && c <= end {
+						match = true
+					}
+					pi += 2
+				} else if pattern[pi] == str[si] {
+					match = true
+				}
+				pi++
+			}
+			if negate {
+				match = !match
+			}
+			if !match {
+				return false
+			}
+			si++
+		case '\\':
+			if pi+1 < len(pattern) {
+				pi++
+			}
+			if pattern[pi] != str[si] {
+				return false
+			}
+			si++
+		default:
+			if pattern[pi] != str[si] {
+				return false
+			}
+			si++
 		}
-		prev, curr = curr, prev
+		pi++
+		if si == len(str) {
+			for pi < len(pattern) && pattern[pi] == '*' {
+				pi++
+			}
+			break
+		}
 	}
-
-	return prev[m]
+	return pi == len(pattern) && si == len(str)
 }
 
 // RandomKey 实现 RANDOMKEY 命令。

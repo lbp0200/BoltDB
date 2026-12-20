@@ -103,8 +103,6 @@ func (enc *RDBEncoder) WriteKeyValue(key string, value any, keyType string, expi
 		typeByte = 4 // ZSET
 	case store.KeyTypeStream:
 		typeByte = 5 // STREAM
-	case store.KeyTypeGeo:
-		typeByte = 6 // GEO
 	case store.KeyTypeJSON:
 		typeByte = 7 // JSON
 	case store.KeyTypeTimeSeries:
@@ -595,15 +593,6 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 					return fmt.Errorf("写入time series值到RDB失败 key=%s: %w", key, err)
 				}
 
-			case store.KeyTypeGeo:
-				members, err := readGeoInTxn(txn, key)
-				if err != nil {
-					return fmt.Errorf("获取geo值失败 key=%s: %w", key, err)
-				}
-				if err := enc.WriteGeoKeyValue(key, members, ttl); err != nil {
-					return fmt.Errorf("写入geo值到RDB失败 key=%s: %w", key, err)
-				}
-
 			case store.KeyTypeHyperLogLog:
 				data, err := readHLLInTxn(txn, key)
 				if err != nil {
@@ -654,8 +643,6 @@ func readTTLFromValueTxn(txn *badger.Txn, key, keyType string) int64 {
 		valueKey = []byte("SET:" + key + ":count")
 	case store.KeyTypeSortedSet:
 		valueKey = []byte("zset:" + key + ":meta")
-	case store.KeyTypeGeo:
-		valueKey = []byte("geo:" + key + ":meta")
 	case store.KeyTypeJSON:
 		valueKey = []byte("JSON:" + key)
 	case store.KeyTypeTimeSeries:
@@ -890,30 +877,6 @@ func readHLLInTxn(txn *badger.Txn, key string) ([]byte, error) {
 		return nil, err
 	}
 	return item.ValueCopy(nil)
-}
-
-// readGeoInTxn 从事务中读取 geo 的全部成员 (member, lat, lon)
-func readGeoInTxn(txn *badger.Txn, key string) ([]store.GeoMember, error) {
-	prefix := []byte("geo:" + key + ":index:")
-	opts := badger.DefaultIteratorOptions
-	opts.PrefetchValues = true
-	opts.PrefetchSize = 100
-	it := txn.NewIterator(opts)
-	defer it.Close()
-
-	result := []store.GeoMember{}
-	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
-		item := it.Item()
-		member := string(item.Key()[len(prefix):])
-		raw, err := item.ValueCopy(nil)
-		if err != nil {
-			return nil, err
-		}
-		hash := binary.BigEndian.Uint64(raw)
-		lat, lon := store.DecodeGeoHash(hash)
-		result = append(result, store.GeoMember{Member: member, Lat: lat, Lon: lon})
-	}
-	return result, nil
 }
 
 // readStreamInTxn 从事务中读取 stream 的全部条目

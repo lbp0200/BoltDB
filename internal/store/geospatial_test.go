@@ -65,15 +65,15 @@ func TestGeoAddWrongType(t *testing.T) {
 	})
 	assert.Equal(t, ErrWrongType, err)
 
-	// Set a zset key
+	// GEO keys are stored as sorted sets: GEOADD on an existing zset is valid
+	// (Redis allows GEOADD/ZADD interchangeably).
 	err = store.ZAdd("zsetkey", []ZSetMember{{Member: "member1", Score: 1.0}})
 	assert.NoError(t, err)
-
-	// Try to GeoAdd to the zset key - should return ErrWrongType
-	_, err = store.GeoAdd("zsetkey", []GeoMember{
+	added, err := store.GeoAdd("zsetkey", []GeoMember{
 		{Member: "Paris", Lat: 48.8566, Lon: 2.3521},
 	})
-	assert.Equal(t, ErrWrongType, err)
+	assert.NoError(t, err)
+	assert.Equal(t, int64(1), added)
 
 	// Verify that GeoAdd works on a geo key (same type)
 	_, err = store.GeoAdd("mygeo", []GeoMember{

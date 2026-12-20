@@ -392,8 +392,8 @@ redis-cli -p 16388 ZADD zn -0 a; redis-cli -p 16388 ZSCORE zn a                 
 | ZS-20 | ✅ 已修 | ZINCRBY 新增成员唤醒 BZPOPMIN/MAX；回归 `TestZIncrByNotifiesBlockingZPop` |
 | ZS-21 | ✅ 已修 | `+inf*0` 等 NaN 归一为 0；错误文案对齐 Redis（命令名小写、at least 1 input key 带命令名） |
 | ZS-22 | ✅ 已修 | `ValidateLexBound` 统一校验 `-`/`+`/`[`/`(` 边界并接入 ZRANGEBYLEX/ZLEXCOUNT/ZREMRANGEBYLEX/ZRANGESTORE BYLEX |
-| ZS-23 | 保留（设计偏差） | GEO 键保持与 zset 键分离（TYPE 显示 zset 但 Z* 返回 WRONGTYPE），在 `docs/dev/compatibility.md` 记录 |
+| ZS-23 | ✅ 已修（方案 A：统一存储） | GEO 键改用 zset 存储（`TYPE_`=`zset`，`geo:*` 前缀退役）；GEOADD 复用 `zAddMembersInTxnOpts`；GEOPOS/GEODIST/GEOSEARCH/GEOHASH 从 zset 索引读取；DEL/RENAME/COPY/DUMP/RESTORE/RDB/TTL 统一 zset 路径；geohash 编码对齐 Redis（WGS84 ±85.05112878 + interleave64、GEOHASH 标准 ±90 重编码、WGS84 解码中心、地球半径 6372797.560856、单位换算 1609.34/0.3048）；GEOSEARCH/GEORADIUS WITHHASH 返回整数分数；回归 `TestGeoUnifiedZSetStorage`、`TestZCommandsOnGeoKey`、`TestGeoCommandsOnPlainZSetKey`、`TestGeoExpiredInvisible`、`TestGeoRenameAndDumpRestore`、`TestGeoZSetCrossCommands`、`TestGeoCopyCommand`、`TestGeoHashMatchesRedisKnownVectors` + Redis 8.2.1 差分全对齐 |
 | ZS-24 | ✅ 已修 | Z 族错误文案对齐 Redis（小写命令名） |
 | ZS-25 | ✅ 已修 | 更新锁定旧语义的测试断言并新增回归套件 |
-| ZS-26 | 保留 | ZRANDMEMBER 随机性按语义校验，未逐字节比对 |
-| ZS-27 | 保留（性能观察项） | rank cache 淘汰窗口/批量 pop 写放大留待性能专项 |
+| ZS-26 | ✅ 已修 | `matchPattern` 重写为 Redis `stringmatchlen` 语义（字节级、`[]`/`[^]`/range、反斜杠转义、skipLongerMatches 剪枝），SCAN/HSCAN/SSCAN/ZSCAN/KEYS 共用；回归 `TestMatchPatternRedisSemantics`、`TestMatchPatternScanFamilies`、`TestScanCharClassMatch`；ZRANDMEMBER 随机性仍按语义校验 |
+| ZS-27 | ✅ 已修 | rank cache 增加 `epoch` + 保留缓存条目（写时置 dirty、释放 map、markZSetDirty 持 `c.mu` 与重建串行化）；`ZPOPMIN/ZPOPMAX/ZMPOP` 改 `zPopBatchInTxn` 单次 meta 读写（TTL 保留、空结果不建 meta）；回归 `TestZRankConcurrentWrites`、`TestZPopBatchSingleMetaUpdate`、`TestZPopBatchExpiredAndWrongType` |
