@@ -834,7 +834,7 @@ func TestExecuteReplicatedCommand_LSET(t *testing.T) {
 	)
 
 	// Verify value was set
-	val, err := testStore.LIndex("mylist", 1)
+	val, _, err := testStore.LIndex("mylist", 1)
 	assert.NoError(t, err)
 	assert.Equal(t, "newvalue", val)
 }

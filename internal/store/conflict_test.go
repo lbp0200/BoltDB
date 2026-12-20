@@ -1547,7 +1547,7 @@ func TestDeterministicConflict_LMoveWithSourceConflict(t *testing.T) {
 	var moved string
 
 	wg.Go(func() {
-		moved, moveErr = s.LMove(
+		moved, _, moveErr = s.LMove(
 			"lm:src",
 			"lm:dst",
 			"LEFT",
@@ -1578,7 +1578,7 @@ func TestDeterministicConflict_LMoveWithSourceConflict(t *testing.T) {
 		t.Errorf("LLen lm:dst: got %d, want 1", length)
 	}
 
-	val, err := s.LIndex("lm:dst", 0)
+	val, _, err := s.LIndex("lm:dst", 0)
 	if err != nil {
 		t.Fatalf("LIndex lm:dst: %v", err)
 	}
@@ -1608,7 +1608,7 @@ func TestDeterministicConflict_RPopLPushWithSourceConflict(t *testing.T) {
 	var moved string
 
 	wg.Go(func() {
-		moved, moveErr = s.RPopLPush("rpl:src", "rpl:dst")
+		moved, _, moveErr = s.RPopLPush("rpl:src", "rpl:dst")
 	})
 
 	for i := range writers {
@@ -1634,7 +1634,7 @@ func TestDeterministicConflict_RPopLPushWithSourceConflict(t *testing.T) {
 		t.Errorf("LLen rpl:dst: got %d, want 1", length)
 	}
 
-	val, err := s.LIndex("rpl:dst", 0)
+	val, _, err := s.LIndex("rpl:dst", 0)
 	if err != nil {
 		t.Fatalf("LIndex rpl:dst: %v", err)
 	}

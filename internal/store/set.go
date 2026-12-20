@@ -202,20 +202,22 @@ func (s *BotreonStore) SAdd(key string, members ...string) (int, error) {
 		added = 0 // reset each attempt; stale value must not survive conflict retry
 		badgerTypeKey := TypeOfKeyGet(key)
 
-		// Check if key already exists with a different type
-		item, err := txn.Get(badgerTypeKey)
-		if err == nil {
-			// Key exists, check its type
-			val, err := item.ValueCopy(nil)
-			if err != nil {
+		// 写路径判活（LS-07b 跨类型同族）：过期死键不再 WRONGTYPE 拒写，
+		// 先清扫残留再重建 Type=set。
+		alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if alive && keyType != KeyTypeSet {
+			return ErrWrongType
+		}
+		if !alive && keyType != "" {
+			if err := purgeContainerDataInTxn(txn, s, key, keyType); err != nil {
 				return err
 			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeSet {
-				return ErrWrongType
+			if err := txn.Delete(badgerTypeKey); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+				return err
 			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
 		}
 
 		if err := txn.Set(badgerTypeKey, []byte(KeyTypeSet)); err != nil {
@@ -225,7 +227,7 @@ func (s *BotreonStore) SAdd(key string, members ...string) (int, error) {
 		var count uint64
 
 		// 获取当前计数器值
-		item, err = txn.Get([]byte(countKey))
+		item, err := txn.Get([]byte(countKey))
 		if !errors.Is(err, badger.ErrKeyNotFound) {
 			if err != nil {
 				return err
@@ -267,20 +269,27 @@ func (s *BotreonStore) SRem(key string, members ...string) (int, error) {
 	removed := 0
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		removed = 0 // reset each attempt; stale value must not survive conflict retry
-		// Check if key already exists with a different type
+		// 写路径判活（LS-07b 跨类型同族）：过期死键不再 WRONGTYPE 拒写；
+		// 死键残留清扫后按空集合处理。
 		typeKey := TypeOfKeyGet(key)
-		typeItem, typeErr := txn.Get(typeKey)
-		if typeErr == nil {
-			typeVal, err := typeItem.ValueCopy(nil)
-			if err != nil {
-				return err
+		alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if alive && keyType != KeyTypeSet {
+			return ErrWrongType
+		}
+		if !alive {
+			if keyType != "" {
+				if err := purgeContainerDataInTxn(txn, s, key, keyType); err != nil {
+					return err
+				}
+				if err := txn.Delete(typeKey); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+					return err
+				}
 			}
-			keyType := string(typeVal)
-			if keyType != "" && keyType != KeyTypeSet {
-				return ErrWrongType
-			}
-		} else if !errors.Is(typeErr, badger.ErrKeyNotFound) {
-			return typeErr
+			removed = 0
+			return nil
 		}
 
 		countKey := s.setKey(key, "count")

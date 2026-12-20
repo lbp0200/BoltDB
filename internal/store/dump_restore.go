@@ -344,25 +344,51 @@ func (s *BotreonStore) restoreLegacy(key string, serializedData []byte, ttl time
 	}
 }
 
-// getListData 获取列表的所有元素
+// getListData 获取列表的所有元素（单趟正向遍历，LS-13：原 LLen+逐下标
+// LIndex 是 O(n²)——5k 元素 DUMP 需 ~1250 万次 txn.Get）。
 func (s *BotreonStore) getListData(key string) ([]string, error) {
-	length, err := s.LLen(key)
-	if err != nil {
-		return nil, err
-	}
-	if length == 0 {
-		return []string{}, nil
-	}
-
 	elements := []string{}
-	for i := range length {
-		val, err := s.LIndex(key, int64(i))
-		if err != nil {
-			return nil, err
+	err := s.db.View(func(txn *badger.Txn) error {
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeList)
+		if liveErr != nil {
+			return liveErr
 		}
-		elements = append(elements, val)
-	}
-	return elements, nil
+		if !live {
+			return nil
+		}
+		length, start, _, metaErr := s.listGetMetaTxn(txn, key)
+		if metaErr != nil || length == 0 {
+			return metaErr
+		}
+		currentNodeID := start
+		visited := make(map[string]bool)
+		for uint64(len(elements)) < length {
+			if visited[currentNodeID] {
+				break
+			}
+			visited[currentNodeID] = true
+			item, err := txn.Get([]byte(s.listKey(key, currentNodeID)))
+			if err != nil {
+				break
+			}
+			valueBytes, err := item.ValueCopy(nil)
+			if err != nil {
+				return err
+			}
+			elements = append(elements, string(valueBytes))
+			nextItem, err := txn.Get([]byte(s.listKey(key, currentNodeID, "next")))
+			if err != nil {
+				break
+			}
+			nextVal, err := nextItem.ValueCopy(nil)
+			if err != nil {
+				return err
+			}
+			currentNodeID = string(nextVal)
+		}
+		return nil
+	})
+	return elements, err
 }
 
 func (s *BotreonStore) dumpKeyValue(txn *badger.Txn, key, keyType string, buf *bytes.Buffer) error {

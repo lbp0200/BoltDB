@@ -315,7 +315,7 @@ func FuzzListOps(f *testing.F) {
 		}
 
 		// LIndex(0)
-		elem, err := store.LIndex(key, 0)
+		elem, _, err := store.LIndex(key, 0)
 		if err != nil {
 			t.Fatalf("LIndex(0) failed: err=%v", err)
 		}
@@ -336,7 +336,7 @@ func FuzzListOps(f *testing.F) {
 		}
 
 		// LPop
-		popped, err := store.LPop(key)
+		popped, _, err := store.LPop(key)
 		if err != nil {
 			t.Fatalf("LPop failed: err=%v", err)
 		}
@@ -513,9 +513,9 @@ func FuzzTypeConfusion(f *testing.F) {
 		// Phase 4: Use same key as list
 		_, _ = store.RPush(key, strVal)
 		_, _ = store.LLen(key)
-		_, _ = store.LIndex(key, 0)
+		_, _, _ = store.LIndex(key, 0)
 		_, _ = store.LRange(key, 0, -1)
-		_, _ = store.LPop(key)
+		_, _, _ = store.LPop(key)
 
 		// Phase 5: Use same key as sorted set
 		_ = store.ZAdd(key, []ZSetMember{{Member: member, Score: 1.0}})

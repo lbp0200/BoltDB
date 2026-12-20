@@ -59,7 +59,7 @@ func (h *Handler) handleRPUSH(state *connState, args [][]byte, remoteAddr string
 	return proto.NewInteger(int64(count))
 }
 
-// handleLPOP 实现 LPOP 命令
+// handleLPOP 实现 LPOP 命令（LS-09：count 参数；LS-03：空串元素回空 bulk）
 func (h *Handler) handleLPOP(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
 		return proto.NewError("ERR wrong number of arguments for 'LPOP' command")
@@ -68,27 +68,48 @@ func (h *Handler) handleLPOP(state *connState, args [][]byte, remoteAddr string)
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	value, err := h.Db.LPop(key)
+	// 无 count 参数：单元素 bulk 回复。
+	if len(args) == 1 {
+		value, ok, err := h.Db.LPop(key)
+		if err != nil {
+			if errors.Is(err, store.ErrWrongType) {
+				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+			}
+			return wrapLogError(err)
+		}
+		if !ok {
+			return h.nilBulkOrNull(state)
+		}
+		h.markDirtyKeys(state, key)
+		return proto.NewBulkString([]byte(value))
+	}
+	// 带可选 count：LPOP key [count]
+	if len(args) > 2 {
+		return proto.NewError("ERR wrong number of arguments for 'LPOP' command")
+	}
+	count, cErr := strconv.ParseInt(string(args[1]), 10, 64)
+	if cErr != nil || count < 0 {
+		return proto.NewError("ERR value is out of range, must be positive")
+	}
+	values, err := h.Db.LPopCount(key, count)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+		return wrapLogError(err)
 	}
-	if value == "" {
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+	if len(values) == 0 {
+		return h.nilArrayOrNull(state)
 	}
 	h.markDirtyKeys(state, key)
-	return proto.NewBulkString([]byte(value))
+	results := make([][]byte, len(values))
+	for i, v := range values {
+		results[i] = []byte(v)
+	}
+	return &proto.Array{Args: results}
 }
 
-// handleRPOP 实现 RPOP 命令
+// handleRPOP 实现 RPOP 命令（LS-09：count 参数；LS-03：空串元素回空 bulk）
 func (h *Handler) handleRPOP(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
 		return proto.NewError("ERR wrong number of arguments for 'RPOP' command")
@@ -97,24 +118,43 @@ func (h *Handler) handleRPOP(state *connState, args [][]byte, remoteAddr string)
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	value, err := h.Db.RPop(key)
+	if len(args) == 1 {
+		value, ok, err := h.Db.RPop(key)
+		if err != nil {
+			if errors.Is(err, store.ErrWrongType) {
+				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+			}
+			return wrapLogError(err)
+		}
+		if !ok {
+			return h.nilBulkOrNull(state)
+		}
+		h.markDirtyKeys(state, key)
+		return proto.NewBulkString([]byte(value))
+	}
+	if len(args) > 2 {
+		return proto.NewError("ERR wrong number of arguments for 'RPOP' command")
+	}
+	count, cErr := strconv.ParseInt(string(args[1]), 10, 64)
+	if cErr != nil || count < 0 {
+		return proto.NewError("ERR value is out of range, must be positive")
+	}
+	values, err := h.Db.RPopCount(key, count)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+		return wrapLogError(err)
 	}
-	if value == "" {
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+	if len(values) == 0 {
+		return h.nilArrayOrNull(state)
 	}
 	h.markDirtyKeys(state, key)
-	return proto.NewBulkString([]byte(value))
+	results := make([][]byte, len(values))
+	for i, v := range values {
+		results[i] = []byte(v)
+	}
+	return &proto.Array{Args: results}
 }
 
 // handleLLEN 实现 LLEN 命令
@@ -131,7 +171,7 @@ func (h *Handler) handleLLEN(state *connState, args [][]byte, remoteAddr string)
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		return proto.NewInteger(0)
+		return wrapLogError(err)
 	}
 	if length == 0 {
 		if exists, err := h.Db.Exists(key); err == nil && !exists {
@@ -159,23 +199,16 @@ func (h *Handler) handleLINDEX(state *connState, args [][]byte, remoteAddr strin
 	if err != nil {
 		return proto.NewError("ERR value is not an integer or out of range")
 	}
-	value, err := h.Db.LIndex(key, index)
+	value, found, err := h.Db.LIndex(key, index)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		h.recordKeyspaceMiss()
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+		return wrapLogError(err)
 	}
-	if value == "" {
+	if !found {
 		h.recordKeyspaceMiss()
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+		return h.nilBulkOrNull(state)
 	}
 	h.recordKeyspaceHit()
 	return proto.NewBulkString([]byte(value))
@@ -200,8 +233,7 @@ func (h *Handler) handleLRANGE(state *connState, args [][]byte, remoteAddr strin
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		h.recordKeyspaceMiss()
-		return &proto.Array{Args: [][]byte{}}
+		return wrapLogError(err)
 	}
 	if len(values) == 0 {
 		// 空结果可能是 key 不存在或范围为空，尝试用 Exists 区分
@@ -235,6 +267,9 @@ func (h *Handler) handleLSET(state *connState, args [][]byte, remoteAddr string)
 	}
 	h.markDirtyKeys(state, key)
 	if err := h.Db.LSet(key, index, value); err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+		}
 		return wrapStoreError(err)
 	}
 	return proto.OK
@@ -290,7 +325,8 @@ func (h *Handler) handleLINSERT(state *connState, args [][]byte, remoteAddr stri
 	return proto.NewInteger(int64(count))
 }
 
-// handleLPOS 实现 LPOS 命令
+// handleLPOS 实现 LPOS 命令（LS-10：负 rank 尾起匹配计数、COUNT 0=全量、
+// 有 COUNT 回数组/无 COUNT 回单值、参数校验文案对齐 Redis 8.2.1）。
 func (h *Handler) handleLPOS(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 2 {
 		return proto.NewError("ERR wrong number of arguments for 'LPOS' command")
@@ -303,67 +339,78 @@ func (h *Handler) handleLPOS(state *connState, args [][]byte, remoteAddr string)
 	rank := int64(0)
 	count := int64(0)
 	maxlen := int64(0)
+	countSpecified := false
 
 	// 解析可选参数
 	i := 2
 	for i < len(args) {
 		opt := strings.ToUpper(string(args[i]))
-		if opt == "RANK" && i+1 < len(args) {
+		if i+1 >= len(args) {
+			return proto.NewError("ERR syntax error")
+		}
+		switch opt {
+		case "RANK":
 			r, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
 				return proto.NewError("ERR value is not an integer or out of range")
 			}
+			if r == 0 {
+				return proto.NewError("ERR RANK can't be zero: use 1 to start from the first match, 2 from the second ... or use negative to start from the end of the list")
+			}
 			rank = r
-			i += 2
-		} else if opt == "COUNT" && i+1 < len(args) {
+		case "COUNT":
 			c, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
 				return proto.NewError("ERR value is not an integer or out of range")
 			}
+			if c < 0 {
+				return proto.NewError("ERR COUNT can't be negative")
+			}
 			count = c
-			i += 2
-		} else if opt == "MAXLEN" && i+1 < len(args) {
+			countSpecified = true
+		case "MAXLEN":
 			m, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
 				return proto.NewError("ERR value is not an integer or out of range")
 			}
+			if m < 0 {
+				return proto.NewError("ERR MAXLEN can't be negative")
+			}
 			maxlen = m
-			i += 2
-		} else {
+		default:
 			return proto.NewError("ERR syntax error")
 		}
+		i += 2
 	}
 
 	h.recordKeyspaceLookup(key)
 	positions, err := h.Db.LPos(store.LPosOptions{
-		Key:     key,
-		Element: element,
-		Rank:    rank,
-		Count:   count,
-		Maxlen:  maxlen,
+		Key:            key,
+		Element:        element,
+		Rank:           rank,
+		Count:          count,
+		Maxlen:         maxlen,
+		CountSpecified: countSpecified,
 	})
 	if err != nil {
 		return wrapStoreError(err)
 	}
 
-	if len(positions) == 0 {
-		if state.respVersion == 3 {
-			return &proto.Null{}
+	if !countSpecified {
+		// 单值形态：无匹配 → nil
+		if len(positions) == 0 {
+			return h.nilBulkOrNull(state)
 		}
-		return proto.NewBulkString(nil)
-	}
-
-	if count == 0 && rank == 0 {
-		// 返回单个位置
 		return proto.NewInteger(positions[0])
 	}
 
-	// 返回多个位置
-	result := make([][]byte, len(positions))
+	// 数组形态：COUNT 0 = 全量；缺失键返回空数组（8.2.1 实测）。
+	// 元素是整数（RESP :n），不是 bulk string。
+	elems := make([]proto.RESP, len(positions))
 	for j, pos := range positions {
-		result[j] = []byte(strconv.FormatInt(pos, 10))
+		elems[j] = proto.NewInteger(pos)
 	}
-	return &proto.Array{Args: result}
+	return &proto.NestedArray{Elems: elems}
 }
 
 // handleLREM 实现 LREM 命令
@@ -398,21 +445,15 @@ func (h *Handler) handleRPOPLPUSH(state *connState, args [][]byte, remoteAddr st
 	if resp := h.checkAndHandleMultiKeyRedirect([]string{source, destination}); resp != nil {
 		return resp
 	}
-	value, err := h.Db.RPopLPush(source, destination)
+	value, moved, err := h.Db.RPopLPush(source, destination)
 	if err != nil {
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+		return wrapLogError(err)
 	}
-	if value == "" {
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+	if !moved {
+		return h.nilBulkOrNull(state)
 	}
 	h.markDirtyKeys(state, source, destination)
 	return proto.NewBulkString([]byte(value))
@@ -430,7 +471,7 @@ func (h *Handler) handleLMOVE(state *connState, args [][]byte, remoteAddr string
 	}
 	sourceDirection := strings.ToUpper(string(args[2]))
 	destinationDirection := strings.ToUpper(string(args[3]))
-	value, err := h.Db.LMove(
+	value, moved, err := h.Db.LMove(
 		source,
 		destination,
 		sourceDirection,
@@ -439,11 +480,8 @@ func (h *Handler) handleLMOVE(state *connState, args [][]byte, remoteAddr string
 	if err != nil {
 		return wrapStoreError(err)
 	}
-	if value == "" {
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+	if !moved {
+		return h.nilBulkOrNull(state)
 	}
 	h.markDirtyKeys(state, source, destination)
 	return proto.NewBulkString([]byte(value))
@@ -466,7 +504,7 @@ func (h *Handler) handleBLMOVE(state *connState, args [][]byte, remoteAddr strin
 		return errResp
 	}
 	state.blocking.Store(true)
-	value, err := h.Db.BLMoveBlocking(state.blockCtx(), store.BLMoveBlockingOptions{
+	value, moved, err := h.Db.BLMoveBlocking(state.blockCtx(), store.BLMoveBlockingOptions{
 		Source:               source,
 		Destination:          destination,
 		SourceDirection:      sourceDirection,
@@ -477,11 +515,8 @@ func (h *Handler) handleBLMOVE(state *connState, args [][]byte, remoteAddr strin
 	if err != nil {
 		return wrapStoreError(err)
 	}
-	if value == "" {
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+	if !moved {
+		return h.nilBulkOrNull(state)
 	}
 	h.markDirtyKeys(state, source, destination)
 	return proto.NewBulkString([]byte(value))
@@ -558,7 +593,7 @@ func (h *Handler) handleBLPOP(state *connState, args [][]byte, remoteAddr string
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		return h.nilArrayOrNull(state)
+		return wrapLogError(err)
 	}
 	if key == "" {
 		return h.nilArrayOrNull(state)
@@ -590,7 +625,7 @@ func (h *Handler) handleBRPOP(state *connState, args [][]byte, remoteAddr string
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		return h.nilArrayOrNull(state)
+		return wrapLogError(err)
 	}
 	if key == "" {
 		return h.nilArrayOrNull(state)
@@ -625,17 +660,21 @@ func (h *Handler) handleBLMPOP(state *connState, args [][]byte, remoteAddr strin
 		return proto.NewError("ERR syntax error")
 	}
 	count := 1
-	if len(args) >= 4+numKeys {
-		if strings.EqualFold(string(args[3+numKeys]), "COUNT") {
-			if len(args) < 5+numKeys {
-				return proto.NewError("ERR syntax error")
-			}
-			c, cErr := strconv.Atoi(string(args[4+numKeys]))
-			if cErr != nil || c < 1 {
-				return proto.NewError("ERR value is not an integer or out of range")
-			}
-			count = c
+	if len(args) > 3+numKeys {
+		if len(args) < 5+numKeys || !strings.EqualFold(string(args[3+numKeys]), "COUNT") {
+			return proto.NewError("ERR syntax error")
 		}
+		c, cErr := strconv.Atoi(string(args[4+numKeys]))
+		if cErr != nil {
+			return proto.NewError("ERR value is out of range, must be positive")
+		}
+		if c < 1 {
+			return proto.NewError("ERR count should be greater than 0")
+		}
+		if len(args) > 5+numKeys {
+			return proto.NewError("ERR syntax error")
+		}
+		count = c
 	}
 	state.blocking.Store(true)
 	key, values, err := h.Db.BLMPopBlocking(state.blockCtx(), store.BLMPopBlockingOptions{
@@ -691,21 +730,13 @@ func (h *Handler) handleBRPOPLPUSH(state *connState, args [][]byte, remoteAddr s
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+		return wrapLogError(err)
 	}
 	if value == "" {
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		return proto.NewBulkString(nil)
+		return h.nilBulkOrNull(state)
 	}
 	h.markDirtyKeys(state, source, destination)
 	return proto.NewBulkString([]byte(value))
-
-	// Hash命令
 }
 
 // handleLMPOP 实现 LMPOP 命令
@@ -729,17 +760,21 @@ func (h *Handler) handleLMPOP(state *connState, args [][]byte, remoteAddr string
 		return proto.NewError("ERR syntax error")
 	}
 	count := 1
-	if len(args) >= 3+numKeys {
-		if strings.EqualFold(string(args[2+numKeys]), "COUNT") {
-			if len(args) < 4+numKeys {
-				return proto.NewError("ERR syntax error")
-			}
-			c, cErr := strconv.Atoi(string(args[3+numKeys]))
-			if cErr != nil || c < 1 {
-				return proto.NewError("ERR value is not an integer or out of range")
-			}
-			count = c
+	if len(args) > 2+numKeys {
+		if len(args) < 4+numKeys || !strings.EqualFold(string(args[2+numKeys]), "COUNT") {
+			return proto.NewError("ERR syntax error")
 		}
+		c, cErr := strconv.Atoi(string(args[3+numKeys]))
+		if cErr != nil {
+			return proto.NewError("ERR value is out of range, must be positive")
+		}
+		if c < 1 {
+			return proto.NewError("ERR count should be greater than 0")
+		}
+		if len(args) > 4+numKeys {
+			return proto.NewError("ERR syntax error")
+		}
+		count = c
 	}
 	key, elements, err := h.Db.LMPop(keys, modifier, count)
 	if err != nil {

@@ -364,7 +364,7 @@ func TestRestoreLegacy_List(t *testing.T) {
 	)
 	assert.NoError(t, err)
 
-	val, err := s.LIndex("legacylist", 0)
+	val, _, err := s.LIndex("legacylist", 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "c", val)
 }
@@ -459,21 +459,24 @@ func TestCopyKeysByPrefix_List(t *testing.T) {
 	)
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		return copyKeysByPrefix(copyKeysByPrefixOptions{
+		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
 			Txn:       txn,
-			OldPrefix: []byte("LIST:oldlist:"),
+			OldPrefix: ListRootOf("oldlist"),
 			OldKey:    "oldlist",
 			NewKey:    "newlist",
 			KeyType:   KeyTypeList,
-		})
+		}); err != nil {
+			return err
+		}
+		return txn.Set(TypeOfKeyGet("newlist"), []byte(KeyTypeList))
 	}, 30)
 	assert.NoError(t, err)
 
-	val, err := s.LIndex("newlist", 2)
+	val, _, err := s.LIndex("newlist", 2)
 	assert.NoError(t, err)
 	assert.Equal(t, "c", val)
 
-	val, err = s.LIndex("oldlist", 2)
+	val, _, err = s.LIndex("oldlist", 2)
 	assert.NoError(t, err)
 	assert.Equal(t, "c", val)
 }

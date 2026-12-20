@@ -595,8 +595,8 @@ func TestStringError_WrongTypeForDecrby(t *testing.T) {
 	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
 }
 
-// TestStringError_SetexWrongType tests SETEX on zset key returns WRONGTYPE
-func TestStringError_SetexWrongType(t *testing.T) {
+// TestStringError_SetexOverwriteAnyType（LS-14）：SETEX 无条件覆盖任何类型键。
+func TestStringError_SetexOverwriteAnyType(t *testing.T) {
 	t.Parallel()
 
 	handler, state := setupTestHandler(t)
@@ -614,13 +614,13 @@ func TestStringError_SetexWrongType(t *testing.T) {
 		[][]byte{[]byte("zset_key"), []byte("10"), []byte("value")},
 		"127.0.0.1:12345",
 	)
-	errResp, ok := resp.(*proto.Error)
+	okResp, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.Equal(t, "OK", string(*okResp))
 }
 
-// TestStringError_PsetexWrongType tests PSETEX on list key returns WRONGTYPE
-func TestStringError_PsetexWrongType(t *testing.T) {
+// TestStringError_PsetexOverwriteAnyType（LS-14）：PSETEX 无条件覆盖任何类型键。
+func TestStringError_PsetexOverwriteAnyType(t *testing.T) {
 	t.Parallel()
 
 	handler, state := setupTestHandler(t)
@@ -638,11 +638,11 @@ func TestStringError_PsetexWrongType(t *testing.T) {
 		[][]byte{[]byte("list_key"), []byte("1000"), []byte("value")},
 		"127.0.0.1:12345",
 	)
-	errResp, ok := resp.(*proto.Error)
+	okResp, ok := resp.(*proto.SimpleString)
 	if !ok {
-		t.Fatalf("expected *proto.Error, got %T: %v", resp, resp)
+		t.Fatalf("expected *proto.SimpleString, got %T: %v", resp, resp)
 	}
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.Equal(t, "OK", string(*okResp))
 }
 
 // TestStringBoundary_SetbitGetbitBasic tests SETBIT and GETBIT
@@ -862,17 +862,16 @@ func TestListBoundary_LposRank(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 
-	// LPOS with RANK returns an array of positions
+	// LPOS with RANK and no COUNT returns a single integer（Redis 8.2.1 语义）
 	resp := handler.executeCommand(
 		state,
 		"LPOS",
 		[][]byte{[]byte("lpos_key"), []byte("b"), []byte("RANK"), []byte("2")},
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
+	pos, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
-	assert.Equal(t, 1, len(arr.Args))
-	assert.Equal(t, "3", string(arr.Args[0]))
+	assert.Equal(t, int64(3), int64(*pos))
 }
 
 // TestListBoundary_LmoveBasic tests LMOVE from one list to another
@@ -1007,10 +1006,10 @@ func TestListError_WrongTypeForLinsert(t *testing.T) {
 		[][]byte{[]byte("string_key"), []byte("BEFORE"), []byte("pivot"), []byte("val")},
 		"127.0.0.1:12345",
 	)
-	// LINSERT returns 0 when key exists but is not a list (no error, just 0 count)
-	integer, ok := resp.(*proto.Integer)
+	// LINSERT on a string key returns WRONGTYPE
+	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.Equal(t, int64(0), int64(*integer))
+	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
 }
 
 // TestHashBoundary_HsetNxBasic tests HSETNX behavior

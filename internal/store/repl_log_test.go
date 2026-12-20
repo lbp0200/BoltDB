@@ -118,20 +118,20 @@ func TestReplLogOrdering(t *testing.T) {
 	}
 }
 
-// TestReplLogSuccessOnly 验证失败写不入数据日志：对已存在不同类型键 SET → ErrWrongType
+// TestReplLogSuccessOnly 验证失败写不入数据日志：对已存在不同类型键 LPUSH → ErrWrongType
 // → 只写 NOOP 墓碑（占住本 ts 保 feed 连续性——不是可重放的数据帧）；成功后才有数据帧。
 func TestReplLogSuccessOnly(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
-	// 先建 LIST 类型键（冲突类型）
-	if _, err := s.LPush("conflict:key", "a"); err != nil {
+	// 先建 STRING 类型键（冲突类型）
+	if err := s.Set("conflict:key", "v"); err != nil {
 		t.Fatal(err)
 	}
 	before := len(replLogEntries(t, s))
 
-	// SET 到 LIST 键 → ErrWrongType（fn 失败——只写 NOOP 墓碑，不得写数据帧）
-	if err := s.Set("conflict:key", "v"); err == nil {
-		t.Fatal("expected ErrWrongType on SET over LIST key")
+	// LPUSH 到 STRING 键 → ErrWrongType（fn 失败——只写 NOOP 墓碑，不得写数据帧）
+	if _, err := s.LPush("conflict:key", "v"); err == nil {
+		t.Fatal("expected ErrWrongType on LPUSH over STRING key")
 	}
 	entries := replLogEntries(t, s)
 	if len(entries) != before+1 {

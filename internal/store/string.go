@@ -27,7 +27,8 @@ func (s *BotreonStore) Set(key string, value string) error {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		// Check if key already exists with a different type
+		// Redis 语义：SET 无条件覆盖任何类型（LS-14）。异类型/已过期键的
+		// 容器数据一并清扫，防止存储残留泄漏。
 		badgerTypeKey := TypeOfKeyGet(key)
 		item, err := txn.Get(badgerTypeKey)
 		if err == nil {
@@ -35,9 +36,14 @@ func (s *BotreonStore) Set(key string, value string) error {
 			if err != nil {
 				return err
 			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeString {
-				return ErrWrongType
+			oldType := string(val)
+			if oldType != "" && oldType != KeyTypeString {
+				if purgeErr := purgeContainerDataInTxn(txn, s, key, oldType); purgeErr != nil {
+					return purgeErr
+				}
+				if oldType == KeyTypeSortedSet {
+					s.markZSetDirty(key)
+				}
 			}
 		} else if !errors.Is(err, badger.ErrKeyNotFound) {
 			return err
@@ -58,7 +64,7 @@ func (s *BotreonStore) SetWithTTL(key, value string, ttl time.Duration) error {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		// Check if key already exists with a different type
+		// Redis 语义：SET 无条件覆盖任何类型（LS-14，同 Set）
 		typeKey := TypeOfKeyGet(key)
 		item, err := txn.Get(typeKey)
 		if err == nil {
@@ -66,9 +72,14 @@ func (s *BotreonStore) SetWithTTL(key, value string, ttl time.Duration) error {
 			if err != nil {
 				return err
 			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeString {
-				return ErrWrongType
+			oldType := string(val)
+			if oldType != "" && oldType != KeyTypeString {
+				if purgeErr := purgeContainerDataInTxn(txn, s, key, oldType); purgeErr != nil {
+					return purgeErr
+				}
+				if oldType == KeyTypeSortedSet {
+					s.markZSetDirty(key)
+				}
 			}
 		} else if !errors.Is(err, badger.ErrKeyNotFound) {
 			return err

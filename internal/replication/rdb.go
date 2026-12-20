@@ -536,6 +536,10 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 				if err != nil {
 					return fmt.Errorf("获取列表值失败 key=%s: %w", key, err)
 				}
+				// 空列表（残留/竞态）不进 RDB——Redis 语义：空列表即不存在。
+				if len(values) == 0 {
+					continue
+				}
 				if err := enc.WriteListKeyValue(key, values, ttl); err != nil {
 					return fmt.Errorf("写入列表值到RDB失败 key=%s: %w", key, err)
 				}
@@ -647,7 +651,7 @@ func rdbPrimaryValueKey(keyType, key string) []byte {
 	case store.KeyTypeString:
 		return []byte("STRING:" + key)
 	case store.KeyTypeList:
-		return []byte("LIST:" + key + ":length")
+		return store.ListCountKeyOf(key)
 	case store.KeyTypeHash:
 		return store.HashCountKeyOf(key)
 	case store.KeyTypeSet:
@@ -699,10 +703,13 @@ func readStringInTxn(txn *badger.Txn, key string) (string, error) {
 	return string(decoded), nil
 }
 
-// readListInTxn 从事务中读取列表的全部元素
+// readListInTxn 从事务中读取列表的全部元素（长度定界键空间；节点值
+// 原样存储也原样读取——LS-05：不再对未压缩值做 DecompressData 魔法数
+// 猜测，元素以 SNAP/LZ4\x01/ZSTD 开头不再炸掉 SAVE/FULLRESYNC）。
 func readListInTxn(txn *badger.Txn, key string) ([]string, error) {
-	lengthKey := []byte("LIST:" + key + ":length")
-	startKey := []byte("LIST:" + key + ":start")
+	root := store.ListRootOf(key)
+	lengthKey := append(append([]byte{}, root...), []byte("length")...)
+	startKey := append(append([]byte{}, root...), []byte("start")...)
 
 	lengthItem, err := txn.Get(lengthKey)
 	if err != nil {
@@ -716,7 +723,7 @@ func readListInTxn(txn *badger.Txn, key string) ([]string, error) {
 		return nil, err
 	}
 	length := int64(binary.BigEndian.Uint64(lengthBytes))
-	if length == 0 {
+	if length <= 0 {
 		return nil, nil
 	}
 
@@ -733,6 +740,13 @@ func readListInTxn(txn *badger.Txn, key string) ([]string, error) {
 	}
 	currentNodeID := string(startBytes)
 
+	nodeKey := func(id string) []byte {
+		return append(append([]byte{}, root...), []byte(id)...)
+	}
+	nextKeyOf := func(id string) []byte {
+		return append(append([]byte{}, root...), []byte(id+":next")...)
+	}
+
 	result := make([]string, 0, length)
 	visited := make(map[string]bool)
 	for int64(len(result)) < length {
@@ -741,24 +755,20 @@ func readListInTxn(txn *badger.Txn, key string) ([]string, error) {
 		}
 		visited[currentNodeID] = true
 
-		nodeKey := []byte("LIST:" + key + ":" + currentNodeID)
-		valItem, err := txn.Get(nodeKey)
+		valItem, err := txn.Get(nodeKey(currentNodeID))
 		if err != nil {
+			if errors.Is(err, badger.ErrKeyNotFound) {
+				break
+			}
 			return nil, err
 		}
 		raw, err := valItem.ValueCopy(nil)
 		if err != nil {
 			return nil, err
 		}
-		decoded, err := store.DecompressData(raw)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, string(decoded))
+		result = append(result, string(raw))
 
-		// 最后一个节点可能没有 :next 键（链表非完全闭环）
-		nextKey := []byte("LIST:" + key + ":" + currentNodeID + ":next")
-		nextItem, err := txn.Get(nextKey)
+		nextItem, err := txn.Get(nextKeyOf(currentNodeID))
 		if err != nil {
 			if errors.Is(err, badger.ErrKeyNotFound) {
 				break

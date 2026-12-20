@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/dgraph-io/badger/v4"
@@ -50,6 +51,8 @@ func (s *BotreonStore) NextStartup() error {
 		// cleanupOrphaned*Data functions always return nil (internal errors use 'continue')
 		_ = cleanupOrphanedData(txn, []byte("STRING:"))
 		_ = cleanupOrphanedListData(txn)
+		// 旧扁平键空间（LIST:<key>:…）升级后不可达——启动时物理回收。
+		_ = deleteByPrefix(txn, []byte(KeyTypeList+":"))
 		_ = cleanupOrphanedSetData(txn)
 		_ = cleanupOrphanedZSetData(txn)
 		_ = cleanupOrphanedStreamData(txn)
@@ -74,9 +77,8 @@ func (s *BotreonStore) checkDataExists(txn *badger.Txn, key, keyType string) (bo
 		}
 		return err == nil, err
 	case KeyTypeList:
-		// List检查length键
-		lengthKey := []byte(fmt.Sprintf("%s:%s:length", KeyTypeList, key))
-		_, err := txn.Get(lengthKey)
+		// List检查length键（长度定界根）
+		_, err := txn.Get(ListCountKeyOf(key))
 		if errors.Is(err, badger.ErrKeyNotFound) {
 			return false, nil
 		}
@@ -167,37 +169,72 @@ func cleanupOrphanedData(txn *badger.Txn, dataPrefix []byte) error {
 	return nil
 }
 
-// cleanupOrphanedListData 清理没有TYPE_键的List数据
+// cleanupOrphanedListData 清理没有活锚（length 键）的 list 数据。
+// 新键空间为长度定界（LIST|<len>|<key>|）：从存储键精确还原逻辑键，
+// 只删除该逻辑键自己的根前缀（LS-06：旧 SplitN 取第一段的实现会把
+// LIST|a:sub|... 误判成键 a，把活键 a:sub 的数据连带删光）。
+// 触发：启动时（NextStartup）。过期 list 的 length 键随 TTL 消失，
+// 节点/指针键滞留——这里负责回收（LS-07b）。
 func cleanupOrphanedListData(txn *badger.Txn) error {
 	iter := txn.NewIterator(badger.DefaultIteratorOptions)
 	defer iter.Close()
 
-	prefix := []byte(KeyTypeList + ":")
+	prefix := []byte(listNamespace)
+	seen := make(map[string]bool)
 	for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
 		item := iter.Item()
-		keyBytes := item.KeyCopy(nil)
-		keyStr := string(keyBytes)
-
-		// 提取键名：list:key:field -> key
-		// 格式: list:key:length 或 list:key:index
-		parts := strings.SplitN(keyStr, ":", 3)
-		if len(parts) < 2 {
+		keyStr := string(item.KeyCopy(nil))
+		key, ok := parseListStorageKey(keyStr)
+		if !ok || seen[key] {
 			continue
 		}
-		key := parts[1]
+		seen[key] = true
 
-		// 检查TYPE_键是否存在
 		typeKey := TypeOfKeyGet(key)
 		_, err := txn.Get(typeKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
-			// 删除整个list的数据
-			listPrefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeList, key))
-			if err := deleteByPrefix(txn, listPrefix); err != nil {
+			if err := deleteByPrefix(txn, listDataPrefixBytes(key)); err != nil {
+				continue
+			}
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		// TYPE_ 在但锚过期：同样回收（活锚语义）。
+		if _, err := txn.Get(ListCountKeyOf(key)); errors.Is(err, badger.ErrKeyNotFound) {
+			if err := deleteByPrefix(txn, listDataPrefixBytes(key)); err != nil {
 				continue
 			}
 		}
 	}
 	return nil
+}
+
+// parseListStorageKey 从 LIST|<len>|<key>|<suffix> 还原逻辑键；格式不符返回 false。
+func parseListStorageKey(storageKey string) (string, bool) {
+	if !strings.HasPrefix(storageKey, listNamespace) {
+		return "", false
+	}
+	rest := storageKey[len(listNamespace):]
+	pipe := strings.IndexByte(rest, '|')
+	if pipe < 0 {
+		return "", false
+	}
+	length, err := strconv.Atoi(rest[:pipe])
+	if err != nil || length < 0 {
+		return "", false
+	}
+	rest = rest[pipe+1:]
+	if len(rest) < length {
+		return "", false
+	}
+	key := rest[:length]
+	rest = rest[length:]
+	if rest == "" || rest[0] != '|' {
+		return "", false
+	}
+	return key, true
 }
 
 // cleanupOrphanedSetData 清理没有TYPE_键的Set数据

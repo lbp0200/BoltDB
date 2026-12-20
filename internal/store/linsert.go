@@ -13,6 +13,9 @@ func (s *BotreonStore) LInsert(key string, where string, pivot, value string) (i
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	err := s.retryUpdate(func(txn *badger.Txn) error {
+		if _, checkErr := s.listWriteCheckInTxn(txn, key); checkErr != nil {
+			return checkErr
+		}
 		length, start, _, err := s.listGetMetaTxn(txn, key)
 		if err != nil || length == 0 {
 			return nil
@@ -160,6 +163,9 @@ func (s *BotreonStore) LRem(key string, count int64, value string) (int, error) 
 	defer s.keyLockMgr.Unlock(key)
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		removed = 0
+		if _, checkErr := s.listWriteCheckInTxn(txn, key); checkErr != nil {
+			return checkErr
+		}
 		length, start, _, err := s.listGetMetaTxn(txn, key)
 		if err != nil || length == 0 {
 			return nil

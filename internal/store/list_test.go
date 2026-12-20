@@ -33,7 +33,7 @@ func TestLPush(t *testing.T) {
 	assert.Equal(t, uint64(3), length)
 
 	// 验证顺序（LPUSH是头部插入，所以最后插入的在最前面）
-	val, err := store.LIndex(key, 0)
+	val, _, err := store.LIndex(key, 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "test", val)
 }
@@ -61,10 +61,10 @@ func TestRPush(t *testing.T) {
 	assert.Equal(t, uint64(3), length)
 
 	// 验证顺序（RPUSH是尾部插入）
-	val, err := store.LIndex(key, 0)
+	val, _, err := store.LIndex(key, 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "hello", val)
-	val, err = store.LIndex(key, 2)
+	val, _, err = store.LIndex(key, 2)
 	assert.NoError(t, err)
 	assert.Equal(t, "test", val)
 }
@@ -80,7 +80,7 @@ func TestLPop(t *testing.T) {
 	_, _ = store.LPush(key, "world", "hello")
 
 	// LPOP
-	val, err := store.LPop(key)
+	val, _, err := store.LPop(key)
 	assert.NoError(t, err)
 	assert.Equal(t, "hello", val) // LPUSH后，hello在头部
 
@@ -90,12 +90,12 @@ func TestLPop(t *testing.T) {
 	assert.Equal(t, uint64(1), length)
 
 	// 再次LPOP
-	val, err = store.LPop(key)
+	val, _, err = store.LPop(key)
 	assert.NoError(t, err)
 	assert.Equal(t, "world", val)
 
 	// 空列表LPOP
-	val, err = store.LPop(key)
+	val, _, err = store.LPop(key)
 	assert.NoError(t, err)
 	assert.Equal(t, "", val)
 }
@@ -111,7 +111,7 @@ func TestRPop(t *testing.T) {
 	_, _ = store.LPush(key, "world", "hello")
 
 	// RPOP
-	val, err := store.RPop(key)
+	val, _, err := store.RPop(key)
 	assert.NoError(t, err)
 	assert.Equal(t, "world", val) // LPUSH后，world在尾部
 
@@ -121,12 +121,12 @@ func TestRPop(t *testing.T) {
 	assert.Equal(t, uint64(1), length)
 
 	// 再次RPOP
-	val, err = store.RPop(key)
+	val, _, err = store.RPop(key)
 	assert.NoError(t, err)
 	assert.Equal(t, "hello", val)
 
 	// 空列表RPOP
-	val, err = store.RPop(key)
+	val, _, err = store.RPop(key)
 	assert.NoError(t, err)
 	assert.Equal(t, "", val)
 }
@@ -171,29 +171,29 @@ func TestLIndex(t *testing.T) {
 	)
 
 	// 正常索引
-	val, err := store.LIndex(key, 0)
+	val, _, err := store.LIndex(key, 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", val)
 
-	val, err = store.LIndex(key, 1)
+	val, _, err = store.LIndex(key, 1)
 	assert.NoError(t, err)
 	assert.Equal(t, "b", val)
 
-	val, err = store.LIndex(key, 2)
+	val, _, err = store.LIndex(key, 2)
 	assert.NoError(t, err)
 	assert.Equal(t, "c", val)
 
 	// 负数索引
-	val, err = store.LIndex(key, -1)
+	val, _, err = store.LIndex(key, -1)
 	assert.NoError(t, err)
 	assert.Equal(t, "c", val)
 
-	val, err = store.LIndex(key, -2)
+	val, _, err = store.LIndex(key, -2)
 	assert.NoError(t, err)
 	assert.Equal(t, "b", val)
 
 	// 超出范围
-	val, err = store.LIndex(key, 10)
+	val, _, err = store.LIndex(key, 10)
 	assert.NoError(t, err)
 	assert.Equal(t, "", val)
 }
@@ -254,13 +254,13 @@ func TestLSet(t *testing.T) {
 	// 设置索引0
 	err := store.LSet(key, 0, "x")
 	assert.NoError(t, err)
-	val, _ := store.LIndex(key, 0)
+	val, _, _ := store.LIndex(key, 0)
 	assert.Equal(t, "x", val)
 
 	// 设置负数索引
 	err = store.LSet(key, -1, "z")
 	assert.NoError(t, err)
-	val, _ = store.LIndex(key, 2)
+	val, _, _ = store.LIndex(key, 2)
 	assert.Equal(t, "z", val)
 }
 
@@ -426,7 +426,7 @@ func TestRPopLPush(t *testing.T) {
 	)
 
 	// RPOPLPUSH
-	val, err := store.RPopLPush(source, dest)
+	val, _, err := store.RPopLPush(source, dest)
 	assert.NoError(t, err)
 	assert.Equal(t, "c", val)
 
@@ -439,7 +439,7 @@ func TestRPopLPush(t *testing.T) {
 	assert.Equal(t, []string{"c"}, values)
 
 	// 再次RPOPLPUSH
-	val, err = store.RPopLPush(source, dest)
+	val, _, err = store.RPopLPush(source, dest)
 	assert.NoError(t, err)
 	assert.Equal(t, "b", val)
 
@@ -455,16 +455,16 @@ func TestListEdgeCases(t *testing.T) {
 	key := "mylist"
 
 	// 空列表操作
-	val, _ := store.LPop(key)
+	val, _, _ := store.LPop(key)
 	assert.Equal(t, "", val)
-	val, _ = store.RPop(key)
+	val, _, _ = store.RPop(key)
 	assert.Equal(t, "", val)
 	length, _ := store.LLen(key)
 	assert.Equal(t, uint64(0), length)
 
 	// 单个元素
 	_, _ = store.LPush(key, "single")
-	val, _ = store.LPop(key)
+	val, _, _ = store.LPop(key)
 	assert.Equal(t, "single", val)
 	length, _ = store.LLen(key)
 	assert.Equal(t, uint64(0), length)
@@ -477,9 +477,9 @@ func TestListEdgeCases(t *testing.T) {
 	assert.Equal(t, uint64(100), length)
 
 	// 验证首尾元素内容
-	head, _ := store.LIndex(key, 0)
+	head, _, _ := store.LIndex(key, 0)
 	assert.Equal(t, "item", head)
-	tail, _ := store.LIndex(key, 99)
+	tail, _, _ := store.LIndex(key, 99)
 	assert.Equal(t, "item", tail)
 }
 
@@ -503,7 +503,7 @@ func TestLPUSHX(t *testing.T) {
 	assert.Equal(t, 3, count)
 
 	// 验证值
-	val, _ := store.LIndex(key, 0)
+	val, _, _ := store.LIndex(key, 0)
 	assert.Equal(t, "value2", val)
 }
 
@@ -527,7 +527,7 @@ func TestRPUSHX(t *testing.T) {
 	assert.Equal(t, 3, count)
 
 	// 验证值
-	val, _ := store.LIndex(key, 2)
+	val, _, _ := store.LIndex(key, 2)
 	assert.Equal(t, "value2", val)
 }
 
@@ -537,13 +537,13 @@ func TestBLPOP(t *testing.T) {
 
 	// 测试非空列表
 	store.LPush("list1", "value1")
-	key, value, err := store.BLPOP([]string{"list1", "list2"}, 0)
+	key, value, err := store.BLPOPBlocking(t.Context(), []string{"list1", "list2"}, 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "list1", key)
 	assert.Equal(t, "value1", value)
 
-	// 测试空列表
-	key, value, err = store.BLPOP([]string{"empty_list"}, 0)
+	// 测试空列表（超时返回空）
+	key, value, err = store.BLPOPBlocking(t.Context(), []string{"empty_list"}, 20)
 	assert.NoError(t, err)
 	assert.Equal(t, "", key)
 	assert.Equal(t, "", value)
@@ -555,13 +555,13 @@ func TestBRPOP(t *testing.T) {
 
 	// 测试非空列表
 	store.RPush("list1", "value1")
-	key, value, err := store.BRPOP([]string{"list1", "list2"}, 0)
+	key, value, err := store.BRPOPBlocking(t.Context(), []string{"list1", "list2"}, 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "list1", key)
 	assert.Equal(t, "value1", value)
 
-	// 测试空列表
-	key, value, err = store.BRPOP([]string{"empty_list"}, 0)
+	// 测试空列表（超时返回空）
+	key, value, err = store.BRPOPBlocking(t.Context(), []string{"empty_list"}, 20)
 	assert.NoError(t, err)
 	assert.Equal(t, "", key)
 	assert.Equal(t, "", value)
@@ -573,12 +573,12 @@ func TestBRPOPLPUSH(t *testing.T) {
 
 	// 测试非空列表
 	store.RPush("source", "value1")
-	value, err := store.BRPOPLPUSH("source", "dest", 0)
+	value, err := store.BRPOPLPUSHBlocking(t.Context(), "source", "dest", 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "value1", value)
 
 	// 验证值已移动
-	val, _ := store.LIndex("dest", 0)
+	val, _, _ := store.LIndex("dest", 0)
 	assert.Equal(t, "value1", val)
 }
 
@@ -658,7 +658,7 @@ func TestLMove(t *testing.T) {
 	)
 
 	// Test LMOVE LEFT to RIGHT
-	value, err := store.LMove(
+	value, _, err := store.LMove(
 		"source",
 		"dest",
 		"LEFT",
@@ -668,7 +668,7 @@ func TestLMove(t *testing.T) {
 	assert.Equal(t, "a", value)
 
 	// Verify
-	val, _ := store.LIndex("dest", 0)
+	val, _, _ := store.LIndex("dest", 0)
 	assert.Equal(t, "a", val)
 
 	// Test LMOVE RIGHT to LEFT
@@ -678,7 +678,7 @@ func TestLMove(t *testing.T) {
 		"y",
 		"z",
 	)
-	value, err = store.LMove(
+	value, _, err = store.LMove(
 		"source2",
 		"dest2",
 		"RIGHT",
@@ -688,7 +688,7 @@ func TestLMove(t *testing.T) {
 	assert.Equal(t, "z", value)
 
 	// Verify
-	val, _ = store.LIndex("dest2", 0)
+	val, _, _ = store.LIndex("dest2", 0)
 	assert.Equal(t, "z", val)
 }
 
@@ -699,7 +699,7 @@ func TestBLMove(t *testing.T) {
 
 	// Test BLMOVE with existing element
 	store.RPush("source", "value1")
-	value, err := store.BLMove(BLMoveOptions{
+	value, _, err := store.BLMove(BLMoveOptions{
 		Source:               "source",
 		Destination:          "dest",
 		SourceDirection:      "LEFT",
@@ -710,7 +710,7 @@ func TestBLMove(t *testing.T) {
 	assert.Equal(t, "value1", value)
 
 	// Verify
-	val, _ := store.LIndex("dest", 0)
+	val, _, _ := store.LIndex("dest", 0)
 	assert.Equal(t, "value1", val)
 }
 
@@ -959,37 +959,39 @@ func TestListWrongType(t *testing.T) {
 	assert.Equal(t, ErrWrongType, err)
 }
 
-func TestRegisterBlockingPop(t *testing.T) {
+func TestRegisterAndRecheckRegistersChannels(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
 	ch := make(chan BlockingResult, 1)
-	store.registerBlockingPop("test_key", ch)
+	popNone := func(string) (popValue, error) { return popValue{}, nil }
+	key, value, ok := store.registerAndRecheck([]string{"test_key", "test_key2"}, ch, popNone)
+	assert.False(t, ok)
+	assert.Equal(t, "", key)
+	assert.Equal(t, "", value)
 
 	store.blockingMu.RLock()
-	chans, exists := store.blockingPopChans["test_key"]
+	chans := append([]chan BlockingResult(nil), store.blockingPopChans["test_key"]...)
+	chans2 := append([]chan BlockingResult(nil), store.blockingPopChans["test_key2"]...)
 	store.blockingMu.RUnlock()
-	assert.True(t, exists)
 	assert.Equal(t, 1, len(chans))
 	assert.Equal(t, ch, chans[0])
-}
+	assert.Equal(t, 1, len(chans2))
+	assert.Equal(t, ch, chans2[0])
 
-func TestRegisterBlockingPop_MultipleChannels(t *testing.T) {
-	t.Parallel()
-	store := setupTestStore(t)
-
-	ch1 := make(chan BlockingResult, 1)
+	// 命中即成功弹出并注销注册
 	ch2 := make(chan BlockingResult, 1)
-	store.registerBlockingPop("multi_key", ch1)
-	store.registerBlockingPop("multi_key", ch2)
-
+	popHit := func(k string) (popValue, error) { return popValue{value: "v", ok: true}, nil }
+	key, value, ok = store.registerAndRecheck([]string{"hit_key"}, ch2, popHit)
+	assert.True(t, ok)
+	assert.Equal(t, "hit_key", key)
+	assert.Equal(t, "v", value)
 	store.blockingMu.RLock()
-	chans, exists := store.blockingPopChans["multi_key"]
+	_, still := store.blockingPopChans["hit_key"]
 	store.blockingMu.RUnlock()
-	assert.True(t, exists)
-	assert.Equal(t, 2, len(chans))
-	assert.Equal(t, ch1, chans[0])
-	assert.Equal(t, ch2, chans[1])
+	assert.False(t, still)
+
+	store.unregisterBlockingPop(ch, []string{"test_key", "test_key2"})
 }
 
 func TestBRPOPLPUSHBlocking_WithData(t *testing.T) {
@@ -1008,7 +1010,7 @@ func TestBRPOPLPUSHBlocking_WithData(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "value2", value)
 
-	dstVal, _ := store.LIndex("dst", 0)
+	dstVal, _, _ := store.LIndex("dst", 0)
 	assert.Equal(t, "value2", dstVal)
 }
 
@@ -1081,7 +1083,7 @@ func TestBLMoveBlocking_WithData(t *testing.T) {
 	store := setupTestStore(t)
 
 	store.RPush("src", "value1")
-	value, err := store.BLMoveBlocking(t.Context(), BLMoveBlockingOptions{
+	value, _, err := store.BLMoveBlocking(t.Context(), BLMoveBlockingOptions{
 		Source:               "src",
 		Destination:          "dst",
 		SourceDirection:      "LEFT",
@@ -1091,7 +1093,7 @@ func TestBLMoveBlocking_WithData(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "value1", value)
 
-	dstVal, _ := store.LIndex("dst", 0)
+	dstVal, _, _ := store.LIndex("dst", 0)
 	assert.Equal(t, "value1", dstVal)
 }
 
@@ -1102,7 +1104,7 @@ func TestBLMoveBlocking_EmptyList(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	value, err := store.BLMoveBlocking(ctx, BLMoveBlockingOptions{
+	value, _, err := store.BLMoveBlocking(ctx, BLMoveBlockingOptions{
 		Source:               "empty_src",
 		Destination:          "dst",
 		SourceDirection:      "LEFT",
@@ -1119,7 +1121,7 @@ func TestBLMoveBlocking_ConcurrentPush(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		value, err := store.BLMoveBlocking(t.Context(), BLMoveBlockingOptions{
+		value, _, err := store.BLMoveBlocking(t.Context(), BLMoveBlockingOptions{
 			Source:               "push_src",
 			Destination:          "push_dst",
 			SourceDirection:      "RIGHT",
@@ -1149,7 +1151,7 @@ func TestBLMoveBlocking_ContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	value, err := store.BLMoveBlocking(ctx, BLMoveBlockingOptions{
+	value, _, err := store.BLMoveBlocking(ctx, BLMoveBlockingOptions{
 		Source:               "cancel_src",
 		Destination:          "cancel_dst",
 		SourceDirection:      "LEFT",

@@ -121,7 +121,7 @@ func TestProperty_LPushLPop(t *testing.T) {
 
 		// LPush followed by LPop is LIFO
 		for i, val := range slices.Backward(vals) {
-			got, err := s.LPop(key)
+			got, _, err := s.LPop(key)
 			if err != nil {
 				rt.Fatalf("LPop: %v", err)
 			}
@@ -136,7 +136,7 @@ func TestProperty_LPushLPop(t *testing.T) {
 		}
 
 		// Now empty — LPop should return "" (no error)
-		got, err := s.LPop(key)
+		got, _, err := s.LPop(key)
 		if err != nil {
 			rt.Fatalf("LPop on empty list: unexpected error: %v", err)
 		}

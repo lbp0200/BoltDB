@@ -2,11 +2,12 @@ package store
 
 import (
 	"errors"
+	"strconv"
 	"strings"
-	"uuid"
 
 	"github.com/dgraph-io/badger/v4"
 	"github.com/lbp0200/BoltDB/internal/helper"
+	"uuid"
 )
 
 // ListNode 结构体定义了链表节点的结构
@@ -17,31 +18,41 @@ type ListNode struct {
 	Next  string
 }
 
-// listKey 生成存储在 Badger 中的键
-func (s *BotreonStore) listKey(key string, parts ...string) string {
-	if len(parts) == 0 {
-		return KeyTypeList + ":" + key
-	}
-	return KeyTypeList + ":" + key + ":" + strings.Join(parts, ":")
+// listNamespace 是长度定界 list 键空间的前缀：LIST|<len(key)>|<key>|<suffix>。
+// <key> 可包含冒号等任意字节（LS-06：旧扁平前缀 LIST:<key>: 会被 DEL/RENAME/
+// 前缀删除误伤嵌套兄弟键，且字段名与元数据后缀有歧义）。不做旧格式历史迁移。
+const listNamespace = "LIST|"
+
+// listRoot 生成列表键的根前缀（含尾部分隔符）。
+func listRoot(key string) string {
+	return listNamespace + strconv.Itoa(len(key)) + "|" + key + "|"
 }
 
-// listLength 获取链表的长度
+// listDataPrefixBytes 返回列表全部存储键（meta+节点）的前缀，用于前缀删除/遍历。
+// 长度定界——嵌套键（如 a 与 a:1）的根互不为前缀。
+func listDataPrefixBytes(key string) []byte {
+	return []byte(listRoot(key))
+}
+
+// ListRootOf 导出列表数据根前缀（供 replication/RDB 使用）。
+func ListRootOf(key string) []byte {
+	return []byte(listRoot(key))
+}
+
+// ListCountKeyOf 导出长度锚键（键级 TTL 唯一挂点，存活判定的 value key）。
+func ListCountKeyOf(key string) []byte {
+	return []byte(listRoot(key) + "length")
+}
+
+// listKey 生成存储在 Badger 中的键（根前缀 + 后缀拼接）。
+func (s *BotreonStore) listKey(key string, parts ...string) string {
+	return listRoot(key) + strings.Join(parts, ":")
+}
+
+// listLength 获取链表的长度（带判活：length 锚过期即视为 0）
 func (s *BotreonStore) listLength(key string) (uint64, error) {
 	var length uint64
 	errView := s.db.View(func(txn *badger.Txn) error {
-		item, err := txn.Get(TypeOfKeyGet(key))
-		if err == nil {
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeList {
-				return ErrWrongType
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
-		}
 		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeList)
 		if liveErr != nil {
 			return liveErr
@@ -50,22 +61,89 @@ func (s *BotreonStore) listLength(key string) (uint64, error) {
 			length = 0
 			return nil
 		}
-		lengthItem, err := txn.Get([]byte(s.listKey(key, "length")))
-		if err != nil {
-			if errors.Is(err, badger.ErrKeyNotFound) {
-				length = 0
-				return nil
-			}
-			return err
-		}
-		lengthVal, err := lengthItem.ValueCopy(nil)
+		n, err := s.listLiveLengthInTxn(txn, key)
 		if err != nil {
 			return err
 		}
-		length = helper.BytesToUint64(lengthVal)
+		length = n
 		return nil
 	})
 	return length, errView
+}
+
+// listLiveLengthInTxn 读取活列表的长度（length 锚存在的前提下）。
+func (s *BotreonStore) listLiveLengthInTxn(txn *badger.Txn, key string) (uint64, error) {
+	lengthItem, err := txn.Get([]byte(s.listKey(key, "length")))
+	if err != nil {
+		if errors.Is(err, badger.ErrKeyNotFound) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	lengthVal, err := lengthItem.ValueCopy(nil)
+	if err != nil {
+		return 0, err
+	}
+	return helper.BytesToUint64(lengthVal), nil
+}
+
+// listAliveInTxn 报告 key 是否为活列表（TYPE_ 记录 list 且 length 锚未过期）。
+// 活但类型不符返回 ErrWrongType；死键返回 (false, nil)（LS-07b：TYPE_ 可长于锚）。
+func (s *BotreonStore) listAliveInTxn(txn *badger.Txn, key string) (bool, error) {
+	return s.checkLiveKeyType(txn, key, KeyTypeList)
+}
+
+// listWriteCheckInTxn 是所有 list 写路径的统一入口（LS-07a/07b/08）：
+//   - 活的非 list 键 → ErrWrongType（在事务内复查，顺带修 TOCTOU LS-22）
+//   - 死键（TYPE_ 在但 value key 过期/缺失，或锚缺失）→ 清扫残留后按新表处理
+//   - 无 TYPE_ → 全新键（TYPE_ 由 listUpdateMeta 在实际写入时补写）
+//
+// 返回当前长度（清扫后为 0）。
+func (s *BotreonStore) listWriteCheckInTxn(txn *badger.Txn, key string) (uint64, error) {
+	alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+	if err != nil {
+		return 0, err
+	}
+	if !alive {
+		if keyType != "" {
+			// 死键（过期/弹空残留）：清扫任意陈旧数据与 TYPE_。
+			if err := purgeContainerDataInTxn(txn, s, key, keyType); err != nil {
+				return 0, err
+			}
+			if err := txn.Delete(TypeOfKeyGet(key)); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+				return 0, err
+			}
+		}
+		return 0, nil
+	}
+	if keyType != KeyTypeList {
+		return 0, ErrWrongType
+	}
+	length, err := s.listLiveLengthInTxn(txn, key)
+	if err != nil {
+		return 0, err
+	}
+	if length == 0 {
+		// 锚键在但内容长度 0（历史残留）：清扫后重建。
+		if err := purgeContainerDataInTxn(txn, s, key, KeyTypeList); err != nil {
+			return 0, err
+		}
+		if err := txn.Delete(TypeOfKeyGet(key)); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+			return 0, err
+		}
+		return 0, nil
+	}
+	return length, nil
+}
+
+// deleteListMetaInTxn 删除列表元数据与 TYPE_（弹空/过期清扫的收尾）。
+func (s *BotreonStore) deleteListMetaInTxn(txn *badger.Txn, key string) error {
+	for _, metaKey := range []string{"length", "start", "end"} {
+		if err := txn.Delete([]byte(s.listKey(key, metaKey))); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+			return err
+		}
+	}
+	return txn.Delete(TypeOfKeyGet(key))
 }
 
 func (s *BotreonStore) listGetMetaTxn(txn *badger.Txn, keyRedis string) (length uint64, start, end string, err error) {
@@ -128,19 +206,31 @@ type listUpdateMetaOptions struct {
 	End    string
 }
 
+// listUpdateMeta 写入三元 meta 并维护环形不变量（LS-01/02 根因修复）：
+// 调用点保证节点已先建/先链——这里统一补 start.prev=end、end.next=start，
+// 使双向链表始终保持环形（head.prev=tail、tail.next=head）。
+// length==0 时删除 meta 与 TYPE_（LS-07a：弹空即删键，对齐 Redis）。
 func (s *BotreonStore) listUpdateMeta(opts listUpdateMetaOptions) error {
 	txn := opts.Txn
 	key := opts.Key
-	length := opts.Length
-	start := opts.Start
-	end := opts.End
-	if err := setEntryPreserveTTL(txn, []byte(s.listKey(key, "length")), helper.Uint64ToBytes(length)); err != nil {
+	if opts.Length == 0 {
+		return s.deleteListMetaInTxn(txn, key)
+	}
+	// TYPE_ 与 meta 同步落盘：活列表必有 TYPE_=LIST（keyIsAliveInTxn 判活依据）。
+	if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeList)); err != nil {
 		return err
 	}
-	if err := txn.Set([]byte(s.listKey(key, "start")), []byte(start)); err != nil {
+	if err := setEntryPreserveTTL(txn, []byte(s.listKey(key, "length")), helper.Uint64ToBytes(opts.Length)); err != nil {
 		return err
 	}
-	return txn.Set([]byte(s.listKey(key, "end")), []byte(end))
+	if err := txn.Set([]byte(s.listKey(key, "start")), []byte(opts.Start)); err != nil {
+		return err
+	}
+	if err := txn.Set([]byte(s.listKey(key, "end")), []byte(opts.End)); err != nil {
+		return err
+	}
+	// 环形收口：end.next=start 且 start.prev=end（单节点即自环）。
+	return s.linkNodes(txn, key, opts.End, opts.Start)
 }
 
 func (s *BotreonStore) createNode(txn *badger.Txn, key string, value []byte) (string, error) {
@@ -167,8 +257,13 @@ func (s *BotreonStore) linkNodes(txn *badger.Txn, key string, prevID, nextID str
 }
 
 func (s *BotreonStore) deleteNode(txn *badger.Txn, key, nodeID string) error {
-	for _, suffix := range []string{"", "prev", "next"} {
-		if err := txn.Delete([]byte(s.listKey(key, nodeID, suffix))); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+	if err := txn.Delete([]byte(s.listKey(key, nodeID))); err != nil &&
+		!errors.Is(err, badger.ErrKeyNotFound) {
+		return err
+	}
+	for _, suffix := range []string{"prev", "next"} {
+		if err := txn.Delete([]byte(s.listKey(key, nodeID, suffix))); err != nil &&
+			!errors.Is(err, badger.ErrKeyNotFound) {
 			return err
 		}
 	}
@@ -184,7 +279,7 @@ func (s *BotreonStore) lockListKeysOrdered(keys ...string) func() {
 	return s.keyLockMgr.LockMulti(keys)
 }
 
-// deleteList 删除整个列表
+// deleteList 删除整个列表（按链走删节点 + meta/TYPE_）。
 func (s *BotreonStore) deleteList(txn *badger.Txn, key string) error {
 	_, start, _, metaErr := s.listGetMetaTxn(txn, key)
 	if metaErr != nil {
@@ -195,28 +290,28 @@ func (s *BotreonStore) deleteList(txn *badger.Txn, key string) error {
 		visited := make(map[string]bool)
 		for !visited[currentNodeID] {
 			visited[currentNodeID] = true
+			// 先读 next 指针再删节点（deleteNode 会一并删掉 :next 键，
+			// 同事务内后续 Get 将 ErrKeyNotFound）。
+			nextID := ""
+			nextKey := s.listKey(key, currentNodeID, "next")
+			item, err := txn.Get([]byte(nextKey))
+			if err == nil {
+				nextVal, valErr := item.ValueCopy(nil)
+				if valErr != nil {
+					return valErr
+				}
+				nextID = string(nextVal)
+			} else if !errors.Is(err, badger.ErrKeyNotFound) {
+				return err
+			}
 			if err := s.deleteNode(txn, key, currentNodeID); err != nil {
 				return err
 			}
-			nextKey := s.listKey(key, currentNodeID, "next")
-			item, err := txn.Get([]byte(nextKey))
-			if err != nil {
+			if nextID == "" || nextID == start || visited[nextID] {
 				break
 			}
-			nextVal, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			currentNodeID = string(nextVal)
-			if currentNodeID == start {
-				break
-			}
+			currentNodeID = nextID
 		}
 	}
-	for _, metaKey := range []string{"length", "start", "end"} {
-		if err := txn.Delete([]byte(s.listKey(key, metaKey))); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
-		}
-	}
-	return txn.Delete(TypeOfKeyGet(key))
+	return s.deleteListMetaInTxn(txn, key)
 }

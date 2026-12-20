@@ -474,7 +474,7 @@ func TestLMoveSameKey(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.LPush("lmss", "b", "a")
-	val, err := s.LMove(
+	val, _, err := s.LMove(
 		"lmss",
 		"lmss",
 		"LEFT",

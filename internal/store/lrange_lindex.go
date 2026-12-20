@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"slices"
 	"strconv"
 
@@ -14,34 +13,51 @@ func (s *BotreonStore) LLen(key string) (uint64, error) {
 	return length, err
 }
 
-// LIndex 实现 Redis LINDEX 命令
-func (s *BotreonStore) LIndex(key string, index int64) (string, error) {
+// LIndex 实现 Redis LINDEX 命令（三态：found=false 表示越界或键不存在，
+// 空串元素是合法值——LS-03/17）
+func (s *BotreonStore) LIndex(key string, index int64) (string, bool, error) {
 	var value string
+	var found bool
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeList); err != nil {
-			return err
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeList)
+		if liveErr != nil {
+			return liveErr
 		}
-		_, val, err := s.getNodeByIndex(txn, key, index)
+		if !live {
+			return nil
+		}
+		_, val, ok, err := s.getNodeByIndex(txn, key, index)
 		if err != nil {
 			return err
 		}
-		value = val
+		value, found = val, ok
 		return nil
 	})
-	return value, err
+	return value, found, err
 }
 
-// LSet 实现 Redis LSET 命令
+// LSet 实现 Redis LSET 命令。错误区分（LS-15）：键不存在/已过期 → no such key；
+// 键在但索引越界 → index out of range。
 func (s *BotreonStore) LSet(key string, index int64, value string) error {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	return s.retryUpdate(func(txn *badger.Txn) error {
-		nodeID, _, err := s.getNodeByIndex(txn, key, index)
+		if _, checkErr := s.listWriteCheckInTxn(txn, key); checkErr != nil {
+			return checkErr
+		}
+		length, _, _, metaErr := s.listGetMetaTxn(txn, key)
+		if metaErr != nil {
+			return metaErr
+		}
+		if length == 0 {
+			return ErrNoSuchKey
+		}
+		nodeID, _, _, err := s.getNodeByIndex(txn, key, index)
 		if err != nil {
 			return err
 		}
 		if nodeID == "" {
-			return errors.New("index out of range")
+			return ErrIndexOutOfRange
 		}
 		nodeKey := s.listKey(key, nodeID)
 		return txn.Set([]byte(nodeKey), []byte(value))
@@ -57,8 +73,12 @@ func (s *BotreonStore) LSet(key string, index int64, value string) error {
 func (s *BotreonStore) LRange(key string, start, stop int64) ([]string, error) {
 	result := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeList); err != nil {
-			return err
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeList)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
+			return nil
 		}
 		length, startID, _, err := s.listGetMetaTxn(txn, key)
 		if err != nil {
@@ -269,11 +289,11 @@ func (s *BotreonStore) lRangeReverse(opts lRangeReverseOptions) ([]string, error
 	return result, nil
 }
 
-// getNodeByIndex 根据索引获取节点ID和值
-func (s *BotreonStore) getNodeByIndex(txn *badger.Txn, key string, index int64) (string, string, error) {
+// getNodeByIndex 根据索引获取节点ID和值（found=false 表示越界/不存在）
+func (s *BotreonStore) getNodeByIndex(txn *badger.Txn, key string, index int64) (string, string, bool, error) {
 	length, start, _, err := s.listGetMetaTxn(txn, key)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	return s.getNodeByIndexWithMeta(getNodeByIndexWithMetaOptions{
 		Txn:    txn,
@@ -294,21 +314,21 @@ type getNodeByIndexWithMetaOptions struct {
 }
 
 // getNodeByIndexWithMeta 根据索引获取节点ID和值，接受预取的元数据
-func (s *BotreonStore) getNodeByIndexWithMeta(opts getNodeByIndexWithMetaOptions) (string, string, error) {
+func (s *BotreonStore) getNodeByIndexWithMeta(opts getNodeByIndexWithMetaOptions) (string, string, bool, error) {
 	txn := opts.Txn
 	key := opts.Key
 	index := opts.Index
 	length := opts.Length
 	start := opts.Start
 	if length == 0 {
-		return "", "", nil
+		return "", "", false, nil
 	}
 
 	if index < 0 {
 		index = int64(length) + index
 	}
 	if index < 0 || index >= int64(length) {
-		return "", "", nil
+		return "", "", false, nil
 	}
 
 	var currentNodeID string
@@ -319,17 +339,17 @@ func (s *BotreonStore) getNodeByIndexWithMeta(opts getNodeByIndexWithMetaOptions
 		currentIndex = 0
 		for currentIndex < index {
 			if visited[currentNodeID] {
-				return "", "", nil
+				return "", "", false, nil
 			}
 			visited[currentNodeID] = true
 			nextKey := s.listKey(key, currentNodeID, "next")
 			item, err := txn.Get([]byte(nextKey))
 			if err != nil {
-				return "", "", err
+				return "", "", false, err
 			}
 			nextVal, err := item.ValueCopy(nil)
 			if err != nil {
-				return "", "", err
+				return "", "", false, err
 			}
 			currentNodeID = string(nextVal)
 			currentIndex++
@@ -337,23 +357,23 @@ func (s *BotreonStore) getNodeByIndexWithMeta(opts getNodeByIndexWithMetaOptions
 	} else {
 		_, _, end, metaErr := s.listGetMetaTxn(txn, key)
 		if metaErr != nil {
-			return "", "", metaErr
+			return "", "", false, metaErr
 		}
 		currentNodeID = end
 		currentIndex = int64(length) - 1
 		for currentIndex > index {
 			if visited[currentNodeID] {
-				return "", "", nil
+				return "", "", false, nil
 			}
 			visited[currentNodeID] = true
 			prevKey := s.listKey(key, currentNodeID, "prev")
 			item, err := txn.Get([]byte(prevKey))
 			if err != nil {
-				return "", "", err
+				return "", "", false, err
 			}
 			prevVal, err := item.ValueCopy(nil)
 			if err != nil {
-				return "", "", err
+				return "", "", false, err
 			}
 			currentNodeID = string(prevVal)
 			currentIndex--
@@ -363,13 +383,13 @@ func (s *BotreonStore) getNodeByIndexWithMeta(opts getNodeByIndexWithMetaOptions
 	nodeKey := s.listKey(key, currentNodeID)
 	item, err := txn.Get([]byte(nodeKey))
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	valueBytes, err := item.ValueCopy(nil)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	return currentNodeID, string(valueBytes), nil
+	return currentNodeID, string(valueBytes), true, nil
 }
 
 // LPosOptions holds parameters for LPos.
@@ -379,23 +399,37 @@ type LPosOptions struct {
 	Rank    int64
 	Count   int64
 	Maxlen  int64
+	// CountSpecified 区分「未传 COUNT」（单值回复）与「COUNT 0」（数组全量）。
+	CountSpecified bool
 }
 
-// LPos 实现 Redis LPOS 命令
+// LPos 实现 Redis LPOS 语义（LS-10）：
+//   - rank>0：从头数第 rank 个匹配；rank<0：从尾数第 |rank| 个匹配（结果按扫描方向排序）
+//   - 未指定 count（countSpecified=false）：返回单个匹配（rank 语义应用后）
+//   - count>0：返回前 count 个匹配；count==0：返回全部匹配（均受 rank 起点约束）
+//   - maxlen>0：只扫描前 maxlen 个元素（负 rank 时从尾起算）
+//
+// 参数校验（rank==0 / count<0 / maxlen<0 的错误文案）在 server 层完成。
 func (s *BotreonStore) LPos(opts LPosOptions) ([]int64, error) {
 	key := opts.Key
 	element := opts.Element
 	rank := opts.Rank
 	count := opts.Count
 	maxlen := opts.Maxlen
-	var results []int64 // nil 表示无匹配（既有返回契约）
+	countSpecified := opts.CountSpecified
+
+	var results []int64
 
 	err := s.db.View(func(txn *badger.Txn) error {
-		length, startID, _, err := s.listGetMetaTxn(txn, key)
-		if err != nil {
+		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeList)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !live {
 			return nil
 		}
-		if length == 0 {
+		length, startID, endID, err := s.listGetMetaTxn(txn, key)
+		if err != nil || length == 0 {
 			return nil
 		}
 
@@ -403,82 +437,74 @@ func (s *BotreonStore) LPos(opts LPosOptions) ([]int64, error) {
 		if maxlen > 0 && maxlen < scanLen {
 			scanLen = maxlen
 		}
-
-		startIdx := int64(0)
-		if rank < 0 {
-			startIdx = max(int64(length)+rank, 0)
+		reverse := rank < 0
+		var skip int64
+		switch {
+		case rank > 1:
+			skip = rank - 1
+		case rank < -1:
+			skip = -rank - 1
 		}
 
+		// 单趟扫描（负 rank 从尾按 prev 反向走），收集匹配下标（按扫描方向排列）。
+		matches := make([]int64, 0)
 		currentNodeID := startID
-		{
-			visitedSeek := make(map[string]bool)
-			for i := int64(0); i < startIdx; i++ {
-				if visitedSeek[currentNodeID] {
-					return nil
-				}
-				visitedSeek[currentNodeID] = true
-				nextKey := s.listKey(key, currentNodeID, "next")
-				item, err := txn.Get([]byte(nextKey))
-				if err != nil {
-					return nil
-				}
-				nextVal, err := item.ValueCopy(nil)
-				if err != nil {
-					return nil
-				}
-				currentNodeID = string(nextVal)
-			}
+		pos := int64(0)
+		var step int64 = 1
+		linkSuffix := "next"
+		if reverse {
+			currentNodeID = endID
+			pos = int64(length) - 1
+			step = -1
+			linkSuffix = "prev"
 		}
-
-		matches := int64(0)
-		found := int64(0)
-		currentIndex := startIdx
 		visited := make(map[string]bool)
-		for currentIndex < scanLen {
+		for i := int64(0); i < scanLen; i++ {
 			if visited[currentNodeID] {
 				break
 			}
 			visited[currentNodeID] = true
-
-			nodeKey := s.listKey(key, currentNodeID)
-			item, err := txn.Get([]byte(nodeKey))
+			item, err := txn.Get([]byte(s.listKey(key, currentNodeID)))
 			if err != nil {
 				break
 			}
 			valueBytes, err := item.ValueCopy(nil)
 			if err != nil {
-				break
+				return err
 			}
-			val := string(valueBytes)
-
-			if val == element {
-				matches++
-				if rank > 0 && matches < rank {
-				} else if rank < 0 && matches < -rank {
-				} else {
-					found++
-					results = append(results, currentIndex)
-					if (count == 0 && rank == 0) || (count > 0 && found >= count) {
-						break
-					}
-				}
+			if string(valueBytes) == element {
+				matches = append(matches, pos)
 			}
-
-			currentIndex++
-			if currentIndex < scanLen {
-				nextKey := s.listKey(key, currentNodeID, "next")
-				item, err := txn.Get([]byte(nextKey))
+			pos += step
+			if i < scanLen-1 {
+				linkItem, err := txn.Get([]byte(s.listKey(key, currentNodeID, linkSuffix)))
 				if err != nil {
 					break
 				}
-				nextVal, err := item.ValueCopy(nil)
+				linkVal, err := linkItem.ValueCopy(nil)
 				if err != nil {
-					break
+					return err
 				}
-				currentNodeID = string(nextVal)
+				currentNodeID = string(linkVal)
 			}
 		}
 
+		if skip >= int64(len(matches)) {
+			return nil
+		}
+		selected := matches[skip:]
+		if !countSpecified {
+			results = []int64{selected[0]}
+			return nil
+		}
+		n := int64(len(selected))
+		if count > 0 && count < n {
+			n = count
+		}
+		results = selected[:n]
+		if results == nil {
+			results = []int64{}
+		}
 		return nil
 	})
 

@@ -11,6 +11,9 @@ func (s *BotreonStore) LTrim(key string, start, stop int64) error {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	return s.retryUpdate(func(txn *badger.Txn) error {
+		if _, checkErr := s.listWriteCheckInTxn(txn, key); checkErr != nil {
+			return checkErr
+		}
 		length, startID, _, err := s.listGetMetaTxn(txn, key)
 		if err != nil {
 			return nil
@@ -82,9 +85,10 @@ func (s *BotreonStore) LTrim(key string, start, stop int64) error {
 		}
 		newEndID = currentNodeID
 
-		visitedDelete := make(map[string]bool)
-		visitedDelete[newStartID] = true
-		visitedDelete[newEndID] = true
+		// 先收集 newEndID 之后（环回 newStartID 之前）的待删节点再统一删除：
+		// deleteNode 会删掉节点自身的 :next 键，边删边读同事务内会提前断链。
+		visitedDelete := map[string]bool{newStartID: true, newEndID: true}
+		toDelete := []string{}
 		currentNodeID = newEndID
 		for {
 			nextKey := s.listKey(key, currentNodeID, "next")
@@ -97,17 +101,17 @@ func (s *BotreonStore) LTrim(key string, start, stop int64) error {
 				return err
 			}
 			nextID := string(nextVal)
-			if nextID == newStartID {
-				break
-			}
-			if visitedDelete[nextID] {
+			if nextID == newStartID || visitedDelete[nextID] {
 				break
 			}
 			visitedDelete[nextID] = true
-			if err := s.deleteNode(txn, key, nextID); err != nil {
+			toDelete = append(toDelete, nextID)
+			currentNodeID = nextID
+		}
+		for _, nodeID := range toDelete {
+			if err := s.deleteNode(txn, key, nodeID); err != nil {
 				return err
 			}
-			currentNodeID = nextID
 		}
 
 		if err := txn.Set([]byte(s.listKey(key, newStartID, "prev")), []byte(newEndID)); err != nil {

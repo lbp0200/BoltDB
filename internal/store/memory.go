@@ -57,8 +57,8 @@ func (s *BotreonStore) MemoryUsage(key string) (int64, error) {
 		// For compound types (List, Hash, Set, ZSet), count additional entries
 		switch keyType {
 		case KeyTypeList:
-			// Count all list entries
-			prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeList, key))
+			// Count all list entries（长度定界根——嵌套键不重复计入）
+			prefix := listDataPrefixBytes(key)
 			iter := txn.NewIterator(badger.DefaultIteratorOptions)
 			defer iter.Close()
 			for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {

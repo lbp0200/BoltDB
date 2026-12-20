@@ -786,6 +786,8 @@ func TypeOfKeyGet(strKey string) []byte {
 }
 
 // isUUIDFormat 检查字符串是否符合 UUID 格式 (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)
+//
+//nolint:unused // 仅测试引用（linter skips _test.go）
 func isUUIDFormat(s string) bool {
 	if len(s) != 36 {
 		return false
@@ -868,37 +870,13 @@ func extractRawKey(k string) string {
 	case strings.HasPrefix(k, KeyTypeString+":"):
 		// string:<keyname> -> <keyname>
 		return strings.TrimPrefix(k, KeyTypeString+":")
-	case strings.HasPrefix(k, KeyTypeList+":"):
-		// LIST:<keyname>:<rest>，keyname 可以包含冒号
-		// 已知后缀: :length, :start, :end
-		// UUID 节点: <uuid> 或 <uuid>:next/:prev
-		rest := strings.TrimPrefix(k, KeyTypeList+":")
-		// 先尝试匹配已知后缀
-		for _, suffix := range []string{":length", ":start", ":end"} {
-			if before, ok := strings.CutSuffix(rest, suffix); ok {
-				return before
-			}
+	case strings.HasPrefix(k, listNamespace):
+		// LIST|<len>|<keyname>|<rest>（长度定界——keyname 可含任意字节，
+		// 后缀 length/start/end/<uuid>[:next|:prev] 不再有歧义）
+		if key, ok := parseListStorageKey(k); ok {
+			return key
 		}
-		// 检查是否以 :next 或 :prev 结尾（节点指针）
-		if strings.HasSuffix(rest, ":next") || strings.HasSuffix(rest, ":prev") {
-			// 提取 UUID 部分 (strip :next or :prev)
-			candidate := strings.TrimSuffix(rest, ":next")
-			candidate = strings.TrimSuffix(candidate, ":prev")
-			// candidate 现在是 keyname:UUID，提取 keyname
-			if before, _, ok := strings.CutLast(candidate, ":"); ok && before != "" {
-				return before
-			}
-			return candidate
-		}
-		// 检查最后一段是否是 UUID (36字符: 8-4-4-4-12)
-		if keyName, lastPart, ok := strings.CutLast(rest, ":"); ok && keyName != "" {
-			if len(lastPart) == 36 && isUUIDFormat(lastPart) {
-				// 提取 keyname (UUID 之前的部分)
-				return keyName
-			}
-		}
-		// 如果没找到后缀，返回原样
-		return rest
+		return k
 	case strings.HasPrefix(k, hashNamespace):
 		// HASH|<len>|<keyname>|f|<field> / HASH|<len>|<keyname>|c（长度定界，
 		// keyname 与 field 都可包含冒号等任意字节）

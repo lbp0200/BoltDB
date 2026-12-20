@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"strconv"
 
 	"github.com/dgraph-io/badger/v4"
@@ -16,23 +15,11 @@ func (s *BotreonStore) LPush(key string, values ...string) (int, error) {
 
 	var finalLength uint64
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		item, err := txn.Get(TypeOfKeyGet(key))
-		if err == nil {
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeList {
-				return ErrWrongType
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		length, err := s.listWriteCheckInTxn(txn, key)
+		if err != nil {
 			return err
 		}
-		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeList)); err != nil {
-			return err
-		}
-		length, start, end, metaErr := s.listGetMetaTxn(txn, key)
+		_, start, end, metaErr := s.listGetMetaTxn(txn, key)
 		if metaErr != nil {
 			return metaErr
 		}
@@ -44,24 +31,8 @@ func (s *BotreonStore) LPush(key string, values ...string) (int, error) {
 			if length == 0 {
 				start = nodeID
 				end = nodeID
-				if err := s.linkNodes(
-					txn,
-					key,
-					nodeID,
-					nodeID,
-				); err != nil {
-					return err
-				}
 			} else {
-				if err := s.linkNodes(
-					txn,
-					key,
-					nodeID,
-					start,
-				); err != nil {
-					return err
-				}
-				if err := txn.Set([]byte(s.listKey(key, start, "prev")), []byte(nodeID)); err != nil {
+				if err := s.linkNodes(txn, key, nodeID, start); err != nil {
 					return err
 				}
 				start = nodeID
@@ -78,35 +49,26 @@ func (s *BotreonStore) LPush(key string, values ...string) (int, error) {
 		})
 	}, 30, encodePropagateStringArgs([]byte("LPUSH"), append([]string{key}, values...)))
 
-	s.notifyBlockingPop(key, values[0])
+	s.notifyBlockingPop(key, notifyValueFor(values, true))
 
 	return int(finalLength), err
 }
 
 // RPush 实现 Redis RPUSH 命令
 func (s *BotreonStore) RPush(key string, values ...string) (int, error) {
+	if err := s.checkErrorInjector("RPush"); err != nil {
+		return 0, err
+	}
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 
 	var finalLength uint64
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		item, err := txn.Get(TypeOfKeyGet(key))
-		if err == nil {
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeList {
-				return ErrWrongType
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		length, err := s.listWriteCheckInTxn(txn, key)
+		if err != nil {
 			return err
 		}
-		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeList)); err != nil {
-			return err
-		}
-		length, start, end, metaErr := s.listGetMetaTxn(txn, key)
+		_, start, end, metaErr := s.listGetMetaTxn(txn, key)
 		if metaErr != nil {
 			return metaErr
 		}
@@ -118,24 +80,8 @@ func (s *BotreonStore) RPush(key string, values ...string) (int, error) {
 			if length == 0 {
 				start = nodeID
 				end = nodeID
-				if err := s.linkNodes(
-					txn,
-					key,
-					nodeID,
-					nodeID,
-				); err != nil {
-					return err
-				}
 			} else {
-				if err := s.linkNodes(
-					txn,
-					key,
-					end,
-					nodeID,
-				); err != nil {
-					return err
-				}
-				if err := txn.Set([]byte(s.listKey(key, end, "next")), []byte(nodeID)); err != nil {
+				if err := s.linkNodes(txn, key, end, nodeID); err != nil {
 					return err
 				}
 				end = nodeID
@@ -152,174 +98,134 @@ func (s *BotreonStore) RPush(key string, values ...string) (int, error) {
 		})
 	}, 30, encodePropagateStringArgs([]byte("RPUSH"), append([]string{key}, values...)))
 
-	s.notifyBlockingPop(key, values[0])
+	s.notifyBlockingPop(key, notifyValueFor(values, false))
 
 	return int(finalLength), err
 }
 
-// RPop 实现 Redis RPOP 命令
-func (s *BotreonStore) RPop(key string) (string, error) {
+// notifyValueFor 计算唤醒阻塞 popper 的通知值（仅作信号；唤醒方会真正弹出，
+// LS-04：不再用通知值直接当结果）。
+func notifyValueFor(values []string, toLeft bool) string {
+	if len(values) == 0 {
+		return ""
+	}
+	if toLeft {
+		return values[0]
+	}
+	return values[len(values)-1]
+}
+
+// RPop 实现 Redis RPOP 命令（三态：ok=false 表示无元素，空串元素是合法值）
+func (s *BotreonStore) RPop(key string) (string, bool, error) {
 	var value string
-	err := s.checkTypeBeforeOp(key, KeyTypeList)
-	if err != nil {
-		return "", err
+	var popped bool
+	s.keyLockMgr.Lock(key)
+	defer s.keyLockMgr.Unlock(key)
+	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
+		value = ""
+		popped = false
+		v, ok, popErr := s.listPopInTxn(txn, key, false)
+		if popErr != nil {
+			return popErr
+		}
+		value, popped = v, ok
+		return nil
+	}, 30, func() []byte {
+		if !popped {
+			return noopLogValue()
+		}
+		return encodePropagateCommand([]byte("RPOP"), []byte(key))
+	})
+	return value, popped, err
+}
+
+// LPop 实现 Redis LPOP 命令（三态）
+func (s *BotreonStore) LPop(key string) (string, bool, error) {
+	var value string
+	var popped bool
+	s.keyLockMgr.Lock(key)
+	defer s.keyLockMgr.Unlock(key)
+	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
+		value = ""
+		popped = false
+		v, ok, popErr := s.listPopInTxn(txn, key, true)
+		if popErr != nil {
+			return popErr
+		}
+		value, popped = v, ok
+		return nil
+	}, 30, func() []byte {
+		if !popped {
+			return noopLogValue()
+		}
+		return encodePropagateCommand([]byte("LPOP"), []byte(key))
+	})
+	return value, popped, err
+}
+
+// LPopCount 实现 Redis LPOP key count（LS-09）：弹出最多 count 个头部元素。
+// count<=0 不弹（Redis：0 → nil、负数/非数字由 handler 校验）。
+func (s *BotreonStore) LPopCount(key string, count int64) ([]string, error) {
+	return s.listPopCount(key, count, true)
+}
+
+// RPopCount 实现 Redis RPOP key count。
+func (s *BotreonStore) RPopCount(key string, count int64) ([]string, error) {
+	return s.listPopCount(key, count, false)
+}
+
+func (s *BotreonStore) listPopCount(key string, count int64, fromLeft bool) ([]string, error) {
+	if count <= 0 {
+		return nil, nil
 	}
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
-	err = s.retryUpdate(func(txn *badger.Txn) error {
-		length, start, end, err := s.listGetMetaTxn(txn, key)
+	results := []string{}
+	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
+		results = results[:0]
+		length, err := s.listWriteCheckInTxn(txn, key)
 		if err != nil {
-			if length == 0 {
-				return nil
-			}
 			return err
 		}
 		if length == 0 {
 			return nil
 		}
-
-		endNodeKey := s.listKey(key, end)
-		item, err := txn.Get([]byte(endNodeKey))
-		if err != nil {
-			return err
-		}
-		valueBytes, err := item.ValueCopy(nil)
-		if err != nil {
-			return err
-		}
-		value = string(valueBytes)
-
-		var newEnd string
-		if length > 1 {
-			newEndKey := s.listKey(key, end, "prev")
-			item, err = txn.Get([]byte(newEndKey))
-			if err != nil {
-				return err
+		n := min(count, int64(length))
+		for range n {
+			v, ok, popErr := s.listPopInTxn(txn, key, fromLeft)
+			if popErr != nil {
+				return popErr
 			}
-			newEndVal, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
+			if !ok {
+				break
 			}
-			newEnd = string(newEndVal)
-		} else {
-			newEnd = ""
-			start = ""
+			results = append(results, v)
 		}
-
-		if length > 1 {
-			if err := s.linkNodes(
-				txn,
-				key,
-				newEnd,
-				start,
-			); err != nil {
-				return err
-			}
+		return nil
+	}, 30, func() []byte {
+		if len(results) == 0 {
+			return noopLogValue()
 		}
-
-		if err := txn.Delete([]byte(endNodeKey)); err != nil {
-			return err
-		}
-		if err := txn.Delete([]byte(s.listKey(key, end, "prev"))); err != nil {
-			return err
-		}
-		if err := txn.Delete([]byte(s.listKey(key, end, "next"))); err != nil {
-			return err
-		}
-
-		return s.listUpdateMeta(listUpdateMetaOptions{
-			Txn:    txn,
-			Key:    key,
-			Length: length - 1,
-			Start:  start,
-			End:    newEnd,
-		})
-	}, 30, encodePropagateCommand([]byte("RPOP"), []byte(key)))
-	return value, err
-}
-
-// LPop 实现 Redis LPOP 命令
-func (s *BotreonStore) LPop(key string) (string, error) {
-	var value string
-	err := s.checkTypeBeforeOp(key, KeyTypeList)
+		return encodePropagateCommand(
+			[]byte(popCommandName(fromLeft)),
+			[]byte(key),
+			[]byte(strconv.Itoa(len(results))),
+		)
+	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	s.keyLockMgr.Lock(key)
-	defer s.keyLockMgr.Unlock(key)
-	err = s.retryUpdate(func(txn *badger.Txn) error {
-		length, start, end, err := s.listGetMetaTxn(txn, key)
-		if err != nil {
-			if length == 0 {
-				return nil
-			}
-			return err
-		}
-		if length == 0 {
-			return nil
-		}
-
-		startNodeKey := s.listKey(key, start)
-		item, err := txn.Get([]byte(startNodeKey))
-		if err != nil {
-			return err
-		}
-		valueBytes, err := item.ValueCopy(nil)
-		if err != nil {
-			return err
-		}
-		value = string(valueBytes)
-
-		var newStart string
-		if length > 1 {
-			newStartKey := s.listKey(key, start, "next")
-			item, err = txn.Get([]byte(newStartKey))
-			if err != nil {
-				return err
-			}
-			newStartVal, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			newStart = string(newStartVal)
-		} else {
-			newStart = ""
-			end = ""
-		}
-
-		if length > 1 {
-			if err := s.linkNodes(
-				txn,
-				key,
-				end,
-				newStart,
-			); err != nil {
-				return err
-			}
-		}
-
-		if err := txn.Delete([]byte(startNodeKey)); err != nil {
-			return err
-		}
-		if err := txn.Delete([]byte(s.listKey(key, start, "prev"))); err != nil {
-			return err
-		}
-		if err := txn.Delete([]byte(s.listKey(key, start, "next"))); err != nil {
-			return err
-		}
-
-		return s.listUpdateMeta(listUpdateMetaOptions{
-			Txn:    txn,
-			Key:    key,
-			Length: length - 1,
-			Start:  newStart,
-			End:    end,
-		})
-	}, 30, encodePropagateCommand([]byte("LPOP"), []byte(key)))
-	return value, err
+	return results, nil
 }
 
-// LPUSHX 实现 Redis LPUSHX 命令
+func popCommandName(fromLeft bool) string {
+	if fromLeft {
+		return "LPOP"
+	}
+	return "RPOP"
+}
+
+// LPUSHX 实现 Redis LPUSHX 命令（仅活列表上生效）
 func (s *BotreonStore) LPUSHX(key string, values ...string) (int, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
@@ -340,7 +246,7 @@ func (s *BotreonStore) LPUSHX(key string, values ...string) (int, error) {
 		return nil
 	}, 30, encodePropagateStringArgs([]byte("LPUSHX"), append([]string{key}, values...)))
 	if err == nil && finalLength > 0 && len(values) > 0 {
-		s.notifyBlockingPop(key, values[0])
+		s.notifyBlockingPop(key, notifyValueFor(values, true))
 	}
 	return int(finalLength), err
 }
@@ -366,152 +272,71 @@ func (s *BotreonStore) RPUSHX(key string, values ...string) (int, error) {
 		return nil
 	}, 30, encodePropagateStringArgs([]byte("RPUSHX"), append([]string{key}, values...)))
 	if err == nil && finalLength > 0 && len(values) > 0 {
-		s.notifyBlockingPop(key, values[len(values)-1])
+		s.notifyBlockingPop(key, notifyValueFor(values, false))
 	}
 	return int(finalLength), err
 }
 
-// RPopLPush 实现 Redis RPOPLPUSH 命令
-func (s *BotreonStore) RPopLPush(source, destination string) (string, error) {
+// RPopLPush 实现 Redis RPOPLPUSH 命令（三态；空串元素正常转移——LS-03）
+func (s *BotreonStore) RPopLPush(source, destination string) (string, bool, error) {
 	unlock := s.lockListKeysOrdered(source, destination)
 	defer unlock()
 
 	var value string
-	err := s.retryUpdate(func(txn *badger.Txn) error {
+	var moved bool
+	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
 		value = ""
-		popped, err := s.listPopInTxn(txn, source, false)
+		moved = false
+		popped, ok, err := s.listPopInTxn(txn, source, false)
 		if err != nil {
 			return err
 		}
-		if popped == "" {
+		if !ok {
 			return nil
 		}
-		value = popped
-		return s.listPushInTxn(
-			txn,
-			destination,
-			value,
-			true,
-		)
-	}, 30, encodePropagateCommand([]byte("RPOPLPUSH"), []byte(source), []byte(destination)))
-	return value, err
+		value, moved = popped, true
+		return s.listPushInTxn(txn, destination, value, true)
+	}, 30, func() []byte {
+		if !moved {
+			return noopLogValue()
+		}
+		return encodePropagateCommand([]byte("RPOPLPUSH"), []byte(source), []byte(destination))
+	})
+	return value, moved, err
 }
 
-// LMPop 实现 Redis LMPOP 命令
+// LMPop 实现 Redis LMPOP 命令：按序取第一个非空列表弹出至多 count 个元素。
+// 弹空即删键（listPopInTxn）；传播完整 numkeys 形态（D4 全重放）。
 func (s *BotreonStore) LMPop(keys []string, modifier string, count int) (string, []string, error) {
+	fromLeft := modifier == "LEFT"
 	for _, key := range keys {
-		err := s.checkTypeBeforeOp(key, KeyTypeList)
-		if err != nil {
-			return "", nil, err
-		}
 		s.keyLockMgr.Lock(key)
 		results := []string{}
-		err = s.retryUpdate(func(txn *badger.Txn) error {
-			length, start, end, err := s.listGetMetaTxn(txn, key)
+		err := s.retryUpdateLazy(func(txn *badger.Txn) error {
+			results = results[:0]
+			length, err := s.listWriteCheckInTxn(txn, key)
 			if err != nil {
-				if length == 0 {
-					return nil
-				}
 				return err
 			}
 			if length == 0 {
 				return nil
 			}
-
-			currentStart := start
-			currentEnd := end
-			currentLength := length
-			results = make([]string, 0, count)
-
-			for i := 0; i < count && currentLength > 0; i++ {
-				var nodeID, nextNodeID string
-				if modifier == "LEFT" {
-					nodeID = currentStart
-					if currentLength > 1 {
-						nextKey := s.listKey(key, nodeID, "next")
-						item, err := txn.Get([]byte(nextKey))
-						if err != nil {
-							return err
-						}
-						nextVal, err := item.ValueCopy(nil)
-						if err != nil {
-							return err
-						}
-						nextNodeID = string(nextVal)
-					}
-				} else {
-					nodeID = currentEnd
-					if currentLength > 1 {
-						prevKey := s.listKey(key, nodeID, "prev")
-						item, err := txn.Get([]byte(prevKey))
-						if err != nil {
-							return err
-						}
-						prevVal, err := item.ValueCopy(nil)
-						if err != nil {
-							return err
-						}
-						nextNodeID = string(prevVal)
-					}
+			n := min(int64(count), int64(length))
+			for range n {
+				v, ok, popErr := s.listPopInTxn(txn, key, fromLeft)
+				if popErr != nil {
+					return popErr
 				}
-
-				nodeKey := s.listKey(key, nodeID)
-				item, err := txn.Get([]byte(nodeKey))
-				if err != nil {
-					return err
+				if !ok {
+					break
 				}
-				valueBytes, err := item.ValueCopy(nil)
-				if err != nil {
-					return err
-				}
-				results = append(results, string(valueBytes))
-
-				if err := s.deleteNode(txn, key, nodeID); err != nil {
-					return err
-				}
-
-				if modifier == "LEFT" {
-					currentStart = nextNodeID
-					if currentLength > 1 {
-						if err := s.linkNodes(
-							txn,
-							key,
-							end,
-							currentStart,
-						); err != nil {
-							return err
-						}
-					} else {
-						currentStart = ""
-						currentEnd = ""
-					}
-				} else {
-					currentEnd = nextNodeID
-					if currentLength > 1 {
-						if err := s.linkNodes(
-							txn,
-							key,
-							currentEnd,
-							start,
-						); err != nil {
-							return err
-						}
-					} else {
-						currentStart = ""
-						currentEnd = ""
-					}
-				}
-				currentLength--
+				results = append(results, v)
 			}
-
-			return s.listUpdateMeta(listUpdateMetaOptions{
-				Txn:    txn,
-				Key:    key,
-				Length: currentLength,
-				Start:  currentStart,
-				End:    currentEnd,
-			})
+			return nil
 		}, 30, func() []byte {
+			if len(results) == 0 {
+				return noopLogValue()
+			}
 			// D4 全重放：LMPOP numkeys key... <LEFT|RIGHT> COUNT count
 			args := make([][]byte, 0, 3+len(keys)+2)
 			args = append(args, []byte("LMPOP"), []byte(strconv.Itoa(len(keys))))
@@ -525,7 +350,7 @@ func (s *BotreonStore) LMPop(keys []string, modifier string, count int) (string,
 				[]byte(strconv.Itoa(count)),
 			)
 			return encodePropagateCommand(args...)
-		}())
+		})
 		s.keyLockMgr.Unlock(key)
 		if err != nil {
 			return "", nil, err

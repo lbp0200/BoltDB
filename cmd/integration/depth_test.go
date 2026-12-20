@@ -379,15 +379,17 @@ func TestStringError_TypeMismatchIntegration(t *testing.T) {
 	assert.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
 
-	// SETEX on hash should return WRONGTYPE
+	// SETEX 覆盖任何类型键（LS-14：Redis 语义，不再 WRONGTYPE）
 	err = sharedClient.SetEx(
 		ctx,
 		"myhash",
 		"value",
 		10,
 	).Err()
-	assert.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
+	assert.NoError(t, err)
+	typ, err := sharedClient.Type(ctx, "myhash").Result()
+	assert.NoError(t, err)
+	assert.Equal(t, "string", typ)
 }
 
 // TestStringError_DecrbyOnFloat tests DECRBY on float string value

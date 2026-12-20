@@ -12,6 +12,7 @@ Scope: validates the exact `proto.RESP` type (`NestedArray` vs `Array` vs `Integ
 | CLUSTER | `CLUSTER SLOTS` | `[start, end, [host, port, id]]` sub-arrays |
 | PRIMITIVE | `SET`, `HSET`, `SADD`, `EXISTS`, `DEL`, `TYPE`, `GET` | return type correctness (Integer vs SimpleString vs nil BulkString) |
 | HASH-TTL | `HEXPIRE`/`HPEXPIRE`/`HEXPIREAT`/`HPEXPIREAT`/`HTTL`/`HPTTL`/`HEXPIRETIME`/`HPEXPIRETIME`/`HPERSIST`/`HGETDEL`/`HSETEX`/`HGETEX`/`HRANDFIELD`/`HSCAN NOVALUES` | HEXPIRE 家族 → RESP integer 数组（`NestedArray` of `Integer`，非 bulk string）；HGETDEL/HGETEX → 值数组（缺失为 nil）；HSETEX → Integer；HRANDFIELD 无 count → bulk |
+| LIST | `LPOP`/`RPOP` (with `count`), `LPOS` (`RANK`/`COUNT`/`MAXLEN`), `LMPOP`/`BLMPOP`, `LINDEX`, `LSET` | `LPOP`/`RPOP` 带 `count` → `Array` of BulkString（`count=0`/缺失 → nil array，单元素仍回数组）；`LPOS` 无 `COUNT` → `Integer`，有 `COUNT` → `NestedArray` of `Integer`（`COUNT 0` 全量，缺失键 → 空数组）；`LMPOP`/`BLMPOP` → `NestedArray[key, [vals]]`；空串元素 → 空 BulkString（非 nil）；`LSET` 缺失键 `ERR no such key`、越界 `ERR index out of range` |
 | ERROR | WrongType errors | `*proto.Error` not wrapped in `"ERR %v"` |
 
 ## Rules

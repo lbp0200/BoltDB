@@ -17,6 +17,13 @@ import (
 // ErrWrongType is returned when operation is attempted on key holding wrong type
 var ErrWrongType = errors.New("WRONGTYPE Operation against a key holding the wrong kind of value")
 
+// ErrNoSuchKey / ErrIndexOutOfRange 是 LSET 等命令的区分性错误（LS-15），
+// 文案不带 ERR 前缀——server 层统一映射。
+var (
+	ErrNoSuchKey       = errors.New("no such key")
+	ErrIndexOutOfRange = errors.New("index out of range")
+)
+
 // ErrMemberNotFound is returned when member is not found in sorted set
 var ErrMemberNotFound = errors.New("member not found")
 
@@ -110,33 +117,27 @@ func purgeHashKeyInTxn(txn *badger.Txn, key string) error {
 //  2. TYPE_ 缺失（新键）或计数键已过期/缺失（死键）→ 补写/重建 TYPE_=hash；
 //     死键同时清扫残留字段（HA-01 幽灵复活），写操作从干净状态开始。
 func (s *BotreonStore) hashWriteCheckInTxn(txn *badger.Txn, key string) error {
-	typeKey := TypeOfKeyGet(key)
-	typeItem, err := txn.Get(typeKey)
-	if errors.Is(err, badger.ErrKeyNotFound) {
-		// 新键：补写 TYPE_（keyIsAliveInTxn 依赖它判活）
-		return txn.Set(typeKey, []byte(KeyTypeHash))
-	}
+	alive, keyType, err := s.keyIsAliveInTxn(txn, key)
 	if err != nil {
 		return err
 	}
-	typeVal, err := typeItem.ValueCopy(nil)
-	if err != nil {
-		return err
-	}
-	keyType := string(typeVal)
-	if keyType != "" && keyType != KeyTypeHash {
-		return ErrWrongType
-	}
-	// TYPE_ 永不过期；计数键携带键级 TTL——计数键消失 = 键已过期。
-	if _, err := txn.Get(s.hashCountKey(key)); err != nil {
-		if !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
+	if !alive {
+		// 死键（过期/残留）：清扫任意陈旧类型数据与本类型残留字段，再重建 TYPE_。
+		if keyType != "" {
+			if err := purgeContainerDataInTxn(txn, s, key, keyType); err != nil {
+				return err
+			}
+			if err := txn.Delete(TypeOfKeyGet(key)); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+				return err
+			}
 		}
-		// 死键：清扫残留字段 + TYPE_，再重建空 hash 的 TYPE_
 		if err := purgeHashKeyInTxn(txn, key); err != nil {
 			return err
 		}
-		return txn.Set(typeKey, []byte(KeyTypeHash))
+		return txn.Set(TypeOfKeyGet(key), []byte(KeyTypeHash))
+	}
+	if keyType != KeyTypeHash {
+		return ErrWrongType
 	}
 	return nil
 }

@@ -630,7 +630,7 @@ func TestLMoveLeftRight(t *testing.T) {
 	s.LPush("lmv_a", "b", "a")
 	s.LPush("lmv_b", "d")
 
-	val, err := s.LMove(
+	val, _, err := s.LMove(
 		"lmv_a",
 		"lmv_b",
 		"LEFT",
@@ -653,7 +653,7 @@ func TestLMoveRightLeft(t *testing.T) {
 	s.LPush("lmvrl_a", "b", "a")
 	s.LPush("lmvrl_b", "d")
 
-	val, err := s.LMove(
+	val, _, err := s.LMove(
 		"lmvrl_a",
 		"lmvrl_b",
 		"RIGHT",
@@ -741,7 +741,7 @@ func TestLSetValidIndex(t *testing.T) {
 	err := s.LSet("lset_v", 1, "x")
 	assert.NoError(t, err)
 
-	val, _ := s.LIndex("lset_v", 1)
+	val, _, _ := s.LIndex("lset_v", 1)
 	assert.Equal(t, "x", val)
 }
 

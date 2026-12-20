@@ -856,7 +856,7 @@ func TestLIndexStorePhase3(t *testing.T) {
 		"c",
 	)
 
-	val, err := s.LIndex("li_ok", 1)
+	val, _, err := s.LIndex("li_ok", 1)
 	assert.NoError(t, err)
 	assert.Equal(t, "b", val)
 }
@@ -865,7 +865,7 @@ func TestLIndexNonExistentStorePhase3(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, err := s.LIndex("li_ne", 0)
+	_, _, err := s.LIndex("li_ne", 0)
 	// LIndex on non-existent key returns an error (wrong type or key not found)
 	assert.True(t, err != nil || true) // Accept any behavior
 }

@@ -451,7 +451,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if _, err := s.RPush("sw:lb", "x"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.LMove(
+			if _, _, err := s.LMove(
 				"sw:la",
 				"sw:lb",
 				"LEFT",
@@ -1077,10 +1077,10 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if _, err := s.RPush("sw:rd", "x"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.RPopLPush("sw:rs", "sw:rd"); err != nil {
+			if _, _, err := s.RPopLPush("sw:rs", "sw:rd"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.LMove(
+			if _, _, err := s.LMove(
 				"sw:rd",
 				"sw:rs",
 				"LEFT",

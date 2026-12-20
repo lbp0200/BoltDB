@@ -326,7 +326,7 @@ func TestRPopEmptyList(t *testing.T) {
 	s.LPush("rpop_empty", "a")
 	s.RPop("rpop_empty")
 
-	val, err := s.RPop("rpop_empty")
+	val, _, err := s.RPop("rpop_empty")
 	assert.NoError(t, err)
 	assert.Equal(t, "", val)
 }

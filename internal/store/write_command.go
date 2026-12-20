@@ -612,36 +612,17 @@ func (s *BotreonStore) writeCmdListPush(ctx context.Context, cmd string, args []
 			return err
 		}
 
-	case "RPOPLPUSH":
+	case "RPOPLPUSH", "BRPOPLPUSH":
 		if len(args) >= 3 {
 			source := string(args[1])
 			dest := string(args[2])
-			_, err := s.RPopLPush(source, dest)
+			_, _, err := s.RPopLPush(source, dest)
 			return err
 		}
 
-	case "BRPOPLPUSH":
-		if len(args) >= 3 {
-			source := string(args[1])
-			dest := string(args[2])
-			_, err := s.RPopLPush(source, dest)
-			return err
-		}
-
-	case "LMOVE":
+	case "LMOVE", "BLMOVE":
 		if len(args) >= 5 {
-			_, err := s.LMove(
-				string(args[1]),
-				string(args[2]),
-				string(args[3]),
-				string(args[4]),
-			)
-			return err
-		}
-
-	case "BLMOVE":
-		if len(args) >= 5 {
-			_, err := s.LMove(
+			_, _, err := s.LMove(
 				string(args[1]),
 				string(args[2]),
 				string(args[3]),
@@ -660,14 +641,30 @@ func (s *BotreonStore) writeCmdListPop(ctx context.Context, cmd string, args [][
 	case "LPOP":
 		if len(args) >= 2 {
 			key := string(args[1])
-			_, err := s.LPop(key)
+			if len(args) >= 3 {
+				count, cErr := strconv.ParseInt(string(args[2]), 10, 64)
+				if cErr != nil {
+					return fmt.Errorf("invalid LPOP count %q: %w", args[2], cErr)
+				}
+				_, err := s.LPopCount(key, count)
+				return err
+			}
+			_, _, err := s.LPop(key)
 			return err
 		}
 
 	case "RPOP":
 		if len(args) >= 2 {
 			key := string(args[1])
-			_, err := s.RPop(key)
+			if len(args) >= 3 {
+				count, cErr := strconv.ParseInt(string(args[2]), 10, 64)
+				if cErr != nil {
+					return fmt.Errorf("invalid RPOP count %q: %w", args[2], cErr)
+				}
+				_, err := s.RPopCount(key, count)
+				return err
+			}
+			_, _, err := s.RPop(key)
 			return err
 		}
 
@@ -720,11 +717,11 @@ func (s *BotreonStore) writeCmdListBlocking(ctx context.Context, cmd string, arg
 		if len(args) >= 3 {
 			for i := 1; i < len(args)-1; i++ {
 				key := string(args[i])
-				val, err := s.LPop(key)
+				_, ok, err := s.LPop(key)
 				if err != nil {
 					return fmt.Errorf("BLPOP %s: %w", key, err)
 				}
-				if val != "" {
+				if ok {
 					return nil
 				}
 			}
@@ -735,11 +732,11 @@ func (s *BotreonStore) writeCmdListBlocking(ctx context.Context, cmd string, arg
 		if len(args) >= 3 {
 			for i := 1; i < len(args)-1; i++ {
 				key := string(args[i])
-				val, err := s.RPop(key)
+				_, ok, err := s.RPop(key)
 				if err != nil {
 					return fmt.Errorf("BRPOP %s: %w", key, err)
 				}
-				if val != "" {
+				if ok {
 					return nil
 				}
 			}
@@ -764,17 +761,17 @@ func (s *BotreonStore) writeCmdListBlocking(ctx context.Context, cmd string, arg
 				key := string(args[i])
 				popped := 0
 				for range count {
-					var val string
+					var ok bool
 					var popErr error
 					if fromLeft {
-						val, popErr = s.LPop(key)
+						_, ok, popErr = s.LPop(key)
 					} else {
-						val, popErr = s.RPop(key)
+						_, ok, popErr = s.RPop(key)
 					}
 					if popErr != nil {
 						return fmt.Errorf("BLMPOP %s: %w", key, popErr)
 					}
-					if val == "" {
+					if !ok {
 						break
 					}
 					popped++

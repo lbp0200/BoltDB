@@ -142,6 +142,12 @@ func wrapStoreError(err error) proto.RESP {
 	if errors.Is(err, store.ErrWrongType) {
 		return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 	}
+	if errors.Is(err, store.ErrNoSuchKey) {
+		return proto.NewError("ERR no such key")
+	}
+	if errors.Is(err, store.ErrIndexOutOfRange) {
+		return proto.NewError("ERR index out of range")
+	}
 	// Log full error chain before formatting for client response (preserves errors.Is/errors.As capability)
 	logger.Logger.Debug().Err(err).Msg("store error wrapped for client response")
 	return wrapLogError(err)
@@ -283,6 +289,13 @@ func (h *Handler) markAllWatchDirty() {
 // when the client negotiated protocol 3. redis-py 8's RESP3 parser turns
 // '*-1' into an empty list instead of None, so blocking-command timeouts
 // must use '_' to let clients detect the empty result correctly.
+func (h *Handler) nilBulkOrNull(state *connState) proto.RESP {
+	if state.respVersion == 3 {
+		return &proto.Null{}
+	}
+	return proto.NewBulkString(nil)
+}
+
 func (h *Handler) nilArrayOrNull(state *connState) proto.RESP {
 	if state.respVersion == 3 {
 		return &proto.Null{}

@@ -376,7 +376,7 @@ func TestLIndexHead(t *testing.T) {
 		"b",
 		"a",
 	)
-	val, err := s.LIndex("lih", 0)
+	val, _, err := s.LIndex("lih", 0)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", val)
 }
@@ -391,7 +391,7 @@ func TestLIndexTail(t *testing.T) {
 		"b",
 		"a",
 	)
-	val, err := s.LIndex("lit", 2)
+	val, _, err := s.LIndex("lit", 2)
 	assert.NoError(t, err)
 	assert.Equal(t, "c", val)
 }
@@ -406,7 +406,7 @@ func TestLIndexMiddle(t *testing.T) {
 		"b",
 		"a",
 	)
-	val, err := s.LIndex("lim", 1)
+	val, _, err := s.LIndex("lim", 1)
 	assert.NoError(t, err)
 	assert.Equal(t, "b", val)
 }
@@ -431,7 +431,7 @@ func TestLPushAndRPop(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.LPush("lpr1", "a", "b")
-	val, err := s.RPop("lpr1")
+	val, _, err := s.RPop("lpr1")
 	assert.NoError(t, err)
 	assert.Equal(t, "a", val)
 }

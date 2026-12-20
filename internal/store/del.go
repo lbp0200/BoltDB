@@ -51,6 +51,12 @@ func (s *BotreonStore) Del(key string) (int64, error) {
 					return err
 				}
 			}
+			// 过期 list 的节点/指针键同样滞留（LS-07b）：长度定界前缀清扫。
+			if keyType == KeyTypeList {
+				if err := deleteByPrefix(txn, listDataPrefixBytes(key)); err != nil {
+					return err
+				}
+			}
 			if err := txn.Delete(typeKey); err != nil {
 				return err
 			}
@@ -66,7 +72,8 @@ func (s *BotreonStore) Del(key string) (int64, error) {
 				return err
 			}
 		case KeyTypeList:
-			if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeList, key))); err != nil {
+			// 长度定界前缀（LS-06）：只删本表数据，不误伤嵌套兄弟键。
+			if err := deleteByPrefix(txn, listDataPrefixBytes(key)); err != nil {
 				return err
 			}
 			if err := txn.Delete(typeKey); err != nil {
@@ -159,6 +166,33 @@ func (s *BotreonStore) DelString(key string) error {
 	}, 30)
 }
 
+// purgeContainerDataInTxn 清扫任意类型容器键的存储数据（不删 TYPE_）。
+// SET 覆盖异类型键时复用（LS-14：Redis SET 无条件覆盖任何类型）。
+func purgeContainerDataInTxn(txn *badger.Txn, s *BotreonStore, key, keyType string) error {
+	switch keyType {
+	case KeyTypeString:
+		return txn.Delete([]byte(s.stringKey(key)))
+	case KeyTypeList:
+		return deleteByPrefix(txn, listDataPrefixBytes(key))
+	case KeyTypeHash:
+		return deleteByPrefix(txn, hashDataPrefixBytes(key))
+	case KeyTypeSet:
+		return deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, key)))
+	case KeyTypeSortedSet:
+		return deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key)))
+	case KeyTypeStream:
+		return deleteByPrefix(txn, []byte("stream:"+key+":"))
+	case KeyTypeTimeSeries:
+		return deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixTS, key)))
+	case KeyTypeJSON:
+		return txn.Delete([]byte(s.jsonKey(key)))
+	case KeyTypeHyperLogLog:
+		return txn.Delete([]byte("hll:" + key))
+	default:
+		return nil
+	}
+}
+
 // deleteByPrefix 删除指定前缀的所有键
 func deleteByPrefix(txn *badger.Txn, prefix []byte) error {
 	opts := badger.DefaultIteratorOptions
@@ -192,11 +226,4 @@ func checkKeyType(txn *badger.Txn, key string, expectedType string) error {
 		return ErrWrongType
 	}
 	return nil
-}
-
-// checkTypeBeforeOp 在事务外检查键类型
-func (s *BotreonStore) checkTypeBeforeOp(key string, expectedType string) error {
-	return s.db.View(func(txn *badger.Txn) error {
-		return checkKeyType(txn, key, expectedType)
-	})
 }

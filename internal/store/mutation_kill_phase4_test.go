@@ -527,7 +527,7 @@ func TestLMoveP4(t *testing.T) {
 	s.LPush("lmove_src", "b", "a")
 	s.LPush("lmove_dst", "d")
 
-	result, err := s.LMove(
+	result, _, err := s.LMove(
 		"lmove_src",
 		"lmove_dst",
 		"LEFT",
@@ -577,7 +577,7 @@ func TestLSetP4(t *testing.T) {
 	err := s.LSet("lset_ok", 0, "x")
 	assert.NoError(t, err)
 
-	val, _ := s.LIndex("lset_ok", 0)
+	val, _, _ := s.LIndex("lset_ok", 0)
 	assert.Equal(t, "x", val)
 }
 

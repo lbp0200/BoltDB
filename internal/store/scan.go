@@ -96,8 +96,15 @@ func (s *BotreonStore) Scan(cursor uint64, pattern string, count int) (ScanResul
 			key := string(keyBytes[len(prefixKeyTypeBytes):])
 
 			if pattern == "" || pattern == "*" || matchPattern(key, pattern) {
-				result.Keys = append(result.Keys, key)
-				collected++
+				// 判活（LS-07b，跨类型）：TYPE_ 可长于 TTL 锚键——过期键
+				// 不进 SCAN 结果（对齐 Redis；string/list/hash/zset 实测均泄漏）。
+				alive, aliveErr := s.keyScanAliveInTxn(txn, key)
+				if aliveErr == nil && alive {
+					result.Keys = append(result.Keys, key)
+					collected++
+				} else if aliveErr != nil {
+					return aliveErr
+				}
 			}
 
 			lastKey = keyBytes
@@ -126,7 +133,16 @@ func (s *BotreonStore) DBSize() (int64, error) {
 		defer iter.Close()
 		prefix := prefixKeyTypeBytes
 		for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
-			count++
+			item := iter.Item()
+			keyBytes := item.KeyCopy(nil)
+			key := string(keyBytes[len(prefixKeyTypeBytes):])
+			alive, aliveErr := s.keyScanAliveInTxn(txn, key)
+			if aliveErr != nil {
+				return aliveErr
+			}
+			if alive {
+				count++
+			}
 		}
 		return nil
 	})
@@ -148,7 +164,14 @@ func (s *BotreonStore) Keys(pattern string) ([]string, error) {
 			keyBytes := item.KeyCopy(nil)
 			key := string(keyBytes[len(prefixKeyTypeBytes):])
 			if matchPattern(key, pattern) {
-				keys = append(keys, key)
+				// 判活：过期键不进 KEYS（LS-07b）
+				alive, aliveErr := s.keyScanAliveInTxn(txn, key)
+				if aliveErr != nil {
+					return aliveErr
+				}
+				if alive {
+					keys = append(keys, key)
+				}
 			}
 		}
 		return nil
@@ -297,4 +320,24 @@ func (s *BotreonStore) RandomKey() (string, error) {
 		return nil
 	})
 	return key, err
+}
+
+// keyScanAliveInTxn 是 SCAN/KEYS/DBSIZE 共用的判活检查：TYPE_ 记录在且
+// TTL 锚键未过期；hash 额外要求至少一个存活字段（字段级 TTL 全过期即不存在）。
+func (s *BotreonStore) keyScanAliveInTxn(txn *badger.Txn, key string) (bool, error) {
+	alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+	if err != nil {
+		return false, err
+	}
+	if !alive {
+		return false, nil
+	}
+	if keyType == KeyTypeHash {
+		n, _, err := s.hashLiveFieldCountInTxn(txn, key)
+		if err != nil {
+			return false, err
+		}
+		return n > 0, nil
+	}
+	return true, nil
 }

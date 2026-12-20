@@ -898,65 +898,52 @@ func TestBitFieldOverflowModes(t *testing.T) {
 	}
 }
 
-// TestSetWrongType tests that SET returns ErrWrongType when key exists with different type
-func TestSetWrongType(t *testing.T) {
+// TestSetOverwritesOtherTypes（LS-14）：Redis 语义 SET 无条件覆盖任何类型键。
+func TestSetOverwritesOtherTypes(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	// Create a hash key first
+	// hash
 	err := store.HSet("myhash", "field1", "value1")
 	assert.NoError(t, err)
-
-	// Verify it's a hash
+	assert.NoError(t, store.Set("myhash", "value"))
 	keyType, err := store.Type("myhash")
 	assert.NoError(t, err)
-	assert.Equal(t, "hash", keyType)
-
-	// Try to SET on the hash key - should return ErrWrongType
-	err = store.Set("myhash", "value")
+	assert.Equal(t, "string", keyType)
+	got, err := store.Get("myhash")
+	assert.NoError(t, err)
+	assert.Equal(t, "value", got)
+	_, err = store.HGetAll("myhash")
 	assert.Error(t, err)
-	assert.Equal(t, ErrWrongType, err)
 
-	// Create a list key
+	// list
 	_, err = store.LPush("mylist", "value1")
 	assert.NoError(t, err)
-
-	// Verify it's a list
+	assert.NoError(t, store.Set("mylist", "value"))
 	keyType, err = store.Type("mylist")
 	assert.NoError(t, err)
-	assert.Equal(t, "list", keyType)
-
-	// Try to SET on the list key - should return ErrWrongType
-	err = store.Set("mylist", "value")
-	assert.Error(t, err)
+	assert.Equal(t, "string", keyType)
+	_, err = store.LLen("mylist")
 	assert.Equal(t, ErrWrongType, err)
 
-	// Create a set key
+	// set
 	_, err = store.SAdd("myset", "member1")
 	assert.NoError(t, err)
-
-	// Verify it's a set
+	assert.NoError(t, store.Set("myset", "value"))
 	keyType, err = store.Type("myset")
 	assert.NoError(t, err)
-	assert.Equal(t, "set", keyType)
-
-	// Try to SET on the set key - should return ErrWrongType
-	err = store.Set("myset", "value")
-	assert.Error(t, err)
+	assert.Equal(t, "string", keyType)
+	_, err = store.SCard("myset")
 	assert.Equal(t, ErrWrongType, err)
 
-	// Create a zset key
+	// zset
 	err = store.ZAdd("myzset", []ZSetMember{{Member: "member1", Score: 1.0}})
 	assert.NoError(t, err)
-
-	// Verify it's a zset
+	assert.NoError(t, store.Set("myzset", "value"))
 	keyType, err = store.Type("myzset")
 	assert.NoError(t, err)
-	assert.Equal(t, "zset", keyType)
-
-	// Try to SET on the zset key - should return ErrWrongType
-	err = store.Set("myzset", "value")
-	assert.Error(t, err)
+	assert.Equal(t, "string", keyType)
+	_, err = store.ZCard("myzset")
 	assert.Equal(t, ErrWrongType, err)
 
 	// SET on non-existent key should work fine

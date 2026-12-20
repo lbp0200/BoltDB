@@ -239,21 +239,21 @@ func (h *Handler) executeQueuedList(cmd string, args [][]byte, respVersion int) 
 		return proto.NewInteger(int64(count))
 	case "LPOP":
 		key := string(args[0])
-		val, err := h.Db.LPop(key)
+		val, ok, err := h.Db.LPop(key)
 		if err != nil {
 			return wrapStoreError(err)
 		}
-		if val == "" {
+		if !ok {
 			return nilBulkString(respVersion)
 		}
 		return proto.NewBulkString([]byte(val))
 	case "RPOP":
 		key := string(args[0])
-		val, err := h.Db.RPop(key)
+		val, ok, err := h.Db.RPop(key)
 		if err != nil {
 			return wrapStoreError(err)
 		}
-		if val == "" {
+		if !ok {
 			return nilBulkString(respVersion)
 		}
 		return proto.NewBulkString([]byte(val))
