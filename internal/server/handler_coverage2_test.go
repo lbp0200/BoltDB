@@ -235,14 +235,17 @@ func TestExecuteCommand_BITFIELD_Coverage(t *testing.T) {
 	// Set a key with known bit pattern
 	handler.Db.Set("bitfieldkey", "A") // 0x41 = 01000001
 
-	// GET i8 offset 0 - should return 65
+	// GET i8 offset 0 - should return 65（ST-07：恒为数组，元素为整数）
 	resp := handler.executeCommand(
 		state,
 		"BITFIELD",
 		[][]byte{[]byte("bitfieldkey"), []byte("GET"), []byte("i8"), []byte("0")},
 		"127.0.0.1:12345",
 	)
-	integer, ok := resp.(*proto.Integer)
+	arr, ok := resp.(*proto.NestedArray)
+	assert.True(t, ok)
+	assert.Equal(t, 1, len(arr.Elems))
+	integer, ok := arr.Elems[0].(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(65), int64(*integer))
 }
@@ -264,8 +267,8 @@ func TestExecuteCommand_BITPOS_Coverage(t *testing.T) {
 	)
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
-	// 0xFF = all bits are 1, so looking for bit 0 (first 0) returns -1 (not found)
-	assert.Equal(t, int64(-1), int64(*integer))
+	// ST-08：0xFF 全 1 且无 end → bit=0 返回 len*8 = 8（Redis 8.2.1 实测）
+	assert.Equal(t, int64(8), int64(*integer))
 
 	// Test finding a bit that exists
 	handler.Db.Set("bitposkey2", string([]byte{0x00}))

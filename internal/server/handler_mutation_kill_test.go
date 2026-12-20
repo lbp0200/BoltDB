@@ -686,7 +686,7 @@ func TestRestoreMutationKill_Absttl(t *testing.T) {
 	ttlInt, ok = ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	ttlVal := int64(*ttlInt)
-	assert.True(t, ttlVal > 0 && ttlVal <= 30)
+	assert.True(t, ttlVal > 0 && ttlVal <= 31) // 秒级向上取整粒度
 }
 
 // ---------- Priority 3: SORT 选项组合 ----------

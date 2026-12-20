@@ -489,7 +489,8 @@ func TestReplicationCompleteness_String(t *testing.T) {
 	val, _ = slaveClient.Get(ctx, p+"setex1").Result()
 	assert.Equal(t, "ttlval", val)
 	ttl, _ := slaveClient.TTL(ctx, p+"setex1").Result()
-	assert.True(t, ttl > 0 && ttl <= 3600*time.Second)
+	// 秒级存储：SETEX 向上取整到整秒边界，TTL 最多比请求多 1s
+	assert.True(t, ttl > 0 && ttl <= 3601*time.Second)
 
 	// MSETNX — both new
 	masterClient.MSetNX(

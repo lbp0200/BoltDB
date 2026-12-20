@@ -410,14 +410,17 @@ func TestExecuteCommand_BITFIELD_RO_Coverage(t *testing.T) {
 	)
 	assert.NotNil(t, resp)
 
-	// BITFIELD_RO GET returns the stored value (single op → Integer)
+	// BITFIELD_RO GET 恒为数组（ST-07）
 	resp = handler.executeCommand(
 		state,
 		"BITFIELD_RO",
 		[][]byte{[]byte("bfro"), []byte("GET"), []byte("u8"), []byte("0")},
 		"127.0.0.1:12345",
 	)
-	integer, ok := resp.(*proto.Integer)
+	arr, ok := resp.(*proto.NestedArray)
+	assert.True(t, ok)
+	assert.Equal(t, 1, len(arr.Elems))
+	integer, ok := arr.Elems[0].(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(65), int64(*integer))
 
@@ -606,7 +609,7 @@ func TestCOPY_PreservesTTL(t *testing.T) {
 	ttlInt, ok := ttlResp.(*proto.Integer)
 	assert.True(t, ok)
 	ttl := int64(*ttlInt)
-	assert.True(t, ttl > 100 && ttl <= 120) // within tolerance
+	assert.True(t, ttl > 100 && ttl <= 121) // within tolerance（+1s 秒级向上取整粒度）
 }
 
 // TestCOPY_NoTTLKey verifies COPY of a key without TTL does NOT set a TTL

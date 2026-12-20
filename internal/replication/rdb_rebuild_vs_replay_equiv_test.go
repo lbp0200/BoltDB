@@ -366,10 +366,10 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 
 		{"INCRBYFLOAT", func(t *testing.T, s *store.BotreonStore) {
 			t.Helper()
-			if _, err := s.INCRBYFLOAT("sw:if", 1.5); err != nil {
+			if _, err := s.INCRBYFLOAT("sw:if", "1.5"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.INCRBYFLOAT("sw:if", 2.25); err != nil {
+			if _, err := s.INCRBYFLOAT("sw:if", "2.25"); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string { return getOrMissing(s, "sw:if") }},
@@ -385,7 +385,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if _, err := s.SetRange("sw:s", 6, "WORLD"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.GetSet("sw:s", "swapped"); err != nil {
+			if _, _, err := s.GetSet("sw:s", "swapped"); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string { return getOrMissing(s, "sw:s") }},

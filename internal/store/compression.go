@@ -3,7 +3,6 @@ package store
 import (
 	"bytes"
 	"fmt"
-	"time"
 
 	"github.com/dgraph-io/badger/v4"
 	"github.com/golang/snappy"
@@ -47,11 +46,48 @@ func compressData(data []byte, compressionType CompressionType) ([]byte, error) 
 	}
 }
 
+// hasCompressionMagicPrefix reports whether data starts with one of the three
+// compression magic headers. All magics are 4 bytes long.
+func hasCompressionMagicPrefix(data []byte) bool {
+	if len(data) < 4 {
+		return false
+	}
+	head := data[:4]
+	return bytes.Equal(head, compressionMagicLZ4) ||
+		bytes.Equal(head, compressionMagicZSTD) ||
+		bytes.Equal(head, compressionMagicSnappy)
+}
+
+// compressionEscapeByte 是 raw 值逃逸前缀字节。未压缩的原始值若恰好以压缩
+// 魔数开头，落盘前加一个 0x00 前缀（解码时先剥离），从而与真正的压缩载荷
+// 明确区分——避免 ST-01 的魔数碰撞（SET 成功但 GET/SAVE 解压报错）。
+const compressionEscapeByte byte = 0x00
+
+// escapeStoredRaw 给可能被误认为压缩载荷的原始值加逃逸前缀。
+func escapeStoredRaw(data []byte) []byte {
+	if !hasCompressionMagicPrefix(data) {
+		return data
+	}
+	out := make([]byte, len(data)+1)
+	out[0] = compressionEscapeByte
+	copy(out[1:], data)
+	return out
+}
+
+// isEscapedRaw reports whether data is an escaped raw value (0x00 + magic...).
+func isEscapedRaw(data []byte) bool {
+	return len(data) >= 1+4 && data[0] == compressionEscapeByte && hasCompressionMagicPrefix(data[1:])
+}
+
 // decompressData 解压缩数据
 func decompressData(data []byte) ([]byte, error) {
 	if len(data) == 0 {
 		// 返回非空的空切片，避免 nil 问题
 		return []byte{}, nil
+	}
+	// 逃逸原始值：0x00 + 魔数开头的原文 → 剥掉逃逸字节（ST-01）。
+	if isEscapedRaw(data) {
+		return data[1:], nil
 	}
 
 	// 检查是否有压缩标记
@@ -176,50 +212,55 @@ func shouldCompress(data []byte, compressionType CompressionType) bool {
 	return len(data) >= 64
 }
 
-// setValueWithCompression 带压缩的数据写入辅助函数
-func (s *BotreonStore) setValueWithCompression(txn *badger.Txn, key []byte, value []byte) error {
+// encodeStoredValue 把逻辑值编码为落盘形态：可压缩且压缩划算时存压缩载荷
+// （自带魔数头）；否则存逃逸后的原文（以魔数开头的原文加 0x00 前缀，ST-01）。
+func (s *BotreonStore) encodeStoredValue(value []byte) ([]byte, error) {
 	if shouldCompress(value, s.compressionType) {
 		compressed, err := compressData(value, s.compressionType)
 		if err != nil {
-			return fmt.Errorf("compression error: %w", err)
+			return nil, fmt.Errorf("compression error: %w", err)
 		}
-		// 如果压缩后反而更大，使用原始数据
-		if len(compressed) >= len(value) {
-			return txn.Set(key, value)
+		if len(compressed) < len(value) {
+			return compressed, nil
 		}
-		return txn.Set(key, compressed)
 	}
-	return txn.Set(key, value)
+	return escapeStoredRaw(value), nil
 }
 
-// setEntryWithCompression 带压缩的Entry写入辅助函数
-func (s *BotreonStore) setEntryWithCompression(txn *badger.Txn, key []byte, value []byte, ttl time.Duration) error {
-	if shouldCompress(value, s.compressionType) {
-		compressed, err := compressData(value, s.compressionType)
-		if err != nil {
-			return fmt.Errorf("compression error: %w", err)
-		}
-		// 如果压缩后反而更大，使用原始数据
-		if len(compressed) >= len(value) {
-			if ttl > 0 {
-				e := badger.NewEntry(key, value).WithTTL(ttl)
-				return txn.SetEntry(e)
-			}
-			return txn.Set(key, value)
-		}
-		// 使用压缩后的值
-		if ttl > 0 {
-			e := badger.NewEntry(key, compressed).WithTTL(ttl)
-			return txn.SetEntry(e)
-		}
-		return txn.Set(key, compressed)
+// setValueWithCompression 带压缩的数据写入辅助函数
+func (s *BotreonStore) setValueWithCompression(txn *badger.Txn, key []byte, value []byte) error {
+	stored, err := s.encodeStoredValue(value)
+	if err != nil {
+		return err
 	}
-	// 不压缩
-	if ttl > 0 {
-		e := badger.NewEntry(key, value).WithTTL(ttl)
-		return txn.SetEntry(e)
+	return txn.Set(key, stored)
+}
+
+// setValueWithCompressionPreserveTTL 带压缩写入并保留既有键级 TTL
+// （Redis 对字符串原地修改 APPEND/SETRANGE/SETBIT/INCR* 保留 TTL——ST-04）。
+func (s *BotreonStore) setValueWithCompressionPreserveTTL(txn *badger.Txn, key []byte, value []byte) error {
+	stored, err := s.encodeStoredValue(value)
+	if err != nil {
+		return err
 	}
-	return txn.Set(key, value)
+	return setEntryPreserveTTL(txn, key, stored)
+}
+
+// setEntryWithCompressionExpiresAt 带压缩写入并指定绝对过期时间（Unix 秒）。
+func (s *BotreonStore) setEntryWithCompressionExpiresAt(
+	txn *badger.Txn,
+	key, value []byte,
+	expiresAt uint64,
+) error {
+	stored, err := s.encodeStoredValue(value)
+	if err != nil {
+		return err
+	}
+	e := badger.NewEntry(key, stored)
+	if expiresAt > 0 {
+		e.ExpiresAt = expiresAt
+	}
+	return txn.SetEntry(e)
 }
 
 // getValueWithDecompression 带解压缩的数据读取辅助函数

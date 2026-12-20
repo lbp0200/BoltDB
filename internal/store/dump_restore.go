@@ -261,16 +261,13 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		}
 	}
 
-	// 确定最终 TTL
+	// 确定最终 TTL：RESTORE 的 ttl 参数是唯一过期来源（ST-13：ttl=0 → 无过期，
+	// 忽略 payload 内嵌过期时间——Redis 语义）。
 	var finalTTL time.Duration
 	if ttl > 0 {
 		finalTTL = ttl
-	} else if expireAt > 0 {
-		now := time.Now().UnixMilli()
-		if expireAt > now {
-			finalTTL = time.Duration(expireAt-now) * time.Millisecond
-		}
 	}
+	_ = expireAt
 
 	// 读取类型
 	if buf.Len() == 0 {
@@ -414,13 +411,14 @@ func (s *BotreonStore) dumpKeyValue(txn *badger.Txn, key, keyType string, buf *b
 func (s *BotreonStore) dumpSimpleKeyValue(txn *badger.Txn, key, keyType string, buf *bytes.Buffer) error {
 	switch keyType {
 	case KeyTypeString:
-		// 获取字符串值
+		// 获取字符串值（ST-18：DUMP 载荷写逻辑明文——先解压/去逃逸，
+		// RESTORE 再按普通 Set 重新编码/压缩）。
 		strKey := s.stringKey(key)
 		valItem, err := txn.Get([]byte(strKey))
 		if err != nil {
 			return err
 		}
-		val, err := valItem.ValueCopy(nil)
+		val, err := s.getValueWithDecompression(valItem)
 		if err != nil {
 			return err
 		}

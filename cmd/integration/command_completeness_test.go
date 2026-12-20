@@ -174,7 +174,8 @@ func TestCommandCompleteness_String(t *testing.T) {
 		)
 		assert.Equal(t, "OK", r)
 		pttl, _ := sharedClient.PTTL(ctx, p+"spx").Result()
-		assert.True(t, pttl > 0 && pttl <= 60000*time.Millisecond)
+		// 秒级存储：PX 向上取整到整秒边界，PTTL 最多比请求多 1s（不提前过期）
+		assert.True(t, pttl > 0 && pttl <= 61000*time.Millisecond)
 
 		// SET KEEPTTL: preserve existing TTL
 		sharedClient.Set(
@@ -315,7 +316,8 @@ func TestCommandCompleteness_String(t *testing.T) {
 		)
 		assert.Equal(t, "v2", r)
 		pttl, _ := sharedClient.PTTL(ctx, p+"ge2").Result()
-		assert.True(t, pttl > 0 && pttl <= 60000*time.Millisecond)
+		// 秒级存储：PX 向上取整到整秒边界，PTTL 最多比请求多 1s（不提前过期）
+		assert.True(t, pttl > 0 && pttl <= 61000*time.Millisecond)
 
 		// GETEX EX 0: must error
 		_, err := doAny(
@@ -392,7 +394,8 @@ func TestCommandCompleteness_String(t *testing.T) {
 		assert.Equal(t, "val", val)
 		pttl, err := sharedClient.PTTL(ctx, p+"ps1").Result()
 		assert.NoError(t, err)
-		assert.True(t, pttl > 0 && pttl <= 60000*time.Millisecond)
+		// 秒级存储：PSETEX 向上取整到整秒边界，PTTL 最多比请求多 1s（不提前过期）
+		assert.True(t, pttl > 0 && pttl <= 61000*time.Millisecond)
 
 		// PSETEX with TTL <= 0 → error
 		_, err = doAny(

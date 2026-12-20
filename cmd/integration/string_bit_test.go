@@ -189,7 +189,7 @@ func TestBitField(t *testing.T) {
 		"255",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, int64(0), result)
+	assert.Equal(t, []any{int64(0)}, result)
 
 	// GET u8 0
 	result, err = sharedClient.Do(
@@ -201,7 +201,7 @@ func TestBitField(t *testing.T) {
 		"0",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, int64(255), result)
+	assert.Equal(t, []any{int64(255)}, result)
 
 	// BITFIELD mykey INCRBY u8 0 1
 	result, err = sharedClient.Do(
@@ -214,7 +214,7 @@ func TestBitField(t *testing.T) {
 		"1",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, int64(0), result) // 溢出回绕
+	assert.Equal(t, []any{int64(0)}, result) // 溢出回绕
 
 	// 多操作
 	result, err = sharedClient.Do(
@@ -234,6 +234,8 @@ func TestBitField(t *testing.T) {
 	arr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(arr))
+	assert.Equal(t, int64(0), arr[0])
+	assert.Equal(t, int64(100), arr[1])
 }
 
 // TestBitFieldIncr 测试 BITFIELD INCR 命令
@@ -266,7 +268,7 @@ func TestBitFieldIncr(t *testing.T) {
 		"5",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, int64(15), result)
+	assert.Equal(t, []any{int64(15)}, result)
 
 	// INCRBY i8 0 -10 - 减少10
 	result, err = sharedClient.Do(
@@ -279,7 +281,7 @@ func TestBitFieldIncr(t *testing.T) {
 		"-10",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, int64(5), result)
+	assert.Equal(t, []any{int64(5)}, result)
 
 	// INCRBY i8 0 200 - 溢出测试 (5 + 200 = 205, i8范围-128到127，溢出)
 	result, err = sharedClient.Do(
@@ -293,7 +295,7 @@ func TestBitFieldIncr(t *testing.T) {
 	).Result()
 	assert.NoError(t, err)
 	// 205 - 256 = -51
-	assert.Equal(t, int64(-51), result)
+	assert.Equal(t, []any{int64(-51)}, result)
 }
 
 // TestBitPos 测试 BITPOS 命令

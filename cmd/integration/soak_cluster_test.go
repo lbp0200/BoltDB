@@ -426,6 +426,16 @@ func runClusterSoakWriter(ctx context.Context, env *clusterSoakEnv, id int, errC
 			return
 		}
 		got, err := cli.Get(ctx, key).Result()
+		if err != nil && strings.Contains(err.Error(), "MOVED") {
+			// 槽迁移窗口：GET 与 SET 之间槽可能已迁移；刷新槽映射后重试（同 Redis 集群客户端语义）。
+			slotMap = refreshSlotMap(ctx, env)
+			if ctx.Err() != nil {
+				return
+			}
+			if idx := slotMap[slot]; idx >= 0 && idx < len(env.nodes) {
+				got, err = env.nodes[idx].client.Get(ctx, key).Result()
+			}
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -556,6 +566,9 @@ func runClusterSlotChaos(
 				dstNode.nodeID,
 			).Result()
 			if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
 				errCh <- fmt.Errorf(
 					"SETSLOT %d NODE %s: %w",
 					slot,
@@ -593,9 +606,15 @@ func runClusterSlotChaos(
 						// Gossip may not have converged; dest can still redirect.
 						continue
 					}
+					if ctx.Err() != nil {
+						return
+					}
 					errCh <- fmt.Errorf("SET after MOVED: %w", err)
 				}
 			} else if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
 				errCh <- fmt.Errorf("SET to source slot %d: %w", slot, err)
 			}
 		}
@@ -614,6 +633,9 @@ func runClusterSlotChaos(
 				srcNode.nodeID,
 			).Result()
 			if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
 				errCh <- fmt.Errorf(
 					"SETSLOT %d back to %s: %w",
 					slot,

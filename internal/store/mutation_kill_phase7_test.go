@@ -41,7 +41,7 @@ func TestBitPosEmptyStringBit0(t *testing.T) {
 		-1,
 	)
 	assert.NoError(t, err)
-	assert.Equal(t, 0, pos) // first 0-bit at position 0
+	assert.Equal(t, -1, pos) // ST-08：存在的空串 bit=0 → -1（Redis 8.2.1 实测）
 }
 
 func TestBitPosAllZeros(t *testing.T) {
@@ -71,7 +71,7 @@ func TestBitPosAllOnes(t *testing.T) {
 		-1,
 	)
 	assert.NoError(t, err)
-	assert.Equal(t, -1, pos) // no 0-bits found
+	assert.Equal(t, 16, pos) // ST-08：无 end 且全 1 → len*8（Redis 8.2.1 实测）
 }
 
 func TestBitPosNegativeStart(t *testing.T) {
@@ -257,14 +257,17 @@ func TestBitField64Bits(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.Set("bf_64", "\x00\x00\x00\x00\x00\x00\x00\x00")
-	// Use a small value that won't overflow
-	results, err := s.BitField("bf_64", []string{"SET", "u64", "0", "42"})
+	// Redis 8.2.1：i64 合法（u64 不支持，ST-07）。
+	results, err := s.BitField("bf_64", []string{"SET", "i64", "0", "42"})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(results))
 
-	results2, err := s.BitField("bf_64", []string{"GET", "u64", "0"})
+	results2, err := s.BitField("bf_64", []string{"GET", "i64", "0"})
 	assert.NoError(t, err)
 	assert.Equal(t, int64(42), results2[0].(int64))
+
+	_, err = s.BitField("bf_64", []string{"GET", "u64", "0"})
+	assert.Error(t, err)
 }
 
 // ================== list.go additional paths ==================

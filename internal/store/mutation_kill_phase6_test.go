@@ -97,7 +97,7 @@ func TestTTLExpiredNanoFormatP6(t *testing.T) {
 
 	// Create a key with TTL that will expire quickly
 	s.SetWithTTL("ttl_en", "val", 1*time.Second)
-	time.Sleep(1500 * time.Millisecond)
+	time.Sleep(2200 * time.Millisecond)
 
 	ttl, err := s.TTL("ttl_en")
 	assert.NoError(t, err)
@@ -109,7 +109,7 @@ func TestPTTLExpiredNanoFormatP6(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.SetWithTTL("pttl_en", "val", 1*time.Second)
-	time.Sleep(1500 * time.Millisecond)
+	time.Sleep(2200 * time.Millisecond)
 
 	pttl, err := s.PTTL("pttl_en")
 	assert.NoError(t, err)
@@ -122,7 +122,7 @@ func TestTTLExpiredSecondFormat(t *testing.T) {
 
 	// Use TTL that's very short
 	s.SetWithTTL("ttl_es", "val", 1*time.Second)
-	time.Sleep(1500 * time.Millisecond)
+	time.Sleep(2200 * time.Millisecond)
 
 	ttl, err := s.TTL("ttl_es")
 	assert.NoError(t, err)
@@ -134,7 +134,7 @@ func TestPTTLExpiredSecondFormat(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.SetWithTTL("pttl_es", "val", 1*time.Second)
-	time.Sleep(1500 * time.Millisecond)
+	time.Sleep(2200 * time.Millisecond)
 
 	pttl, err := s.PTTL("pttl_es")
 	assert.NoError(t, err)
@@ -582,7 +582,7 @@ func TestRenameWithTTL(t *testing.T) {
 	assert.Equal(t, "val", val)
 
 	ttl, _ := s.TTL("rn_ttl_r")
-	assert.True(t, ttl > 0 && ttl <= 30)
+	assert.True(t, ttl > 0 && ttl <= 31) // 秒级向上取整粒度
 }
 
 func TestRenameOverwriteStringP6(t *testing.T) {

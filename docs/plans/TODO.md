@@ -20,13 +20,49 @@
 
 ## 待办
 
-> **待办现状（2026-12-20，v8.62.0 之后；HEAD `96c3e5c`）**：§2 + §3 + §8 + §9 均已收口/通过（收口结果见下方「已收口」索引），
+> **待办现状（2026-12-20，v8.62.0 之后；HEAD `4d99102` + string 审核修复在途）**：§2 + §3 + §8 + §9 均已收口/通过（收口结果见下方「已收口」索引），
 > §6 lost=1 已从跟踪列表移除（19 次串行零复现、无定向手段，守卫 `concurrent_feed_slave_test.go` 保留）。
 >
 > **当前未完成项**：
 >
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
+> - **命令类型审核覆盖面**：4 个核心类型族已审（zset / hash / list / string 含 bitmap+LCS），
+>   其余命令族尚未审计（set / geo / stream / 通用键命令 / 事务 / pubsub / HLL / 管理命令 /
+>   cluster / JSON / TimeSeries）；完整清单与建议优先级见下方「命令族审核覆盖」表。
+
+### 命令族审核覆盖（2026-12-20 统计）
+
+**已审：4/12 核心类型族**（均已出报告并落地修复）
+
+| 族 | 规模 | 审核报告 | 修复状态 |
+|---|---|---|---|
+| zset（含阻塞/ZLEX/ZSCAN/ZRANGESTORE） | 36 handler | `docs/audits/zset-code-audit-2026-12-19.md` | 27 项：`96c3e5c` + `cf0eb6b`（ZS-23/26/27） |
+| hash（含字段级 TTL 13 命令） | 15 + 13 | `docs/audits/hash-code-audit-2026-12-20.md` | 25 项：`6ee4882` |
+| list（含阻塞/LMPOP/LPOS/LCS 联动） | 22 | `docs/audits/list-code-audit-2026-12-20.md` | 22 项：`4d99102` |
+| string + bitmap/LCS（BIT* / BITFIELD / LCS） | 21 + 12 + LCS | `docs/audits/string-code-audit-2026-12-20.md` | 20 项（本轮，待提交） |
+
+**未审命令族（按建议优先级）**
+
+| 优先级 | 族 | 命令数 | 代码位置 | 重点审计项（与已审 4 族同类的共性风险 + 族特性） |
+|---|---|---|---|---|
+| 高 | **set** | 17 | `internal/store/set.go` + `internal/server/set_commands.go` | 写路径事务内判活/类型检查（`SAdd`/`SRem` 仅部分修）、原地操作保留 TTL、`SPOP`/`SRANDMEMBER` count 形态（负 count 重复/超基数）、`SINTERCARD LIMIT`、`SMOVE` 同异类型、`*STORE` 覆盖异类型 dest 清扫 + 空结果删 dest + `markZSetDirty`/rank cache、`SSCAN` 游标/MATCH/COUNT、DUMP/RESTORE/RDB 编码、错误文案与 arity |
+| 高 | **stream** | 19（22 handler） | `internal/store/stream_types.go` + `x*.go` + `internal/server/stream_commands.go` | 体量最大：ID 解析/自增（`*`/`123-*`/ms-seq 溢出）、`XADD NOMKSTREAM/MAXLEN/MINID/LIMIT/~`、`XLEN`/`XRANGE`/`XREVRANGE` 边界与 `COUNT`、`XREAD`/`XREADGROUP` `BLOCK` 唤醒与 RESP2/3 形态、group/consumer/PEL 生命周期（`XGROUP`/`XACK`/`XACKDEL`/`XDELEX`/`XNACK`/`XCLAIM`/`XAUTOCLAIM`/`XPENDING`）、`XINFO` 子命令、`XTRIM`/`XSETID`/`XCFGSET`、判活/过期/类型/覆盖清扫、DUMP/RESTORE/SAVE 一致性 |
+| 高 | **geo** | 10 | `internal/store/geospatial.go` + `internal/server/geo_commands.go` | geohash 标准位精度/坐标范围（±180/±85.05112878）校验、`GEOADD NX/XX/CH`、`GEOPOS`/`GEOHASH` 11 字符与 nil 元素、`GEODIST`/`GEOSEARCH` `BYRADIUS`/`BYBOX`/`FROMMEMBER`/`FROMLONLAT` + `UNIT`/`COUNT`/`ANY`/`ASC/DESC`、`GEORADIUS*_RO`、`STORE`/`STOREDIST` 类型覆盖与空结果、过期/类型、错误文案（此前仅随 zset 修过局部） |
+| 中高 | **通用键命令/生命周期** | 26 | `key_commands.go` + `del.go`/`rename.go`/`cleanup.go`/`memory.go`/`scan.go`/`dump_restore.go` | `EXPIRE/PEXPIRE` `NX/XX/GT/LT` 选项、`EXPIREAT/PEXPIREAT` 过去时间语义、`COPY DB/REPLACE`、`OBJECT ENCODING/REFCOUNT/IDLETIME/FREQ`、`SCAN MATCH/COUNT/TYPE`、`SORT BY/GET/STORE/ALPHA/LIMIT`、`RENAME/RENAMENX/COPY` 覆盖目标时全类型清扫（`purgeContainerDataInTxn`/`markZSetDirty`）、`UNLINK`/`TOUCH`/`RANDOMKEY` 判活、`DUMP/RESTORE` 全类型 + 校验和/version/IDLETIME/ENCODING/ABSTTL/ttl=0 语义统一 |
+| 中 | **事务/队列** | 5 | `transaction_commands.go` + `queued_commands.go` | 入队时 arity/子命令校验 vs 执行时错误（`EXECABORT`）、`WATCH` 脏键覆盖（所有写路径/过期/FLUSHDB/SWAPDB/RENAME）、`MULTI` 嵌套、`RESET`/`DISCARD`/连接关闭清理、阻塞命令入队、跨 slot、RESP3 形态 |
+| 中 | **HyperLogLog** | 4 | `hyperloglog.go` + dispatch | `PFADD` 空元素/返回值、`PFCOUNT` 缓存与合并精度、`PFMERGE` 覆盖类型/TTL/多键、`PFINFO`、寄存器编码/RDB/DUMP、错误文案 |
+| 中 | **Pub/Sub** | 9 | `pubsub_commands.go` + `pubsub_lifecycle.go` | RESP2/RESP3 订阅态回复形态、`SUBSCRIBE/UNSUBSCRIBE` 计数与重复订阅、`PSUBSCRIBE` glob 匹配、`SSUBSCRIBE/SUNSUBSCRIBE` 分片频道、`PUBSUB CHANNELS/NUMSUB/NUMPAT/SHARD*`、事务内 `PUBLISH`、连接关闭/模式退订清理、集群路由 |
+| 中 | **协议/RESP 形态** | — | `internal/proto` + `handler_utils.go` | RESP3 map/set/double/bignum/verbatim/push/attributes 与 RESP2 降级逐命令覆盖（补齐 `docs/resp-shape-contract.md` 未覆盖族） |
+| 中低 | **管理/服务/可观测** | ~40 | `admin_commands.go`/`admin2_commands.go`/`client_commands.go`/`config_commands.go`/`info.go`/`slowlog.go`/`command_info.go` | 子命令大小写与 arity/错误文案、`CLIENT` 子命令、`CONFIG GET/SET` 通配与参数校验、`SLOWLOG`、`MEMORY`、`DEBUG`、`INFO` 字段、`ACL` 已声明限制、`MONITOR`；以兼容文案为主，数据一致性风险低 |
+| 中低 | **扩展类型 JSON / TimeSeries** | 12 / 16 | `json.go`+`json_commands.go` / `timeseries.go`+`timeseries_commands.go` | 非 Redis 核心（对齐 RedisJSON / RedisTimeSeries 语义）：先确定目标基线（Redis 8.2 模块语义/版本），再审路径 JSONPath、数字精度、RANGE 聚合、规则/标签索引、类型/过期/DUMP/RDB |
+| 低 | **Cluster 命令面** | ~20 子命令 | `cluster_commands.go` + `internal/cluster` | `CLUSTER` 子命令 arity/错误文案、`KEYSLOT` 哈希槽、`SLOTS/SHARDS/NODES` 形态、`ADDSLOTS/SETSLOT/MIGRATE/REPLICATE/FORGET/FAILOVER/RESET` 参数校验（slot 映射/迁移已由集群测试与专项守卫覆盖） |
+| 低 | **复制协议命令** | — | `replication_handler.go`/`replconf_commands.go`/`replication_helper.go` | 已由 `docs/replication/*` 架构文档 + 回归守卫（FULLRESYNC/CONTINUE/ts 域）覆盖，但未做 Redis 文案/arity 逐命令审计；按需补 |
+| 不做 | Lua/EVAL/FUNCTION、Vector Set、PFDEBUG/PFSELFTEST | — | — | 已列入上方「架构边界（已决策：不做）」 |
+
+> 审核方法沿用：全量静态阅读 + Redis 8.2.1 差分探针（本机 `16379` 对照）→ 报告落
+> `docs/audits/<type>-code-audit-YYYY-MM-DD.md` → 按 P0/P1/P2 修复 → 回归守卫
+> `Test<Type>Audit_*`（store + server）→ 本地全门禁 → 远程 `-race` 五包 + `--full` → 提交。
 >
 > **已知观察项（非阻塞，不属发版门禁）**：
 >
@@ -95,6 +131,7 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | **v8.61.0 发版（迁移写围栏 gossip 修复 + zset/geo 兼容 + 错误前缀/重连退避 + 热路径优化 + CI 收敛）** | 2026-12-15 | `CHANGELOG.md` v8.61.0——`481fbec`（bus.go gossip 清迁移状态前校验 epoch 仲裁后 owner；`TestClusterMigrateSlotUnderLoad` 回归）+ `dff4def`（cluster 测试节点 stop 停 Gossip/Bus 防串扰）+ `93de08e` tag v8.61.0——1.251 全量 `-race -timeout 3600s` 34:47 全绿（internal 全包 + cmd/integration 2012s + regressions 1241s）+ lint 0 issues——GHA CI/CD + Docker 绿，release 资产 7 个 |
 | **v8.61.0 部署 118/2.16 + code style 第 2+3 轮 + modernize 第 2 轮 + govulncheck 安全修复** | 2026-12-15 | `4f84e6f`（Go 1.27.5、otel 1.48.0、无可达漏洞）部署 118/2.16；`ce540f3` + `5929fd0` + `477a423`（style 收口：非测试长函数 0、longline 0/0、4+ 实参单行、测试重排）；`02f4519`（modernize：Go 1.27.5、测试现代化、CI `go fix -diff` 门禁）——远程 `--full` 全绿 + CI/CD success |
 | **测试套件加固 P0/P1/P2（隔离/真实 bus 地址/单测/子测试/泄漏 guard/测试 lint/环境隔离/Poll+synctest）** | 2026-12-15 | cmd/boltDB fixture 化（去全局 + client→Shutdown→CloseWithTimeout）；integration 唯一临时目录 + TestConnection 迁 StartIsolatedServer；ClusterBus 回退端口经 `Node.BusAddr`/gossip `bus_addr` 广播真实地址；config/main 单测；表格命名子测试；goroutineLeakGuard；`.golangci-test.yml`（thelper，338 处 t.Helper 补齐）接入 release-check/GHA；bench `b.TempDir` + `testutil.Poll`/synctest；BOLTDB_PASSWORD/git/sentinel 隔离——本地全门禁绿 + 远程 `--full` 全绿（cmd/integration 1176s/regressions 1015s）+ govulncheck 0 漏洞 |
+| **string 审核修复（20 项全修）+ 回归守卫** | 2026-12-20 | `docs/audits/string-code-audit-2026-12-20.md` 修复状态表——P0：压缩魔数逃逸（`0x00` 前缀，ST-01）/string 写路径事务内判活+WRONGTYPE（ST-02/05）/`SET` 选项/条件/GET 语义（`ParseSetOptionsArgs`+`SetWithOptions`，ST-03）/原地修改保留 TTL（ST-04）；P1：`MGET` 逐键存在位（ST-06）/`BITFIELD` 重写 MSB 位序+只读不扩写+整数数组+OVERFLOW FAIL nil（ST-07）/`BITPOS`+`BITCOUNT` 边界（ST-08）/`SETBIT`/`GETBIT`/`BITOP` 校验与全空删 dest（ST-09）/`LCS` 缺失键+`IDX` 全部形态（ST-10）/`INCR*` string2ll 严格解析+溢出文案+`INCRBYFLOAT` big.Float 精度（ST-11）/`SETRANGE` 空值/负偏移/上限（ST-12）/`GETDEL`/`GETEX` 原子+EXAT/PXAT+`RESTORE ttl=0`（ST-13）/严格 arity（ST-14）；P2：读命令错误上抛（ST-15）/`MSET` 等存储层清扫压缩（ST-16）/nan 文案（ST-17）/SET 传播 PXAT 绝对点+DUMP 字符串明文（ST-18）/LCS 超限显式错误+快照（ST-19）/compatibility 声明（ST-20）；差分 182 探针仅剩已声明偏差；回归 `TestStringAudit_*`（store 15 + server 11） |
 | **hash 审核修复（25 项全修，含字段级 TTL 家族落地）** | 2026-12-20 | `docs/audits/hash-code-audit-2026-12-20.md` 修复状态表——P0：写路径判活清扫（HA-01 幽灵复活）/HSetNX+HMSet 类型检查/RDB+DUMP 死键过滤/长度定界键空间 `HASH\|<len>\|<key>\|f\|<field>`（HA-05 嵌套隔离+冒号字段+`__count__` HA-25，不做历史迁移）/解压统一（HA-06 含 HIncrBy 新路径与 HSCAN 值）；P1：HSetMulti 原子+新增数返回/HDEL 归零删键/HSCAN bookmark Seek 全等（连带通用 SCAN）/HINCRBYFLOAT 以 `big.Float(prec=64)` 复刻 x87 long double（0.1+0.2=0.3、1e308+1e308 长定点串逐位对齐）；P2：HRANDFIELD count 语义/HINCRBY 溢出+inf/nan 文案/HSET 奇参 arity/错误上抛/HRANDMEMBER 移除/HSCAN invalid cursor+NOVALUES/cleanupOrphanedHashData 删除；**HA-15 字段级 TTL 家族新增**（HEXPIRE/HPEXPIRE/HEXPIREAT/HPEXPIREAT/HTTL/HPTTL/HEXPIRETIME/HPEXPIRETIME/HPERSIST/HGETDEL/HSETEX/HGETEX，秒级粒度，badger TTL 挂字段键，Exists/Type 按存活字段判活+惰性清空键，重放 HEXPIREAT/HPERSIST/HGETDEL/HSETEX）；附带修 `readRDBLength` 14 位长度误判（RESTORE 64..16383 字节回环）；Redis 8.2.1 差分 81+50 用例全对齐；回归 `TestHashAudit_*`（store 17 + server 13） |
 | **list 审核修复（22 项全修）+ 回归守卫** | 2026-12-20 | `docs/audits/list-code-audit-2026-12-20.md` 修复状态表——P0：环形不变量（LS-01/02，`listUpdateMeta` 统一 `linkNodes(end,start)`）/三态弹出索引 API（LS-03，空串元素不再丢）/阻塞唤醒重弹（LS-04，BLPOP/BRPOP/BLMPOP COUNT）/RDB 不再猜解压（LS-05）/长度定界键空间 `LIST\|<len(key)>\|<key>\|...`（LS-06，启动回收旧前缀、不做历史迁移）/弹空即删键（LS-07a）/写路径判活清扫 `listWriteCheckInTxn` + Scan/Keys/DBSize `keyScanAliveInTxn`（LS-07b，连带修 hash/SET 过期拒写与 string/zset 过期泄漏）/事务内类型检查（LS-08/22）；P1：LPOP/RPOP count（LS-09）/LPOS 全语义（LS-10，负 RANK 按匹配计数、MAXLEN 扫描方向、COUNT 整数数组）/LMPOP+BLMPOP 文案与尾随校验（LS-12）/DUMP 单趟 O(n)（LS-13）/SET 无条件覆盖（LS-14）；P2：LSET 文案（LS-15）/读命令错误上抛（LS-16）/空串空 bulk（LS-17）/通道方向（LS-18）/空弹出 NOOP（LS-19）/RPush 注入 + 删死代码非阻塞 BLPOP/BRPOP/BRPOPLPUSH（LS-20）；附带修 `lockListKeysOrdered` 分片锁死锁、SET 覆盖清扫旧容器+zset rank cache；Redis 8.2.1 差分 97 用例全对齐 + SAVE/重启验证；回归 `TestListAudit_*`（store 15 + server 9） |
 | **sorted set 审核（27 项，24 修复）+ 回归守卫** | 2026-12-19 | `docs/audits/zset-code-audit-2026-12-19.md`——`96c3e5c`（P0×6：zSetDelInTxn 前缀/ZINCRBY 类型/写保留 TTL/过期不可见+不复活/ZADD 重复成员与幽灵键/RDB-DUMP 精度；P1×16：ZRANGESTORE 原子化、LIMIT 语义、-0、ZMSCORE 形状、ZPOP 参数/RESP3、ZMPOP 形状、ZRANK WITHSCORE、ZSCAN 游标/分页、FormatRedisDouble、ZINCRBY 唤醒、NaN 聚合、lex 校验、错误文案；新增 store/server/proto/rdb 回归；保留 ZS-23/26/27 记入上方观察项）；远程 `-race` store/server/proto/replication/cmd/boltDB 全绿（remote-rc=0）；lint/govulncheck 0 issues |

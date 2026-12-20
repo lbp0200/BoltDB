@@ -3473,7 +3473,7 @@ func TestMGetWrongTypeRegression(t *testing.T) {
 
 	ctx := t.Context()
 
-	// --- Sub-test 1: MGET mixed string + hash returns error, no garbled data ---
+	// --- Sub-test 1: MGET mixed string + hash → 异类型元素为 nil（Redis 语义）---
 	assert.NoError(t, sharedClient.Set(
 		ctx,
 		"mget_str",
@@ -3487,9 +3487,11 @@ func TestMGetWrongTypeRegression(t *testing.T) {
 		"value",
 	).Err())
 
-	_, err := sharedClient.MGet(ctx, "mget_str", "mget_hash").Result()
-	assert.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
+	vals, err := sharedClient.MGet(ctx, "mget_str", "mget_hash").Result()
+	assert.NoError(t, err)
+	assert.Equal(t, 2, len(vals))
+	assert.Equal(t, "hello", vals[0])
+	assert.Nil(t, vals[1])
 
 	// --- Sub-test 2: MGET with non-existent keys still OK ---
 	assert.NoError(t, sharedClient.Set(
@@ -3498,28 +3500,24 @@ func TestMGetWrongTypeRegression(t *testing.T) {
 		"ok",
 		0,
 	).Err())
-	vals, err := sharedClient.MGet(ctx, "mget_ok", "mget_nope").Result()
+	vals, err = sharedClient.MGet(ctx, "mget_ok", "mget_nope").Result()
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(vals))
 	assert.Equal(t, "ok", vals[0])
 	assert.Nil(t, vals[1])
 
-	// --- Sub-test 3: All non-string types rejected ---
+	// --- Sub-test 3: All non-string types → nil 元素（不报 WRONGTYPE）---
 	assert.NoError(t, sharedClient.LPush(ctx, "mget_list", "a").Err())
 	assert.NoError(t, sharedClient.SAdd(ctx, "mget_set", "x").Err())
 	assert.NoError(t, sharedClient.ZAdd(ctx, "mget_zset", redis.Z{Score: 1, Member: "m"}).Err())
 
-	_, err = sharedClient.MGet(ctx, "mget_str", "mget_list").Result()
-	assert.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
-
-	_, err = sharedClient.MGet(ctx, "mget_str", "mget_set").Result()
-	assert.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
-
-	_, err = sharedClient.MGet(ctx, "mget_str", "mget_zset").Result()
-	assert.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "WRONGTYPE"))
+	for _, wrongKey := range []string{"mget_list", "mget_set", "mget_zset"} {
+		vals, err = sharedClient.MGet(ctx, "mget_str", wrongKey).Result()
+		assert.NoError(t, err)
+		assert.Equal(t, 2, len(vals))
+		assert.Equal(t, "hello", vals[0])
+		assert.Nil(t, vals[1])
+	}
 
 	// --- Sub-test 4: Concurrent MGET while type changes ---
 	_ = sharedClient.Set(
@@ -4091,14 +4089,15 @@ func TestLCSIntegration(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, int64(7), length) // "hello r" is 7 bytes
 
-	// LCS with non-existent key → error
-	_, err = sharedClient.Do(
+	// LCS with non-existent key → 空串（Redis 语义）
+	val, err = sharedClient.Do(
 		ctx,
 		"LCS",
 		"lcs_a",
 		"nonexistent",
 	).Result()
-	assert.Error(t, err)
+	assert.NoError(t, err)
+	assert.Equal(t, "", val)
 }
 
 // TestACLIntegration 验证 ACL 命令通过 RESP 协议

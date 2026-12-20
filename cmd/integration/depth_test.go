@@ -384,7 +384,7 @@ func TestStringError_TypeMismatchIntegration(t *testing.T) {
 		ctx,
 		"myhash",
 		"value",
-		10,
+		10*time.Second,
 	).Err()
 	assert.NoError(t, err)
 	typ, err := sharedClient.Type(ctx, "myhash").Result()

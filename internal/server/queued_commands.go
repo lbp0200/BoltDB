@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
 	"github.com/lbp0200/BoltDB/internal/store"
@@ -35,54 +33,25 @@ func (h *Handler) executeQueuedCommand(cmd string, args [][]byte, respVersion in
 func (h *Handler) executeQueuedString(cmd string, args [][]byte, respVersion int) proto.RESP {
 	switch cmd {
 	case "SET":
+		if len(args) < 2 {
+			return proto.NewError("ERR wrong number of arguments for 'set' command")
+		}
 		key, value := string(args[0]), string(args[1])
-		ttl, nx, xx, get, keepTTL, err := parseSetOptions(args[2:])
+		opts, err := store.ParseSetOptionsArgs(args[2:])
 		if err != nil {
 			return wrapLogError(err)
 		}
-		var oldVal string
-		exists := false
-		hasModifier := nx || xx || get || keepTTL
-		if hasModifier {
-			if v, err := h.Db.Get(key); err == nil {
-				exists = true
-				oldVal = v
-			} else if !errors.Is(err, store.ErrKeyNotFound) && !errors.Is(err, store.ErrWrongType) {
-				return wrapStoreError(err)
-			}
-			if nx && exists {
-				return nilBulkString(respVersion)
-			}
-			if xx && !exists {
-				return nilBulkString(respVersion)
-			}
-		}
-		if keepTTL {
-			ttlSec, ttlErr := h.Db.TTL(key)
-			if err := h.Db.Set(key, value); err != nil {
-				return wrapStoreError(err)
-			}
-			if ttlErr == nil && ttlSec > 0 {
-				if _, err := h.Db.Expire(key, int(ttlSec)); err != nil {
-					return wrapStoreError(err)
-				}
-			}
-		} else if ttl > 0 {
-			if err := h.Db.SetWithTTL(key, value, ttl); err != nil {
-				return wrapStoreError(err)
-			}
-		} else {
-			if err := h.Db.Set(key, value); err != nil {
-				return wrapStoreError(err)
-			}
-		}
-		if get {
-			if !exists {
-				return nilBulkString(respVersion)
-			}
-			return proto.NewBulkString([]byte(oldVal))
-		}
-		return proto.OK
+		return h.setKeyWithOpts(setKeyWithOptsOptions{
+			RespVersion: respVersion,
+			Key:         key,
+			Value:       value,
+			NX:          opts.NX,
+			XX:          opts.XX,
+			Get:         opts.Get,
+			KeepTTL:     opts.KeepTTL,
+			HasExpiry:   opts.HasExpiry,
+			ExpireAtSec: opts.ExpireAtSec,
+		})
 	case "GET":
 		key := string(args[0])
 		value, err := h.Db.Get(key)
@@ -109,8 +78,8 @@ func (h *Handler) executeQueuedString(cmd string, args [][]byte, respVersion int
 		return proto.NewInteger(val)
 	case "INCRBY":
 		key := string(args[0])
-		delta, err := strconv.ParseInt(string(args[1]), 10, 64)
-		if err != nil {
+		delta, ok := store.ParseRedisInt64(string(args[1]))
+		if !ok {
 			return proto.NewError("ERR value is not an integer or out of range")
 		}
 		val, err := h.Db.INCRBY(key, delta)
@@ -120,8 +89,8 @@ func (h *Handler) executeQueuedString(cmd string, args [][]byte, respVersion int
 		return proto.NewInteger(val)
 	case "DECRBY":
 		key := string(args[0])
-		delta, err := strconv.ParseInt(string(args[1]), 10, 64)
-		if err != nil {
+		delta, ok := store.ParseRedisInt64(string(args[1]))
+		if !ok {
 			return proto.NewError("ERR value is not an integer or out of range")
 		}
 		val, err := h.Db.DECRBY(key, delta)
@@ -666,179 +635,53 @@ func (h *Handler) copyTimeSeries(srcKey, dstKey string) bool {
 	return true
 }
 
-// parseSetOptions 解析 SET 命令的可选修饰符（EX/PX/EXAT/PXAT/NX/XX/GET/KEEPTTL）
-func parseSetOptions(opts [][]byte) (ttl time.Duration, nx, xx, get, keepTTL bool, err error) {
-	for len(opts) > 0 {
-		opt := strings.ToUpper(string(opts[0]))
-		opts = opts[1:]
-		switch opt {
-		case "NX":
-			nx = true
-		case "XX":
-			xx = true
-		case "GET":
-			get = true
-		case "KEEPTTL":
-			keepTTL = true
-		case "EX":
-			if len(opts) == 0 {
-				return 0, false, false, false, false, errors.New("syntax error")
-			}
-			sec, parseErr := strconv.Atoi(string(opts[0]))
-			opts = opts[1:]
-			if parseErr != nil {
-				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
-			}
-			if sec <= 0 {
-				return 0, false, false, false, false, errors.New("invalid expire time in 'set' command")
-			}
-			ttl = time.Duration(sec) * time.Second
-		case "PX":
-			if len(opts) == 0 {
-				return 0, false, false, false, false, errors.New("syntax error")
-			}
-			ms, parseErr := strconv.ParseInt(string(opts[0]), 10, 64)
-			opts = opts[1:]
-			if parseErr != nil {
-				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
-			}
-			if ms <= 0 {
-				return 0, false, false, false, false, errors.New("invalid expire time in 'set' command")
-			}
-			ttl = time.Duration(ms) * time.Millisecond
-		case "EXAT":
-			if len(opts) == 0 {
-				return 0, false, false, false, false, errors.New("syntax error")
-			}
-			ts, parseErr := strconv.ParseInt(string(opts[0]), 10, 64)
-			opts = opts[1:]
-			if parseErr != nil {
-				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
-			}
-			remaining := ts - time.Now().Unix()
-			if remaining < 0 {
-				// Redis 语义：过去时间戳也是合法值，key 立即过期。
-				// 使用极小正 TTL 使 key 在写入后立即过期删除。
-				ttl = 1 * time.Nanosecond
-			} else {
-				ttl = time.Duration(remaining) * time.Second
-			}
-		case "PXAT":
-			if len(opts) == 0 {
-				return 0, false, false, false, false, errors.New("syntax error")
-			}
-			ts, parseErr := strconv.ParseInt(string(opts[0]), 10, 64)
-			opts = opts[1:]
-			if parseErr != nil {
-				return 0, false, false, false, false, errors.New("value is not an integer or out of range")
-			}
-			remaining := ts - time.Now().UnixMilli()
-			if remaining < 0 {
-				// Redis 语义：过去时间戳也是合法值，key 立即过期。
-				ttl = 1 * time.Nanosecond
-			} else {
-				ttl = time.Duration(remaining) * time.Millisecond
-			}
-		default:
-			return 0, false, false, false, false, errors.New("syntax error")
-		}
-	}
-	if nx && xx {
-		return 0, false, false, false, false, errors.New("syntax error")
-	}
-	return
-}
-
 // setKeyWithOptsOptions holds parameters for setKeyWithOpts.
 type setKeyWithOptsOptions struct {
-	State   *connState
-	Key     string
-	Value   string
-	TTL     time.Duration
-	NX      bool
-	XX      bool
-	Get     bool
-	KeepTTL bool
+	State       *connState
+	RespVersion int
+	Key         string
+	Value       string
+	NX          bool
+	XX          bool
+	Get         bool
+	KeepTTL     bool
+	HasExpiry   bool
+	ExpireAtSec uint64
 }
 
-// setKeyWithOpts 执行 SET 命令的键值写入，处理所有可选修饰符。
+// setKeyWithOpts 执行 SET（ST-03：完整选项/类型/条件语义经 store.SetWithOptions 原子完成）。
 func (h *Handler) setKeyWithOpts(opts setKeyWithOptsOptions) proto.RESP {
-	state := opts.State
-	key := opts.Key
-	value := opts.Value
-	ttl := opts.TTL
-	nx := opts.NX
-	xx := opts.XX
-	get := opts.Get
-	keepTTL := opts.KeepTTL
-	var oldVal string
-	exists := false
-	oldVal, err := h.Db.Get(key)
-	if err == nil {
-		exists = true
-	} else if !errors.Is(err, store.ErrKeyNotFound) && !errors.Is(err, store.ErrWrongType) {
+	if opts.Get {
+		h.recordKeyspaceLookup(opts.Key)
+	}
+	out, err := h.Db.SetWithOptions(store.SetOptions{
+		Key:         opts.Key,
+		Value:       opts.Value,
+		NX:          opts.NX,
+		XX:          opts.XX,
+		Get:         opts.Get,
+		KeepTTL:     opts.KeepTTL,
+		HasExpiry:   opts.HasExpiry,
+		ExpireAtSec: opts.ExpireAtSec,
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return proto.NewError(wrongTypeErr)
+		}
 		return wrapStoreError(err)
 	}
-	// SET ... GET performs a read of the old value; redis counts that lookup
-	// (plain SET without GET records no keyspace stats).
-	if get {
-		h.recordKeyspaceLookup(key)
+	if out.Written && opts.State != nil {
+		h.markDirtyKeys(opts.State, opts.Key)
 	}
-
-	if nx && exists {
-		if get {
-			return nilBulkString(state.respVersion)
+	if opts.Get {
+		if !out.OldExists {
+			return nilBulkString(opts.RespVersion)
 		}
-		return nilBulkString(state.respVersion)
+		return proto.NewBulkString([]byte(out.OldValue))
 	}
-
-	if xx && !exists {
-		if get {
-			return nilBulkString(state.respVersion)
-		}
-		return nilBulkString(state.respVersion)
+	if !out.Written {
+		return nilBulkString(opts.RespVersion)
 	}
-
-	// 成功写入路径：先标脏再落盘，与其它条件写"成功才脏"一致。
-	h.markDirtyKeys(state, key)
-	if keepTTL {
-		ttlSec, ttlErr := h.Db.TTL(key)
-		if err := h.Db.Set(key, value); err != nil {
-			return wrapStoreError(err)
-		}
-		if ttlErr == nil && ttlSec > 0 {
-			if _, err := h.Db.Expire(key, int(ttlSec)); err != nil {
-				return wrapStoreError(err)
-			}
-		}
-	} else if ttl > 0 {
-		if ttl < time.Second {
-			// 极短 TTL（如过去 EXAT/PXAT 的 1ns），BadgerDB 秒级存储无法保留。
-			// 先写入值，再设过去过期时间戳强制立即过期。
-			if err := h.Db.Set(key, value); err != nil {
-				return wrapStoreError(err)
-			}
-			if _, err := h.Db.ExpireAt(key, 1); err != nil {
-				return wrapLogError(err)
-			}
-		} else {
-			if err := h.Db.SetWithTTL(key, value, ttl); err != nil {
-				return wrapStoreError(err)
-			}
-		}
-	} else {
-		if err := h.Db.Set(key, value); err != nil {
-			return wrapStoreError(err)
-		}
-	}
-
-	if get {
-		if !exists {
-			return nilBulkString(state.respVersion)
-		}
-		return proto.NewBulkString([]byte(oldVal))
-	}
-
 	return proto.OK
 }
 

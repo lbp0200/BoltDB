@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -27,29 +28,12 @@ func (s *BotreonStore) Set(key string, value string) error {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		// Redis 语义：SET 无条件覆盖任何类型（LS-14）。异类型/已过期键的
+		// Redis 语义：SET 无条件覆盖任何类型（LS-14/ST-02）。异类型/已过期键的
 		// 容器数据一并清扫，防止存储残留泄漏。
-		badgerTypeKey := TypeOfKeyGet(key)
-		item, err := txn.Get(badgerTypeKey)
-		if err == nil {
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			oldType := string(val)
-			if oldType != "" && oldType != KeyTypeString {
-				if purgeErr := purgeContainerDataInTxn(txn, s, key, oldType); purgeErr != nil {
-					return purgeErr
-				}
-				if oldType == KeyTypeSortedSet {
-					s.markZSetDirty(key)
-				}
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		if _, _, err := s.stringOverwritePrepareInTxn(txn, key); err != nil {
 			return err
 		}
-
-		if err := txn.Set(badgerTypeKey, []byte(KeyTypeString)); err != nil {
+		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
 		strKey := s.stringKey(key)
@@ -61,46 +45,51 @@ func (s *BotreonStore) Set(key string, value string) error {
 
 // SetWithTTL 字符串操作，设置键值对并设置过期时间
 func (s *BotreonStore) SetWithTTL(key, value string, ttl time.Duration) error {
+	if err := s.checkErrorInjector("SetWithTTL"); err != nil {
+		return err
+	}
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
+	// 绝对过期点（秒级）在重试外计算一次：传播与落盘一致、不随 retry 漂移。
+	// 秒级存储无法表示亚秒，统一向上取整到整秒边界（过期时刻不早于请求，
+	// 最多延后 <1s；精度偏差见 compatibility.md）。
+	nowMs := time.Now().UnixMilli()
+	expireAtSec := nowMs / 1000
+	if ttl > 0 {
+		ttlMs := ttl.Milliseconds()
+		if ttlMs <= 0 {
+			ttlMs = 1
+		}
+		if ttlMs > math.MaxInt64-nowMs {
+			expireAtSec = math.MaxInt64 / 1000
+		} else {
+			expireAtSec = ceilDiv1000(nowMs + ttlMs)
+		}
+	}
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		// Redis 语义：SET 无条件覆盖任何类型（LS-14，同 Set）
-		typeKey := TypeOfKeyGet(key)
-		item, err := txn.Get(typeKey)
-		if err == nil {
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			oldType := string(val)
-			if oldType != "" && oldType != KeyTypeString {
-				if purgeErr := purgeContainerDataInTxn(txn, s, key, oldType); purgeErr != nil {
-					return purgeErr
-				}
-				if oldType == KeyTypeSortedSet {
-					s.markZSetDirty(key)
-				}
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		if _, _, err := s.stringOverwritePrepareInTxn(txn, key); err != nil {
 			return err
 		}
-
+		if ttl <= 0 {
+			// 非正 TTL：SETEX/PSETEX 已在 server 层拒绝；内部调用按立即过期处理。
+			return txn.Delete(TypeOfKeyGet(key))
+		}
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
 		strKey := s.stringKey(key)
-		return s.setEntryWithCompression(
+		return s.setEntryWithCompressionExpiresAt(
 			txn,
 			[]byte(strKey),
 			[]byte(value),
-			ttl,
+			uint64(expireAtSec),
 		)
 	}, 30, encodePropagateCommand(
 		[]byte("SET"),
 		[]byte(key),
 		[]byte(value),
 		[]byte("PXAT"),
-		[]byte(strconv.FormatInt(time.Now().Add(ttl).UnixMilli(), 10)),
+		[]byte(strconv.FormatInt(expireAtSec*1000, 10)),
 	))
 	return err
 }
@@ -117,24 +106,29 @@ func (s *BotreonStore) PSETEX(key string, value string, milliseconds int64) erro
 
 // SetNX 实现 Redis SETNX 命令，仅当键不存在时设置
 func (s *BotreonStore) SetNX(key string, value string) (bool, error) {
+	if err := s.checkErrorInjector("SetNX"); err != nil {
+		return false, err
+	}
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	success := false
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		success = false // reset each attempt; stale value must not survive conflict retry
-		strKey := s.stringKey(key)
-		_, err := txn.Get([]byte(strKey))
-		if err == nil {
-			// 键已存在
-			return nil
-		}
-		if !errors.Is(err, badger.ErrKeyNotFound) {
+		// ST-02：任何类型的存活键都算“已存在”（Redis SETNX → 0，不改写）。
+		alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+		if err != nil {
 			return err
 		}
-		// 键不存在，可以设置
+		if alive {
+			return nil
+		}
+		if err := s.stringDeadCleanupInTxn(txn, key, keyType); err != nil {
+			return err
+		}
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
+		strKey := s.stringKey(key)
 		if err := s.setValueWithCompression(txn, []byte(strKey), []byte(value)); err != nil {
 			return err
 		}
@@ -145,82 +139,79 @@ func (s *BotreonStore) SetNX(key string, value string) (bool, error) {
 }
 
 // GetSet 实现 Redis GETSET 命令，设置新值并返回旧值
-func (s *BotreonStore) GetSet(key string, value string) (string, error) {
+func (s *BotreonStore) GetSet(key string, value string) (string, bool, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 
 	var oldValue string
+	found := false
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		oldValue = "" // reset each attempt; stale value must not survive conflict retry
-		strKey := s.stringKey(key)
-		item, err := txn.Get([]byte(strKey))
-		if err == nil {
-			val, err := s.getValueWithDecompression(item)
-			if err != nil {
-				return err
-			}
-			oldValue = string(val)
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		found = false
+		// ST-02：活异类型键 → WRONGTYPE（不覆盖）；死残留清扫。
+		live, err := s.stringWriteCheckInTxn(txn, key)
+		if err != nil {
 			return err
+		}
+		if live {
+			v, readErr := s.readStringValueInTxn(txn, key)
+			if readErr == nil {
+				oldValue = v
+				found = true
+			} else if !errors.Is(readErr, badger.ErrKeyNotFound) {
+				return readErr
+			}
 		}
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
+		strKey := s.stringKey(key)
 		return s.setValueWithCompression(txn, []byte(strKey), []byte(value))
 	}, 30, encodePropagateCommand([]byte("GETSET"), []byte(key), []byte(value)))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return oldValue, nil
+	return oldValue, found, nil
 }
 
 // MGet 实现 Redis MGET 命令，获取多个键的值
-func (s *BotreonStore) MGet(keys ...string) ([]string, error) {
+// MGet 实现 Redis MGET 命令（ST-06）：返回每键的值与存在位；异类型/缺失/
+// 过期键 → found=false（nil 元素），空串元素 found=true。
+func (s *BotreonStore) MGet(keys ...string) ([]string, []bool, error) {
 	values := make([]string, len(keys))
+	found := make([]bool, len(keys))
 	err := s.db.View(func(txn *badger.Txn) error {
 		for i, key := range keys {
-			// Check type first to avoid returning garbled data for non-string keys
-			typeKey := TypeOfKeyGet(key)
-			item, err := txn.Get(typeKey)
-			if err != nil {
-				if errors.Is(err, badger.ErrKeyNotFound) {
-					values[i] = "" // 键不存在返回空字符串
-					continue
-				}
-				return err
+			live, err := s.stringReadCheckInTxn(txn, key)
+			if errors.Is(err, ErrWrongType) {
+				continue // 异类型 → nil 元素（Redis MGET 不整条报错）
 			}
-			val, err := item.ValueCopy(nil)
 			if err != nil {
 				return err
 			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeString {
-				return ErrWrongType
+			if !live {
+				continue
 			}
-
-			// Read the string value
-			strKey := s.stringKey(key)
-			item, err = txn.Get([]byte(strKey))
-			if err != nil {
-				if errors.Is(err, badger.ErrKeyNotFound) {
-					values[i] = "" // 键不存在返回空字符串
-					continue
-				}
-				return err
+			val, err := s.readStringValueInTxn(txn, key)
+			if errors.Is(err, badger.ErrKeyNotFound) {
+				continue
 			}
-			val, err = s.getValueWithDecompression(item)
 			if err != nil {
 				return err
 			}
-			values[i] = string(val)
+			values[i] = val
+			found[i] = true
 		}
 		return nil
 	})
-	return values, err
+	return values, found, err
 }
 
 // MSet 实现 Redis MSET 命令，设置多个键值对
 func (s *BotreonStore) MSet(keyValues ...string) error {
+	if err := s.checkErrorInjector("MSet"); err != nil {
+		return err
+	}
 	if len(keyValues)%2 != 0 {
 		return errors.New("MSET requires an even number of arguments")
 	}
@@ -234,11 +225,15 @@ func (s *BotreonStore) MSet(keyValues ...string) error {
 		for i := 0; i < len(keyValues); i += 2 {
 			key := keyValues[i]
 			value := keyValues[i+1]
+			// ST-16：覆盖异类型键时清扫旧容器数据 + 标 zset rank cache 脏。
+			if _, _, err := s.stringOverwritePrepareInTxn(txn, key); err != nil {
+				return err
+			}
 			if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 				return err
 			}
 			strKey := s.stringKey(key)
-			if err := txn.Set([]byte(strKey), []byte(value)); err != nil {
+			if err := s.setValueWithCompression(txn, []byte(strKey), []byte(value)); err != nil {
 				return err
 			}
 		}
@@ -248,6 +243,9 @@ func (s *BotreonStore) MSet(keyValues ...string) error {
 
 // MSetNX 实现 Redis MSETNX 命令，仅当所有键都不存在时设置多个键值对
 func (s *BotreonStore) MSetNX(keyValues ...string) (bool, error) {
+	if err := s.checkErrorInjector("MSetNX"); err != nil {
+		return false, err
+	}
 	if len(keyValues)%2 != 0 {
 		return false, errors.New("MSETNX requires an even number of arguments")
 	}
@@ -260,28 +258,29 @@ func (s *BotreonStore) MSetNX(keyValues ...string) (bool, error) {
 	success := false
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		success = false // reset each attempt; stale value must not survive conflict retry
-		// 先检查所有键是否都不存在
+		// 先检查所有键是否都不存在（ST-02：任意类型存活键均视为已存在）。
+		keyTypes := make([]string, 0, len(keyValues)/2)
 		for i := 0; i < len(keyValues); i += 2 {
-			key := keyValues[i]
-			strKey := s.stringKey(key)
-			_, err := txn.Get([]byte(strKey))
-			if err == nil {
-				// 至少有一个键存在，不能设置
-				return nil
-			}
-			if !errors.Is(err, badger.ErrKeyNotFound) {
+			alive, keyType, err := s.keyIsAliveInTxn(txn, keyValues[i])
+			if err != nil {
 				return err
 			}
+			if alive {
+				return nil
+			}
+			keyTypes = append(keyTypes, keyType)
 		}
-		// 所有键都不存在，可以设置
 		for i := 0; i < len(keyValues); i += 2 {
 			key := keyValues[i]
 			value := keyValues[i+1]
+			if err := s.stringDeadCleanupInTxn(txn, key, keyTypes[i/2]); err != nil {
+				return err
+			}
 			if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 				return err
 			}
 			strKey := s.stringKey(key)
-			if err := txn.Set([]byte(strKey), []byte(value)); err != nil {
+			if err := s.setValueWithCompression(txn, []byte(strKey), []byte(value)); err != nil {
 				return err
 			}
 		}
@@ -296,39 +295,26 @@ func (s *BotreonStore) Get(key string) (string, error) {
 	if err := s.checkErrorInjector("Get"); err != nil {
 		return "", err
 	}
-	// 读缓存已移除，直接读取 BadgerDB
-
 	var val string
 	err := s.db.View(func(txn *badger.Txn) error {
-		item, err := txn.Get(TypeOfKeyGet(key))
-		if err == nil {
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeString {
-				return ErrWrongType
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		// ST-05：判活 + 类型（过期异类型残留视为不存在，不报 WRONGTYPE）。
+		live, err := s.stringReadCheckInTxn(txn, key)
+		if err != nil {
 			return err
 		}
-		strKey := s.stringKey(key)
-		item2, err := txn.Get([]byte(strKey))
+		if !live {
+			return ErrKeyNotFound
+		}
+		v, err := s.readStringValueInTxn(txn, key)
 		if err != nil {
 			if errors.Is(err, badger.ErrKeyNotFound) {
 				return ErrKeyNotFound // 返回特定错误表示键不存在
 			}
 			return err
 		}
-		valBytes, err := s.getValueWithDecompression(item2)
-		if err != nil {
-			return err
-		}
-		val = string(valBytes)
+		val = v
 		return nil
 	})
-
 	if errors.Is(err, ErrKeyNotFound) {
 		return "", ErrKeyNotFound
 	}
@@ -349,9 +335,10 @@ func (s *BotreonStore) getIntValue(txn *badger.Txn, key string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	intVal, err := strconv.ParseInt(string(val), 10, 64)
-	if err != nil {
-		return 0, errors.New("value is not an integer")
+	// ST-11：Redis string2ll 严格解析（拒 '+', '007', '-0', 空格）。
+	intVal, ok := ParseRedisInt64(string(val))
+	if !ok {
+		return 0, errValueNotInteger
 	}
 	return intVal, nil
 }
@@ -362,10 +349,8 @@ func (s *BotreonStore) setIntValue(txn *badger.Txn, key string, value int64) err
 		return err
 	}
 	strKey := s.stringKey(key)
-	if err := txn.Set([]byte(strKey), []byte(strconv.FormatInt(value, 10))); err != nil {
-		return err
-	}
-	return nil
+	// 十进制数字串不会命中压缩魔数；保留既有 TTL（ST-04）。
+	return setEntryPreserveTTL(txn, []byte(strKey), []byte(strconv.FormatInt(value, 10)))
 }
 
 // INCR 实现 Redis INCR 命令，将键的值加1
@@ -381,32 +366,24 @@ func (s *BotreonStore) INCRBY(key string, increment int64) (int64, error) {
 	var newValue int64
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		newValue = 0 // reset each attempt; stale value must not survive conflict retry
-		// Check if key exists with a different type before overwriting
-		typeKey := TypeOfKeyGet(key)
-		item, err := txn.Get(typeKey)
-		if err == nil {
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			keyType := string(val)
-			if keyType != "" && keyType != KeyTypeString {
-				return ErrWrongType
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
-		}
-
-		oldValue, err := s.getIntValue(txn, key)
+		// ST-02/ST-05：事务内判活 + 类型（活异类型 WRONGTYPE；死残留清扫）。
+		live, err := s.stringWriteCheckInTxn(txn, key)
 		if err != nil {
 			return err
 		}
+		var oldValue int64
+		if live {
+			oldValue, err = s.getIntValue(txn, key)
+			if err != nil {
+				return err
+			}
+		}
 		// Check for overflow/underflow
 		if increment > 0 && oldValue > math.MaxInt64-increment {
-			return errors.New("increment overflow")
+			return errIncrOverflow
 		}
 		if increment < 0 && oldValue < math.MinInt64-increment {
-			return errors.New("increment overflow")
+			return errIncrOverflow
 		}
 		newValue = oldValue + increment
 		return s.setIntValue(txn, key, newValue)
@@ -421,104 +398,91 @@ func (s *BotreonStore) DECR(key string) (int64, error) {
 
 // DECRBY 实现 Redis DECRBY 命令，将键的值减少指定整数
 func (s *BotreonStore) DECRBY(key string, decrement int64) (int64, error) {
+	// ST-11：decrement == MinInt64 时 -decrement 回绕 → Redis 报 decrement would overflow。
+	if decrement == math.MinInt64 {
+		return 0, errDecrOverflow
+	}
 	return s.INCRBY(key, -decrement)
 }
 
 // INCRBYFLOAT 实现 Redis INCRBYFLOAT 命令，将键的值增加指定浮点数
-func (s *BotreonStore) INCRBYFLOAT(key string, increment float64) (float64, error) {
+func (s *BotreonStore) INCRBYFLOAT(key string, increment string) (string, error) {
+	// ST-11：big.Float(64 位尾数) 复刻 Redis long double 算术与格式化。
+	incr, incrErr := parseIncrFloat(increment)
+	if incrErr != nil {
+		return "", incrErr
+	}
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 
-	var newValue float64
-	var newValueStr string
+	var result string
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		newValue = 0
-		newValueStr = "" // reset each attempt; stale value must not survive conflict retry
-		strKey := s.stringKey(key)
-		item, err := txn.Get([]byte(strKey))
-		var oldFloat float64
-		if err == nil {
-			val, err := s.getValueWithDecompression(item)
-			if err != nil {
-				return err
-			}
-			oldFloat, err = strconv.ParseFloat(string(val), 64)
-			if err != nil {
-				return errors.New("value is not a valid float")
-			}
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		result = "" // reset each attempt; stale value must not survive conflict retry
+		live, err := s.stringWriteCheckInTxn(txn, key)
+		if err != nil {
 			return err
 		}
-		newValue = oldFloat + increment
-		if math.IsInf(newValue, 0) || math.IsNaN(newValue) {
-			return errors.New("increment would produce NaN or Infinity")
+		current := big.NewFloat(0).SetPrec(stringFloatPrecision)
+		if live {
+			raw, readErr := s.readStringValueInTxn(txn, key)
+			if readErr == nil {
+				parsed, perr := parseIncrFloat(raw)
+				if perr != nil {
+					return perr
+				}
+				current = parsed
+			} else if !errors.Is(readErr, badger.ErrKeyNotFound) {
+				return readErr
+			}
 		}
-		newValueStr = strconv.FormatFloat(
-			newValue,
-			'f',
-			-1,
-			64,
-		)
+		sum := new(big.Float).SetPrec(stringFloatPrecision).Add(current, incr)
+		if sum.IsInf() {
+			return errIncrNaNInf
+		}
+		result = formatHashLongDouble(sum)
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
-		return s.setValueWithCompression(txn, []byte(strKey), []byte(newValueStr))
-	}, 30, encodePropagateCommand([]byte("INCRBYFLOAT"), []byte(key), []byte(strconv.FormatFloat(
-		increment,
-		'f',
-		-1,
-		64,
-	))))
+		strKey := s.stringKey(key)
+		return s.setValueWithCompressionPreserveTTL(txn, []byte(strKey), []byte(result))
+	}, 30, encodePropagateCommand([]byte("INCRBYFLOAT"), []byte(key), []byte(increment)))
 	if err != nil {
-		return 0, err
+		return "", err
 	}
-	return newValue, nil
+	return result, nil
 }
 
 // APPEND 实现 Redis APPEND 命令，追加字符串
 func (s *BotreonStore) APPEND(key string, value string) (int, error) {
+	if err := s.checkErrorInjector("APPEND"); err != nil {
+		return 0, err
+	}
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 
-	// Single transaction: read old value + write new value (eliminates View→Update gap)
 	var newLength int
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		strKey := s.stringKey(key)
-		var existingValue string
-		item, err := txn.Get([]byte(strKey))
-		if err == nil {
-			val, vErr := s.getValueWithDecompression(item)
-			if vErr != nil {
-				return vErr
-			}
-			existingValue = string(val)
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		// ST-02/ST-05：事务内判活 + WRONGTYPE；死残留清扫。
+		live, err := s.stringWriteCheckInTxn(txn, key)
+		if err != nil {
 			return err
 		}
-
+		existingValue := ""
+		if live {
+			v, readErr := s.readStringValueInTxn(txn, key)
+			if readErr != nil && !errors.Is(readErr, badger.ErrKeyNotFound) {
+				return readErr
+			}
+			existingValue = v
+		}
 		newValue := existingValue + value
 		newLength = len(newValue)
-
-		// Check type
-		badgerTypeKey := TypeOfKeyGet(key)
-		typeItem, tErr := txn.Get(badgerTypeKey)
-		if tErr == nil {
-			typeVal, vErr := typeItem.ValueCopy(nil)
-			if vErr != nil {
-				return vErr
-			}
-			keyType := string(typeVal)
-			if keyType != "" && keyType != KeyTypeString {
-				return ErrWrongType
-			}
-		} else if !errors.Is(tErr, badger.ErrKeyNotFound) {
-			return tErr
-		}
-
-		if err := txn.Set(badgerTypeKey, []byte(KeyTypeString)); err != nil {
+		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
-		return s.setValueWithCompression(txn, []byte(strKey), []byte(newValue))
+		strKey := s.stringKey(key)
+		// ST-04：APPEND 保留既有键级 TTL（Redis 语义）。
+		return s.setValueWithCompressionPreserveTTL(txn, []byte(strKey), []byte(newValue))
 	}, 30, encodePropagateCommand([]byte("APPEND"), []byte(key), []byte(value)))
 	return newLength, err
 }
@@ -527,20 +491,20 @@ func (s *BotreonStore) APPEND(key string, value string) (int, error) {
 func (s *BotreonStore) StrLen(key string) (int, error) {
 	var length int
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeString); err != nil {
+		live, err := s.stringReadCheckInTxn(txn, key)
+		if err != nil {
 			return err
 		}
-		strKey := s.stringKey(key)
-		item, err := txn.Get([]byte(strKey))
+		if !live {
+			length = 0
+			return nil
+		}
+		val, err := s.readStringValueInTxn(txn, key)
 		if err != nil {
 			if errors.Is(err, badger.ErrKeyNotFound) {
 				length = 0
 				return nil
 			}
-			return err
-		}
-		val, err := s.getValueWithDecompression(item)
-		if err != nil {
 			return err
 		}
 		length = len(val)
@@ -553,11 +517,15 @@ func (s *BotreonStore) StrLen(key string) (int, error) {
 func (s *BotreonStore) GetRange(key string, start, end int) (string, error) {
 	var result string
 	err := s.db.View(func(txn *badger.Txn) error {
-		if err := checkKeyType(txn, key, KeyTypeString); err != nil {
+		live, err := s.stringReadCheckInTxn(txn, key)
+		if err != nil {
 			return err
 		}
-		strKey := s.stringKey(key)
-		item, err := txn.Get([]byte(strKey))
+		if !live {
+			result = ""
+			return nil
+		}
+		str, err := s.readStringValueInTxn(txn, key)
 		if err != nil {
 			if errors.Is(err, badger.ErrKeyNotFound) {
 				result = ""
@@ -565,11 +533,6 @@ func (s *BotreonStore) GetRange(key string, start, end int) (string, error) {
 			}
 			return err
 		}
-		val, err := s.getValueWithDecompression(item)
-		if err != nil {
-			return err
-		}
-		str := string(val)
 		strLen := len(str)
 		// 处理负数索引
 		if start < 0 {
@@ -600,25 +563,38 @@ func (s *BotreonStore) GetRange(key string, start, end int) (string, error) {
 
 // SetRange 实现 Redis SETRANGE 命令，设置字符串的子串
 func (s *BotreonStore) SetRange(key string, offset int, value string) (int, error) {
+	// ST-12：负偏移 / 超过 512MB 上限的错误对齐 Redis 8.2.1。
+	if offset < 0 {
+		return 0, errors.New("offset is out of range")
+	}
+	const maxStringSize = 512 * 1024 * 1024
+	if int64(offset)+int64(len(value)) > maxStringSize {
+		return 0, errors.New("string exceeds maximum allowed size (proto-max-bulk-len)")
+	}
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 
 	var newLength int
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		strKey := s.stringKey(key)
-		item, err := txn.Get([]byte(strKey))
-		var existingValue string
-		if err == nil {
-			val, err := s.getValueWithDecompression(item)
-			if err != nil {
-				return err
-			}
-			existingValue = string(val)
-		} else if !errors.Is(err, badger.ErrKeyNotFound) {
+		live, err := s.stringWriteCheckInTxn(txn, key)
+		if err != nil {
 			return err
 		}
+		existingValue := ""
+		if live {
+			v, readErr := s.readStringValueInTxn(txn, key)
+			if readErr != nil && !errors.Is(readErr, badger.ErrKeyNotFound) {
+				return readErr
+			}
+			existingValue = v
+		}
+		// ST-12：空 value 不扩长、不补零、不创建键，返回当前长度。
+		if len(value) == 0 {
+			newLength = len(existingValue)
+			return nil
+		}
 		if offset > len(existingValue) {
-			existingValue += string(make([]byte, offset-len(existingValue)))
+			existingValue += strings.Repeat("\x00", offset-len(existingValue))
 		}
 		var newValue string
 		if offset > 0 {
@@ -632,7 +608,9 @@ func (s *BotreonStore) SetRange(key string, offset int, value string) (int, erro
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
-		return s.setValueWithCompression(txn, []byte(strKey), []byte(newValue))
+		strKey := s.stringKey(key)
+		// ST-04：SETRANGE 保留既有 key 的 TTL。
+		return s.setValueWithCompressionPreserveTTL(txn, []byte(strKey), []byte(newValue))
 	}, 30, encodePropagateCommand(
 		[]byte("SETRANGE"),
 		[]byte(key),
@@ -666,6 +644,13 @@ func (s *BotreonStore) getStringBytes(txn *badger.Txn, key string) ([]byte, erro
 func (s *BotreonStore) GetBit(key string, offset int) (int, error) {
 	var bit int
 	err := s.db.View(func(txn *badger.Txn) error {
+		live, err := s.stringReadCheckInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return nil
+		}
 		data, err := s.getStringBytes(txn, key)
 		if err != nil {
 			return err
@@ -692,6 +677,10 @@ func (s *BotreonStore) SetBit(key string, offset int, value int) (int, error) {
 	defer s.keyLockMgr.Unlock(key)
 	var oldBit int
 	err := s.retryUpdate(func(txn *badger.Txn) error {
+		// ST-02/ST-05：事务内判活 + 类型。
+		if _, err := s.stringWriteCheckInTxn(txn, key); err != nil {
+			return err
+		}
 		data, err := s.getStringBytes(txn, key)
 		if err != nil {
 			return err
@@ -716,12 +705,12 @@ func (s *BotreonStore) SetBit(key string, offset int, value int) (int, error) {
 		} else {
 			data[byteIndex] &^= (1 << (7 - bitIndex))
 		}
-		// 保存（带压缩）
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
 		strKey := s.stringKey(key)
-		return s.setValueWithCompression(txn, []byte(strKey), data)
+		// ST-04：SETBIT 保留既有 TTL。
+		return s.setValueWithCompressionPreserveTTL(txn, []byte(strKey), data)
 	}, 30, encodePropagateCommand(
 		[]byte("SETBIT"),
 		[]byte(key),
@@ -746,6 +735,13 @@ func (s *BotreonStore) BitCount(key string, start, end int) (int, error) {
 func (s *BotreonStore) BitCountWithUnit(key string, start, end int, unit string) (int, error) {
 	var count int
 	err := s.db.View(func(txn *badger.Txn) error {
+		live, err := s.stringReadCheckInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return nil
+		}
 		data, err := s.getStringBytes(txn, key)
 		if err != nil {
 			return err
@@ -819,10 +815,18 @@ func (s *BotreonStore) BitOp(op string, destKey string, keys ...string) (int, er
 		if len(keys) == 0 {
 			return errors.New("BITOP requires at least one source key")
 		}
-		// 获取所有源键的数据
+		// 获取所有源键的数据（ST-09：活异类型源键 WRONGTYPE；缺失/过期当空）。
 		sources := make([][]byte, len(keys))
 		maxLen := 0
 		for i, key := range keys {
+			live, err := s.stringReadCheckInTxn(txn, key)
+			if err != nil {
+				return err
+			}
+			if !live {
+				sources[i] = nil
+				continue
+			}
 			data, err := s.getStringBytes(txn, key)
 			if err != nil {
 				return err
@@ -832,13 +836,20 @@ func (s *BotreonStore) BitOp(op string, destKey string, keys ...string) (int, er
 				maxLen = len(data)
 			}
 		}
+		// 目标键：任何类型都覆盖（Redis BITOP dest 覆盖语义）。
+		if _, _, err := s.stringOverwritePrepareInTxn(txn, destKey); err != nil {
+			return err
+		}
 		if maxLen == 0 {
-			// 所有键都为空，结果也为空
-			if err := txn.Set(TypeOfKeyGet(destKey), []byte(KeyTypeString)); err != nil {
+			// ST-09：全空/全缺失源 → 删除 dest，返回 0（Redis 8.2.1 实测）。
+			if err := purgeContainerDataInTxn(txn, s, destKey, KeyTypeString); err != nil {
 				return err
 			}
-			strKey := s.stringKey(destKey)
-			return txn.Set([]byte(strKey), []byte{})
+			if err := txn.Delete(TypeOfKeyGet(destKey)); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+				return err
+			}
+			resultLength = 0
+			return nil
 		}
 		// 执行位操作
 		result := make([]byte, maxLen)
@@ -885,12 +896,11 @@ func (s *BotreonStore) BitOp(op string, destKey string, keys ...string) (int, er
 			result[i] = byteVal
 		}
 		resultLength = len(result)
-		// 保存结果
 		if err := txn.Set(TypeOfKeyGet(destKey), []byte(KeyTypeString)); err != nil {
 			return err
 		}
 		strKey := s.stringKey(destKey)
-		return txn.Set([]byte(strKey), result)
+		return s.setValueWithCompression(txn, []byte(strKey), result)
 	}, 30, encodePropagateStringArgs([]byte("BITOP"), append([]string{op, destKey}, keys...)))
 	return resultLength, err
 }
@@ -898,11 +908,12 @@ func (s *BotreonStore) BitOp(op string, destKey string, keys ...string) (int, er
 // BitPos 实现 Redis BITPOS 命令，查找第一个设置或清除的位
 func (s *BotreonStore) BitPos(key string, bit int, start, end int) (int, error) {
 	return s.BitPosWithUnit(BitPosWithUnitOptions{
-		Key:   key,
-		Bit:   bit,
-		Start: start,
-		End:   end,
-		Unit:  "BYTE",
+		Key:    key,
+		Bit:    bit,
+		Start:  start,
+		End:    end,
+		HasEnd: end != -1,
+		Unit:   "BYTE",
 	})
 }
 
@@ -912,7 +923,10 @@ type BitPosWithUnitOptions struct {
 	Bit   int
 	Start int
 	End   int
-	Unit  string
+	// HasEnd 表示调用方显式给了 end（ST-08：bit=0 无 end 且未命中时 Redis
+	// 返回 len*8，而给了 end 才返回 -1）。
+	HasEnd bool
+	Unit   string
 }
 
 // BitPosWithUnit 实现 BITPOS 的 BYTE/BIT 单位（Redis 7 语义）：
@@ -923,18 +937,29 @@ func (s *BotreonStore) BitPosWithUnit(opts BitPosWithUnitOptions) (int, error) {
 	start := opts.Start
 	end := opts.End
 	unit := opts.Unit
+	hasEnd := opts.HasEnd
 	pos := -1
 	err := s.db.View(func(txn *badger.Txn) error {
-		data, err := s.getStringBytes(txn, key)
+		live, err := s.stringReadCheckInTxn(txn, key)
 		if err != nil {
 			return err
 		}
-		if len(data) == 0 {
+		if !live {
+			// 缺失/过期键：bit=1 → -1；bit=0 → 0（Redis 8.2.1 实测）。
 			if bit == 1 {
 				pos = -1
 			} else {
 				pos = 0
 			}
+			return nil
+		}
+		data, err := s.getStringBytes(txn, key)
+		if err != nil {
+			return err
+		}
+		if len(data) == 0 {
+			// 存在的空串：两个 bit 都返回 -1（ST-08，Redis 8.2.1 实测）。
+			pos = -1
 			return nil
 		}
 		// BIT 单位：start/end 是位索引，负数按位长度换算
@@ -959,7 +984,6 @@ func (s *BotreonStore) BitPosWithUnit(opts BitPosWithUnitOptions) (int, error) {
 				pos = -1
 				return nil
 			}
-			// 逐位查找（返回位索引）
 			for bitOffset := start; bitOffset <= end; bitOffset++ {
 				currentBit := 0
 				if (data[bitOffset/8] & (1 << (7 - uint(bitOffset%8)))) != 0 {
@@ -969,6 +993,11 @@ func (s *BotreonStore) BitPosWithUnit(opts BitPosWithUnitOptions) (int, error) {
 					pos = bitOffset
 					return nil
 				}
+			}
+			// ST-08：bit=0 且未指定 end → 视字符串右侧无限补 0，返回 len*8。
+			if bit == 0 && !hasEnd {
+				pos = len(data) * 8
+				return nil
 			}
 			pos = -1
 			return nil
@@ -994,7 +1023,6 @@ func (s *BotreonStore) BitPosWithUnit(opts BitPosWithUnitOptions) (int, error) {
 			pos = -1
 			return nil
 		}
-		// 查找指定位
 		for i := start; i <= end; i++ {
 			for j := range 8 {
 				bitOffset := i*8 + j
@@ -1008,7 +1036,11 @@ func (s *BotreonStore) BitPosWithUnit(opts BitPosWithUnitOptions) (int, error) {
 				}
 			}
 		}
-		// 未找到
+		// ST-08：bit=0 且未指定 end → 返回 len*8。
+		if bit == 0 && !hasEnd {
+			pos = len(data) * 8
+			return nil
+		}
 		pos = -1
 		return nil
 	})
@@ -1027,187 +1059,6 @@ func (s *BotreonStore) BitLen(key string) (int, error) {
 		return nil
 	})
 	return length, err
-}
-
-// BitFieldResult represents the result of a BITFIELD operation
-type BitFieldResult struct {
-	Value       int64 // The result value (nil if overflow)
-	Overshifted bool  // Whether the result was overflowed/undershifted
-}
-
-// BitFieldResultWithOverflow wraps a result with overflow information
-type BitFieldResultWithOverflow struct {
-	Value    int64
-	Overflow string // "overflow", "sat", "fail"
-}
-
-// parseBitFieldType parses a type string like "i8", "u16", "i32", "u64" etc.
-func parseBitFieldType(typeStr string) (isSigned bool, bits int, err error) {
-	if len(typeStr) < 2 {
-		return false, 0, fmt.Errorf("invalid type: %s", typeStr)
-	}
-	switch typeStr[0] {
-	case 'i':
-		isSigned = true
-	case 'u':
-		isSigned = false
-	default:
-		return false, 0, fmt.Errorf("invalid type: %s", typeStr)
-	}
-	bits, err = strconv.Atoi(typeStr[1:])
-	if err != nil {
-		return false, 0, fmt.Errorf("invalid bit count: %s", typeStr)
-	}
-	if bits <= 0 || bits > 64 {
-		return false, 0, fmt.Errorf("invalid bit count: %d", bits)
-	}
-	return isSigned, bits, nil
-}
-
-// BitField implements the BITFIELD command
-// BITFIELD key [GET type offset | SET type offset value | INCRBY type offset increment] ...
-func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) {
-	s.keyLockMgr.Lock(key)
-	defer s.keyLockMgr.Unlock(key)
-	// Parse operations
-
-	ops, err := parseBitFieldOperations(operations)
-	if err != nil {
-		return nil, err
-	}
-
-	// Execute operations in a transaction
-	results := make([]any, 0, len(ops))
-
-	err = s.retryUpdate(func(txn *badger.Txn) error {
-		// First, get the current value
-		data, err := s.getStringBytes(txn, key)
-		if err != nil {
-			if errors.Is(err, ErrKeyNotFound) {
-				// Key doesn't exist, treat as all zeros
-				data = []byte{}
-			} else {
-				return err
-			}
-		}
-		originalLen := len(data)
-		var remainingTTL time.Duration
-
-		for _, op := range ops {
-			// Convert offset: negative means counting from the end of the
-			// string (Redis BITFIELD semantics: -1 = last bit, -8 = last byte).
-			bitOffset := op.offset
-			if bitOffset < 0 {
-				bitOffset = int64(len(data))*8 + bitOffset
-				if bitOffset < 0 {
-					return errors.New("BITFIELD: offset out of range")
-				}
-			}
-
-			// Calculate byte and bit positions
-			byteIndex := int(bitOffset) / 8
-			numBytes := (int(bitOffset) + int(op.bits) + 7) / 8
-
-			// Ensure data is long enough
-			if byteIndex >= len(data) {
-				newData := make([]byte, numBytes)
-				copy(newData, data)
-				data = newData
-			}
-
-			// Extract value from data (LSB first: offset 0 = bit 0, offset 1 = bit 1, etc.)
-			var extractedValue int64 = 0
-			for j := range op.bits {
-				currentBitOffset := bitOffset + int64(j)
-				currentByteIndex := int(currentBitOffset) / 8
-				currentBitIndex := uint(currentBitOffset) % 8
-				if currentByteIndex < len(data) && (data[currentByteIndex]&(1<<currentBitIndex)) != 0 {
-					extractedValue |= int64(1) << uint(j)
-				}
-			}
-
-			// For signed types, convert from unsigned to signed
-			if op.isSigned {
-				// Check if the sign bit is set
-				signBit := int64(1) << (uint(op.bits) - 1)
-				if (extractedValue & signBit) != 0 {
-					// Sign extend: fill all bits above op.bits with 1s
-					// mask = all 1s for bits >= op.bits (e.g., 0xFF...80 for 8 bits)
-					mask := ^(int64(1) << uint(op.bits)) + 1
-					extractedValue |= mask
-				}
-			}
-
-			var resultValue int64
-			switch op.op {
-			case "GET":
-				resultValue = extractedValue
-				results = append(results, resultValue)
-			case "SET":
-				// Write value to data (LSB first)
-				for j := range op.bits {
-					currentBitOffset := bitOffset + int64(j)
-					currentByteIndex := int(currentBitOffset) / 8
-					currentBitIndex := uint(currentBitOffset) % 8
-					bitValue := (op.value >> uint(j)) & 1
-					if bitValue == 1 {
-						data[currentByteIndex] |= (1 << currentBitIndex)
-					} else {
-						data[currentByteIndex] &^= (1 << currentBitIndex)
-					}
-				}
-				resultValue = extractedValue
-				results = append(results, resultValue)
-			case "INCRBY":
-				if err := applyBitFieldIncrBy(
-					data,
-					bitOffset,
-					extractedValue,
-					op,
-					&results,
-				); err != nil {
-					return err
-				}
-				continue // INCRBY write-back already handled above
-			}
-
-			// Update TTL if needed (compute remaining TTL before any deletion)
-			if len(data) > originalLen {
-				typeKey := TypeOfKeyGet(key)
-				if item, err := txn.Get(typeKey); err == nil {
-					val, err := item.ValueCopy(nil)
-					if err != nil {
-						return err
-					}
-					if string(val) == KeyTypeString {
-						strKey := s.stringKey(key)
-						if strItem, err := txn.Get([]byte(strKey)); err == nil {
-							if expiresAt := strItem.ExpiresAt(); expiresAt > 0 {
-								nowUnix := uint64(time.Now().Unix())
-								// 秒格式
-								if expiresAt > nowUnix {
-									// #nosec G115 - expiresAt is within int64 range
-									remainingTTL = time.Duration(expiresAt-nowUnix) * time.Second
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-
-		if err := s.saveBitFieldData(
-			txn,
-			key,
-			data,
-			remainingTTL,
-		); err != nil {
-			return err
-		}
-		return nil
-	}, 30, encodePropagateStringArgs([]byte("BITFIELD"), append([]string{key}, operations...)))
-
-	return results, err
 }
 
 // StringEntry 批量写入的一条记录
@@ -1236,15 +1087,23 @@ func (s *BotreonStore) SetStringBatch(entries []StringEntry) error {
 
 	if err := s.retryUpdate(func(txn *badger.Txn) error {
 		for _, e := range entries {
+			if _, _, prepErr := s.stringOverwritePrepareInTxn(txn, e.Key); prepErr != nil {
+				return prepErr
+			}
 			if err := txn.Set(TypeOfKeyGet(e.Key), []byte(KeyTypeString)); err != nil {
 				return err
 			}
+			var expiresAt uint64
+			if e.TTL > 0 {
+				expireAtMs := time.Now().UnixMilli() + e.TTL.Milliseconds()
+				expiresAt = uint64((expireAtMs + 999) / 1000)
+			}
 			strKey := s.stringKey(e.Key)
-			if err := s.setEntryWithCompression(
+			if err := s.setEntryWithCompressionExpiresAt(
 				txn,
 				[]byte(strKey),
 				[]byte(e.Value),
-				e.TTL,
+				expiresAt,
 			); err != nil {
 				return err
 			}
@@ -1257,27 +1116,82 @@ func (s *BotreonStore) SetStringBatch(entries []StringEntry) error {
 	return nil
 }
 
+// ST-07：BITFIELD 重写——MSB-first 位序（与 SETBIT/GETBIT 一致）、GET 只读不扩写、
+// 回复恒为整数数组（OVERFLOW FAIL 溢出元素为 nil）、OVERFLOW WRAP/SAT/FAIL、
+// 负 offset 与非法子命令按 Redis 8.2.1 拒绝。
+
+type bitFieldOpKind int
+
+const (
+	bitFieldGet bitFieldOpKind = iota
+	bitFieldSet
+	bitFieldIncrBy
+)
+
 type bitFieldOperation struct {
-	op       string // "GET", "SET", "INCRBY"
-	isSigned bool
+	kind     bitFieldOpKind
+	signed   bool
 	bits     int
 	offset   int64
 	value    int64
-	overflow string // "WRAP" (default), "SAT", "FAIL"
+	overflow string
 }
 
-// parseBitFieldOperations parses BITFIELD operation tokens.
+const (
+	bitFieldErrInvalidType     = "Invalid bitfield type. Use something like i16 u8. Note that u64 is not supported but i64 is."
+	bitFieldErrInvalidOverflow = "Invalid OVERFLOW type specified"
+	bitFieldErrBadOffset       = "bit offset is not an integer or out of range"
+	maxStringValueSize         = 512 * 1024 * 1024
+)
+
+// parseBitFieldType parses a type string like "i8", "u16", "i32", "i64".
+func parseBitFieldType(typeStr string) (isSigned bool, bits int, err error) {
+	if len(typeStr) < 2 {
+		return false, 0, errors.New(bitFieldErrInvalidType)
+	}
+	switch typeStr[0] {
+	case 'i', 'I':
+		isSigned = true
+	case 'u', 'U':
+		isSigned = false
+	default:
+		return false, 0, errors.New(bitFieldErrInvalidType)
+	}
+	bits, convErr := strconv.Atoi(typeStr[1:])
+	if convErr != nil || bits <= 0 || bits > 64 {
+		return false, 0, errors.New(bitFieldErrInvalidType)
+	}
+	// Redis：i1..i64 合法；u1..u63 合法，u64 不支持。
+	if !isSigned && bits == 64 {
+		return false, 0, errors.New(bitFieldErrInvalidType)
+	}
+	return isSigned, bits, nil
+}
+
+// parseBitFieldOperations parses BITFIELD operation tokens (ST-07).
 func parseBitFieldOperations(operations []string) ([]bitFieldOperation, error) {
 	ops := make([]bitFieldOperation, 0, len(operations))
 	overflow := "WRAP" // Redis 默认 WRAP
+	parseOffset := func(tok string) (int64, error) {
+		v, ok := ParseRedisInt64(tok)
+		if !ok || v < 0 {
+			return 0, errors.New(bitFieldErrBadOffset)
+		}
+		return v, nil
+	}
+	parseValue := func(tok string) (int64, error) {
+		v, ok := ParseRedisInt64(tok)
+		if !ok {
+			return 0, errors.New("value is not an integer or out of range")
+		}
+		return v, nil
+	}
 	for i := 0; i < len(operations); {
-		opName := operations[i]
+		opName := strings.ToUpper(operations[i])
 		i++
-
-		// OVERFLOW <WRAP|SAT|FAIL> 选项：作用于其后的 INCRBY 操作
-		if strings.EqualFold(opName, "OVERFLOW") {
+		if opName == "OVERFLOW" {
 			if i >= len(operations) {
-				return nil, errors.New("BITFIELD: missing OVERFLOW mode")
+				return nil, errors.New("syntax error")
 			}
 			mode := strings.ToUpper(operations[i])
 			i++
@@ -1285,216 +1199,496 @@ func parseBitFieldOperations(operations []string) ([]bitFieldOperation, error) {
 			case "WRAP", "SAT", "FAIL":
 				overflow = mode
 			default:
-				return nil, fmt.Errorf("BITFIELD: invalid OVERFLOW mode: %s", mode)
+				return nil, errors.New(bitFieldErrInvalidOverflow)
 			}
 			continue
 		}
-
-		if i >= len(operations) {
-			return nil, fmt.Errorf("BITFIELD: missing arguments for %s", opName)
+		var kind bitFieldOpKind
+		switch opName {
+		case "GET":
+			kind = bitFieldGet
+		case "SET":
+			kind = bitFieldSet
+		case "INCRBY":
+			kind = bitFieldIncrBy
+		default:
+			return nil, errors.New("syntax error")
 		}
-
-		// Next argument should be the type (e.g., "u8", "i16")
-		typeStr := operations[i]
-		i++
-
-		isSigned, bits, err := parseBitFieldType(typeStr)
-		if err != nil {
-			return nil, err
+		if i+1 >= len(operations) {
+			return nil, errors.New("syntax error")
 		}
-
-		if i >= len(operations) {
-			return nil, fmt.Errorf("BITFIELD: missing offset for %s %s", opName, typeStr)
+		signed, bits, typeErr := parseBitFieldType(operations[i])
+		if typeErr != nil {
+			return nil, typeErr
 		}
-
-		offsetStr := operations[i]
-		i++
-
-		offset, err := strconv.ParseInt(offsetStr, 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("BITFIELD: invalid offset: %s", offsetStr)
+		offset, offErr := parseOffset(operations[i+1])
+		if offErr != nil {
+			return nil, offErr
 		}
-
-		var value int64 = 0
-		if opName == "SET" || opName == "INCRBY" {
+		i += 2
+		op := bitFieldOperation{kind: kind, signed: signed, bits: bits, offset: offset, overflow: overflow}
+		if kind == bitFieldSet || kind == bitFieldIncrBy {
 			if i >= len(operations) {
-				return nil, fmt.Errorf("BITFIELD: missing value for %s %s", opName, typeStr)
+				return nil, errors.New("syntax error")
 			}
-			valueStr := operations[i]
+			v, valErr := parseValue(operations[i])
+			if valErr != nil {
+				return nil, valErr
+			}
 			i++
-			value, err = strconv.ParseInt(valueStr, 10, 64)
-			if err != nil {
-				return nil, fmt.Errorf("BITFIELD: invalid value: %s", valueStr)
-			}
+			op.value = v
 		}
-
-		ops = append(ops, bitFieldOperation{
-			op:       opName,
-			isSigned: isSigned,
-			bits:     bits,
-			offset:   offset,
-			value:    value,
-			overflow: overflow,
-		})
+		if offset+int64(bits) > int64(maxStringValueSize)*8 {
+			return nil, errors.New("string exceeds maximum allowed size (proto-max-bulk-len)")
+		}
+		ops = append(ops, op)
 	}
 	return ops, nil
 }
 
-// applyBitFieldIncrBy applies INCRBY overflow handling and writes result bits.
-func applyBitFieldIncrBy(data []byte, bitOffset, extractedValue int64, op bitFieldOperation, results *[]any) error {
-	// Calculate new value with overflow handling.
-	// Use subtraction-based detection to avoid Go int64 silent wrap.
-	if op.isSigned {
-		// 有符号范围 [-(2^(bits-1)), 2^(bits-1)-1]
-		minVal := int64(-(1 << uint(op.bits-1)))
-		maxVal := int64((1 << uint(op.bits-1)) - 1)
-		overflowed := false
-		if op.value > 0 && extractedValue > maxVal-op.value {
-			overflowed = true
-		} else if op.value < 0 && extractedValue < minVal-op.value {
-			overflowed = true
-		}
-		newValue := extractedValue + op.value
-		if overflowed {
-			switch op.overflow {
-			case "FAIL":
-				return errors.New("BITFIELD: overflow detected")
-			case "SAT":
-				if op.value > 0 {
-					newValue = maxVal
-				} else {
-					newValue = minVal
-				}
-			default: // WRAP
-				if op.bits < 64 {
-					mod := int64(1) << uint(op.bits)
-					newValue %= mod
-					if newValue >= int64(1)<<uint(op.bits-1) {
-						newValue -= mod
-					}
-				}
-			}
-		}
-		// Write new value to data (LSB first)
-		for j := range op.bits {
-			currentBitOffset := bitOffset + int64(j)
-			currentByteIndex := int(currentBitOffset) / 8
-			currentBitIndex := uint(currentBitOffset) % 8
-			bitValue := (newValue >> uint(j)) & 1
-			if bitValue == 1 {
-				data[currentByteIndex] |= (1 << currentBitIndex)
-			} else {
-				data[currentByteIndex] &^= (1 << currentBitIndex)
-			}
-		}
-		*results = append(*results, newValue)
-	} else {
-		// 无符号范围 [0, 2^bits-1]
-		if op.bits == 64 {
-			// u64: use uint64 arithmetic to avoid int64(1)<<64 overflow
-			uOld := uint64(extractedValue)
-			uInc := uint64(op.value)
-			uNew := uOld + uInc
-			// Detect overflow for both positive and negative increments
-			overflowed := false
-			if op.value > 0 {
-				overflowed = uNew < uOld // carry-out
-			} else if op.value < 0 {
-				overflowed = uNew > uOld // borrow (underflow)
-			}
-			if overflowed {
-				switch op.overflow {
-				case "FAIL":
-					return errors.New("BITFIELD: overflow detected")
-				case "SAT":
-					if op.value > 0 {
-						uNew = math.MaxUint64
-					} else {
-						uNew = 0
-					}
-				default: // WRAP: unsigned wrap is the natural result
-				}
-			}
-			newValue := int64(uNew)
-			for j := range op.bits {
-				currentBitOffset := bitOffset + int64(j)
-				currentByteIndex := int(currentBitOffset) / 8
-				currentBitIndex := uint(currentBitOffset) % 8
-				bitValue := (newValue >> uint(j)) & 1
-				if bitValue == 1 {
-					data[currentByteIndex] |= (1 << currentBitIndex)
-				} else {
-					data[currentByteIndex] &^= (1 << currentBitIndex)
-				}
-			}
-			*results = append(*results, newValue)
-		} else {
-			// bits < 64: safe to use int64
-			maxVal := int64((1 << uint(op.bits)) - 1)
-			newValue := extractedValue + op.value
-			overflowed := false
-			if op.value > 0 && extractedValue > maxVal-op.value {
-				overflowed = true
-			} else if op.value < 0 && extractedValue < 0-op.value {
-				overflowed = true
-			}
-			if overflowed {
-				switch op.overflow {
-				case "FAIL":
-					return errors.New("BITFIELD: overflow detected")
-				case "SAT":
-					if op.value > 0 {
-						newValue = maxVal
-					} else {
-						newValue = 0
-					}
-				default: // WRAP
-					mod := int64(1) << uint(op.bits)
-					newValue %= mod
-					if newValue < 0 {
-						newValue += mod
-					}
-				}
-			}
-			// Write new value to data (LSB first)
-			for j := range op.bits {
-				currentBitOffset := bitOffset + int64(j)
-				currentByteIndex := int(currentBitOffset) / 8
-				currentBitIndex := uint(currentBitOffset) % 8
-				bitValue := (newValue >> uint(j)) & 1
-				if bitValue == 1 {
-					data[currentByteIndex] |= (1 << currentBitIndex)
-				} else {
-					data[currentByteIndex] &^= (1 << currentBitIndex)
-				}
-			}
-			*results = append(*results, newValue)
-		}
+// bitFieldGetBit 读取 MSB-first 位（bit 0 = 字节 0 的最高位 0x80），越界返回 0。
+func bitFieldGetBit(data []byte, off int64) byte {
+	byteIdx := off / 8
+	if byteIdx >= int64(len(data)) {
+		return 0
 	}
-	return nil
+	return (data[byteIdx] >> (7 - uint(off%8))) & 1
 }
 
-func (s *BotreonStore) saveBitFieldData(txn *badger.Txn, key string, data []byte, remainingTTL time.Duration) error {
-	// Save the updated data (preserve TTL if there was one)
-	if len(data) > 0 {
-		strKey := s.stringKey(key)
+// bitFieldSetBit 写入 MSB-first 位（调用方保证 data 已扩够）。
+func bitFieldSetBit(data []byte, off int64, b byte) {
+	byteIdx := off / 8
+	mask := byte(1) << (7 - uint(off%8))
+	if b != 0 {
+		data[byteIdx] |= mask
+	} else {
+		data[byteIdx] &^= mask
+	}
+}
+
+// bitFieldExtract 从 MSB-first 位流提取 bits 位整数（signed 做符号扩展）。
+func bitFieldExtract(data []byte, off int64, bits int, signed bool) int64 {
+	var v uint64
+	for j := range bits {
+		v = (v << 1) | uint64(bitFieldGetBit(data, off+int64(j)))
+	}
+	if signed && bits < 64 && v&(uint64(1)<<uint(bits-1)) != 0 {
+		v |= ^uint64(0) << uint(bits)
+	}
+	return int64(v)
+}
+
+// bitFieldWrite 把 value 的低 bits 位按 MSB-first 写入（低 bits 位截断）。
+func bitFieldWrite(data []byte, off int64, bits int, value int64) {
+	uv := uint64(value)
+	for j := range bits {
+		shift := uint(bits - 1 - j)
+		bitFieldSetBit(data, off+int64(j), byte((uv>>shift)&1))
+	}
+}
+
+// bitFieldBounds 返回 signed/unsigned bits 位的取值范围。
+func bitFieldBounds(signed bool, bits int) (lo, hi *big.Int) {
+	if signed {
+		half := new(big.Int).Lsh(big.NewInt(1), uint(bits-1))
+		hi = new(big.Int).Sub(half, big.NewInt(1))
+		lo = new(big.Int).Neg(half)
+		return lo, hi
+	}
+	hi = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(bits)), big.NewInt(1))
+	return big.NewInt(0), hi
+}
+
+// bitFieldIncrApply 做 INCRBY 溢出处理（WRAP/SAT/FAIL）。
+// 返回 (新值, 是否溢出, 是否应写入该字段)。FAIL 溢出时 overflowed=true 且
+// 调用方以 nil 元素回复且不改该字段。
+func bitFieldIncrApply(old int64, op bitFieldOperation) (newVal int64, overflowed bool, apply bool) {
+	lo, hi := bitFieldBounds(op.signed, op.bits)
+	sum := new(big.Int).Add(big.NewInt(old), big.NewInt(op.value))
+	if sum.Cmp(lo) >= 0 && sum.Cmp(hi) <= 0 {
+		return sum.Int64(), false, true
+	}
+	switch op.overflow {
+	case "FAIL":
+		return 0, true, false
+	case "SAT":
+		if sum.Cmp(lo) < 0 {
+			return lo.Int64(), true, true
+		}
+		return hi.Int64(), true, true
+	default: // WRAP
+		mod := new(big.Int).Lsh(big.NewInt(1), uint(op.bits))
+		wrapped := new(big.Int).Mod(sum, mod)
+		if op.signed {
+			half := new(big.Int).Lsh(big.NewInt(1), uint(op.bits-1))
+			if wrapped.Cmp(half) >= 0 {
+				wrapped.Sub(wrapped, mod)
+			}
+		}
+		return wrapped.Int64(), true, true
+	}
+}
+
+// BitField implements the BITFIELD command (ST-07).
+// 返回 []any：int64 结果；nil 表示 OVERFLOW FAIL 溢出的空元素。
+func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) {
+	ops, err := parseBitFieldOperations(operations)
+	if err != nil {
+		return nil, err
+	}
+	if len(ops) == 0 {
+		return []any{}, nil
+	}
+	hasWrite := false
+	for _, op := range ops {
+		if op.kind != bitFieldGet {
+			hasWrite = true
+			break
+		}
+	}
+	results := make([]any, 0, len(ops))
+
+	if !hasWrite {
+		// 纯 GET：只读、无锁、不扩写、不创建键（ST-07）。
+		err = s.db.View(func(txn *badger.Txn) error {
+			live, readErr := s.stringReadCheckInTxn(txn, key)
+			if readErr != nil {
+				return readErr
+			}
+			var data []byte
+			if live {
+				data, readErr = s.getStringBytes(txn, key)
+				if readErr != nil {
+					return readErr
+				}
+			}
+			for _, op := range ops {
+				results = append(results, bitFieldExtract(data, op.offset, op.bits, op.signed))
+			}
+			return nil
+		})
+		return results, err
+	}
+
+	s.keyLockMgr.Lock(key)
+	defer s.keyLockMgr.Unlock(key)
+	err = s.retryUpdate(func(txn *badger.Txn) error {
+		results = results[:0]
+		live, err := s.stringWriteCheckInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		var data []byte
+		if live {
+			data, err = s.getStringBytes(txn, key)
+			if err != nil {
+				return err
+			}
+			// 拷贝一份，避免原地修改读到的切片。
+			data = append([]byte(nil), data...)
+		}
+		modified := false
+		for _, op := range ops {
+			switch op.kind {
+			case bitFieldGet:
+				results = append(results, bitFieldExtract(data, op.offset, op.bits, op.signed))
+			case bitFieldSet:
+				old := bitFieldExtract(data, op.offset, op.bits, op.signed)
+				need := int((op.offset + int64(op.bits) + 7) / 8)
+				if need > len(data) {
+					data = append(data, make([]byte, need-len(data))...)
+				}
+				bitFieldWrite(data, op.offset, op.bits, op.value)
+				results = append(results, old)
+				modified = true
+			case bitFieldIncrBy:
+				old := bitFieldExtract(data, op.offset, op.bits, op.signed)
+				newVal, _, apply := bitFieldIncrApply(old, op)
+				if !apply {
+					// OVERFLOW FAIL：该字段不改，回报 nil 元素，继续后续操作。
+					results = append(results, nil)
+					continue
+				}
+				need := int((op.offset + int64(op.bits) + 7) / 8)
+				if need > len(data) {
+					data = append(data, make([]byte, need-len(data))...)
+				}
+				bitFieldWrite(data, op.offset, op.bits, newVal)
+				results = append(results, newVal)
+				modified = true
+			}
+		}
+		if !modified {
+			return nil
+		}
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
 		}
-		if remainingTTL > 0 {
-			if err := txn.Delete([]byte(strKey)); err != nil {
+		strKey := s.stringKey(key)
+		// ST-04：BITFIELD 写保留既有 TTL。
+		return s.setValueWithCompressionPreserveTTL(txn, []byte(strKey), data)
+	}, 30, encodePropagateStringArgs([]byte("BITFIELD"), append([]string{key}, operations...)))
+	return results, err
+}
+
+// SetOptions 描述 SET 命令的完整选项（ST-03）。ExpireAtSec 为秒级绝对过期时间。
+type SetOptions struct {
+	Key         string
+	Value       string
+	NX          bool
+	XX          bool
+	Get         bool
+	KeepTTL     bool
+	HasExpiry   bool
+	ExpireAtSec uint64
+}
+
+// SetOutcome 是 SetWithOptions 的结果（供 server 构造 RESP）。
+type SetOutcome struct {
+	Written   bool
+	OldExists bool
+	OldValue  string
+}
+
+// SetWithOptions 实现 Redis SET 的完整选项语义（ST-03）：
+//   - 校验 NX/XX 互斥（server 已校验选项组合；此处兜底）
+//   - 活异类型键：GET → ErrWrongType（不改写）；NX → 不写返回 nil；XX/无条件 → 覆盖
+//   - NX GET 命中已有 string → 不写，返回旧值；XX GET 命中 → 写并返回旧值
+//   - KEEPTTL 保留原键 TTL（含异类型旧键）；否则清 TTL（Redis SET 语义）
+//   - 过期时间用秒级绝对点；已在过去/现在 → 键立即消失（仍回 OK，不留 TYPE_ 孤儿）
+func (s *BotreonStore) SetWithOptions(opts SetOptions) (SetOutcome, error) {
+	if opts.NX && opts.XX {
+		return SetOutcome{}, errors.New("syntax error")
+	}
+	if opts.KeepTTL && opts.HasExpiry {
+		return SetOutcome{}, errors.New("syntax error")
+	}
+	if err := s.checkErrorInjector("Set"); err != nil {
+		return SetOutcome{}, err
+	}
+	key := opts.Key
+	s.keyLockMgr.Lock(key)
+	defer s.keyLockMgr.Unlock(key)
+
+	var out SetOutcome
+	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
+		out = SetOutcome{}
+		alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if alive && keyType != KeyTypeString && opts.Get {
+			return ErrWrongType
+		}
+		if alive {
+			out.OldExists = true
+			if keyType == KeyTypeString && opts.Get {
+				v, readErr := s.readStringValueInTxn(txn, key)
+				if readErr != nil && !errors.Is(readErr, badger.ErrKeyNotFound) {
+					return readErr
+				}
+				out.OldValue = v
+			}
+		}
+		if opts.NX && out.OldExists {
+			return nil // 不写
+		}
+		if opts.XX && !out.OldExists {
+			return nil // 不写
+		}
+		// 计算要保留的旧 TTL（KeepTTL，任意旧类型）。
+		var keptExpiresAt uint64
+		if opts.KeepTTL && alive {
+			if keyType == KeyTypeString {
+				if item, getErr := txn.Get([]byte(s.stringKey(key))); getErr == nil {
+					if exp := item.ExpiresAt(); exp > uint64(time.Now().Unix()) {
+						keptExpiresAt = exp
+					}
+				}
+			} else {
+				keptExpiresAt = s.existingExpiryInTxn(txn, key, keyType)
+			}
+		}
+		// 写路径准备：清扫任意旧类型容器数据（活/死）。
+		if keyType != "" {
+			if err := purgeContainerDataInTxn(txn, s, key, keyType); err != nil {
 				return err
 			}
-			e := badger.NewEntry([]byte(strKey), data).WithTTL(remainingTTL)
-			if err := txn.SetEntry(e); err != nil {
-				return err
+			if keyType == KeyTypeSortedSet {
+				s.markZSetDirty(key)
 			}
-		} else {
-			if err := txn.Set([]byte(strKey), data); err != nil {
+			if err := txn.Delete(TypeOfKeyGet(key)); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
 				return err
 			}
 		}
+		out.Written = true
+		// 过期点已在过去/现在：Redis 返回 OK 但键立即不存在；不落 TYPE_ 孤儿。
+		if opts.HasExpiry && opts.ExpireAtSec <= uint64(time.Now().Unix()) {
+			return nil
+		}
+		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
+			return err
+		}
+		var expiresAt uint64
+		switch {
+		case opts.HasExpiry:
+			expiresAt = opts.ExpireAtSec
+		case opts.KeepTTL:
+			expiresAt = keptExpiresAt
+		}
+		strKey := s.stringKey(key)
+		return s.setEntryWithCompressionExpiresAt(txn, []byte(strKey), []byte(opts.Value), expiresAt)
+	}, 30, func() []byte {
+		if !out.Written {
+			// 条件未满足（NX/XX）无实际写——占 ts 的 NOOP 墓碑。
+			return noopLogValue()
+		}
+		if opts.HasExpiry && opts.ExpireAtSec == 0 {
+			// 过期点已在过去：实际效果是删除键；不能传 PXAT 0（从侧重放校验非法）。
+			return encodePropagateCommand([]byte("DEL"), []byte(key))
+		}
+		args := [][]byte{[]byte("SET"), []byte(key), []byte(opts.Value)}
+		if opts.NX {
+			args = append(args, []byte("NX"))
+		}
+		if opts.XX {
+			args = append(args, []byte("XX"))
+		}
+		if opts.Get {
+			args = append(args, []byte("GET"))
+		}
+		if opts.KeepTTL {
+			args = append(args, []byte("KEEPTTL"))
+		}
+		if opts.HasExpiry {
+			args = append(args, []byte("PXAT"), []byte(strconv.FormatUint(opts.ExpireAtSec*1000, 10)))
+		}
+		return encodePropagateCommand(args...)
+	})
+	if err != nil {
+		return SetOutcome{}, err
 	}
+	return out, nil
+}
 
-	return nil
+// GetDel 实现原子 GETDEL（ST-13）：读值与删除在同一事务内。
+func (s *BotreonStore) GetDel(key string) (string, bool, error) {
+	s.keyLockMgr.Lock(key)
+	defer s.keyLockMgr.Unlock(key)
+	var value string
+	found := false
+	err := s.retryUpdate(func(txn *badger.Txn) error {
+		value = ""
+		found = false
+		live, err := s.stringReadCheckInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return nil
+		}
+		v, readErr := s.readStringValueInTxn(txn, key)
+		if readErr != nil {
+			if errors.Is(readErr, badger.ErrKeyNotFound) {
+				return nil
+			}
+			return readErr
+		}
+		value = v
+		found = true
+		if err := txn.Delete([]byte(s.stringKey(key))); err != nil {
+			return err
+		}
+		return txn.Delete(TypeOfKeyGet(key))
+	}, 30, encodePropagateCommand([]byte("GETDEL"), []byte(key)))
+	return value, found, err
+}
+
+// GetEx 实现 GETEX（ST-13）：读取值并原子地修改过期策略。
+//   - persist=true → 移除 TTL
+//   - hasExpire=true → 设置为绝对毫秒过期点（过去/现在 → 返回值后删除键）
+func (s *BotreonStore) GetEx(
+	key string,
+	persist bool,
+	hasExpire bool,
+	expireAtSec uint64,
+) (string, bool, error) {
+	s.keyLockMgr.Lock(key)
+	defer s.keyLockMgr.Unlock(key)
+	var value string
+	found := false
+	action := byte('n') // n:无改动作(纯GET)；p:PERSIST；d:立即删除；e:设置绝对毫秒过期
+	nowSec := uint64(time.Now().Unix())
+	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
+		value = ""
+		found = false
+		action = 'n'
+		live, err := s.stringReadCheckInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if !live {
+			return nil
+		}
+		item, getErr := txn.Get([]byte(s.stringKey(key)))
+		if getErr != nil {
+			if errors.Is(getErr, badger.ErrKeyNotFound) {
+				return nil
+			}
+			return getErr
+		}
+		rawStored, copyErr := item.ValueCopy(nil)
+		if copyErr != nil {
+			return copyErr
+		}
+		decoded, decErr := decompressData(rawStored)
+		if decErr != nil {
+			return decErr
+		}
+		value = string(decoded)
+		found = true
+		strKey := []byte(s.stringKey(key))
+		if hasExpire {
+			if expireAtSec <= nowSec {
+				// 过去/现在 → 立即删除键（仍返回旧值）。
+				action = 'd'
+				if delErr := txn.Delete(strKey); delErr != nil {
+					return delErr
+				}
+				return txn.Delete(TypeOfKeyGet(key))
+			}
+			action = 'e'
+			e := badger.NewEntry(strKey, rawStored)
+			e.ExpiresAt = expireAtSec
+			return txn.SetEntry(e)
+		}
+		if persist {
+			// 去掉 TTL：重写同值 entry（无 ExpiresAt）。
+			action = 'p'
+			return txn.Set(strKey, rawStored)
+		}
+		return nil
+	}, 30, func() []byte {
+		if !found {
+			return noopLogValue()
+		}
+		switch action {
+		case 'd':
+			return encodePropagateCommand([]byte("DEL"), []byte(key))
+		case 'p':
+			return encodePropagateCommand([]byte("PERSIST"), []byte(key))
+		case 'e':
+			return encodePropagateCommand(
+				[]byte("PEXPIREAT"),
+				[]byte(key),
+				[]byte(strconv.FormatUint(expireAtSec*1000, 10)),
+			)
+		default:
+			return noopLogValue()
+		}
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return value, found, nil
 }

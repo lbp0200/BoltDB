@@ -22,14 +22,6 @@ func toStringSlice(bs [][]byte) []string {
 	return out
 }
 
-// isMissingKeyErr reports whether a Get error means the key does not exist.
-// GETDEL/GETEX replicate a missing key as a nil reply (Redis semantics), so a
-// missing key must NOT be treated as a replication failure — only genuine
-// storage errors propagate.
-func isMissingKeyErr(err error) bool {
-	return errors.Is(err, ErrKeyNotFound)
-}
-
 // WriteCommand executes a write command directly against the store.
 // Used by replication (executeReplicatedCommand) and can be shared
 // with handler methods to eliminate command-switch duplication.
@@ -119,126 +111,24 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 
 // writeCmdSet handles a group of replicated write commands.
 func (s *BotreonStore) writeCmdSet(ctx context.Context, cmd string, args [][]byte) error {
-	if cmd == "SET" {
-		if len(args) >= 3 {
-			key := string(args[1])
-			value := string(args[2])
-			// Parse all options (EX/PX/EXAT/PXAT/NX/XX/GET/KEEPTTL)
-			var ttlDuration time.Duration
-			var hasExpiry bool
-			var immediateExpire bool
-			var nx, xx, keepTTL bool
-			i := 3
-			for i < len(args) {
-				opt := strings.ToUpper(string(args[i]))
-				switch opt {
-				case "EX":
-					if i+1 >= len(args) {
-						return errors.New("invalid SET EX: missing seconds")
-					}
-					sec, secErr := strconv.ParseInt(string(args[i+1]), 10, 64)
-					if secErr != nil {
-						return fmt.Errorf("invalid SET EX seconds %q: %w", args[i+1], secErr)
-					}
-					ttlDuration = time.Duration(sec) * time.Second
-					hasExpiry = true
-					i += 2
-				case "PX":
-					if i+1 >= len(args) {
-						return errors.New("invalid SET PX: missing milliseconds")
-					}
-					ms, msErr := strconv.ParseInt(string(args[i+1]), 10, 64)
-					if msErr != nil {
-						return fmt.Errorf("invalid SET PX milliseconds %q: %w", args[i+1], msErr)
-					}
-					ttlDuration = time.Duration(ms) * time.Millisecond
-					hasExpiry = true
-					i += 2
-				case "EXAT":
-					if i+1 >= len(args) {
-						return errors.New("invalid SET EXAT: missing timestamp")
-					}
-					ts, tsErr := strconv.ParseInt(string(args[i+1]), 10, 64)
-					if tsErr != nil {
-						return fmt.Errorf("invalid SET EXAT timestamp %q: %w", args[i+1], tsErr)
-					}
-					ttlDuration = time.Until(time.Unix(ts, 0))
-					if ttlDuration < 0 {
-						immediateExpire = true
-					} else {
-						hasExpiry = true
-					}
-					i += 2
-				case "PXAT":
-					if i+1 >= len(args) {
-						return errors.New("invalid SET PXAT: missing timestamp")
-					}
-					ts, tsErr := strconv.ParseInt(string(args[i+1]), 10, 64)
-					if tsErr != nil {
-						return fmt.Errorf("invalid SET PXAT timestamp %q: %w", args[i+1], tsErr)
-					}
-					ttlDuration = time.Until(time.UnixMilli(ts))
-					if ttlDuration < 0 {
-						immediateExpire = true
-					} else {
-						hasExpiry = true
-					}
-					i += 2
-				case "NX":
-					nx = true
-					i++
-				case "XX":
-					xx = true
-					i++
-				case "GET":
-					i++ // return value discarded in replication replay
-				case "KEEPTTL":
-					keepTTL = true
-					i++
-				default:
-					i++
-				}
-			}
-			// NX/XX condition check
-			if nx || xx {
-				exists, err := s.Exists(key)
-				if err != nil {
-					return err
-				}
-				if nx && exists {
-					return nil
-				}
-				if xx && !exists {
-					return nil
-				}
-			}
-			// KEEPTTL: preserve existing TTL
-			if keepTTL && !hasExpiry {
-				ttl, err := s.TTL(key)
-				if err != nil {
-					return err
-				}
-				if ttl > 0 {
-					ttlDuration = time.Duration(ttl) * time.Second
-					hasExpiry = true
-				}
-			}
-			// SET with optional TTL
-			if immediateExpire {
-				// Past EXAT/PXAT: master expired this key immediately.
-				// Set durably then expire to match master behavior.
-				if err := s.Set(key, value); err != nil {
-					return err
-				}
-				_, err := s.ExpireAt(key, 1)
-				return err
-			}
-			if hasExpiry {
-				return s.SetWithTTL(key, value, ttlDuration)
-			}
-			return s.Set(key, value)
+	if cmd == "SET" && len(args) >= 3 {
+		key := string(args[1])
+		value := string(args[2])
+		opts, err := ParseSetOptionsArgs(args[3:])
+		if err != nil {
+			return err
 		}
-
+		_, err = s.SetWithOptions(SetOptions{
+			Key:         key,
+			Value:       value,
+			NX:          opts.NX,
+			XX:          opts.XX,
+			Get:         opts.Get,
+			KeepTTL:     opts.KeepTTL,
+			HasExpiry:   opts.HasExpiry,
+			ExpireAtSec: opts.ExpireAtSec,
+		})
+		return err
 	}
 	return nil
 }
@@ -249,9 +139,9 @@ func (s *BotreonStore) writeCmdSetVariants(ctx context.Context, cmd string, args
 	case "SETEX":
 		if len(args) >= 4 {
 			key := string(args[1])
-			seconds, sErr := strconv.ParseInt(string(args[2]), 10, 64)
-			if sErr != nil {
-				return fmt.Errorf("invalid SETEX seconds %q: %w", args[2], sErr)
+			seconds, ok := ParseRedisInt64(string(args[2]))
+			if !ok {
+				return errors.New("value is not an integer or out of range")
 			}
 			value := string(args[3])
 			return s.SetEX(key, value, int(seconds))
@@ -260,7 +150,10 @@ func (s *BotreonStore) writeCmdSetVariants(ctx context.Context, cmd string, args
 	case "PSETEX":
 		if len(args) >= 4 {
 			key := string(args[1])
-			millis, _ := strconv.ParseInt(string(args[2]), 10, 64)
+			millis, ok := ParseRedisInt64(string(args[2]))
+			if !ok {
+				return errors.New("value is not an integer or out of range")
+			}
 			value := string(args[3])
 			return s.PSETEX(key, value, millis)
 		}
@@ -277,7 +170,7 @@ func (s *BotreonStore) writeCmdSetVariants(ctx context.Context, cmd string, args
 		if len(args) >= 3 {
 			key := string(args[1])
 			value := string(args[2])
-			_, err := s.GetSet(key, value)
+			_, _, err := s.GetSet(key, value)
 			return err
 		}
 
@@ -312,39 +205,29 @@ func (s *BotreonStore) writeCmdSetVariants(ctx context.Context, cmd string, args
 	case "INCRBYFLOAT":
 		if len(args) >= 3 {
 			key := string(args[1])
-			delta, dErr := strconv.ParseFloat(string(args[2]), 64)
-			if dErr != nil {
-				return fmt.Errorf("invalid INCRBYFLOAT delta %q: %w", args[2], dErr)
-			}
-			_, err := s.INCRBYFLOAT(key, delta)
+			_, err := s.INCRBYFLOAT(key, string(args[2]))
 			return err
 		}
 
 	case "SETRANGE":
 		if len(args) >= 4 {
 			key := string(args[1])
-			offset, oErr := strconv.Atoi(string(args[2]))
-			if oErr != nil {
-				return fmt.Errorf("invalid SETRANGE offset %q: %w", args[2], oErr)
+			offset, ok := ParseRedisInt64(string(args[2]))
+			if !ok {
+				return errors.New("value is not an integer or out of range")
 			}
 			value := string(args[3])
-			_, err := s.SetRange(key, offset, value)
+			if offset < 0 || offset > int64(1<<31-1) {
+				return errors.New("offset is out of range")
+			}
+			_, err := s.SetRange(key, int(offset), value)
 			return err
 		}
 
 	case "GETDEL":
 		if len(args) >= 2 {
-			key := string(args[1])
-			_, gErr := s.Get(key)
-			if gErr != nil {
-				if isMissingKeyErr(gErr) {
-					// 目标 key 不存在：GETDEL 返回 nil，复制命令静默成功（与主站一致）
-					return nil
-				}
-				return gErr
-			}
-			_, dErr := s.Del(key)
-			return dErr
+			_, _, err := s.GetDel(string(args[1]))
+			return err
 		}
 
 	}
@@ -353,88 +236,34 @@ func (s *BotreonStore) writeCmdSetVariants(ctx context.Context, cmd string, args
 
 // writeCmdGetEx handles a group of replicated write commands.
 func (s *BotreonStore) writeCmdGetEx(ctx context.Context, cmd string, args [][]byte) error {
-	if cmd == "GETEX" {
-		if len(args) >= 2 {
-			key := string(args[1])
-			if len(args) >= 4 {
-				switch strings.ToUpper(string(args[2])) {
-				case "EX":
-					if seconds, pErr := strconv.Atoi(string(args[3])); pErr == nil {
-						_, gErr := s.Get(key)
-						if gErr != nil {
-							if isMissingKeyErr(gErr) {
-								return nil
-							}
-							return gErr
-						}
-						_, eErr := s.Expire(key, seconds)
-						return eErr
-					}
-					return nil
-				case "PX":
-					if millis, pErr := strconv.Atoi(string(args[3])); pErr == nil {
-						_, gErr := s.Get(key)
-						if gErr != nil {
-							if isMissingKeyErr(gErr) {
-								return nil
-							}
-							return gErr
-						}
-						_, eErr := s.PExpire(key, int64(millis))
-						return eErr
-					}
-					return nil
-				case "EXAT":
-					if ts, pErr := strconv.ParseInt(string(args[3]), 10, 64); pErr == nil {
-						_, gErr := s.Get(key)
-						if gErr != nil {
-							if isMissingKeyErr(gErr) {
-								return nil
-							}
-							return gErr
-						}
-						_, eErr := s.ExpireAt(key, ts)
-						return eErr
-					}
-					return nil
-				case "PXAT":
-					if ts, pErr := strconv.ParseInt(string(args[3]), 10, 64); pErr == nil {
-						_, gErr := s.Get(key)
-						if gErr != nil {
-							if isMissingKeyErr(gErr) {
-								return nil
-							}
-							return gErr
-						}
-						_, eErr := s.PExpireAt(key, ts)
-						return eErr
-					}
-					return nil
-				}
-			}
-			if len(args) >= 3 && strings.EqualFold(string(args[2]), "PERSIST") {
-				_, gErr := s.Get(key)
-				if gErr != nil {
-					if isMissingKeyErr(gErr) {
-						return nil
-					}
-					return gErr
-				}
-				_, pErr := s.Persist(key)
-				return pErr
-			}
-			// No option: just a GET
-			_, gErr := s.Get(key)
-			if gErr != nil {
-				if isMissingKeyErr(gErr) {
-					return nil
-				}
-				return gErr
-			}
-		}
-
+	if cmd != "GETEX" || len(args) < 2 {
+		return nil
 	}
-	return nil
+	key := string(args[1])
+	persist := false
+	hasExpire := false
+	var expireAtSec uint64
+	nowMs := time.Now().UnixMilli()
+	if len(args) >= 4 {
+		opt := strings.ToUpper(string(args[2]))
+		v, ok := ParseRedisInt64(string(args[3]))
+		if !ok {
+			return errors.New("value is not an integer or out of range")
+		}
+		if v <= 0 {
+			return errors.New("invalid expire time in 'getex' command")
+		}
+		sec, ok := ExpireAtSecFromOption(opt, v, nowMs)
+		if !ok {
+			return errors.New("invalid expire time in 'getex' command")
+		}
+		hasExpire = true
+		expireAtSec = sec
+	} else if len(args) >= 3 && strings.EqualFold(string(args[2]), "PERSIST") {
+		persist = true
+	}
+	_, _, err := s.GetEx(key, persist, hasExpire, expireAtSec)
+	return err
 }
 
 // writeCmdKeyOps handles a group of replicated write commands.
@@ -514,9 +343,11 @@ func (s *BotreonStore) writeCmdKeyOps(ctx context.Context, cmd string, args [][]
 			key := string(args[1])
 			var delta int64 = 1
 			if cmd == "INCRBY" && len(args) >= 3 {
-				if d, err := strconv.ParseInt(string(args[2]), 10, 64); err == nil {
-					delta = d
+				d, ok := ParseRedisInt64(string(args[2]))
+				if !ok {
+					return errors.New("value is not an integer or out of range")
 				}
+				delta = d
 			}
 			_, err := s.INCRBY(key, delta)
 			return err
@@ -527,9 +358,11 @@ func (s *BotreonStore) writeCmdKeyOps(ctx context.Context, cmd string, args [][]
 			key := string(args[1])
 			var delta int64 = 1
 			if cmd == "DECRBY" && len(args) >= 3 {
-				if d, err := strconv.ParseInt(string(args[2]), 10, 64); err == nil {
-					delta = d
+				d, ok := ParseRedisInt64(string(args[2]))
+				if !ok {
+					return errors.New("value is not an integer or out of range")
 				}
+				delta = d
 			}
 			_, err := s.DECRBY(key, delta)
 			return err
@@ -1353,15 +1186,15 @@ func (s *BotreonStore) writeCmdGeoBit(ctx context.Context, cmd string, args [][]
 	case "SETBIT":
 		if len(args) >= 4 {
 			key := string(args[1])
-			offset, oErr := strconv.Atoi(string(args[2]))
-			if oErr != nil {
-				return fmt.Errorf("invalid SETBIT offset %q: %w", args[2], oErr)
+			offset, ok := ParseRedisInt64(string(args[2]))
+			if !ok || offset < 0 || offset > 4294967295 {
+				return errors.New("bit offset is not an integer or out of range")
 			}
-			bit, bErr := strconv.Atoi(string(args[3]))
-			if bErr != nil {
-				return fmt.Errorf("invalid SETBIT bit %q: %w", args[3], bErr)
+			bit, ok := ParseRedisInt64(string(args[3]))
+			if !ok || (bit != 0 && bit != 1) {
+				return errors.New("bit is not an integer or out of range")
 			}
-			_, err := s.SetBit(key, offset, bit)
+			_, err := s.SetBit(key, int(offset), int(bit))
 			return err
 		}
 

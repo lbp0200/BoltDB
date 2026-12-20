@@ -757,7 +757,7 @@ func FuzzMSetMGet(f *testing.F) {
 		}
 
 		// MGet
-		vals, err := store.MGet(k1, k2)
+		vals, _, err := store.MGet(k1, k2)
 		if err != nil {
 			t.Fatalf("MGet failed: err=%v", err)
 		}
@@ -967,8 +967,8 @@ func FuzzINCRDECR(f *testing.F) {
 		_ = final
 
 		// INCRBYFLOAT
-		_, _ = store.INCRBYFLOAT(key, 0.5)
-		_, _ = store.INCRBYFLOAT(key, -0.5)
+		_, _ = store.INCRBYFLOAT(key, "0.5")
+		_, _ = store.INCRBYFLOAT(key, "-0.5")
 
 		// Clean up
 		_, _ = store.Del(key)

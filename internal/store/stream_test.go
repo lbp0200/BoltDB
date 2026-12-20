@@ -1498,10 +1498,10 @@ func TestWriteCommandGetExExat(t *testing.T) {
 	)
 	assert.NoError(t, err)
 
-	// Key must have a TTL ~3600s
+	// Key must have a TTL ~3600s（秒级存储：毫秒下界向上取整，最多 +1s 粒度）
 	ttl, err := store.TTL("k")
 	assert.NoError(t, err)
-	if ttl <= 0 || ttl > 3600 {
+	if ttl <= 0 || ttl > 3601 {
 		t.Errorf("expected TTL ~3600s after EXAT replay, got %v", ttl)
 	}
 
@@ -1518,7 +1518,7 @@ func TestWriteCommandGetExExat(t *testing.T) {
 
 	ttl, err = store.TTL("k")
 	assert.NoError(t, err)
-	if ttl <= 0 || ttl > 7200 {
+	if ttl <= 0 || ttl > 7201 {
 		t.Errorf("expected TTL ~7200s after PXAT replay, got %v", ttl)
 	}
 }
@@ -2980,7 +2980,7 @@ func TestWriteCommandSetEx(t *testing.T) {
 	// TTL must be set (~100s)
 	ttl, err := store.TTL("k")
 	assert.NoError(t, err)
-	if ttl <= 0 || ttl > 100 {
+	if ttl <= 0 || ttl > 101 {
 		t.Errorf("expected TTL ~100s after SETEX replay, got %v", ttl)
 	}
 }
@@ -3008,7 +3008,7 @@ func TestWriteCommandPSetEx(t *testing.T) {
 	// TTL must be set (~100s)
 	ttl, err := store.TTL("k")
 	assert.NoError(t, err)
-	if ttl <= 0 || ttl > 100 {
+	if ttl <= 0 || ttl > 101 {
 		t.Errorf("expected TTL ~100s after PSETEX replay, got %v", ttl)
 	}
 }
@@ -3951,7 +3951,7 @@ func TestWriteCommandGetExEx(t *testing.T) {
 	assert.Equal(t, "v", val)
 	ttl, err := store.TTL("k")
 	assert.NoError(t, err)
-	if ttl <= 0 || ttl > 100 {
+	if ttl <= 0 || ttl > 101 {
 		t.Errorf("expected TTL ~100s after GETEX EX replay, got %v", ttl)
 	}
 }
@@ -3981,7 +3981,7 @@ func TestWriteCommandGetExPx(t *testing.T) {
 	assert.Equal(t, "v", val)
 	ttl, err := store.TTL("k")
 	assert.NoError(t, err)
-	if ttl <= 0 || ttl > 100 {
+	if ttl <= 0 || ttl > 101 {
 		t.Errorf("expected TTL ~100s after GETEX PX replay, got %v", ttl)
 	}
 }

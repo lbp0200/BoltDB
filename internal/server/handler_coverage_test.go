@@ -491,7 +491,7 @@ func TestExecuteCommand_SETEX_Coverage(t *testing.T) {
 	)
 	ttl, ok := ttlResp.(*proto.Integer)
 	assert.True(t, ok)
-	assert.True(t, int64(*ttl) > 0 && int64(*ttl) <= 60)
+	assert.True(t, int64(*ttl) > 0 && int64(*ttl) <= 61) // 秒级向上取整粒度
 }
 
 // TestExecuteCommand_PSETEX tests PSETEX command
@@ -521,7 +521,7 @@ func TestExecuteCommand_PSETEX_Coverage(t *testing.T) {
 	)
 	pttl, ok := pttlResp.(*proto.Integer)
 	assert.True(t, ok)
-	assert.True(t, int64(*pttl) > 0 && int64(*pttl) <= 60000)
+	assert.True(t, int64(*pttl) > 0 && int64(*pttl) <= 61000) // 秒级向上取整粒度
 }
 
 // TestExecuteCommand_SETNX_Coverage tests SETNX command

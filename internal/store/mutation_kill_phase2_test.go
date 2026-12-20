@@ -216,10 +216,10 @@ func TestBitOpAllEmptySources(t *testing.T) {
 		"bo_nonexist2",
 	)
 	assert.NoError(t, err)
-	// Empty result stored as empty string
+	// ST-09：全空源 → 删除 dest 并返回 0（Redis 8.2.1 实测）
 	exists, _ := s.Exists("bo_empty_dest")
-	assert.Equal(t, true, exists)
-	_ = count
+	assert.Equal(t, false, exists)
+	assert.Equal(t, 0, count)
 }
 
 // ---------- ZRANGEBYLEX: exclusive/inclusive bounds (sorted_set.go 358-366) ----------

@@ -92,7 +92,7 @@ func TestGetSet(t *testing.T) {
 	assert.NoError(t, err)
 
 	// GETSET 应该返回旧值并设置新值
-	oldValue, err := store.GetSet("key1", "newvalue")
+	oldValue, _, err := store.GetSet("key1", "newvalue")
 	assert.NoError(t, err)
 	assert.Equal(t, "oldvalue", oldValue)
 
@@ -102,7 +102,7 @@ func TestGetSet(t *testing.T) {
 	assert.Equal(t, "newvalue", value)
 
 	// 对不存在的键使用 GETSET
-	oldValue, err = store.GetSet("key2", "value2")
+	oldValue, _, err = store.GetSet("key2", "value2")
 	assert.NoError(t, err)
 	assert.Equal(t, "", oldValue) // 不存在的键返回空字符串
 
@@ -123,7 +123,7 @@ func TestMGet(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 获取多个键
-	values, err := store.MGet("key1", "key2", "nonexistent")
+	values, _, err := store.MGet("key1", "key2", "nonexistent")
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(values))
 	assert.Equal(t, "value1", values[0])
@@ -131,28 +131,29 @@ func TestMGet(t *testing.T) {
 	assert.Equal(t, "", values[2]) // 不存在的键返回空字符串
 }
 
-// TestMGetWrongType tests that MGet returns ErrWrongType when a key is not a string
+// TestMGetWrongType tests MGet 语义（ST-06）：异类型键回 nil 元素（found=false），
+// 整条命令不报 WRONGTYPE。
 func TestMGetWrongType(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	// Create a hash key
 	err := store.HSet("myhash", "field1", "value1")
 	assert.NoError(t, err)
-
-	// Create a string key
 	err = store.Set("mystring", "value1")
 	assert.NoError(t, err)
 
-	// MGet mixing string and non-string keys should return ErrWrongType
-	_, err = store.MGet("mystring", "myhash")
-	assert.Error(t, err)
-	assert.Equal(t, ErrWrongType, err)
-
-	// MGet with only non-existent keys should not error
-	values, err := store.MGet("nonexistent1", "nonexistent2")
+	values, found, err := store.MGet("mystring", "myhash")
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(values))
+	assert.Equal(t, "value1", values[0])
+	assert.True(t, found[0])
+	assert.False(t, found[1])
+
+	values, found, err = store.MGet("nonexistent1", "nonexistent2")
+	assert.NoError(t, err)
+	assert.Equal(t, 2, len(values))
+	assert.False(t, found[0])
+	assert.False(t, found[1])
 	assert.Equal(t, "", values[0])
 	assert.Equal(t, "", values[1])
 }
@@ -310,21 +311,15 @@ func TestINCRBYFLOAT(t *testing.T) {
 	err := store.Set("float", "10.5")
 	assert.NoError(t, err)
 
-	// INCRBYFLOAT
-	value, err := store.INCRBYFLOAT("float", 2.3)
+	// INCRBYFLOAT（ST-11：返回 Redis 格式化串）
+	value, err := store.INCRBYFLOAT("float", "2.3")
 	assert.NoError(t, err)
-	// 验证浮点数（允许小的误差）
-	if value < 12.79 || value > 12.81 {
-		t.Errorf("expected value around 12.8, got %f", value)
-	}
+	assert.Equal(t, "12.8", value)
 
 	// 再次 INCRBYFLOAT
-	value, err = store.INCRBYFLOAT("float", -1.2)
+	value, err = store.INCRBYFLOAT("float", "-1.2")
 	assert.NoError(t, err)
-	// 验证浮点数（允许小的误差）
-	if value < 11.59 || value > 11.61 {
-		t.Errorf("expected value around 11.6, got %f", value)
-	}
+	assert.Equal(t, "11.6", value)
 }
 
 // TestAPPEND 测试 APPEND 命令
@@ -735,31 +730,22 @@ func TestBitFieldDebug(t *testing.T) {
 	assert.Equal(t, int64(-128), got4)
 }
 
-// TestBitFieldNegativeOffset 测试 BITFIELD 负偏移（Redis 语义：
-// -1 = 最后一个 bit，-8 = 最后一个 byte）。
+// TestBitFieldNegativeOffset 测试 BITFIELD 负偏移（Redis 8.2.1 实测拒绝负
+// 偏移：bit offset is not an integer or out of range，ST-07）。
 func TestBitFieldNegativeOffset(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
 
-	// 字符串 "AB" = 0x41 0x42（65, 66）
 	err := store.Set("negbit", "AB")
 	assert.NoError(t, err)
 
-	// 负偏移读最后一个字节：-8 bit 起读 u8 → 66 (0x42)
-	res, err := store.BitField("negbit", []string{"GET", "u8", "-8"})
-	assert.NoError(t, err)
-	got, ok := res[0].(int64)
-	assert.True(t, ok)
-	assert.Equal(t, int64(66), got)
+	_, err = store.BitField("negbit", []string{"GET", "u8", "-8"})
+	assert.Error(t, err)
+	assert.True(t, strings.Contains(err.Error(), "bit offset is not an integer or out of range"))
 
-	// 负偏移 SET：改最后一个字节为 0x43 ('C') → 字符串变 "AC"
 	_, err = store.BitField("negbit", []string{"SET", "u8", "-8", "67"})
-	assert.NoError(t, err)
-	val, err := store.Get("negbit")
-	assert.NoError(t, err)
-	assert.Equal(t, "AC", val)
+	assert.Error(t, err)
 
-	// 负偏移超出字符串范围 → 报错
 	_, err = store.BitField("negbit", []string{"GET", "u8", "-100"})
 	assert.Error(t, err)
 }
@@ -834,14 +820,13 @@ func TestBitFieldOverflow(t *testing.T) {
 	err := store.Set("key16", "ab")
 	assert.NoError(t, err)
 
-	// GET u16 at bit offset 8 — reads bits 8-23 (byte 1 value + beyond)
-	// "ab" = 0x61 0x62, so byte 1 = 0x62 = 98
+	// GET u16 at bit offset 8（MSB-first，ST-07）：byte1=0x62 + 越界零字节 → 0x6200
 	result, err := store.BitField("key16", []string{"GET", "u16", "8"})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(result))
 	got, ok := result[0].(int64)
 	assert.True(t, ok)
-	assert.Equal(t, int64(98), got) // byte 1 = 'b' = 0x62 = 98
+	assert.Equal(t, int64(0x6200), got)
 }
 
 // TestBitFieldOverflowModes verifies BITFIELD OVERFLOW WRAP/SAT/FAIL modes
@@ -872,14 +857,17 @@ func TestBitFieldOverflowModes(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), got) // SAT 饱和到 0
 
-	// FAIL 模式：溢出报错
-	_, err = store.BitField("fail_key", []string{
+	// FAIL 模式：溢出元素回 nil（不中断整条命令），字段保持不变（ST-07）
+	res, err = store.BitField("fail_key", []string{
 		"OVERFLOW", "FAIL", "SET", "u8", "0", "250", "INCRBY", "u8", "0", "10",
 	})
-	assert.Error(t, err)
-	if err != nil && !strings.Contains(err.Error(), "overflow") {
-		t.Errorf("expected overflow error, got: %v", err)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, 2, len(res))
+	assert.Equal(t, int64(0), res[0].(int64))
+	assert.Nil(t, res[1])
+	after, err := store.BitField("fail_key", []string{"GET", "u8", "0"})
+	assert.NoError(t, err)
+	assert.Equal(t, int64(250), after[0].(int64))
 
 	// WRAP 模式（默认/显式）：回绕
 	res, err = store.BitField("wrap_key", []string{
@@ -893,8 +881,8 @@ func TestBitFieldOverflowModes(t *testing.T) {
 	// 非法 OVERFLOW 模式报错
 	_, err = store.BitField("bad_key", []string{"OVERFLOW", "BOGUS", "SET", "u8", "0", "1"})
 	assert.Error(t, err)
-	if err != nil && !strings.Contains(err.Error(), "invalid OVERFLOW mode") {
-		t.Errorf("expected invalid OVERFLOW mode error, got: %v", err)
+	if err != nil && !strings.Contains(err.Error(), "Invalid OVERFLOW type specified") {
+		t.Errorf("expected Invalid OVERFLOW type specified error, got: %v", err)
 	}
 }
 

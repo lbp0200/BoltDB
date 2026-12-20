@@ -240,14 +240,13 @@ func TestComputeLCSMatches(t *testing.T) {
 				if len(matches) < 2 {
 					t.Fatal("expected 2 matches")
 				}
-				// Sort by StartA
-				if matches[0].Value != "AB" || matches[1].Value != "CD" {
-					t.Logf("got matches: %+v, %+v", matches[0], matches[1])
+				// ST-10：顺序对齐 Redis IDX（从串尾回溯 → 最后一段在前）
+				if matches[0].Value != "CD" || matches[1].Value != "AB" {
+					t.Errorf("unexpected match order: %+v, %+v", matches[0], matches[1])
 				}
-				// Verify "AB" positions
-				m := matches[0]
+				m := matches[1]
 				if m.StartA != 0 || m.EndA != 1 || m.MatchLen != 2 {
-					t.Errorf("first match unexpected positions: %+v", m)
+					t.Errorf("second match unexpected positions: %+v", m)
 				}
 			},
 		},
@@ -349,11 +348,11 @@ func TestComputeLCSMatches(t *testing.T) {
 					)
 				}
 			}
-			// Verify sorting by StartA
+			// ST-10：顺序对齐 Redis IDX —— 从串尾回溯，StartA 递减
 			for i := 1; i < len(matches); i++ {
-				if matches[i].StartA < matches[i-1].StartA {
+				if matches[i].StartA > matches[i-1].StartA {
 					t.Errorf(
-						"matches not sorted by StartA: [%d]%d < [%d]%d",
+						"matches not in Redis IDX order (descending): [%d]%d > [%d]%d",
 						i,
 						matches[i].StartA,
 						i-1,

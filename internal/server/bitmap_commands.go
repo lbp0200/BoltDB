@@ -1,7 +1,7 @@
 package server
 
 import (
-	"fmt"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -11,50 +11,56 @@ import (
 
 // handleSETBIT 实现 SETBIT 命令
 func (h *Handler) handleSETBIT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'SETBIT' command")
+	if len(args) != 3 {
+		return proto.NewError("ERR wrong number of arguments for 'setbit' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	offset, err := strconv.ParseUint(string(args[1]), 10, 64)
-	if err != nil {
-		return proto.NewError("ERR value is not an integer or out of range")
+	offset, ok := store.ParseRedisInt64(string(args[1]))
+	if !ok || offset < 0 || offset > 4294967295 {
+		return proto.NewError("ERR bit offset is not an integer or out of range")
 	}
-	bit, err := strconv.ParseUint(string(args[2]), 10, 8)
-	if err != nil || (bit != 0 && bit != 1) {
+	bit, ok := store.ParseRedisInt64(string(args[2]))
+	if !ok || (bit != 0 && bit != 1) {
 		return proto.NewError("ERR bit is not an integer or out of range")
 	}
-	h.markDirtyKeys(state, key)
 	newBit, err := h.Db.SetBit(key, int(offset), int(bit))
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeResp()
+		}
 		return wrapStoreError(err)
 	}
+	h.markDirtyKeys(state, key)
 	return proto.NewInteger(int64(newBit))
 }
 
 // handleGETBIT 实现 GETBIT 命令
 func (h *Handler) handleGETBIT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'GETBIT' command")
+	if len(args) != 2 {
+		return proto.NewError("ERR wrong number of arguments for 'getbit' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	offset, err := strconv.ParseUint(string(args[1]), 10, 64)
-	if err != nil {
-		return proto.NewError("ERR value is not an integer or out of range")
+	offset, ok := store.ParseRedisInt64(string(args[1]))
+	if !ok || offset < 0 || offset > 4294967295 {
+		return proto.NewError("ERR bit offset is not an integer or out of range")
 	}
 	bit, err := h.Db.GetBit(key, int(offset))
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeResp()
+		}
 		return wrapStoreError(err)
 	}
 	if bit == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
+		if exists, existsErr := h.Db.Exists(key); existsErr == nil && !exists {
 			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
+		} else if existsErr == nil && exists {
 			h.recordKeyspaceHit()
 		}
 	} else {
@@ -66,56 +72,51 @@ func (h *Handler) handleGETBIT(state *connState, args [][]byte, remoteAddr strin
 // handleBITCOUNT 实现 BITCOUNT 命令
 func (h *Handler) handleBITCOUNT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'BITCOUNT' command")
+		return proto.NewError("ERR wrong number of arguments for 'bitcount' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	// BITCOUNT key [start end [BYTE | BIT]]
-	// 检查 BITCOUNT key BYTE|BIT（缺少 start/end）→ 语法错误
-	if len(args) == 2 {
-		u := strings.ToUpper(string(args[1]))
-		if u == "BYTE" || u == "BIT" {
-			return proto.NewError("ERR syntax error")
-		}
-	}
-	start := 0
-	end := -1
+	// 形态：BITCOUNT key [start end [BYTE|BIT]]（ST-08：非法/多余参数 syntax error）
+	start, end := int64(0), int64(-1)
 	unit := "BYTE"
-	if len(args) >= 3 {
-		s, err := strconv.Atoi(string(args[1]))
-		if err != nil {
-			return proto.NewError("ERR value is not an integer or out of range")
-		}
-		start = s
-		e, err := strconv.Atoi(string(args[2]))
-		if err != nil {
-			return proto.NewError("ERR value is not an integer or out of range")
-		}
-		end = e
-	}
-	// 可选 BYTE/BIT 单位（Redis 7 语义）
-	if len(args) >= 4 {
-		u := strings.ToUpper(string(args[3]))
-		if u != "BYTE" && u != "BIT" {
+	switch len(args) {
+	case 1:
+	case 2, 5, 6:
+		return proto.NewError("ERR syntax error")
+	default:
+		if len(args) > 4 {
 			return proto.NewError("ERR syntax error")
 		}
-		unit = u
+		sVal, ok := store.ParseRedisInt64(string(args[1]))
+		if !ok {
+			return proto.NewError("ERR value is not an integer or out of range")
+		}
+		eVal, ok := store.ParseRedisInt64(string(args[2]))
+		if !ok {
+			return proto.NewError("ERR value is not an integer or out of range")
+		}
+		start, end = sVal, eVal
+		if len(args) == 4 {
+			u := strings.ToUpper(string(args[3]))
+			if u != "BYTE" && u != "BIT" {
+				return proto.NewError("ERR syntax error")
+			}
+			unit = u
+		}
 	}
-	count, err := h.Db.BitCountWithUnit(
-		key,
-		start,
-		end,
-		unit,
-	)
+	count, err := h.Db.BitCountWithUnit(key, int(start), int(end), unit)
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeResp()
+		}
 		return wrapStoreError(err)
 	}
 	if count == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
+		if exists, existsErr := h.Db.Exists(key); existsErr == nil && !exists {
 			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
+		} else if existsErr == nil && exists {
 			h.recordKeyspaceHit()
 		}
 	} else {
@@ -128,7 +129,7 @@ func (h *Handler) handleBITCOUNT(state *connState, args [][]byte, remoteAddr str
 func (h *Handler) handleBITOP(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	// BITOP operation destkey key [key ...]
 	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'BITOP' command")
+		return proto.NewError("ERR wrong number of arguments for 'bitop' command")
 	}
 	operation := strings.ToUpper(string(args[0]))
 	destKey := string(args[1])
@@ -136,35 +137,35 @@ func (h *Handler) handleBITOP(state *connState, args [][]byte, remoteAddr string
 	for i := 2; i < len(args); i++ {
 		sourceKeys[i-2] = string(args[i])
 	}
-	// 验证操作类型
 	switch operation {
 	case "AND", "OR", "XOR", "NOT":
 	default:
 		return proto.NewError("ERR syntax error")
 	}
-	// NOT 只能有一个源键
 	if operation == "NOT" && len(sourceKeys) != 1 {
-		return proto.NewError("ERR BITOP NOT must be called with exactly one source key")
+		return proto.NewError("ERR BITOP NOT must be called with a single source key.")
 	}
 	allKeys := append([]string{destKey}, sourceKeys...)
 	if resp := h.checkAndHandleMultiKeyRedirect(allKeys); resp != nil {
 		return resp
 	}
-	h.markDirtyKeys(state, destKey)
-	// Redis counts lookups for source keys only (dest is a pure write target).
-	h.recordKeyspaceLookups(sourceKeys)
 	length, err := h.Db.BitOp(operation, destKey, sourceKeys...)
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeResp()
+		}
 		return wrapStoreError(err)
 	}
+	h.markDirtyKeys(state, destKey)
+	h.recordKeyspaceLookups(sourceKeys)
 	return proto.NewInteger(int64(length))
 }
 
 // handleBITFIELD 实现 BITFIELD 命令
 func (h *Handler) handleBITFIELD(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	// BITFIELD key [GET type offset | SET type offset value | INCRBY type offset increment] ...
-	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'BITFIELD' command")
+	// BITFIELD key [GET type offset | SET type offset value | INCRBY type offset increment | OVERFLOW mode] ...
+	if len(args) < 1 {
+		return proto.NewError("ERR wrong number of arguments for 'bitfield' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -176,138 +177,106 @@ func (h *Handler) handleBITFIELD(state *connState, args [][]byte, remoteAddr str
 	}
 	results, err := h.Db.BitField(key, operations)
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeResp()
+		}
 		return wrapStoreError(err)
 	}
-	for _, r := range results {
-		if v, ok := r.(int64); ok {
-			if v == 0 {
-				if exists, err := h.Db.Exists(key); err == nil && !exists {
-					h.recordKeyspaceMiss()
-				} else if err == nil && exists {
-					h.recordKeyspaceHit()
-				}
-			} else {
-				h.recordKeyspaceHit()
-			}
-		} else {
-			h.recordKeyspaceHit()
-		}
-	}
-	// Single operation returns integer, multiple operations return array
-	if len(results) == 1 {
-		switch v := results[0].(type) {
-		case int64:
-			return proto.NewInteger(v)
-		case []any:
-			// Overflow case
-			return proto.NewError(fmt.Sprintf("ERR overflow: %v", v))
-		}
-	}
-	// Convert results to RESP array for multiple operations
-	respArgs := make([][]byte, len(results))
+	return bitFieldReply(state, results)
+}
+
+// bitFieldReply 把 store.BitField 结果转成 Redis 形态：恒为数组，元素为整数
+// 或 OVERFLOW FAIL 的 nil 元素（ST-07）。
+func bitFieldReply(state *connState, results []any) proto.RESP {
+	elems := make([]proto.RESP, len(results))
 	for i, r := range results {
-		switch v := r.(type) {
-		case int64:
-			respArgs[i] = []byte(strconv.FormatInt(v, 10))
-		case []any:
-			respArgs[i] = []byte(fmt.Sprintf("%v:%v", v[0], v[1]))
+		if v, ok := r.(int64); ok {
+			elems[i] = proto.NewInteger(v)
+		} else {
+			elems[i] = nilBulkString(state.respVersion)
 		}
 	}
-	return &proto.Array{Args: respArgs}
+	return &proto.NestedArray{Elems: elems}
 }
 
 // handleBITFIELD_RO 实现 BITFIELD_RO 命令（只读版本，仅支持 GET）
 func (h *Handler) handleBITFIELD_RO(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	// BITFIELD_RO key [GET type offset ...]
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'BITFIELD_RO' command")
+	if len(args) < 1 {
+		return proto.NewError("ERR wrong number of arguments for 'bitfield_ro' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	// Validate that all operations are GET
 	operations := make([]string, 0, len(args)-1)
 	for i := 1; i < len(args); i++ {
-		op := strings.ToUpper(string(args[i]))
-		if op != "GET" {
-			return proto.NewError("ERR BITFIELD_RO only supports the GET subcommand")
-		}
 		operations = append(operations, string(args[i]))
-		// Include the type and offset args
-		if i+2 < len(args) {
-			operations = append(operations, string(args[i+1]), string(args[i+2]))
-			i += 2
+	}
+	// 预校验：仅允许 GET 子命令（Redis 8.2.1 文案）。
+	for i := 0; i < len(operations); {
+		op := strings.ToUpper(operations[i])
+		switch op {
+		case "GET":
+			if i+2 >= len(operations) {
+				return proto.NewError("ERR syntax error")
+			}
+			i += 3
+		case "SET", "INCRBY", "OVERFLOW":
+			return proto.NewError("ERR BITFIELD_RO only supports the GET subcommand")
+		default:
+			return proto.NewError("ERR syntax error")
 		}
 	}
 	results, err := h.Db.BitField(key, operations)
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeResp()
+		}
 		return wrapStoreError(err)
 	}
-	for _, r := range results {
-		if v, ok := r.(int64); ok {
-			if v == 0 {
-				if exists, err := h.Db.Exists(key); err == nil && !exists {
-					h.recordKeyspaceMiss()
-				} else if err == nil && exists {
-					h.recordKeyspaceHit()
-				}
-			} else {
-				h.recordKeyspaceHit()
-			}
-		} else {
-			h.recordKeyspaceHit()
-		}
-	}
-	// Single operation returns integer, multiple operations return array
-	if len(results) == 1 {
-		if v, ok := results[0].(int64); ok {
-			return proto.NewInteger(v)
-		}
-	}
-	// Convert results to RESP array
-	respArgs := make([][]byte, len(results))
-	for i, r := range results {
-		switch v := r.(type) {
-		case int64:
-			respArgs[i] = []byte(strconv.FormatInt(v, 10))
-		case []any:
-			respArgs[i] = []byte(fmt.Sprintf("%v:%v", v[0], v[1]))
-		}
-	}
-	return &proto.Array{Args: respArgs}
+	return bitFieldReply(state, results)
 }
 
 // handleBITPOS 实现 BITPOS 命令
 func (h *Handler) handleBITPOS(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	// BITPOS key bit [start [end [BYTE | BIT]]]
 	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'BITPOS' command")
+		return proto.NewError("ERR wrong number of arguments for 'bitpos' command")
+	}
+	if len(args) > 5 {
+		return proto.NewError("ERR syntax error")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	bit, err := strconv.Atoi(string(args[1]))
-	if err != nil {
+	bit, ok := store.ParseRedisInt64(string(args[1]))
+	if !ok {
 		return proto.NewError("ERR value is not an integer or out of range")
 	}
-	start, end := 0, -1
+	if bit != 0 && bit != 1 {
+		return proto.NewError("ERR The bit argument must be 1 or 0.")
+	}
+	start, end := int64(0), int64(-1)
+	hasEnd := false
 	unit := "BYTE"
 	if len(args) >= 3 {
-		start, err = strconv.Atoi(string(args[2]))
-		if err != nil {
+		sVal, sOK := store.ParseRedisInt64(string(args[2]))
+		if !sOK {
 			return proto.NewError("ERR value is not an integer or out of range")
 		}
+		start = sVal
 	}
 	if len(args) >= 4 {
-		end, err = strconv.Atoi(string(args[3]))
-		if err != nil {
+		eVal, eOK := store.ParseRedisInt64(string(args[3]))
+		if !eOK {
 			return proto.NewError("ERR value is not an integer or out of range")
 		}
+		end = eVal
+		hasEnd = true
 	}
-	// 可选 BYTE/BIT 单位（Redis 7 语义）
-	if len(args) >= 5 {
+	if len(args) == 5 {
 		u := strings.ToUpper(string(args[4]))
 		if u != "BYTE" && u != "BIT" {
 			return proto.NewError("ERR syntax error")
@@ -315,19 +284,23 @@ func (h *Handler) handleBITPOS(state *connState, args [][]byte, remoteAddr strin
 		unit = u
 	}
 	pos, err := h.Db.BitPosWithUnit(store.BitPosWithUnitOptions{
-		Key:   key,
-		Bit:   bit,
-		Start: start,
-		End:   end,
-		Unit:  unit,
+		Key:    key,
+		Bit:    int(bit),
+		Start:  int(start),
+		End:    int(end),
+		HasEnd: hasEnd,
+		Unit:   unit,
 	})
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeResp()
+		}
 		return wrapStoreError(err)
 	}
 	if pos == -1 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
+		if exists, existsErr := h.Db.Exists(key); existsErr == nil && !exists {
 			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
+		} else if existsErr == nil && exists {
 			h.recordKeyspaceHit()
 		}
 	} else {
@@ -338,9 +311,9 @@ func (h *Handler) handleBITPOS(state *connState, args [][]byte, remoteAddr strin
 
 // handleBITLEN 实现 BITLEN 命令
 func (h *Handler) handleBITLEN(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	// BITLEN key
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'BITLEN' command")
+	// BITLEN key（非 Redis 命令，项目扩展）
+	if len(args) != 1 {
+		return proto.NewError("ERR wrong number of arguments for 'bitlen' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -348,12 +321,15 @@ func (h *Handler) handleBITLEN(state *connState, args [][]byte, remoteAddr strin
 	}
 	length, err := h.Db.BitLen(key)
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeResp()
+		}
 		return wrapStoreError(err)
 	}
 	if length == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
+		if exists, existsErr := h.Db.Exists(key); existsErr == nil && !exists {
 			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
+		} else if existsErr == nil && exists {
 			h.recordKeyspaceHit()
 		}
 	} else {
