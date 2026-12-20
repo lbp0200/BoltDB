@@ -63,7 +63,15 @@ func (s *BotreonStore) Dump(key string) ([]byte, error) {
 		var ttl int64 = 0
 		valueKey, err := s.getKeyValueKey(key, keyType)
 		if err == nil {
-			if valItem, err := txn.Get(valueKey); err == nil {
+			valItem, valErr := txn.Get(valueKey)
+			if errors.Is(valErr, badger.ErrKeyNotFound) {
+				// HA-04：TYPE_ 存在但主值键（存活锚点）已过期/缺失——键不存在
+				return errors.New("ERR no such key")
+			}
+			if valErr != nil {
+				return valErr
+			}
+			{
 				if expiresAt := valItem.ExpiresAt(); expiresAt > 0 {
 					nowUnix := uint64(time.Now().Unix())
 					// 秒格式
@@ -119,16 +127,19 @@ func readRDBLength(buf *bytes.Buffer) (uint64, error) {
 		return 0, errors.New("unexpected end of buffer")
 	}
 	b := buf.Next(1)[0]
-	switch {
-	case b&0x80 == 0:
+	// RDB 长度编码（与 writeRDBLength 对称）：高两位 00=6bit / 01=14bit / 10=32bit。
+	// 旧实现首分支只查 b&0x80==0，把 01 前缀（14bit，0x40-0x7F）误判进 6bit
+	// 分支——RESTORE 解码 64..16383 字节长度全部读错（值截断为空）。
+	switch b & 0xC0 {
+	case 0x00:
 		return uint64(b & 0x3F), nil
-	case b&0x40 == 0:
+	case 0x40:
 		if buf.Len() < 1 {
 			return 0, errors.New("unexpected end of buffer")
 		}
 		b2 := buf.Next(1)[0]
-		return uint64(((uint64(b) & 0x3F) << 8) | uint64(b2)), nil
-	default:
+		return uint64((uint64(b&0x3F) << 8) | uint64(b2)), nil
+	case 0x80:
 		if buf.Len() < 4 {
 			return 0, errors.New("unexpected end of buffer")
 		}
@@ -137,6 +148,8 @@ func readRDBLength(buf *bytes.Buffer) (uint64, error) {
 			return 0, err
 		}
 		return uint64(length), nil
+	default:
+		return 0, fmt.Errorf("ERR unsupported RDB length encoding: 0x%02x", b)
 	}
 }
 
@@ -403,7 +416,7 @@ func (s *BotreonStore) dumpSimpleKeyValue(txn *badger.Txn, key, keyType string, 
 		}
 
 	case KeyTypeHash:
-		// 获取哈希所有字段
+		// 获取哈希所有字段（长度定界前缀——字段可含任意字节）
 		fields, err := s.getAllHashFields(txn, key)
 		if err != nil {
 			return err
@@ -413,16 +426,8 @@ func (s *BotreonStore) dumpSimpleKeyValue(txn *badger.Txn, key, keyType string, 
 		writeRDBLength(buf, uint64(len(fields)))
 		for _, field := range fields {
 			writeRDBString(buf, field)
-			valItem, err := txn.Get([]byte(fmt.Sprintf(
-				"%s:%s:%s",
-				KeyTypeHash,
-				key,
-				field,
-			)))
-			if err != nil {
-				return err
-			}
-			val, err := valItem.ValueCopy(nil)
+			// 值解压（HA-18）：DUMP 载荷必须是明文（与 Redis 互操作）
+			val, err := s.ReadValueInTxn(txn, s.hashKey(key, field))
 			if err != nil {
 				return err
 			}

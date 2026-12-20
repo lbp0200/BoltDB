@@ -1157,11 +1157,13 @@ func TestHashBoundary_HrandfieldBasic(t *testing.T) {
 		[][]byte{[]byte("hash_key")},
 		"127.0.0.1:12345",
 	)
-	// HRANDFIELD returns an Array of field names
-	arr, ok := resp.(*proto.Array)
+	// HRANDFIELD 无 count：返回单个字段的 bulk string（HA-13，Redis 语义）
+	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
-	assert.Equal(t, 1, len(arr.Args))
-	assert.True(t, string(arr.Args[0]) == "field1" || string(arr.Args[0]) == "field2" || string(arr.Args[0]) == "field3")
+	if ok {
+		val := string(*bs)
+		assert.True(t, val == "field1" || val == "field2" || val == "field3")
+	}
 }
 
 // TestHashBoundary_HrandfieldWithValues tests HRANDFIELD with WITHVALUES
@@ -1292,7 +1294,7 @@ func TestHashError_HincrbyFloatOnNonNumeric(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "not a valid float"))
+	assert.True(t, strings.Contains(string(*errResp), "not a float"))
 }
 
 // TestSetBoundary_SaddBasic tests SADD with multiple members

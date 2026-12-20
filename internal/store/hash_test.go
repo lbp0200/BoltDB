@@ -367,28 +367,35 @@ func TestHIncrByFloat(t *testing.T) {
 
 	key := "counter"
 
-	// 对不存在的字段增加
-	result, err := store.HIncrByFloat(key, "score", 1.5)
+	// 对不存在的字段增加（long double 算术——与 Redis 一致）
+	result, err := store.HIncrByFloat(key, "score", "1.5")
 	assert.NoError(t, err)
-	assert.Equal(t, 1.5, result)
+	assert.Equal(t, "1.5", result)
 
 	// 再次增加
-	result, err = store.HIncrByFloat(key, "score", 2.3)
+	result, err = store.HIncrByFloat(key, "score", "2.3")
 	assert.NoError(t, err)
-	assert.Equal(t, 3.8, result)
+	assert.Equal(t, "3.8", result)
 
 	// 减少
-	result, err = store.HIncrByFloat(key, "score", -0.8)
+	result, err = store.HIncrByFloat(key, "score", "-0.8")
 	assert.NoError(t, err)
-	assert.Equal(t, 3.0, result)
+	assert.Equal(t, "3", result)
 
 	// 验证字段值
 	val, _ := store.HGet(key, "score")
 	assert.Equal(t, []byte("3"), val)
 
+	// long double 精度：0.1+0.2 = 0.3（float64 会得到 0.30000000000000004）
+	_, err = store.HIncrByFloat(key, "f", "0.1")
+	assert.NoError(t, err)
+	result, err = store.HIncrByFloat(key, "f", "0.2")
+	assert.NoError(t, err)
+	assert.Equal(t, "0.3", result)
+
 	// 对已存在的非浮点数字段增加（应该失败）
 	store.HSet(key, "name", "Alice")
-	_, err = store.HIncrByFloat(key, "name", 1.0)
+	_, err = store.HIncrByFloat(key, "name", "1.0")
 	assert.Error(t, err)
 }
 
@@ -618,55 +625,4 @@ func TestHSetWrongType(t *testing.T) {
 	err = store.HSet("myset", "field1", "value1")
 	assert.Error(t, err)
 	assert.Equal(t, ErrWrongType, err)
-}
-
-func TestHRandMember(t *testing.T) {
-	t.Parallel()
-	store := setupTestStore(t)
-
-	store.HSet("h", "f1", "v1")
-	store.HSet("h", "f2", "v2")
-	store.HSet("h", "f3", "v3")
-
-	t.Run("single random field", func(t *testing.T) {
-		results, err := store.HRandMember("h", 0)
-		assert.NoError(t, err)
-		assert.Equal(t, 1, len(results))
-		assert.True(t, results[0].Field == "f1" || results[0].Field == "f2" || results[0].Field == "f3")
-		assert.True(t, string(results[0].Value) == "v1" ||
-			string(results[0].Value) == "v2" ||
-			string(results[0].Value) == "v3")
-	})
-
-	t.Run("multiple distinct fields", func(t *testing.T) {
-		results, err := store.HRandMember("h", 2)
-		assert.NoError(t, err)
-		assert.Equal(t, 2, len(results))
-		assert.NotEqual(t, results[0].Field, results[1].Field)
-	})
-
-	t.Run("with repeats (negative count)", func(t *testing.T) {
-		results, err := store.HRandMember("h", -5)
-		assert.NoError(t, err)
-		assert.Equal(t, 5, len(results))
-	})
-
-	t.Run("count larger than total fields", func(t *testing.T) {
-		results, err := store.HRandMember("h", 10)
-		assert.NoError(t, err)
-		assert.Equal(t, 3, len(results))
-	})
-
-	t.Run("empty hash", func(t *testing.T) {
-		results, err := store.HRandMember("empty", 0)
-		assert.NoError(t, err)
-		assert.Equal(t, 0, len(results))
-	})
-
-	t.Run("wrong type", func(t *testing.T) {
-		store.Set("str", "value")
-		_, err := store.HRandMember("str", 0)
-		assert.Error(t, err)
-		assert.Equal(t, ErrWrongType, err)
-	})
 }

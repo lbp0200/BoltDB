@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -898,17 +899,16 @@ func extractRawKey(k string) string {
 		}
 		// 如果没找到后缀，返回原样
 		return rest
-	case strings.HasPrefix(k, KeyTypeHash+":"):
-		// HASH:<keyname>:<rest>，keyname 可以包含冒号
-		rest := strings.TrimPrefix(k, KeyTypeHash+":")
-		// 已知后缀: :__count__
-		if before, ok := strings.CutSuffix(rest, ":__count__"); ok {
-			return before
-		}
-		// 其他后缀格式为 :<field>，keyname 可以包含冒号
-		// 找最后一个冒号，它后面是 field 名称
-		if before, _, ok := strings.CutLast(rest, ":"); ok {
-			return before
+	case strings.HasPrefix(k, hashNamespace):
+		// HASH|<len>|<keyname>|f|<field> / HASH|<len>|<keyname>|c（长度定界，
+		// keyname 与 field 都可包含冒号等任意字节）
+		rest := strings.TrimPrefix(k, hashNamespace)
+		parts := strings.SplitN(rest, "|", 3)
+		if len(parts) == 3 {
+			// parts[0]=len, parts[1]=keyname, parts[2]=剩余
+			if n, err := strconv.Atoi(parts[0]); err == nil && len(parts[1]) == n {
+				return parts[1]
+			}
 		}
 		return rest
 	case strings.HasPrefix(k, KeyTypeSet+":"):

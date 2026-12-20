@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"github.com/dgraph-io/badger/v4"
 )
 
@@ -78,8 +79,9 @@ func (s *BotreonStore) Scan(cursor uint64, pattern string, count int) (ScanResul
 		prefix := prefixKeyTypeBytes
 		if seekKey != nil {
 			iter.Seek(seekKey)
-			// 跳过 bookmark key 本身，避免重复返回
-			if iter.ValidForPrefix(prefix) {
+			// 只跳过 bookmark 键本身：若它已被删除，Seek 落到下一个存活键，
+			// 该键必须返回（Redis 迭代保证：迭代期间存在的键至少返回一次）。
+			if iter.ValidForPrefix(prefix) && bytes.Equal(iter.Item().Key(), seekKey) {
 				iter.Next()
 			}
 		} else {

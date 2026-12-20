@@ -148,6 +148,11 @@ func copyKeysByPrefix(options copyKeysByPrefixOptions) error {
 				newKey,
 				oldKeyStr[len(oldKeyPrefix):],
 			)
+		case KeyTypeHash:
+			// HASH|<len>|oldKey|... → HASH|<len>|newKey|...（长度定界根，
+			// 字段/计数键后缀原样保留——含字段 TTL 的 ExpiresAt 拷贝）
+			oldKeyPrefix := hashRoot(oldKey)
+			newKeyStr = hashRoot(newKey) + oldKeyStr[len(oldKeyPrefix):]
 		default:
 			// 其他类型使用TYPE:oldKey:...格式
 			oldKeyPrefix := fmt.Sprintf("%s:%s:", keyType, oldKey)
@@ -212,7 +217,7 @@ func (s *BotreonStore) renameDeleteTarget(txn *badger.Txn, newKey string, newTyp
 			return err
 		}
 	case KeyTypeHash:
-		if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, newKey))); err != nil {
+		if err := deleteByPrefix(txn, hashDataPrefixBytes(newKey)); err != nil {
 			return err
 		}
 		if err := txn.Delete(newTypeKey); err != nil {
@@ -459,7 +464,7 @@ func (s *BotreonStore) renameCopyCollectionKeys(
 		}
 		return txn.Delete(typeKey)
 	case KeyTypeHash:
-		prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, key))
+		prefix := hashDataPrefixBytes(key)
 		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
 			Txn:       txn,
 			OldPrefix: prefix,

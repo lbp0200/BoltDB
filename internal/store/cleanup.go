@@ -50,7 +50,6 @@ func (s *BotreonStore) NextStartup() error {
 		// cleanupOrphaned*Data functions always return nil (internal errors use 'continue')
 		_ = cleanupOrphanedData(txn, []byte("STRING:"))
 		_ = cleanupOrphanedListData(txn)
-		_ = cleanupOrphanedHashData(txn)
 		_ = cleanupOrphanedSetData(txn)
 		_ = cleanupOrphanedZSetData(txn)
 		_ = cleanupOrphanedStreamData(txn)
@@ -194,38 +193,6 @@ func cleanupOrphanedListData(txn *badger.Txn) error {
 			// 删除整个list的数据
 			listPrefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeList, key))
 			if err := deleteByPrefix(txn, listPrefix); err != nil {
-				continue
-			}
-		}
-	}
-	return nil
-}
-
-// cleanupOrphanedHashData 清理没有TYPE_键的Hash数据
-func cleanupOrphanedHashData(txn *badger.Txn) error {
-	iter := txn.NewIterator(badger.DefaultIteratorOptions)
-	defer iter.Close()
-
-	prefix := []byte(KeyTypeHash + ":")
-	for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
-		item := iter.Item()
-		keyBytes := item.KeyCopy(nil)
-		keyStr := string(keyBytes)
-
-		// 格式: hash:key:field 或 hash:key:count
-		parts := strings.SplitN(keyStr, ":", 3)
-		if len(parts) < 2 {
-			continue
-		}
-		key := parts[1]
-
-		// 检查TYPE_键是否存在
-		typeKey := TypeOfKeyGet(key)
-		_, err := txn.Get(typeKey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			// 删除整个hash的数据
-			hashPrefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, key))
-			if err := deleteByPrefix(txn, hashPrefix); err != nil {
 				continue
 			}
 		}

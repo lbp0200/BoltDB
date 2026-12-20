@@ -2837,32 +2837,15 @@ func TestExecuteCommand_HRANDMEMBER_Coverage(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 
+	// HRANDMEMBER 是非 Redis 命令（HA-19）——已移除；这里回归它现在必须是 unknown command
 	resp := handler.executeCommand(
 		state,
 		"HRANDMEMBER",
 		[][]byte{[]byte("myhash")},
 		"127.0.0.1:12345",
 	)
-	// Verify response is a bulk string (single random field)
-	bs, ok := resp.(*proto.BulkString)
-	assert.True(t, ok)
-	if ok {
-		val := string(*bs)
-		assert.True(t, val == "field1" || val == "field2")
-	}
-
-	// Test WITHVALUES
-	resp2 := handler.executeCommand(
-		state,
-		"HRANDMEMBER",
-		[][]byte{[]byte("myhash"), []byte("1"), []byte("WITHVALUES")},
-		"127.0.0.1:12345",
-	)
-	arr, ok := resp2.(*proto.Array)
-	assert.True(t, ok)
-	if ok {
-		assert.Equal(t, 2, len(arr.Args))
-	}
+	_, isErr := resp.(*proto.Error)
+	assert.True(t, isErr)
 }
 
 // TestExecuteCommand_LCS tests LCS command
@@ -3044,16 +3027,19 @@ func TestExecuteCommand_HRANDFIELD_Coverage(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 
-	// HRANDFIELD with no count returns Array (count=1 default)
+	// HRANDFIELD 无 count 返回单个字段的 bulk string（HA-13，Redis 语义）
 	resp := handler.executeCommand(
 		state,
 		"HRANDFIELD",
 		[][]byte{[]byte("hrand")},
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
-	assert.True(t, ok)
-	assert.Equal(t, 1, len(arr.Args))
+	bs, bsOK := resp.(*proto.BulkString)
+	assert.True(t, bsOK)
+	if bsOK {
+		val := string(*bs)
+		assert.True(t, val == "f1" || val == "f2")
+	}
 
 	resp = handler.executeCommand(
 		state,
@@ -3061,8 +3047,8 @@ func TestExecuteCommand_HRANDFIELD_Coverage(t *testing.T) {
 		[][]byte{[]byte("hrand"), []byte("2")},
 		"127.0.0.1:12345",
 	)
-	arr, ok = resp.(*proto.Array)
-	assert.True(t, ok)
+	arr, arrOK := resp.(*proto.Array)
+	assert.True(t, arrOK)
 	assert.Equal(t, 2, len(arr.Args))
 
 	resp = handler.executeCommand(
@@ -3071,8 +3057,8 @@ func TestExecuteCommand_HRANDFIELD_Coverage(t *testing.T) {
 		[][]byte{[]byte("hrand"), []byte("2"), []byte("WITHVALUES")},
 		"127.0.0.1:12345",
 	)
-	arr, ok = resp.(*proto.Array)
-	assert.True(t, ok)
+	arr, arrOK4 := resp.(*proto.Array)
+	assert.True(t, arrOK4)
 	assert.Equal(t, 4, len(arr.Args))
 
 	resp = handler.executeCommand(
@@ -3081,9 +3067,12 @@ func TestExecuteCommand_HRANDFIELD_Coverage(t *testing.T) {
 		[][]byte{[]byte("nonexist")},
 		"127.0.0.1:12345",
 	)
-	arr, ok = resp.(*proto.Array)
-	assert.True(t, ok)
-	assert.Equal(t, 0, len(arr.Args))
+	// 缺失键 + 无 count：nil bulk（$-1，Redis 语义）
+	nilBS, nilOK := resp.(*proto.BulkString)
+	assert.True(t, nilOK)
+	if nilOK {
+		assert.Equal(t, "$-1\r\n", nilBS.String())
+	}
 }
 
 // TestExecuteCommand_ZADD tests ZADD command

@@ -13,6 +13,15 @@ import (
 	"github.com/lbp0200/BoltDB/internal/logger"
 )
 
+// toStringSlice 批量转换 [][]byte → []string（重放路径）。
+func toStringSlice(bs [][]byte) []string {
+	out := make([]string, len(bs))
+	for i, b := range bs {
+		out[i] = string(b)
+	}
+	return out
+}
+
 // isMissingKeyErr reports whether a Get error means the key does not exist.
 // GETDEL/GETEX replicate a missing key as a nil reply (Redis semantics), so a
 // missing key must NOT be treated as a replication failure — only genuine
@@ -53,7 +62,8 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 		return s.writeCmdListBlocking(ctx, cmd, args)
 	case "SADD", "SREM", "SMOVE", "SPOP", "SINTERSTORE", "SUNIONSTORE", "SDIFFSTORE":
 		return s.writeCmdSetType(ctx, cmd, args)
-	case "HSET", "HMSET", "HINCRBY", "HINCRBYFLOAT", "HDEL", "HSETNX":
+	case "HSET", "HMSET", "HINCRBY", "HINCRBYFLOAT", "HDEL", "HSETNX",
+		"HEXPIREAT", "HPEXPIREAT", "HPERSIST", "HGETDEL", "HSETEX":
 		return s.writeCmdHash(ctx, cmd, args)
 	case "ZADD", "ZINCRBY", "ZREM", "ZREMRANGEBYRANK", "ZREMRANGEBYSCORE", "ZREMRANGEBYLEX":
 		return s.writeCmdZSetBasic(ctx, cmd, args)
@@ -899,24 +909,15 @@ func (s *BotreonStore) writeCmdSetType(ctx context.Context, cmd string, args [][
 // writeCmdHash handles a group of replicated write commands.
 func (s *BotreonStore) writeCmdHash(ctx context.Context, cmd string, args [][]byte) error {
 	switch cmd {
-	case "HSET":
+	case "HSET", "HMSET":
 		if len(args) >= 4 {
 			key := string(args[1])
+			pairs := make([]HashPair, 0, (len(args)-2)/2)
 			for i := 2; i+1 < len(args); i += 2 {
-				if err := s.HSet(key, string(args[i]), string(args[i+1])); err != nil {
-					return fmt.Errorf("HSET %s: %w", key, err)
-				}
+				pairs = append(pairs, HashPair{Field: string(args[i]), Value: string(args[i+1])})
 			}
-			return nil
-		}
-
-	case "HMSET":
-		if len(args) >= 4 {
-			key := string(args[1])
-			for i := 2; i+1 < len(args); i += 2 {
-				if err := s.HSet(key, string(args[i]), string(args[i+1])); err != nil {
-					return fmt.Errorf("HMSET %s: %w", key, err)
-				}
+			if _, err := s.HSetMulti(key, pairs); err != nil {
+				return fmt.Errorf("%s %s: %w", cmd, key, err)
 			}
 			return nil
 		}
@@ -936,11 +937,8 @@ func (s *BotreonStore) writeCmdHash(ctx context.Context, cmd string, args [][]by
 		if len(args) >= 4 {
 			key := string(args[1])
 			field := string(args[2])
-			if delta, err := strconv.ParseFloat(string(args[3]), 64); err == nil {
-				_, err := s.HIncrByFloat(key, field, delta)
-				return err
-			}
-			return nil
+			_, err := s.HIncrByFloat(key, field, string(args[3]))
+			return err
 		}
 
 	case "HDEL":
@@ -961,6 +959,127 @@ func (s *BotreonStore) writeCmdHash(ctx context.Context, cmd string, args [][]by
 			value := string(args[3])
 			_, err := s.HSetNX(key, field, value)
 			return err
+		}
+
+	case "HEXPIREAT":
+		// HEXPIREAT key <when> [NX|XX|GT|LT] FIELDS n f...
+		if len(args) >= 5 {
+			key := string(args[1])
+			when, err := strconv.ParseInt(string(args[2]), 10, 64)
+			if err != nil {
+				return nil
+			}
+			idx := 3
+			cond := HashExpireCondNone
+			if idx < len(args) {
+				switch strings.ToUpper(string(args[idx])) {
+				case "NX":
+					cond = HashExpireCondNX
+				case "XX":
+					cond = HashExpireCondXX
+				case "GT":
+					cond = HashExpireCondGT
+				case "LT":
+					cond = HashExpireCondLT
+				default:
+					cond = HashExpireCondNone
+				}
+				if cond != HashExpireCondNone {
+					idx++
+				}
+			}
+			if idx+2 < len(args) && strings.ToUpper(string(args[idx])) == "FIELDS" {
+				fields := args[idx+2:]
+				_, err := s.HExpireAt(key, when, cond, toStringSlice(fields))
+				return err
+			}
+			return nil
+		}
+
+	case "HPEXPIREAT":
+		// HPEXPIREAT key <when-ms> [NX|XX|GT|LT] FIELDS n f...
+		if len(args) >= 5 {
+			key := string(args[1])
+			whenMs, err := strconv.ParseInt(string(args[2]), 10, 64)
+			if err != nil {
+				return nil
+			}
+			when := msToSecCeil(whenMs)
+			idx := 3
+			cond := HashExpireCondNone
+			if idx < len(args) {
+				switch strings.ToUpper(string(args[idx])) {
+				case "NX":
+					cond = HashExpireCondNX
+				case "XX":
+					cond = HashExpireCondXX
+				case "GT":
+					cond = HashExpireCondGT
+				case "LT":
+					cond = HashExpireCondLT
+				default:
+					cond = HashExpireCondNone
+				}
+				if cond != HashExpireCondNone {
+					idx++
+				}
+			}
+			if idx+2 < len(args) && strings.ToUpper(string(args[idx])) == "FIELDS" {
+				fields := args[idx+2:]
+				_, err := s.HExpireAt(key, when, cond, toStringSlice(fields))
+				return err
+			}
+			return nil
+		}
+
+	case "HPERSIST":
+		// HPERSIST key FIELDS n f...
+		if len(args) >= 4 && strings.ToUpper(string(args[2])) == "FIELDS" && len(args) >= 4 {
+			key := string(args[1])
+			fields := args[4:]
+			_, err := s.HPersist(key, toStringSlice(fields))
+			return err
+		}
+
+	case "HGETDEL":
+		// HGETDEL key FIELDS n f...
+		if len(args) >= 4 && strings.ToUpper(string(args[2])) == "FIELDS" {
+			key := string(args[1])
+			fields := args[4:]
+			_, err := s.HGetDel(key, toStringSlice(fields))
+			return err
+		}
+
+	case "HSETEX":
+		// HSETEX key [EXAT <sec>|KEEPTTL] FIELDS n f v...
+		if len(args) >= 5 {
+			key := string(args[1])
+			opts := HSetExOptions{}
+			idx := 2
+			if idx+1 < len(args) {
+				switch strings.ToUpper(string(args[idx])) {
+				case "EXAT":
+					when, err := strconv.ParseInt(string(args[idx+1]), 10, 64)
+					if err == nil {
+						opts.ExpirySet = true
+						opts.WhenUnixSec = when
+					}
+					idx += 2
+				case "KEEPTTL":
+					opts.KeepTTL = true
+					idx++
+				}
+			}
+			if idx+2 < len(args) && strings.ToUpper(string(args[idx])) == "FIELDS" {
+				flat := args[idx+2:]
+				pairs := make([]HashPair, 0, len(flat)/2)
+				for i := 0; i+1 < len(flat); i += 2 {
+					pairs = append(pairs, HashPair{Field: string(flat[i]), Value: string(flat[i+1])})
+				}
+				_, err := s.HSetEx(key, opts, pairs)
+				return err
+			}
+			return nil
 		}
 
 	}

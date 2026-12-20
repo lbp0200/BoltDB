@@ -569,10 +569,12 @@ func (h *Handler) handleHSCAN(state *connState, args [][]byte, remoteAddr string
 	}
 	hscanCursor, err := strconv.ParseUint(string(args[1]), 10, 64)
 	if err != nil {
-		return proto.NewError("ERR value is not an integer")
+		// Redis 对非法游标返回 invalid cursor（HA-20）
+		return proto.NewError("ERR invalid cursor")
 	}
 	hscanPattern := ""
 	hscanCount := 10
+	hscanNoValues := false
 	if len(args) > 2 {
 		for i := 2; i < len(args); i++ {
 			opt := strings.ToUpper(string(args[i]))
@@ -582,9 +584,12 @@ func (h *Handler) handleHSCAN(state *connState, args [][]byte, remoteAddr string
 			} else if opt == "COUNT" && i+1 < len(args) {
 				hscanCount, err = strconv.Atoi(string(args[i+1]))
 				if err != nil {
-					return proto.NewError("ERR value is not an integer")
+					return proto.NewError("ERR value is not an integer or out of range")
 				}
 				i++
+			} else if opt == "NOVALUES" {
+				// Redis 7.4+：只返回字段名（HA-15）
+				hscanNoValues = true
 			}
 		}
 	}
@@ -609,15 +614,23 @@ func (h *Handler) handleHSCAN(state *connState, args [][]byte, remoteAddr string
 	} else {
 		h.recordKeyspaceHit()
 	}
-	fieldElems := make([]proto.RESP, 0, len(hscanResult.Fields)*2)
-	for fieldName, fieldVal := range hscanResult.Fields {
-		fieldElems = append(fieldElems, proto.NewBulkString([]byte(fieldName)))
-		fieldElems = append(fieldElems, proto.NewBulkString(fieldVal))
+	var elems []proto.RESP
+	if hscanNoValues {
+		elems = make([]proto.RESP, 0, len(hscanResult.Fields))
+		for fieldName := range hscanResult.Fields {
+			elems = append(elems, proto.NewBulkString([]byte(fieldName)))
+		}
+	} else {
+		elems = make([]proto.RESP, 0, len(hscanResult.Fields)*2)
+		for fieldName, fieldVal := range hscanResult.Fields {
+			elems = append(elems, proto.NewBulkString([]byte(fieldName)))
+			elems = append(elems, proto.NewBulkString(fieldVal))
+		}
 	}
 	return &proto.NestedArray{
 		Elems: []proto.RESP{
 			proto.NewBulkString([]byte(strconv.FormatUint(hscanResult.Cursor, 10))),
-			&proto.NestedArray{Elems: fieldElems},
+			&proto.NestedArray{Elems: elems},
 		},
 	}
 

@@ -488,10 +488,10 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 
 		{"HINCRBYFLOAT", func(t *testing.T, s *store.BotreonStore) {
 			t.Helper()
-			if _, err := s.HIncrByFloat("sw:hf", "f1", 1.5); err != nil {
+			if _, err := s.HIncrByFloat("sw:hf", "f1", "1.5"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.HIncrByFloat("sw:hf", "f1", 2.25); err != nil {
+			if _, err := s.HIncrByFloat("sw:hf", "f1", "2.25"); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {

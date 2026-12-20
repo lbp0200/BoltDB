@@ -854,9 +854,9 @@ func TestHIncrByFloatNegative(t *testing.T) {
 	s := setupTestStore(t)
 
 	s.HSet("hibf_neg", "f1", "10.5")
-	newVal, err := s.HIncrByFloat("hibf_neg", "f1", -0.5)
+	newVal, err := s.HIncrByFloat("hibf_neg", "f1", "-0.5")
 	assert.NoError(t, err)
-	assert.Equal(t, 10.0, newVal)
+	assert.Equal(t, "10", newVal)
 }
 
 func TestHRandFieldZero(t *testing.T) {
@@ -869,7 +869,7 @@ func TestHRandFieldZero(t *testing.T) {
 
 	fields, _, err := s.HRandField("hrf_z", 0, false)
 	assert.NoError(t, err)
-	assert.Equal(t, 3, len(fields)) // count=0 returns all
+	assert.Equal(t, 0, len(fields)) // HRANDFIELD key 0 → 空数组（HA-13，Redis 语义）
 }
 
 func TestHRandFieldNegative(t *testing.T) {

@@ -2449,10 +2449,12 @@ func TestHRandFieldRandomnessDistribution(t *testing.T) {
 			[][]byte{[]byte("hranddist")},
 			"127.0.0.1:12345",
 		)
-		arr, ok := resp.(*proto.Array)
+		// 无 count：bulk string（HA-13）
+		bs, ok := resp.(*proto.BulkString)
 		assert.True(t, ok)
-		assert.Equal(t, 1, len(arr.Args))
-		seen[string(arr.Args[0])]++
+		if ok {
+			seen[string(*bs)]++
+		}
 	}
 
 	for i := range fields {

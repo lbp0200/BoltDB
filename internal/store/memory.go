@@ -71,8 +71,8 @@ func (s *BotreonStore) MemoryUsage(key string) (int64, error) {
 				size += int64(len(valCopy))
 			}
 		case KeyTypeHash:
-			// Count all hash fields
-			prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, key))
+			// Count all hash fields（长度定界根前缀——字段可含任意字节）
+			prefix := hashDataPrefixBytes(key)
 			iter := txn.NewIterator(badger.DefaultIteratorOptions)
 			defer iter.Close()
 			for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {

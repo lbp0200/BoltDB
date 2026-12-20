@@ -44,6 +44,13 @@ func (s *BotreonStore) Del(key string) (int64, error) {
 					return err
 				}
 			}
+			// 过期 hash 的字段键不会随计数键过期（HA-01/HA-12）：物理清扫，
+			// 防止幽灵字段在后续写入时复活。长度定界前缀不会误伤嵌套兄弟键。
+			if keyType == KeyTypeHash {
+				if err := deleteByPrefix(txn, hashDataPrefixBytes(key)); err != nil {
+					return err
+				}
+			}
 			if err := txn.Delete(typeKey); err != nil {
 				return err
 			}
@@ -66,7 +73,8 @@ func (s *BotreonStore) Del(key string) (int64, error) {
 				return err
 			}
 		case KeyTypeHash:
-			if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeHash, key))); err != nil {
+			// 长度定界前缀（HASH|<len>|<key>|）——字段可含任意字节且嵌套键不误删
+			if err := deleteByPrefix(txn, hashDataPrefixBytes(key)); err != nil {
 				return err
 			}
 			if err := txn.Delete(typeKey); err != nil {

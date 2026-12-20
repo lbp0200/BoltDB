@@ -48,15 +48,32 @@ func (s *BotreonStore) getKeyValueKey(key string, keyType string) ([]byte, error
 // EXISTS 实现 Redis EXISTS 命令，检查键是否存在
 func (s *BotreonStore) Exists(key string) (bool, error) {
 	exists := false
+	emptyHash := false
 	err := s.db.View(func(txn *badger.Txn) error {
-		alive, _, err := s.keyIsAliveInTxn(txn, key)
+		alive, keyType, err := s.keyIsAliveInTxn(txn, key)
 		if err != nil {
 			return err
 		}
 		exists = alive
+		if alive && keyType == KeyTypeHash {
+			// hash 键的存活 = 至少一个存活字段：字段级 TTL 全部过期后
+			// 键即不存在（计数键不随字段过期衰减）。惰性清除空键。
+			n, purge, err := s.hashLiveFieldCountInTxn(txn, key)
+			if err != nil {
+				return err
+			}
+			exists = n > 0
+			emptyHash = purge
+		}
 		return nil
 	})
-	return exists, err
+	if err != nil {
+		return false, err
+	}
+	if emptyHash {
+		s.maybePurgeEmptyHash(key)
+	}
+	return exists, nil
 }
 
 // Type 实现 Redis TYPE 命令，返回键的类型
@@ -70,11 +87,28 @@ func (s *BotreonStore) Type(key string) (string, error) {
 	}
 	// TYPE_ can outlive the TTL-carrying value key; treat expired as none.
 	alive := false
+	emptyHash := false
 	if vErr := s.db.View(func(txn *badger.Txn) error {
 		var err error
-		alive, _, err = s.keyIsAliveInTxn(txn, key)
-		return err
+		var keyType string
+		alive, keyType, err = s.keyIsAliveInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if alive && keyType == KeyTypeHash {
+			// hash：全部字段过期 → 键不存在（Redis F1 实测 TYPE → none）
+			n, purge, nErr := s.hashLiveFieldCountInTxn(txn, key)
+			if nErr != nil {
+				return nErr
+			}
+			alive = n > 0
+			emptyHash = purge
+		}
+		return nil
 	}); vErr == nil && !alive {
+		if emptyHash {
+			s.maybePurgeEmptyHash(key)
+		}
 		return "none", nil
 	}
 	switch raw {

@@ -2,7 +2,6 @@ package server
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,36 +12,30 @@ import (
 
 // handleHSET 实现 HSET 命令
 func (h *Handler) handleHSET(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
+	// Redis 语法：HSET key field value [field value ...]——必须是 key + 偶数对
+	if len(args) < 3 || (len(args)-1)%2 != 0 {
 		return proto.NewError("ERR wrong number of arguments for 'HSET' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	count := 0
-	var lastErr error
-	for i := 1; i < len(args); i += 2 {
-		if i+1 >= len(args) {
-			break
-		}
-		field, value := string(args[i]), args[i+1]
-		if err := h.Db.HSet(key, field, string(value)); err != nil {
-			if errors.Is(err, store.ErrWrongType) {
-				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-			}
-			lastErr = err
-			break
-		}
-		count++
+	pairs := make([]store.HashPair, 0, (len(args)-1)/2)
+	for i := 1; i+1 < len(args); i += 2 {
+		pairs = append(pairs, store.HashPair{Field: string(args[i]), Value: string(args[i+1])})
 	}
-	if lastErr != nil {
-		return wrapLogError(lastErr)
+	added, err := h.Db.HSetMulti(key, pairs)
+	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+		}
+		return wrapLogError(err)
 	}
-	if count > 0 {
+	if added > 0 {
 		h.markDirtyKeys(state, key)
 	}
-	return proto.NewInteger(int64(count))
+	// Redis 语义：返回新增字段数（HA-07），单命令原子（HA-23）
+	return proto.NewInteger(int64(added))
 }
 
 // handleHGET 实现 HGET 命令
@@ -109,7 +102,8 @@ func (h *Handler) handleHLEN(state *connState, args [][]byte, remoteAddr string)
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		return proto.NewInteger(0)
+		// HA-17：非类型错误不吞——上抛（磁盘/解压错误不得伪装成"键不存在"）
+		return wrapLogError(err)
 	}
 	if length == 0 {
 		if exists, err := h.Db.Exists(key); err == nil && !exists {
@@ -138,8 +132,7 @@ func (h *Handler) handleHGETALL(state *connState, args [][]byte, remoteAddr stri
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		h.recordKeyspaceMiss()
-		return &proto.Array{Args: [][]byte{}}
+		return wrapLogError(err) // HA-17
 	}
 	if len(data) == 0 {
 		if exists, err := h.Db.Exists(key); err == nil && !exists {
@@ -187,7 +180,7 @@ func (h *Handler) handleHEXISTS(state *connState, args [][]byte, remoteAddr stri
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		return proto.NewInteger(0)
+		return wrapLogError(err) // HA-17
 	}
 	if exists {
 		h.recordKeyspaceHit()
@@ -211,8 +204,7 @@ func (h *Handler) handleHKEYS(state *connState, args [][]byte, remoteAddr string
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		h.recordKeyspaceMiss()
-		return &proto.Array{Args: [][]byte{}}
+		return wrapLogError(err) // HA-17
 	}
 	if len(keys) == 0 {
 		if exists, err := h.Db.Exists(key); err == nil && !exists {
@@ -244,8 +236,7 @@ func (h *Handler) handleHVALS(state *connState, args [][]byte, remoteAddr string
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		h.recordKeyspaceMiss()
-		return &proto.Array{Args: [][]byte{}}
+		return wrapLogError(err) // HA-17
 	}
 	if len(values) == 0 {
 		if exists, err := h.Db.Exists(key); err == nil && !exists {
@@ -270,14 +261,12 @@ func (h *Handler) handleHMSET(state *connState, args [][]byte, remoteAddr string
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	for i := 1; i < len(args); i += 2 {
-		if i+1 >= len(args) {
-			break
-		}
-		field, value := string(args[i]), string(args[i+1])
-		if err := h.Db.HSet(key, field, value); err != nil {
-			return wrapStoreError(err)
-		}
+	pairs := make([]store.HashPair, 0, (len(args)-1)/2)
+	for i := 1; i+1 < len(args); i += 2 {
+		pairs = append(pairs, store.HashPair{Field: string(args[i]), Value: string(args[i+1])})
+	}
+	if _, err := h.Db.HSetMulti(key, pairs); err != nil {
+		return wrapStoreError(err)
 	}
 	h.markDirtyKeys(state, key)
 	return proto.OK
@@ -380,16 +369,14 @@ func (h *Handler) handleHINCRBYFLOAT(state *connState, args [][]byte, remoteAddr
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	increment, err := strconv.ParseFloat(string(args[2]), 64)
-	if err != nil {
-		return proto.NewError("ERR value is not a valid float")
-	}
-	value, err := h.Db.HIncrByFloat(key, field, increment)
+	value, err := h.Db.HIncrByFloat(key, field, string(args[2]))
 	if err != nil {
 		return wrapStoreError(err)
 	}
 	h.markDirtyKeys(state, key)
-	return proto.NewBulkString([]byte(fmt.Sprintf("%.10g", value)))
+	// HA-10：Redis 用 long double 算术与 %.17Lf+去尾零 格式化——store 以
+	// big.Float(64 位尾数) 逐位复刻，存储 = 响应（同串）。
+	return proto.NewBulkString([]byte(value))
 }
 
 // handleHSTRLEN 实现 HSTRLEN 命令
@@ -407,136 +394,71 @@ func (h *Handler) handleHSTRLEN(state *connState, args [][]byte, remoteAddr stri
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		return proto.NewInteger(0)
+		return wrapLogError(err) // HA-17
 	}
 	// #nosec G115 - length is bounded by practical data size limits
 	return proto.NewInteger(int64(length))
 }
 
 // handleHRANDFIELD 实现 HRANDFIELD 命令
+// Redis 语法：HRANDFIELD key [count [WITHVALUES]]（args[1] 若存在必须是整数——
+// WITHVALUES 不能出现在 count 之前，8.2.1 实测）。
 func (h *Handler) handleHRANDFIELD(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'HRANDFIELD' command")
+		return proto.NewError("ERR wrong number of arguments for 'hrandfield' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
 	count := 1
-	withValues := false
-	// 解析可选参数: HRANDFIELD key [count [WITHVALUES]]
-	if len(args) >= 2 {
-		// 第二个参数可能是 count 或 WITHVALUES
-		secondArg := strings.ToUpper(string(args[1]))
-		if secondArg != "WITHVALUES" {
-			// 是 count
-			c, err := strconv.Atoi(string(args[1]))
-			if err != nil {
-				return proto.NewError("ERR value is not an integer or out of range")
-			}
-			count = c
-		}
-	}
-	// 检查是否有 WITHVALUES 选项
-	for i := 1; i < len(args); i++ {
-		if strings.EqualFold(string(args[i]), "WITHVALUES") {
-			withValues = true
-		}
-	}
-	h.recordKeyspaceLookup(key)
-	fields, values, err := h.Db.HRandField(key, count, withValues)
-	if err != nil {
-		return wrapStoreError(err)
-	}
-	// 构建响应
-	if withValues {
-		// 返回字段和值的交替数组
-		result := make([][]byte, 0, len(fields)*2)
-		for i, field := range fields {
-			result = append(result, []byte(field))
-			result = append(result, []byte(values[i]))
-		}
-		return &proto.Array{Args: result}
-	}
-	// 只返回字段
-	result := make([][]byte, len(fields))
-	for i, field := range fields {
-		result[i] = []byte(field)
-	}
-	return &proto.Array{Args: result}
-
-	// Set命令
-}
-
-// handleHRANDMEMBER 实现 HRANDMEMBER 命令
-func (h *Handler) handleHRANDMEMBER(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'HRANDMEMBER' command")
-	}
-	key := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
-	count := 1 // default: return 1 field when no count specified
-	withValues := false
 	countSpecified := false
+	withValues := false
 	if len(args) >= 2 {
-		// Check if args[1] is WITHVALUES (no count)
-		if strings.EqualFold(string(args[1]), "WITHVALUES") {
-			withValues = true
-		} else {
-			c, err := strconv.Atoi(string(args[1]))
-			if err != nil {
-				return proto.NewError("ERR value is not an integer or out of range")
-			}
-			count = c
-			countSpecified = true
+		c, err := strconv.Atoi(string(args[1]))
+		if err != nil {
+			return proto.NewError("ERR value is not an integer or out of range")
 		}
+		count = c
+		countSpecified = true
 	}
 	for i := 2; i < len(args); i++ {
 		if strings.EqualFold(string(args[i]), "WITHVALUES") {
 			withValues = true
 		}
 	}
-	// HRANDFIELD key 0 → empty array (Redis semantics)
+	h.recordKeyspaceLookup(key)
+	// HRANDFIELD key 0 → 空数组（Redis 语义——HA-13）
 	if countSpecified && count == 0 {
 		return &proto.Array{Args: [][]byte{}}
 	}
-	entries, err := h.Db.HRandMember(key, count)
+	fields, values, err := h.Db.HRandField(key, count, withValues)
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return wrapStoreError(err)
 	}
-	if len(entries) == 0 {
-		if !countSpecified {
+	if !countSpecified {
+		// 无 count：单个字段 bulk（缺失为 nil）
+		if len(fields) == 0 {
 			if state.respVersion == 3 {
 				return &proto.Null{}
 			}
 			return proto.NewBulkString(nil)
 		}
-		return &proto.Array{Args: [][]byte{}}
-	}
-	if !countSpecified && !withValues {
-		return proto.NewBulkString([]byte(entries[0].Field))
-	}
-	if !countSpecified && withValues {
-		return &proto.Array{Args: [][]byte{
-			[]byte(entries[0].Field),
-			entries[0].Value,
-		}}
+		if withValues {
+			return &proto.Array{Args: [][]byte{[]byte(fields[0]), []byte(values[0])}}
+		}
+		return proto.NewBulkString([]byte(fields[0]))
 	}
 	if withValues {
-		result := make([][]byte, 0, len(entries)*2)
-		for _, e := range entries {
-			result = append(result, []byte(e.Field), e.Value)
+		result := make([][]byte, 0, len(fields)*2)
+		for i, field := range fields {
+			result = append(result, []byte(field), []byte(values[i]))
 		}
 		return &proto.Array{Args: result}
 	}
-	result := make([][]byte, len(entries))
-	for i, e := range entries {
-		result[i] = []byte(e.Field)
+	result := make([][]byte, len(fields))
+	for i, field := range fields {
+		result[i] = []byte(field)
 	}
 	return &proto.Array{Args: result}
 }

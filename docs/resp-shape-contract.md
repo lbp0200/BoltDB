@@ -1,6 +1,6 @@
 # RESP Shape Contract Suite
 
-File: `internal/server/handler_resp_shape_test.go` — 24 tests guarding response structure.
+File: `internal/server/handler_resp_shape_test.go` + `internal/server/hash_audit_fixes_test.go` — 25+ tests guarding response structure.
 
 Scope: validates the exact `proto.RESP` type (`NestedArray` vs `Array` vs `Integer` vs `BulkString` vs `SimpleString`) and nesting depth for every command that returns structured data. Covers:
 
@@ -11,6 +11,7 @@ Scope: validates the exact `proto.RESP` type (`NestedArray` vs `Array` vs `Integ
 | STREAM | `XREAD`, `XRANGE`, `XREADGROUP`, `XAUTOCLAIM` (both modes), `XINFO CONSUMERS/GROUPS/STREAM`, `XPENDING` | per-entry `[id, [fields...]]` nesting |
 | CLUSTER | `CLUSTER SLOTS` | `[start, end, [host, port, id]]` sub-arrays |
 | PRIMITIVE | `SET`, `HSET`, `SADD`, `EXISTS`, `DEL`, `TYPE`, `GET` | return type correctness (Integer vs SimpleString vs nil BulkString) |
+| HASH-TTL | `HEXPIRE`/`HPEXPIRE`/`HEXPIREAT`/`HPEXPIREAT`/`HTTL`/`HPTTL`/`HEXPIRETIME`/`HPEXPIRETIME`/`HPERSIST`/`HGETDEL`/`HSETEX`/`HGETEX`/`HRANDFIELD`/`HSCAN NOVALUES` | HEXPIRE 家族 → RESP integer 数组（`NestedArray` of `Integer`，非 bulk string）；HGETDEL/HGETEX → 值数组（缺失为 nil）；HSETEX → Integer；HRANDFIELD 无 count → bulk |
 | ERROR | WrongType errors | `*proto.Error` not wrapped in `"ERR %v"` |
 
 ## Rules

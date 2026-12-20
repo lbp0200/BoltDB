@@ -660,9 +660,9 @@ func TestHIncrByFloatStorePhase3(t *testing.T) {
 
 	s.HSet("hibf_ok", "f1", "1.5")
 
-	newVal, err := s.HIncrByFloat("hibf_ok", "f1", 2.5)
+	newVal, err := s.HIncrByFloat("hibf_ok", "f1", "2.5")
 	assert.NoError(t, err)
-	assert.Equal(t, 4.0, newVal)
+	assert.Equal(t, "4", newVal)
 }
 
 // ---------- HScan (hash.go) ----------

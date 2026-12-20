@@ -23,6 +23,8 @@ All items below have been verified via automated compatibility test suites
 | `LATENCY` | Returns empty | Hardware-level latency tracking | Not applicable |
 | `OBJECT` | Partial | Full internal encoding info | Low priority |
 
+> Note (hash, 2026-12-20): hash 键使用长度定界键空间（`HASH|<len(key)>|<key>|f|<field>`，字段名/键名可含冒号等任意字节）；2026-12-20 起不做旧格式（`HASH:<key>:<field>`）历史数据迁移。`HINCRBYFLOAT` 以 64 位尾数（x87 long double 等价）算术与 `%.17Lf`+去尾零格式化，与 Redis 逐位一致（含 `0.1+0.2=0.3`、`1e308+1e308` 的长定点串）。字段级 TTL（`HEXPIRE` 家族）为秒级粒度：`HPEXPIRE`/`HPEXPIREAT` 毫秒值向上取整到秒，`HPTTL`/`HPEXPIRETIME` 返回按秒换算的毫秒。`HGETALL`/`HKEYS` 返回字段名字典序（Redis 顺序未定义）。`HRANDMEMBER`（非 Redis 命令）已移除。`DUMP` 载荷为自有简化 RDB 格式（值不压缩、`DUMP`→`RESTORE` 自回环），不与真实 Redis 互操作。
+
 > Note: `GEO*` keys are stored as ordinary sorted sets (`TYPE` = `zset`, score = 52-bit WGS84/Web-Mercator geohash, matching Redis), so `Z*` commands operate on GEO keys and vice versa. `GEOHASH`/`GEOPOS`/`GEODIST`/`GEOSEARCH` use the same coordinate ranges, earth radius (`6372797.560856 m`) and unit factors (`1609.34 m/mi`, `0.3048 m/ft`) as Redis.
 
 ## Test Coverage

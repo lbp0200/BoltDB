@@ -507,6 +507,17 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 			}
 			keyType := string(typeVal)
 
+			// HA-03：主值键（存活锚点）不存在的键是死键（过期容器/残留 TYPE_），
+			// 不进 RDB——否则备份/FULLRESYNC 把已过期键连 TTL=0 一起复活。
+			if vk := rdbPrimaryValueKey(keyType, key); vk != nil {
+				if _, err := txn.Get(vk); err != nil {
+					if errors.Is(err, badger.ErrKeyNotFound) {
+						continue
+					}
+					return fmt.Errorf("检查键存活失败 key=%s: %w", key, err)
+				}
+			}
+
 			ttl := readTTLFromValueTxn(txn, key, keyType)
 
 			// 根据类型获取值并写入（同一 txn 内完成）
@@ -630,28 +641,33 @@ func (enc *RDBEncoder) finishRDB(snapshotOffset int64, err error) ([]byte, int64
 
 // readTTLFromValueTxn 从事务中读取值键的绝对过期时间（Unix 秒时间戳）。
 // 返回 0 表示无过期或已过期。返回正值 = 应写入 RDB 的过期时间戳。
-func readTTLFromValueTxn(txn *badger.Txn, key, keyType string) int64 {
-	var valueKey []byte // nil 表示未知 keyType
+// rdbPrimaryValueKey 返回各类型的主值键（存活锚点）；nil 表示未知 keyType。
+func rdbPrimaryValueKey(keyType, key string) []byte {
 	switch keyType {
 	case store.KeyTypeString:
-		valueKey = []byte("STRING:" + key)
+		return []byte("STRING:" + key)
 	case store.KeyTypeList:
-		valueKey = []byte("LIST:" + key + ":length")
+		return []byte("LIST:" + key + ":length")
 	case store.KeyTypeHash:
-		valueKey = []byte("HASH:" + key + ":__count__")
+		return store.HashCountKeyOf(key)
 	case store.KeyTypeSet:
-		valueKey = []byte("SET:" + key + ":count")
+		return []byte("SET:" + key + ":count")
 	case store.KeyTypeSortedSet:
-		valueKey = []byte("zset:" + key + ":meta")
+		return []byte("zset:" + key + ":meta")
 	case store.KeyTypeJSON:
-		valueKey = []byte("JSON:" + key)
+		return []byte("JSON:" + key)
 	case store.KeyTypeTimeSeries:
-		valueKey = []byte("TS:" + key + ":meta")
+		return []byte("TS:" + key + ":meta")
 	case store.KeyTypeHyperLogLog:
-		valueKey = []byte(store.HyperLogLogPrefix + key)
+		return []byte(store.HyperLogLogPrefix + key)
 	case store.KeyTypeStream:
-		valueKey = []byte("stream:" + key + ":meta")
+		return []byte("stream:" + key + ":meta")
 	}
+	return nil
+}
+
+func readTTLFromValueTxn(txn *badger.Txn, key, keyType string) int64 {
+	valueKey := rdbPrimaryValueKey(keyType, key)
 	if valueKey == nil {
 		return 0
 	}
@@ -760,19 +776,17 @@ func readListInTxn(txn *badger.Txn, key string) ([]string, error) {
 
 // readHashInTxn 从事务中读取哈希的全部字段和值
 func readHashInTxn(txn *badger.Txn, key string) (map[string][]byte, error) {
-	prefix := []byte("HASH:" + key + ":")
+	// 长度定界字段前缀（HASH|<len>|<key>|f|）：计数键不在前缀内，
+	// 字段可含任意字节；字段 TTL 过期的条目由迭代器自动过滤。
+	prefix := store.HashFieldPrefixOf(key)
 	opts := badger.DefaultIteratorOptions
 	opts.PrefetchValues = false
 	it := txn.NewIterator(opts)
 	defer it.Close()
 
-	countKey := []byte("HASH:" + key + ":__count__")
 	result := make(map[string][]byte)
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		k := it.Item().Key()
-		if bytes.Equal(k, countKey) {
-			continue
-		}
 		field := string(k[len(prefix):])
 		raw, err := it.Item().ValueCopy(nil)
 		if err != nil {

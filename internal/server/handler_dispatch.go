@@ -689,11 +689,33 @@ func (h *Handler) dispatchHash(state *connState, cmd string, args [][]byte, remo
 
 	case "HRANDFIELD":
 		return h.handleHRANDFIELD(state, args, remoteAddr)
-	case "HRANDMEMBER":
-		return h.handleHRANDMEMBER(state, args, remoteAddr)
-
 	case "HSCAN":
 		return h.handleHSCAN(state, args, remoteAddr)
+
+	case "HEXPIRE":
+		return h.handleHEXPIRE(state, args, remoteAddr)
+	case "HPEXPIRE":
+		return h.handleHPEXPIRE(state, args, remoteAddr)
+	case "HEXPIREAT":
+		return h.handleHEXPIREAT(state, args, remoteAddr)
+	case "HPEXPIREAT":
+		return h.handleHPEXPIREAT(state, args, remoteAddr)
+	case "HTTL":
+		return h.handleHTTL(state, args, remoteAddr)
+	case "HPTTL":
+		return h.handleHPTTL(state, args, remoteAddr)
+	case "HEXPIRETIME":
+		return h.handleHEXPIRETIME(state, args, remoteAddr)
+	case "HPEXPIRETIME":
+		return h.handleHPEXPIRETIME(state, args, remoteAddr)
+	case "HPERSIST":
+		return h.handleHPERSIST(state, args, remoteAddr)
+	case "HGETDEL":
+		return h.handleHGETDEL(state, args, remoteAddr)
+	case "HSETEX":
+		return h.handleHSETEX(state, args, remoteAddr)
+	case "HGETEX":
+		return h.handleHGETEX(state, args, remoteAddr)
 	}
 	return nil
 }
@@ -1401,8 +1423,19 @@ func (h *Handler) dispatchCommandGroupB(
 		"HINCRBYFLOAT",
 		"HSTRLEN",
 		"HRANDFIELD",
-		"HRANDMEMBER",
-		"HSCAN":
+		"HSCAN",
+		"HEXPIRE",
+		"HPEXPIRE",
+		"HEXPIREAT",
+		"HPEXPIREAT",
+		"HTTL",
+		"HPTTL",
+		"HEXPIRETIME",
+		"HPEXPIRETIME",
+		"HPERSIST",
+		"HGETDEL",
+		"HSETEX",
+		"HGETEX":
 		return h.dispatchHash(
 			state,
 			cmd,

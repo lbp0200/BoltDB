@@ -1645,10 +1645,10 @@ func TestHashAdvancedCommands(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, 4, len(arr)) // 2个字段 + 2个值
 
-	// HRANDFIELD - 空哈希
+	// HRANDFIELD - 空哈希（无 count → nil bulk，Redis 语义；go-redis 表现为 redis.Nil）
 	result, err = sharedClient.Do(ctx, "HRANDFIELD", "emptyhash").Result()
-	assert.NoError(t, err)
-	// 空哈希应该返回nil或空数组
+	assert.True(t, err == nil || err == redis.Nil)
+	_ = result
 
 	// HRANDFIELD - 获取所有字段（count大于字段数量）
 	result, err = sharedClient.Do(
