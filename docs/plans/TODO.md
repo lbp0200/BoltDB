@@ -49,7 +49,7 @@
 | 事务/队列（MULTI/EXEC/DISCARD/WATCH/UNWATCH） | 5 | `docs/audits/tx-code-audit-2026-12-21.md` | 18 项：`4dc232a` |
 | HyperLogLog（PFADD/PFCOUNT/PFMERGE/PFINFO） | 4 | `docs/audits/hll-code-audit-2026-12-21.md` | 18 项：`f97635a` |
 | Pub/Sub（PUBLISH/SPUBLISH/(P|S)SUBSCRIBE/(P|S)UNSUBSCRIBE/PUBSUB） | 9 | `docs/audits/pubsub-code-audit-2026-12-21.md` | 11 项：`2f94b9e` |
-| 管理/可观测（CLIENT/CONFIG/COMMAND/ACL/SLOWLOG/MEMORY/LATENCY/DEBUG/INFO 等约 40 命令） | ~40 | `docs/audits/admin-code-audit-2026-12-21.md` | 待提交 |
+| 管理/可观测（CLIENT/CONFIG/COMMAND/ACL/SLOWLOG/MEMORY/LATENCY/DEBUG/INFO 等约 40 命令） | ~40 | `docs/audits/admin-code-audit-2026-12-21.md` | `5ccbd91` |
 
 **未审命令族（按建议优先级）**
 
