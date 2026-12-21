@@ -17,7 +17,7 @@ All items below have been verified via automated compatibility test suites
 | Command | BoltDB Behavior | Redis Behavior | Reason |
 |---------|----------------|----------------|--------|
 | `EVAL` / `EVALSHA` | Not implemented | Full Lua scripting | Lua sandbox escape risk + maintenance cost |
-| `ACL` / `FUNCTION` | Not implemented | Full ACL system | P2, added on demand |
+| `FUNCTION` | Not implemented | Full Lua function system | P2, added on demand |
 | `MIGRATE` | Not implemented | Key migration between instances | Not applicable (embedded DB) |
 | `WAIT` | Returns 0 (no-op) | Blocks until replicas acknowledge | No replication ACK protocol |
 | `LATENCY` | Returns empty | Hardware-level latency tracking | Not applicable |
@@ -36,6 +36,8 @@ All items below have been verified via automated compatibility test suites
 
 
 > Note (hll, 2026-12-21): HyperLogLog 全量重写为 Redis 兼容实现——HLL 即 string（值为 `HYLL` 密集编码 blob，KeyTypeString），GET/STRLEN/SET/APPEND/SETRANGE/COPY/RENAME/DUMP/RESTORE 均经字符串路径正确工作。哈希用 MurmurHash64A（seed 0xadc83b19），估计用 Redis 的 Otmar Ertl 最大似然估计（hll-t，含 sigma/tau），**PFCOUNT 与 Redis 8.2.1 逐值一致**（实测 n=1..100000 及 PFMERGE/多键合并）。类型与合法性校验：非字符串类型（list/set/hash/zset）→ 通用 WRONGTYPE；普通字符串/空串/错误魔数 → `WRONGTYPE Key is not a valid HyperLogLog string value.`；HYLL 密集头但长度损坏（APPEND 等）→ `INVALIDOBJ Corrupted HLL object detected`。PFADD 空元素：新键创建空 HLL 回 1、已存在回 0；PFADD/PFMERGE 保留既有 TTL（Redis 原地合并语义）。PFMERGE 仅 dest 合法、缺源仍建 dest、覆盖普通字符串 dest 报错、自合并正确。修复了旧实现 PFMERGE 的 index-out-of-range panic（独立 hyperloglog 类型 + 空寄存器切片越界）。已声明偏差：恒用密集编码（Redis 小基数用稀疏，GET/STRLEN 字节长度不同，估计值不受影响）、PFINFO 为项目自有扩展（Redis 无此命令）、稀疏编码读取不支持。
+
+> Note (admin, 2026-12-21): 管理/可观测族（约 40 命令）对齐 Redis 8.2.1（差分探针 314 用例 × RESP2/RESP3，各收敛到 9 处声明偏差）。统一 arity 文案为小写命令名与 `container|sub` 形式、未知子命令统一为 `ERR unknown subcommand 'x'. Try <CMD> HELP.`。`CLIENT`：`NO-EVICT`（原误为 NOEVICT）、`SETNAME` 去 128 上限但拒空格/换行/控制字符、`PAUSE` 区分负数/非法整数并支持 WRITE|ALL、`CACHING` 仅 OPTIN/OPTOUT 可用、`UNBLOCK` 无匹配回 0、`KILL` 无匹配报 No such client（新增 `KILL ID`）、`GETREDIR` 未开启 TRACKING 回 -1。`CONFIG GET` 用 glob（stringmatchlen）支持多 pattern 与空结果；`CONFIG SET` 校验内存值/整数/未知参数文案；新增 `RESETSTAT`/`HELP`，`REWRITE` 报无配置文件。`COMMAND INFO` 无参回全部命令、`DOCS` RESP3 为 Map、`COUNT`/`GETKEYS` arity 统一。`ACL` 新增 `GENPASS`/`LOG`/`GETUSER`/`CAT`/`DRYRUN`（SETUSER/DELUSER 为 no-op，SAVE/LOAD 报无 aclfile）。`DBSIZE`/`TIME`/`SELECT`/`MOVE`/`WAIT`/`WAITAOF`/`ECHO`/`LOLWUT`/`MODULE`/`MONITOR` arity 与参数校验补齐；`SLOWLOG GET` 负值文案、`MEMORY`/`LATENCY` DOCTOR 改文本报告。**文本报告类（INFO/CLIENT INFO/CLIENT LIST/MEMORY DOCTOR/LATENCY DOCTOR/MALLOC-STATS）RESP2 为 bulk string、RESP3 为 verbatim string（=txt）**。`BGREWRITEAOF` 与实测 Redis 一致返回 `Background append only file rewriting started`（原误报 disabled）。已声明偏差：DEBUG 参考默认禁用而 BoltDB 运维需要保持启用；FAILOVER 属复制族另行审核；ACL 为单隐式 default 用户模型（无完整 ACL 子系统）。
 
 > Note (pubsub, 2026-12-21): Pub/Sub 9 命令对齐 Redis 8.2.1。**订阅计数用两个独立计数器**：普通订阅（SUBSCRIBE/PSUBSCRIBE/UNSUBSCRIBE/PUNSUBSCRIBE）确认帧第三字段 = 频道数+模式数，分片订阅（SSUBSCRIBE/SUNSUBSCRIBE）= 分片频道数；每个显式参数（含重复/不存在的频道）都回一帧确认。无参数退订且该族无订阅时 channel 为 nil bulk（RESP2 `$-1`/RESP3 `_`）。**协议差异**：RESP3 订阅后不受命令限制（普通命令照常执行 + push 投递），仅 RESP2 进入受限模式（仅 (P|S)SUBSCRIBE/(P|S)UNSUBSCRIBE/PING/QUIT/RESET，PING 回数组 [pong,arg]）。退订到 0 后 RESP2 恢复普通命令处理；subscriber 保留在连接上（单 reader），RESET 清空订阅但不关连接。PUBSUB NUMSUB/SHARDNUMSUB 计数为 Integer，NUMSUB 无参数回空数组，CHANNELS 空 pattern 不匹配任何频道；PUBSUB 各子命令 arity/未知子命令文案对齐（`Try PUBSUB HELP.`）。普通 PING：`PING`→`+PONG`、`PING msg`→`$msg`、多参数报错。CLIENT LIST flags=P 与 pubsub 客户端计数按活跃订阅总数判定。已声明偏差：多模式命中同一频道的 pmessage 投递顺序（Go map 序，协议未约定）。
 

@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,10 +92,10 @@ func TestConfigSet(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
-	// CONFIG SET - 持久化配置
-	result, err = sharedClient.Do(ctx, "CONFIG", "REWRITE").Result()
-	assert.NoError(t, err)
-	assert.Equal(t, "OK", result)
+	// CONFIG REWRITE：BoltDB 无配置文件启动，与 Redis 一致报错。
+	_, err = sharedClient.Do(ctx, "CONFIG", "REWRITE").Result()
+	assert.True(t, err != nil)
+	assert.True(t, strings.Contains(err.Error(), "without a config file"))
 }
 
 // TestClientList 测试 CLIENT LIST 命令
@@ -269,15 +270,15 @@ func TestClientKill(t *testing.T) {
 	ctx := t.Context()
 
 	// CLIENT KILL - 杀死客户端连接（格式: ip:port）
-	result, err := sharedClient.Do(
+	_, err := sharedClient.Do(
 		ctx,
 		"CLIENT",
 		"KILL",
 		"127.0.0.1:12345",
 	).Result()
-	assert.NoError(t, err)
-	// 如果连接不存在，返回0
-	assert.Equal(t, int64(0), result)
+	// 无匹配连接时 Redis 返回 "No such client" 错误。
+	assert.True(t, err != nil)
+	assert.True(t, strings.Contains(err.Error(), "No such client"))
 }
 
 // TestClientID 测试 CLIENT ID 命令
@@ -323,7 +324,7 @@ func TestClientNoEvict(t *testing.T) {
 	result, err := sharedClient.Do(
 		ctx,
 		"CLIENT",
-		"NOEVICT",
+		"NO-EVICT",
 		"ON",
 	).Result()
 	assert.NoError(t, err)
@@ -332,7 +333,7 @@ func TestClientNoEvict(t *testing.T) {
 	result, err = sharedClient.Do(
 		ctx,
 		"CLIENT",
-		"NOEVICT",
+		"NO-EVICT",
 		"OFF",
 	).Result()
 	assert.NoError(t, err)

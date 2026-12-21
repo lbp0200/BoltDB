@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -117,7 +118,7 @@ func (h *Handler) dispatchConnection(state *connState, cmd string, args [][]byte
 		}
 
 	case "COMMAND":
-		return handleCommand(args)
+		return handleCommand(state, args)
 
 	case "QUIT":
 		state.cancel()
@@ -127,8 +128,8 @@ func (h *Handler) dispatchConnection(state *connState, cmd string, args [][]byte
 		return h.handleROLE(state, args, remoteAddr)
 
 	case "ECHO":
-		if len(args) < 1 {
-			return proto.NewError("ERR wrong number of arguments for 'ECHO' command")
+		if len(args) != 1 {
+			return arityError("echo")
 		}
 		return proto.NewBulkString(args[0])
 
@@ -175,7 +176,13 @@ func (h *Handler) dispatchDiagnostics(state *connState, cmd string, args [][]byt
 	case "LOLWUT":
 		// LOLWUT [VERSION version] - Redis version sanity check
 		version := "redis.bolt." + Version
-		if len(args) > 0 && strings.EqualFold(string(args[0]), "VERSION") && len(args) > 1 {
+		if len(args) > 0 {
+			if !strings.EqualFold(string(args[0]), "VERSION") || len(args) != 2 {
+				return proto.NewError("ERR syntax error")
+			}
+			if _, err := strconv.Atoi(string(args[1])); err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
 			version = string(args[1])
 		}
 		// Return a simple artistic pattern
@@ -185,7 +192,7 @@ func (h *Handler) dispatchDiagnostics(state *connState, cmd string, args [][]byt
 	// ==================== LATENCY ====================
 	case "LATENCY":
 		if len(args) < 1 {
-			return proto.NewError("ERR wrong number of arguments for 'LATENCY' command")
+			return arityError("latency")
 		}
 		subCmd := strings.ToUpper(string(args[0]))
 		switch subCmd {
@@ -203,23 +210,21 @@ func (h *Handler) dispatchDiagnostics(state *connState, cmd string, args [][]byt
 				[]byte("LATENCY HELP - shows this help message"),
 			}}
 		case "DOCTOR":
-			// Return a diagnostic message
-			return &proto.Array{Args: [][]byte{
-				[]byte("Latency doctor report:"),
-				[]byte("- No latency issues detected"),
-				[]byte("- BoltDB uses BadgerDB for disk-based storage"),
-				[]byte("- Expected latency < 5ms for SSD, < 50ms for HDD"),
-			}}
+			// LATENCY DOCTOR 返回纯文本报告（bulk string）。
+			return textReportRESP(state, "I'm sorry, Dave, I can't do that. Latency monitoring is disabled in this BoltDB instance.")
 		case "GRAPH":
 			// LATENCY GRAPH <event> - ASCII graph; BoltDB records no
 			// samples, so every event errors exactly like Redis does.
-			event := "event"
-			if len(args) >= 2 {
-				event = string(args[1])
+			if len(args) != 2 {
+				return arityError("latency|graph")
 			}
+			event := string(args[1])
 			return proto.NewError(fmt.Sprintf("No samples available for event '%s'", event))
 		case "HISTORY":
 			// LATENCY HISTORY <event> - time series; no samples recorded.
+			if len(args) != 2 {
+				return arityError("latency|history")
+			}
 			return &proto.Array{Args: [][]byte{}}
 		case "HISTOGRAM":
 			// LATENCY HISTOGRAM [event ...] - latency percentiles;
@@ -230,12 +235,12 @@ func (h *Handler) dispatchDiagnostics(state *connState, cmd string, args [][]byt
 			}
 			return &proto.Array{Args: [][]byte{}}
 		default:
-			return proto.NewError("ERR unknown subcommand for 'LATENCY'")
+			return unknownSubcommand(string(args[0]), "LATENCY")
 		}
 
 	case "MODULE":
 		if len(args) < 1 {
-			return proto.NewError("ERR wrong number of arguments for 'MODULE' command")
+			return arityError("module")
 		}
 		subCommand := strings.ToUpper(string(args[0]))
 		switch subCommand {
@@ -254,7 +259,7 @@ func (h *Handler) dispatchDiagnostics(state *connState, cmd string, args [][]byt
 				[]byte("MODULE HELP - shows this help message"),
 			}}
 		default:
-			return proto.NewError("ERR unknown subcommand for 'MODULE'")
+			return unknownSubcommand(string(args[0]), "MODULE")
 		}
 
 	case "DEBUG":
@@ -262,7 +267,7 @@ func (h *Handler) dispatchDiagnostics(state *connState, cmd string, args [][]byt
 
 	case "MONITOR":
 		if len(args) > 0 {
-			return proto.NewError("ERR wrong number of arguments for 'MONITOR' command")
+			return arityError("monitor")
 		}
 		state.mu.Lock()
 		state.monitoring = true
@@ -281,9 +286,9 @@ func (h *Handler) dispatchDiagnostics(state *connState, cmd string, args [][]byt
 			section = strings.ToUpper(string(args[0]))
 		}
 		info := h.buildInfoResponse(section)
-		// 注意：Redis 8.2 的 INFO 在 RESP3 下仍是 bulk string
-		// （实测 wire 确认，非 Map）——保持字符串返回。
-		return proto.NewBulkString([]byte(info))
+		// Redis 8.2.1 实测：INFO 在 RESP2 为 bulk string，RESP3 为 verbatim string
+		// （=N\r\ntxt:...），非 Map。
+		return textReportRESP(state, info)
 
 	}
 	return nil
@@ -1249,7 +1254,14 @@ func (h *Handler) handleUnknownCommand(state *connState, cmd string, args [][]by
 	if inTx {
 		return proto.NewSimpleString("QUEUED")
 	}
-	return proto.NewError(fmt.Sprintf("ERR unknown command '%s'", cmd))
+	// Redis 未知命令错误带参数预览（最多 4 个，每个加引号），与入队校验一致。
+	var b strings.Builder
+	fmt.Fprintf(&b, "ERR unknown command '%s', with args beginning with: ", cmd)
+	n := min(len(args), 4)
+	for i := range n {
+		fmt.Fprintf(&b, "'%s' ", string(args[i]))
+	}
+	return proto.NewError(b.String())
 }
 
 func (h *Handler) dispatchCommandGroupA(

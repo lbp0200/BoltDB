@@ -414,3 +414,9 @@ func (s *BotreonStore) keyScanAliveInTxn(txn *badger.Txn, key string) (bool, err
 	}
 	return true, nil
 }
+
+// GlobMatch 暴露 Redis stringmatchlen 语义的通配符匹配（大小写敏感），
+// 供 server 侧（如 CONFIG GET 的 pattern 匹配）复用。
+func GlobMatch(pattern, s string) bool {
+	return matchPattern(s, pattern)
+}

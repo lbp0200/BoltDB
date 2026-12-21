@@ -902,6 +902,11 @@ func TestClientCaching(t *testing.T) {
 
 	ctx := t.Context()
 
+	// Redis：CACHING 仅在 TRACKING OPTIN/OPTOUT 模式下可用，先开启 OPTIN。
+	setupRes, setupErr := sharedClient.Do(ctx, "CLIENT", "TRACKING", "ON", "OPTIN").Result()
+	assert.NoError(t, setupErr)
+	assert.Equal(t, "OK", setupRes)
+
 	// CLIENT CACHING YES
 	result, err := sharedClient.Do(
 		ctx,
@@ -921,6 +926,9 @@ func TestClientCaching(t *testing.T) {
 	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
+
+	// 复位 TRACKING，避免共享连接状态泄漏到后续测试。
+	sharedClient.Do(ctx, "CLIENT", "TRACKING", "OFF")
 }
 
 // TestClientGetRedir 测试 CLIENT GETREDIR 命令
@@ -930,10 +938,12 @@ func TestClientGetRedir(t *testing.T) {
 
 	ctx := t.Context()
 
-	// CLIENT GETREDIR - should return 0 (no redirection)
+	// 先显式关闭 TRACKING（共享连接状态可能跨测试残留），再断言 GETREDIR=-1。
+	sharedClient.Do(ctx, "CLIENT", "TRACKING", "OFF")
+	// CLIENT GETREDIR - 未开启 TRACKING 时返回 -1（Redis 语义）
 	result, err := sharedClient.Do(ctx, "CLIENT", "GETREDIR").Result()
 	assert.NoError(t, err)
-	assert.Equal(t, int64(0), result)
+	assert.Equal(t, int64(-1), result)
 }
 
 // TestObjectHelp 测试 OBJECT HELP 命令
@@ -1749,10 +1759,10 @@ func TestClusterClientSubcommands(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
-	// CLIENT GETREDIR
+	// CLIENT GETREDIR - 未开启 TRACKING → -1
 	result, err = clusterClient.Do(ctx, "CLIENT", "GETREDIR").Result()
 	assert.NoError(t, err)
-	assert.Equal(t, int64(0), result)
+	assert.Equal(t, int64(-1), result)
 
 	// OBJECT HELP
 	result, err = clusterClient.Do(ctx, "OBJECT", "HELP").Result()

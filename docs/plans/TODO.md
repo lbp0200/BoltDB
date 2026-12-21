@@ -27,15 +27,14 @@
 >
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
-> - **命令类型审核覆盖面**：11 个命令族已审（zset / hash / list / string 含 bitmap+LCS / set / geo / stream / 通用键命令 / 事务 / HLL / PubSub），
->   其余命令族尚未审计（管理命令 /
->   cluster / JSON / TimeSeries）；完整清单与建议优先级见下方「命令族审核覆盖」表。
+> - **命令类型审核覆盖面**：12 个命令族已审（zset / hash / list / string 含 bitmap+LCS / set / geo / stream / 通用键命令 / 事务 / HLL / PubSub / 管理可观测），
+>   其余命令族尚未审计（cluster / JSON / TimeSeries / 复制协议）；完整清单与建议优先级见下方「命令族审核覆盖」表。
 >   set 审核顺带修复 3 项跨族发现：`SCAN ... TYPE` 过滤（此前未实现）、`RANDOMKEY` 判活、
 >   `RESTORE` 已存在键文案 `BUSYKEY Target key name already exists.`。
 
 ### 命令族审核覆盖（2026-12-20 统计）
 
-**已审：11/12 命令族**（均已出报告并落地修复）
+**已审：12/12 命令族**（均已出报告并落地修复）
 
 | 族 | 规模 | 审核报告 | 修复状态 |
 |---|---|---|---|
@@ -50,13 +49,13 @@
 | 事务/队列（MULTI/EXEC/DISCARD/WATCH/UNWATCH） | 5 | `docs/audits/tx-code-audit-2026-12-21.md` | 18 项：`4dc232a` |
 | HyperLogLog（PFADD/PFCOUNT/PFMERGE/PFINFO） | 4 | `docs/audits/hll-code-audit-2026-12-21.md` | 18 项：`f97635a` |
 | Pub/Sub（PUBLISH/SPUBLISH/(P|S)SUBSCRIBE/(P|S)UNSUBSCRIBE/PUBSUB） | 9 | `docs/audits/pubsub-code-audit-2026-12-21.md` | 11 项：`2f94b9e` |
+| 管理/可观测（CLIENT/CONFIG/COMMAND/ACL/SLOWLOG/MEMORY/LATENCY/DEBUG/INFO 等约 40 命令） | ~40 | `docs/audits/admin-code-audit-2026-12-21.md` | 待提交 |
 
 **未审命令族（按建议优先级）**
 
 | 优先级 | 族 | 命令数 | 代码位置 | 重点审计项（与已审 4 族同类的共性风险 + 族特性） |
 |---|---|---|---|---|
 | 中 | **协议/RESP 形态** | — | `internal/proto` + `handler_utils.go` | RESP3 map/set/double/bignum/verbatim/push/attributes 与 RESP2 降级逐命令覆盖（补齐 `docs/resp-shape-contract.md` 未覆盖族） |
-| 中低 | **管理/服务/可观测** | ~40 | `admin_commands.go`/`admin2_commands.go`/`client_commands.go`/`config_commands.go`/`info.go`/`slowlog.go`/`command_info.go` | 子命令大小写与 arity/错误文案、`CLIENT` 子命令、`CONFIG GET/SET` 通配与参数校验、`SLOWLOG`、`MEMORY`、`DEBUG`、`INFO` 字段、`ACL` 已声明限制、`MONITOR`；以兼容文案为主，数据一致性风险低 |
 | 中低 | **扩展类型 JSON / TimeSeries** | 12 / 16 | `json.go`+`json_commands.go` / `timeseries.go`+`timeseries_commands.go` | 非 Redis 核心（对齐 RedisJSON / RedisTimeSeries 语义）：先确定目标基线（Redis 8.2 模块语义/版本），再审路径 JSONPath、数字精度、RANGE 聚合、规则/标签索引、类型/过期/DUMP/RDB |
 | 低 | **Cluster 命令面** | ~20 子命令 | `cluster_commands.go` + `internal/cluster` | `CLUSTER` 子命令 arity/错误文案、`KEYSLOT` 哈希槽、`SLOTS/SHARDS/NODES` 形态、`ADDSLOTS/SETSLOT/MIGRATE/REPLICATE/FORGET/FAILOVER/RESET` 参数校验（slot 映射/迁移已由集群测试与专项守卫覆盖） |
 | 低 | **复制协议命令** | — | `replication_handler.go`/`replconf_commands.go`/`replication_helper.go` | 已由 `docs/replication/*` 架构文档 + 回归守卫（FULLRESYNC/CONTINUE/ts 域）覆盖，但未做 Redis 文案/arity 逐命令审计；按需补 |

@@ -960,16 +960,16 @@ func TestAdminMutationKill_MemoryBoundary(t *testing.T) {
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "wrong number"))
 
-	// MEMORY DOCTOR → array (proto.Array)
+	// MEMORY DOCTOR → 文本报告（RESP2 下 bulk string）
 	resp = handler.executeCommand(
 		state,
 		"MEMORY",
 		[][]byte{[]byte("DOCTOR")},
 		"127.0.0.1:12345",
 	)
-	mArr, mOk := resp.(*proto.Array)
+	mBs, mOk := resp.(*proto.BulkString)
 	assert.True(t, mOk)
-	assert.True(t, len(mArr.Args) >= 1)
+	assert.True(t, len(*mBs) >= 1)
 
 	// MEMORY HELP → array (proto.Array)
 	resp = handler.executeCommand(
@@ -978,9 +978,9 @@ func TestAdminMutationKill_MemoryBoundary(t *testing.T) {
 		[][]byte{[]byte("HELP")},
 		"127.0.0.1:12345",
 	)
-	mArr, mOk = resp.(*proto.Array)
-	assert.True(t, mOk)
-	assert.True(t, len(mArr.Args) >= 1)
+	aArr, aOk := resp.(*proto.Array)
+	assert.True(t, aOk)
+	assert.True(t, len(aArr.Args) >= 1)
 
 	// MEMORY unknown subcommand → error
 	resp = handler.executeCommand(
@@ -1133,6 +1133,15 @@ func TestClientMutationKill_NoTouchCaching(t *testing.T) {
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "ERR"))
 
+	// Redis：CACHING 仅在 TRACKING OPTIN/OPTOUT 模式下可用。先开启 OPTIN。
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{
+			[]byte("TRACKING"), []byte("ON"), []byte("OPTIN"),
+		},
+		"127.0.0.1:12345",
+	)
 	// CLIENT CACHING YES → OK
 	resp = handler.executeCommand(
 		state,

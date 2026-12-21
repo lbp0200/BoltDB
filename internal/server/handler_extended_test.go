@@ -531,9 +531,10 @@ func TestServerConfigCommands(t *testing.T) {
 			args: [][]byte{[]byte("HELP")},
 			check: func(t *testing.T, resp proto.RESP) {
 				t.Helper()
-				// CONFIG HELP is not supported — returns Error
-				_, ok := resp.(*proto.Error)
+				// CONFIG HELP 现已支持：返回帮助行数组。
+				arr, ok := resp.(*proto.Array)
 				assert.True(t, ok)
+				assert.True(t, len(arr.Args) > 0)
 			},
 		},
 	}

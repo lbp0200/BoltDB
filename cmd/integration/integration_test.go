@@ -2916,10 +2916,10 @@ func TestMemoryUsage(t *testing.T) {
 	assert.Equal(t, nil, result)
 	assert.True(t, errors.Is(err, redis.Nil) || err == nil)
 
-	// MEMORY DOCTOR should return info
+	// MEMORY DOCTOR 现为文本报告（string）
 	result, err = sharedClient.Do(ctx, "MEMORY", "DOCTOR").Result()
 	assert.NoError(t, err)
-	_, ok = result.([]any)
+	_, ok = result.(string)
 	assert.True(t, ok)
 
 	// MEMORY HELP should return help text
@@ -2995,10 +2995,10 @@ func TestLatency(t *testing.T) {
 	assert.True(t, ok)
 	assert.True(t, len(arr) > 0)
 
-	// LATENCY DOCTOR should return info
+	// LATENCY DOCTOR 现为文本报告（string）
 	result, err = sharedClient.Do(ctx, "LATENCY", "DOCTOR").Result()
 	assert.NoError(t, err)
-	_, ok = result.([]any)
+	_, ok = result.(string)
 	assert.True(t, ok)
 }
 

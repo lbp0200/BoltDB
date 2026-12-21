@@ -237,13 +237,13 @@ func TestPubSubAudit_ClientListFlagsAfterUnsub(t *testing.T) {
 
 	// 活跃订阅 → flags=P 且计入。
 	sub.Channels["c"] = true
-	bs := handler.clientListRESP().(*proto.BulkString)
+	bs := handler.clientListRESP(nil).(*proto.BulkString)
 	assert.True(t, strings.Contains(string(*bs), "flags=P"))
 	assert.Equal(t, 1, handler.PubSubClientCount())
 
 	// 退订到 0（subscriber 仍保留）→ flags=N 且不计入。
 	delete(sub.Channels, "c")
-	bs = handler.clientListRESP().(*proto.BulkString)
+	bs = handler.clientListRESP(nil).(*proto.BulkString)
 	assert.True(t, strings.Contains(string(*bs), "flags=N"))
 	assert.Equal(t, 0, handler.PubSubClientCount())
 }

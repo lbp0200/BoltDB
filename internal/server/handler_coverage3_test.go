@@ -161,7 +161,7 @@ func TestExecuteCommand_CLIENT_NOEVICT2_Coverage(t *testing.T) {
 	resp := handler.executeCommand(
 		state,
 		"CLIENT",
-		[][]byte{[]byte("NOEVICT"), []byte("ON")},
+		[][]byte{[]byte("NO-EVICT"), []byte("ON")},
 		"127.0.0.1:12345",
 	)
 	assert.Equal(t, proto.OK, resp)
@@ -171,7 +171,7 @@ func TestExecuteCommand_CLIENT_NOEVICT2_Coverage(t *testing.T) {
 	resp = handler.executeCommand(
 		state,
 		"CLIENT",
-		[][]byte{[]byte("NOEVICT"), []byte("OFF")},
+		[][]byte{[]byte("NO-EVICT"), []byte("OFF")},
 		"127.0.0.1:12345",
 	)
 	assert.Equal(t, proto.OK, resp)
@@ -189,7 +189,7 @@ func TestExecuteCommand_CLIENT_NOEVICT_Error_Coverage(t *testing.T) {
 	resp := handler.executeCommand(
 		state,
 		"CLIENT",
-		[][]byte{[]byte("NOEVICT")},
+		[][]byte{[]byte("NO-EVICT")},
 		"127.0.0.1:12345",
 	)
 	err, ok := resp.(*proto.Error)
@@ -359,7 +359,7 @@ func TestExecuteCommand_CLIENT_SETINFO_Coverage(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	assert.True(t, strings.Contains(string(*errResp), "Unrecognized option"))
 
 	// LIB-NAME stored
 	resp = handler.executeCommand(
@@ -513,7 +513,7 @@ func TestCLIENT_SETNAME_LengthLimit(t *testing.T) {
 	)
 	assert.Equal(t, proto.OK, resp)
 
-	// 129 bytes: must error
+	// Redis 8.2 已无 128 长度上限：129 字节接受。
 	name129 := strings.Repeat("b", 129)
 	resp = handler.executeCommand(
 		state,
@@ -521,9 +521,18 @@ func TestCLIENT_SETNAME_LengthLimit(t *testing.T) {
 		[][]byte{[]byte("SETNAME"), []byte(name129)},
 		"127.0.0.1:12345",
 	)
+	assert.Equal(t, proto.OK, resp)
+
+	// 但空格/换行/控制字符被拒绝。
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{[]byte("SETNAME"), []byte("has space")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "ERR CLIENT NAME must not be longer than 128"))
+	assert.True(t, strings.Contains(string(*errResp), "spaces"))
 }
 
 // TestCONFIG_SET_UnknownParam verifies commit de9d5f8: known no-op params
@@ -560,7 +569,7 @@ func TestCONFIG_SET_UnknownParam(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "ERR unsupported config parameter"))
+	assert.True(t, strings.Contains(string(*errResp), "Unknown option or number of arguments for CONFIG SET"))
 }
 
 // TestCOPY_PreservesTTL verifies commit ddfc36e: COPY must propagate the
@@ -1460,7 +1469,8 @@ func TestWAITAOF_Reply(t *testing.T) {
 	assert.Equal(t, int64(0), int64(*i1))
 }
 
-// TestBGREWRITEAOF_Disabled verifies BGREWRITEAOF errors (no AOF support).
+// TestBGREWRITEAOF_Disabled verifies BGREWRITEAOF matches Redis 8.2.1 wire
+// （appendonly no 时实测返回 "+Background append only file rewriting started"）。
 func TestBGREWRITEAOF_Disabled(t *testing.T) {
 	t.Parallel()
 	handler, state := setupTestHandler(t)
@@ -1472,9 +1482,9 @@ func TestBGREWRITEAOF_Disabled(t *testing.T) {
 		nil,
 		"127.0.0.1:12345",
 	)
-	errResp, ok := resp.(*proto.Error)
+	ss, ok := resp.(*proto.SimpleString)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "rewriting disabled"))
+	assert.Equal(t, "Background append only file rewriting started", string(*ss))
 }
 
 // TestPSYNC_NotEnabled verifies PSYNC/SYNC error cleanly without replication.
@@ -1881,7 +1891,7 @@ func TestINFO_KeyCompleteness(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 
-	// RESP3 下 INFO 仍为 bulk string（与 Redis 8.2 一致）
+	// Redis 8.2.1 实测：INFO 在 RESP3 为 verbatim string（txt:...）。
 	state.respVersion = 3
 	resp := handler.executeCommand(
 		state,
@@ -1889,9 +1899,9 @@ func TestINFO_KeyCompleteness(t *testing.T) {
 		nil,
 		"127.0.0.1:12345",
 	)
-	bs, ok := resp.(*proto.BulkString)
+	vs, ok := resp.(*proto.VerbatimString)
 	assert.True(t, ok)
-	text := string(*bs)
+	text := vs.Value
 	assert.True(t, strings.Contains(text, "redis_mode:standalone"))
 	assert.True(t, strings.Contains(text, "keyspace_hits:0"))
 	assert.True(t, strings.Contains(text, "expired_keys:0"))

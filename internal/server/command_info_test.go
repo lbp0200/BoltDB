@@ -44,7 +44,7 @@ func TestCommandRegistrySorted(t *testing.T) {
 
 func TestHandleCommandNoArgs(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand(nil)
+	resp := handleCommand(nil, nil)
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 277, len(na.Elems))
@@ -64,7 +64,7 @@ func TestHandleCommandNoArgs(t *testing.T) {
 
 func TestHandleCommandCount(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("COUNT")})
+	resp := handleCommand(nil, [][]byte{[]byte("COUNT")})
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(277), int64(*integer))
@@ -72,7 +72,7 @@ func TestHandleCommandCount(t *testing.T) {
 
 func TestHandleCommandInfoExisting(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("INFO"), []byte("GET"), []byte("SET")})
+	resp := handleCommand(nil, [][]byte{[]byte("INFO"), []byte("GET"), []byte("SET")})
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(na.Elems))
@@ -88,7 +88,7 @@ func TestHandleCommandInfoExisting(t *testing.T) {
 
 func TestHandleCommandInfoUnknown(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("INFO"), []byte("UNKNOWNCMD")})
+	resp := handleCommand(nil, [][]byte{[]byte("INFO"), []byte("UNKNOWNCMD")})
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(na.Elems))
@@ -98,7 +98,7 @@ func TestHandleCommandInfoUnknown(t *testing.T) {
 
 func TestHandleCommandInfoMixed(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("INFO"), []byte("GET"), []byte("NONEXISTENT")})
+	resp := handleCommand(nil, [][]byte{[]byte("INFO"), []byte("GET"), []byte("NONEXISTENT")})
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(na.Elems))
@@ -109,20 +109,22 @@ func TestHandleCommandInfoMixed(t *testing.T) {
 	assert.True(t, ok)
 }
 
-func TestHandleCommandInfoNoArgsReturnsNilArray(t *testing.T) {
+func TestHandleCommandInfoNoArgsReturnsAllCommands(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("INFO")})
-	_, ok := resp.(proto.NilArray)
+	// Redis 语义：COMMAND INFO（不带命令名）返回全部命令信息，而非 nil。
+	resp := handleCommand(nil, [][]byte{[]byte("INFO")})
+	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
+	assert.Equal(t, len(commandRegistry), len(na.Elems))
 }
 
 func TestHandleCommandUnknownSubcommand(t *testing.T) {
 	t.Parallel()
 	// GETKEYS 已是合法子命令：无参时返回参数错误而非 unknown subcommand
-	resp := handleCommand([][]byte{[]byte("GETKEYS")})
+	resp := handleCommand(nil, [][]byte{[]byte("GETKEYS")})
 	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*err), "GETKEYS"))
+	assert.True(t, strings.Contains(string(*err), "command|getkeys"))
 }
 
 func TestBuildCommandInfoStructure(t *testing.T) {
@@ -191,12 +193,12 @@ func TestBuildCommandInfoNoFlags(t *testing.T) {
 
 func TestHandleCommandCaseInsensitive(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("count")})
+	resp := handleCommand(nil, [][]byte{[]byte("count")})
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(277), int64(*integer))
 
-	resp = handleCommand([][]byte{[]byte("Count")})
+	resp = handleCommand(nil, [][]byte{[]byte("Count")})
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(277), int64(*integer))
@@ -204,7 +206,7 @@ func TestHandleCommandCaseInsensitive(t *testing.T) {
 
 func TestHandleCommandInfoCaseInsensitive(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("info"), []byte("get")})
+	resp := handleCommand(nil, [][]byte{[]byte("info"), []byte("get")})
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(na.Elems))
@@ -257,7 +259,7 @@ func TestHandleCommandKeyPositions(t *testing.T) {
 
 func TestHandleCommandAllInfosHaveSixElements(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand(nil)
+	resp := handleCommand(nil, nil)
 	na := resp.(*proto.NestedArray)
 	for i, elem := range na.Elems {
 		cmdInfo := elem.(*proto.NestedArray)
@@ -269,7 +271,7 @@ func TestHandleCommandAllInfosHaveSixElements(t *testing.T) {
 
 func TestHandleCommandAllNamesNonEmpty(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand(nil)
+	resp := handleCommand(nil, nil)
 	na := resp.(*proto.NestedArray)
 	for _, elem := range na.Elems {
 		cmdInfo := elem.(*proto.NestedArray)
@@ -499,7 +501,7 @@ func TestCommandInfoKeyPositionsConsistency(t *testing.T) {
 
 func TestHandleCommandDocsExisting(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("DOCS"), []byte("GET"), []byte("SET")})
+	resp := handleCommand(nil, [][]byte{[]byte("DOCS"), []byte("GET"), []byte("SET")})
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	// 每命令 2 个元素：[name, doc]
@@ -526,7 +528,7 @@ func TestHandleCommandDocsExisting(t *testing.T) {
 
 func TestHandleCommandDocsUnknownSkipped(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("DOCS"), []byte("UNKNOWNCMD")})
+	resp := handleCommand(nil, [][]byte{[]byte("DOCS"), []byte("UNKNOWNCMD")})
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	// 未知命令被跳过，返回空数组
@@ -535,7 +537,7 @@ func TestHandleCommandDocsUnknownSkipped(t *testing.T) {
 
 func TestHandleCommandDocsAll(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("DOCS")})
+	resp := handleCommand(nil, [][]byte{[]byte("DOCS")})
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	// 所有命令 × 2（name + doc）
@@ -544,7 +546,7 @@ func TestHandleCommandDocsAll(t *testing.T) {
 
 func TestHandleCommandList(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("LIST")})
+	resp := handleCommand(nil, [][]byte{[]byte("LIST")})
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	// 所有命令名
@@ -553,7 +555,7 @@ func TestHandleCommandList(t *testing.T) {
 
 func TestHandleCommandHelp(t *testing.T) {
 	t.Parallel()
-	resp := handleCommand([][]byte{[]byte("HELP")})
+	resp := handleCommand(nil, [][]byte{[]byte("HELP")})
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	// 帮助文本含子命令说明
@@ -570,7 +572,7 @@ func TestHandleCommandHelp(t *testing.T) {
 func TestHandleCommandGetKeys(t *testing.T) {
 	t.Parallel()
 	// DEL k1 k2 k3 → 3 个 key
-	resp := handleCommand([][]byte{[]byte("GETKEYS"), []byte("DEL"), []byte("k1"), []byte("k2"), []byte("k3")})
+	resp := handleCommand(nil, [][]byte{[]byte("GETKEYS"), []byte("DEL"), []byte("k1"), []byte("k2"), []byte("k3")})
 	arr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 3, len(arr.Args))
@@ -578,20 +580,20 @@ func TestHandleCommandGetKeys(t *testing.T) {
 	assert.Equal(t, "k3", string(arr.Args[2]))
 
 	// SET k v → 1 个 key
-	resp = handleCommand([][]byte{[]byte("GETKEYS"), []byte("SET"), []byte("mykey"), []byte("myval")})
+	resp = handleCommand(nil, [][]byte{[]byte("GETKEYS"), []byte("SET"), []byte("mykey"), []byte("myval")})
 	arr, ok = resp.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(arr.Args))
 	assert.Equal(t, "mykey", string(arr.Args[0]))
 
 	// PING 无 key → 报错
-	resp = handleCommand([][]byte{[]byte("GETKEYS"), []byte("PING")})
+	resp = handleCommand(nil, [][]byte{[]byte("GETKEYS"), []byte("PING")})
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "no key arguments"))
 
 	// 未知命令 → 报错
-	resp = handleCommand([][]byte{[]byte("GETKEYS"), []byte("NOSUCHCMD"), []byte("x")})
+	resp = handleCommand(nil, [][]byte{[]byte("GETKEYS"), []byte("NOSUCHCMD"), []byte("x")})
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "Invalid command"))

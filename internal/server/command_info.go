@@ -2,7 +2,6 @@ package server
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -441,6 +440,26 @@ func buildCommandDoc(c cmdInfo) proto.RESP {
 	}
 }
 
+// buildCommandDocMap 与 buildCommandDoc 相同，但以 RESP3 Map 形式返回文档字段。
+func buildCommandDocMap(c cmdInfo) proto.RESP {
+	flagArgs := make([][]byte, len(c.flags))
+	for i, f := range c.flags {
+		flagArgs[i] = []byte(f)
+	}
+	return &proto.Map{Elems: []proto.RESP{
+		proto.NewBulkString([]byte("summary")),
+		proto.NewBulkString([]byte("")),
+		proto.NewBulkString([]byte("since")),
+		proto.NewBulkString([]byte("1.0.0")),
+		proto.NewBulkString([]byte("group")),
+		proto.NewBulkString([]byte(commandGroup(c))),
+		proto.NewBulkString([]byte("arity")),
+		proto.NewInteger(int64(c.arity)),
+		proto.NewBulkString([]byte("flags")),
+		&proto.Array{Args: flagArgs},
+	}}
+}
+
 // commandGroup 根据 flags 推断命令所属组（Redis COMMAND DOCS 的 group 字段）。
 func commandGroup(c cmdInfo) string {
 	for _, f := range c.flags {
@@ -456,7 +475,8 @@ func commandGroup(c cmdInfo) string {
 	return "generic"
 }
 
-func handleCommand(args [][]byte) proto.RESP {
+func handleCommand(state *connState, args [][]byte) proto.RESP {
+	resp3 := state != nil && state.respVersion == 3
 	if len(args) == 0 {
 		infos := make([]proto.RESP, len(commandRegistry))
 		for i, c := range commandRegistry {
@@ -468,29 +488,49 @@ func handleCommand(args [][]byte) proto.RESP {
 	sub := strings.ToUpper(string(args[0]))
 	switch sub {
 	case "COUNT":
+		if len(args) != 1 {
+			return arityError("command|count")
+		}
 		return proto.NewInteger(int64(len(commandRegistry)))
 
 	case "DOCS":
-		// COMMAND DOCS [command-name ...]：无参返回所有命令文档
+		// COMMAND DOCS [command-name ...]：无参返回所有命令文档。
+		// RESP3 下 Redis 返回 Map（命令名 → 文档 map）。
+		var targets []cmdInfo
 		if len(args) == 1 {
-			docs := make([]proto.RESP, 0, len(commandRegistry)*2)
-			for _, c := range commandRegistry {
-				docs = append(docs, proto.NewBulkString([]byte(c.name)), buildCommandDoc(c))
+			targets = commandRegistry
+		} else {
+			for _, nameBytes := range args[1:] {
+				name := strings.ToUpper(string(nameBytes))
+				if c, ok := commandMap[name]; ok {
+					targets = append(targets, c)
+				}
 			}
-			return &proto.NestedArray{Elems: docs}
 		}
-		docs := make([]proto.RESP, 0, len(args)*2)
-		for _, nameBytes := range args[1:] {
-			name := strings.ToUpper(string(nameBytes))
-			if c, ok := commandMap[name]; ok {
-				docs = append(docs, proto.NewBulkString([]byte(c.name)), buildCommandDoc(c))
+		if resp3 {
+			elems := make([]proto.RESP, 0, len(targets)*2)
+			for _, c := range targets {
+				elems = append(elems,
+					proto.NewBulkString([]byte(c.name)),
+					buildCommandDocMap(c),
+				)
 			}
+			return &proto.Map{Elems: elems}
+		}
+		docs := make([]proto.RESP, 0, len(targets)*2)
+		for _, c := range targets {
+			docs = append(docs, proto.NewBulkString([]byte(c.name)), buildCommandDoc(c))
 		}
 		return &proto.NestedArray{Elems: docs}
 
 	case "INFO":
 		if len(args) == 1 {
-			return proto.NilArray{}
+			// COMMAND INFO（不带命令名）返回全部命令信息（Redis 语义）。
+			infos := make([]proto.RESP, len(commandRegistry))
+			for i, c := range commandRegistry {
+				infos[i] = buildCommandInfo(c)
+			}
+			return &proto.NestedArray{Elems: infos}
 		}
 		infos := make([]proto.RESP, 0, len(args)-1)
 		for _, nameBytes := range args[1:] {
@@ -506,7 +546,7 @@ func handleCommand(args [][]byte) proto.RESP {
 	case "GETKEYS":
 		// COMMAND GETKEYS cmd arg... — 返回命令涉及的 key 参数
 		if len(args) < 2 {
-			return proto.NewError("ERR Unknown subcommand or wrong number of arguments for 'GETKEYS'. Try COMMAND HELP.")
+			return arityError("command|getkeys")
 		}
 		cmdName := strings.ToUpper(string(args[1]))
 		c, ok := commandMap[cmdName]
@@ -553,6 +593,6 @@ func handleCommand(args [][]byte) proto.RESP {
 		}}
 
 	default:
-		return proto.NewError(fmt.Sprintf("ERR unknown subcommand '%s'", sub))
+		return unknownSubcommand(string(args[0]), "COMMAND")
 	}
 }

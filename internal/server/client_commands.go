@@ -14,13 +14,16 @@ import (
 // handleCLIENT 实现 CLIENT 命令
 func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'CLIENT' command")
+		return arityError("client")
 	}
 	subcommand := strings.ToUpper(string(args[0]))
 	switch subcommand {
 	case "LIST":
-		return h.clientListRESP()
+		return h.clientListRESP(state)
 	case "GETNAME":
+		if len(args) != 1 {
+			return arityError("client|getname")
+		}
 		if state.clientInfo != nil && state.clientInfo.Name != "" {
 			return proto.NewBulkString([]byte(state.clientInfo.Name))
 		}
@@ -30,12 +33,15 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 		nilResp := proto.NewBulkString(nil)
 		return nilResp
 	case "SETNAME":
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'CLIENT SETNAME' command")
+		if len(args) != 2 {
+			return arityError("client|setname")
 		}
 		name := string(args[1])
-		if len(name) > 128 {
-			return proto.NewError("ERR CLIENT NAME must not be longer than 128")
+		// Redis 8.2：名字不能包含空格、换行或特殊控制字符（不再有 128 长度上限）。
+		for _, r := range name {
+			if r <= ' ' || r == 0x7f {
+				return proto.NewError("ERR Client names cannot contain spaces, newlines or special characters.")
+			}
 		}
 		if state.clientInfo == nil {
 			state.clientInfo = &ClientInfo{}
@@ -43,6 +49,9 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 		state.clientInfo.Name = name
 		return proto.OK
 	case "ID":
+		if len(args) != 1 {
+			return arityError("client|id")
+		}
 		if state.clientInfo != nil && state.clientInfo.ID > 0 {
 			return proto.NewInteger(state.clientInfo.ID)
 		}
@@ -58,16 +67,28 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 		// CLIENT PAUSE <milliseconds> [WRITE|ALL]
 		// 暂停所有客户端（除豁免命令外）的处理，用于故障转移窗口。
 		// Redis 语义：暂停期间命令被阻塞直到超时或 CLIENT UNPAUSE。
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'CLIENT PAUSE' command")
+		if len(args) != 2 && len(args) != 3 {
+			return arityError("client|pause")
+		}
+		if len(args) == 3 {
+			mode := strings.ToUpper(string(args[2]))
+			if mode != "WRITE" && mode != "ALL" {
+				return proto.NewError("ERR syntax error")
+			}
 		}
 		ms, err := strconv.Atoi(string(args[1]))
-		if err != nil || ms < 0 {
+		if err != nil {
 			return proto.NewError("ERR timeout is not an integer or out of range")
+		}
+		if ms < 0 {
+			return proto.NewError("ERR timeout is negative")
 		}
 		h.pauseUntil.Store(time.Now().Add(time.Duration(ms) * time.Millisecond).UnixMilli())
 		return proto.OK
 	case "UNPAUSE":
+		if len(args) != 1 {
+			return arityError("client|unpause")
+		}
 		h.pauseUntil.Store(0)
 		return proto.OK
 	case "INFO":
@@ -77,9 +98,9 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 			args,
 			remoteAddr,
 		)
-	case "NOEVICT":
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'CLIENT NOEVICT' command")
+	case "NO-EVICT":
+		if len(args) != 2 {
+			return arityError("client|no-evict")
 		}
 		mode := strings.ToUpper(string(args[1]))
 		if mode != "ON" && mode != "OFF" {
@@ -96,7 +117,7 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 			remoteAddr,
 		)
 	default:
-		return proto.NewError("ERR syntax error")
+		return unknownSubcommand(string(args[0]), "CLIENT")
 	}
 
 	// String命令
@@ -136,8 +157,8 @@ func (h *Handler) handleCLIENT_HELP(state *connState, args [][]byte, remoteAddr 
 
 // handleCLIENT_REPLY 实现 CLIENT REPLY ON|OFF|SKIP。
 func (h *Handler) handleCLIENT_REPLY(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'CLIENT REPLY' command")
+	if len(args) != 2 {
+		return arityError("client|reply")
 	}
 	switch strings.ToUpper(string(args[1])) {
 	case "ON":
@@ -172,7 +193,7 @@ func (h *Handler) handleCLIENT_TRACKINGINFO(state *connState, args [][]byte, rem
 // 唤醒目标连接上正在执行的阻塞命令（BLPOP/BLMPOP 等），不关闭连接。
 func (h *Handler) handleCLIENT_UNBLOCK(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'CLIENT UNBLOCK' command")
+		return arityError("client|unblock")
 	}
 	clientID, err := strconv.ParseInt(string(args[1]), 10, 64)
 	if err != nil {
@@ -198,7 +219,8 @@ func (h *Handler) handleCLIENT_UNBLOCK(state *connState, args [][]byte, remoteAd
 	h.connsMu.RUnlock()
 
 	if target == nil {
-		return proto.NewError("ERR No such client")
+		// Redis：客户端不存在返回 0（非错误）。
+		return proto.NewInteger(0)
 	}
 
 	if !target.blocking.Load() {
@@ -217,8 +239,47 @@ func (h *Handler) handleCLIENT_UNBLOCK(state *connState, args [][]byte, remoteAd
 // handleClientKill handles a family of CLIENT subcommands.
 func (h *Handler) handleClientKill(subcommand string, state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if subcommand == "KILL" {
-		// CLIENT KILL TYPE <type> — kill by connection type
+		if len(args) < 2 {
+			return arityError("client|kill")
+		}
+		// CLIENT KILL ID <id> — Redis 7+ 的规范形式
+		if strings.EqualFold(string(args[1]), "ID") && len(args) >= 3 {
+			if len(args) != 3 {
+				return proto.NewError("ERR syntax error")
+			}
+			cid, err := strconv.ParseInt(string(args[2]), 10, 64)
+			if err != nil {
+				return proto.NewError("ERR client-id should be greater than 0")
+			}
+			h.connsMu.RLock()
+			var tstate *connState
+			var tconn net.Conn
+			for s, m := range h.conns {
+				if m.id == cid {
+					tstate, tconn = s, m.conn
+					break
+				}
+			}
+			h.connsMu.RUnlock()
+			if tstate == nil {
+				return proto.NewError("ERR No such client")
+			}
+			tstate.mu.Lock()
+			cancelFn := tstate.cancel
+			tstate.mu.Unlock()
+			if cancelFn != nil {
+				cancelFn()
+			}
+			if tconn != nil {
+				_ = tconn.Close()
+			}
+			return proto.OK
+		}
+		// CLIENT KILL LADDR <ip:port> / TYPE <type>
 		if len(args) >= 3 && strings.EqualFold(string(args[1]), "TYPE") {
+			if len(args) != 3 {
+				return proto.NewError("ERR syntax error")
+			}
 			killType := strings.ToUpper(string(args[2]))
 			var killed int
 			switch killType {
@@ -292,8 +353,8 @@ func (h *Handler) handleClientKill(subcommand string, state *connState, args [][
 			return proto.NewInteger(int64(killed))
 		}
 
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'CLIENT KILL' command")
+		if len(args) != 2 {
+			return proto.NewError("ERR syntax error")
 		}
 		addr := string(args[1])
 		if addr == "" {
@@ -313,7 +374,7 @@ func (h *Handler) handleClientKill(subcommand string, state *connState, args [][
 		h.connsMu.RUnlock()
 
 		if targetState == nil {
-			return proto.NewInteger(0)
+			return proto.NewError("ERR No such client")
 		}
 
 		targetState.mu.Lock()
@@ -333,6 +394,9 @@ func (h *Handler) handleClientKill(subcommand string, state *connState, args [][
 // handleClientInfo handles a family of CLIENT subcommands.
 func (h *Handler) handleClientInfo(subcommand string, state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if subcommand == "INFO" {
+		if len(args) != 1 {
+			return arityError("client|info")
+		}
 		addr := fmt.Sprintf("127.0.0.1:%d", h.Port)
 		clientID := int64(0)
 		fd := 0
@@ -378,7 +442,7 @@ func (h *Handler) handleClientInfo(subcommand string, state *connState, args [][
 			libName,
 			libVer,
 		)
-		return proto.NewBulkString([]byte(info))
+		return textReportRESP(state, info)
 	}
 	return proto.NewError("ERR unknown subcommand")
 }
@@ -394,13 +458,18 @@ func (h *Handler) handleClientTracking(
 	case "TRACKING":
 		// CLIENT TRACKING ON|OFF [REDIRECT <id>]
 		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'CLIENT TRACKING' command")
+			return arityError("client|tracking")
 		}
 		mode := strings.ToUpper(string(args[1]))
 		if mode != "ON" && mode != "OFF" {
 			return proto.NewError("ERR syntax error")
 		}
 		state.tracking.Store(mode == "ON")
+		if mode == "OFF" {
+			state.trackingOptIn = false
+			state.trackingOptOut = false
+			state.trackingRedirect.Store(0)
+		}
 		// 可选 REDIRECT <id>：设置失效通知的重定向目标客户端
 		for i := 2; i < len(args); i++ {
 			opt := strings.ToUpper(string(args[i]))
@@ -415,8 +484,16 @@ func (h *Handler) handleClientTracking(
 				}
 				state.trackingRedirect.Store(id)
 				i++
-			case "BCAST", "OPTIN", "OPTOUT", "NOLOOP":
+			case "BCAST":
 				// 接受的附加选项（BoltDB 不推送失效通知，语义无差异）
+			case "OPTIN":
+				state.trackingOptIn = true
+				state.trackingOptOut = false
+			case "OPTOUT":
+				state.trackingOptOut = true
+				state.trackingOptIn = false
+			case "NOLOOP":
+				// 接受（无失效推送，语义无差异）
 			default:
 				return proto.NewError("ERR syntax error")
 			}
@@ -425,11 +502,11 @@ func (h *Handler) handleClientTracking(
 	case "SETINFO":
 		// CLIENT SETINFO [LIB-NAME name] [LIB-VER ver]
 		if len(args) < 3 {
-			return proto.NewError("ERR wrong number of arguments for 'CLIENT SETINFO' command")
+			return arityError("client|setinfo")
 		}
 		opt := strings.ToUpper(string(args[1]))
 		if opt != "LIB-NAME" && opt != "LIB-VER" {
-			return proto.NewError("ERR syntax error")
+			return proto.NewError("ERR Unrecognized option '" + string(args[1]) + "'")
 		}
 		// 真实存储到连接状态，CLIENT INFO 中可见（Redis 语义）
 		if state.clientInfo == nil {
@@ -444,8 +521,8 @@ func (h *Handler) handleClientTracking(
 		return proto.OK
 	case "NO-TOUCH":
 		// CLIENT NO-TOUCH <ON|OFF>
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'CLIENT NO-TOUCH' command")
+		if len(args) != 2 {
+			return arityError("client|no-touch")
 		}
 		mode := strings.ToUpper(string(args[1]))
 		if mode != "ON" && mode != "OFF" {
@@ -453,9 +530,14 @@ func (h *Handler) handleClientTracking(
 		}
 		return proto.OK
 	case "CACHING":
-		// CLIENT CACHING <YES|NO>
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'CLIENT CACHING' command")
+		// CLIENT CACHING <YES|NO>：仅在 TRACKING OPTIN/OPTOUT 模式下可用（Redis 语义）
+		if len(args) != 2 {
+			return arityError("client|caching")
+		}
+		if !state.trackingOptIn && !state.trackingOptOut {
+			return proto.NewError(
+				"ERR CLIENT CACHING can be called only when the client is in tracking mode with OPTIN or OPTOUT mode enabled",
+			)
 		}
 		mode := strings.ToUpper(string(args[1]))
 		if mode != "YES" && mode != "NO" {
@@ -463,8 +545,11 @@ func (h *Handler) handleClientTracking(
 		}
 		return proto.OK
 	case "GETREDIR":
-		// CLIENT GETREDIR — 返回 tracking 失效通知的重定向客户端 ID
-		// （0 = 无重定向；BoltDB 不推送失效通知，仅反映连接状态）。
+		// CLIENT GETREDIR — 返回 tracking 失效通知的重定向客户端 ID；
+		// 未开启 TRACKING 时 Redis 返回 -1（0 = 开启但无重定向）。
+		if !state.tracking.Load() {
+			return proto.NewInteger(-1)
+		}
 		return proto.NewInteger(state.trackingRedirect.Load())
 	case "TRACKINGINFO":
 		return h.handleCLIENT_TRACKINGINFO(state, args, remoteAddr)

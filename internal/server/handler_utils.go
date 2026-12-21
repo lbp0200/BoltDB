@@ -64,14 +64,14 @@ func (m *MultiResponse) String() string {
 }
 
 // clientListRESP 返回 CLIENT LIST 的 RESP 响应
-func (h *Handler) clientListRESP() proto.RESP {
+func (h *Handler) clientListRESP(state *connState) proto.RESP {
 	h.connsMu.RLock()
 	defer h.connsMu.RUnlock()
 
 	if len(h.conns) == 0 {
-		return proto.NewBulkString([]byte(
-			"id=1 addr=127.0.0.1:0 fd=0 name= age=0 idle=0 flags=N db=0 sub=0 psub=0 " +
-				"multi=-1 cmd=client events=r oFlags= keys=0"))
+		return textReportRESP(state,
+			"id=1 addr=127.0.0.1:0 fd=0 name= age=0 idle=0 flags=N db=0 sub=0 psub=0 "+
+				"multi=-1 cmd=client events=r oFlags= keys=0")
 	}
 
 	lines := []string{}
@@ -136,7 +136,7 @@ func (h *Handler) clientListRESP() proto.RESP {
 		)
 		lines = append(lines, line)
 	}
-	return proto.NewBulkString([]byte(strings.Join(lines, "\n")))
+	return textReportRESP(state, strings.Join(lines, "\n"))
 }
 
 func wrapStoreError(err error) proto.RESP {
@@ -303,15 +303,4 @@ func (h *Handler) nilArrayOrNull(state *connState) proto.RESP {
 		return &proto.Null{}
 	}
 	return proto.NilArray{}
-}
-
-// configArrayToMap converts a flat [key, value, ...] config pair list into
-// a RESP3 Map ('%' prefix) so RESP3 clients (redis-py 8) parse CONFIG GET
-// as a dict.
-func (h *Handler) configArrayToMap(pairs [][]byte) proto.RESP {
-	elems := make([]proto.RESP, len(pairs))
-	for i, p := range pairs {
-		elems[i] = proto.NewBulkString(p)
-	}
-	return &proto.Map{Elems: elems}
 }

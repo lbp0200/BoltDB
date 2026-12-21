@@ -43,9 +43,9 @@ func TestExecuteCommand_CLIENT_KILL_Coverage(t *testing.T) {
 		[][]byte{[]byte("KILL"), []byte("127.0.0.1:12345")},
 		"127.0.0.1:12345",
 	)
-	integer, ok := resp.(*proto.Integer)
+	// 无匹配地址时 Redis 返回 "No such client" 错误（非整数）。
+	_, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, int64(*integer) >= 0)
 }
 
 // TestCLIENT_KILL_Blocking_NoDeadlock verifies CLIENT KILL TYPE BLOCKING
@@ -146,7 +146,7 @@ func TestExecuteCommand_CLIENT_NOEVICT_Coverage(t *testing.T) {
 	resp := handler.executeCommand(
 		state,
 		"CLIENT",
-		[][]byte{[]byte("NOEVICT"), []byte("ON")},
+		[][]byte{[]byte("NO-EVICT"), []byte("ON")},
 		"127.0.0.1:12345",
 	)
 	assert.Equal(t, proto.OK, resp)
@@ -154,7 +154,7 @@ func TestExecuteCommand_CLIENT_NOEVICT_Coverage(t *testing.T) {
 	resp = handler.executeCommand(
 		state,
 		"CLIENT",
-		[][]byte{[]byte("NOEVICT"), []byte("OFF")},
+		[][]byte{[]byte("NO-EVICT"), []byte("OFF")},
 		"127.0.0.1:12345",
 	)
 	assert.Equal(t, proto.OK, resp)

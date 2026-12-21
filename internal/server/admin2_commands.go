@@ -140,6 +140,9 @@ func (h *Handler) handleLASTSAVE(state *connState, args [][]byte, remoteAddr str
 
 // handleDBSIZE 实现 DBSIZE 命令
 func (h *Handler) handleDBSIZE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) != 0 {
+		return arityError("dbsize")
+	}
 	n, err := h.Db.DBSize()
 	if err != nil {
 		return wrapStoreError(err)
@@ -149,6 +152,9 @@ func (h *Handler) handleDBSIZE(state *connState, args [][]byte, remoteAddr strin
 
 // handleTIME 实现 TIME 命令
 func (h *Handler) handleTIME(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) != 0 {
+		return arityError("time")
+	}
 	sec, usec, err := h.Db.Time()
 	if err != nil {
 		return wrapStoreError(err)
@@ -185,8 +191,17 @@ func (h *Handler) handleFLUSHALL(state *connState, args [][]byte, remoteAddr str
 func (h *Handler) handleSELECT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	// BoltDB is a single-database implementation
 	// Always return OK regardless of the database number
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'SELECT' command")
+	if len(args) != 1 {
+		return arityError("select")
+	}
+	idx, err := strconv.Atoi(string(args[0]))
+	if err != nil {
+		return proto.NewError("ERR value is not an integer or out of range")
+	}
+	// BoltDB 是单 DB 实现，但沿用既有约定 maxSupportedDBIndex（0..15 合法，
+	// 与 SELECT/COPY/SWAPDB 校验一致）：合法索引返回 OK（数据不分库），越界报错。
+	if idx < 0 || idx >= maxSupportedDBIndex {
+		return proto.NewError("ERR DB index is out of range")
 	}
 	return proto.OK
 }
@@ -195,8 +210,8 @@ func (h *Handler) handleSELECT(state *connState, args [][]byte, remoteAddr strin
 func (h *Handler) handleMOVE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	// BoltDB is a single-database implementation
 	// MOVE always returns 0 (key was not moved)
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'MOVE' command")
+	if len(args) != 2 {
+		return arityError("move")
 	}
 	// #nosec G115 - result is always 0 for single-db implementation
 	return proto.NewInteger(0)
@@ -205,12 +220,12 @@ func (h *Handler) handleMOVE(state *connState, args [][]byte, remoteAddr string)
 // handleWAIT 实现 WAIT 命令：阻塞直到至少 numreplicas 个从节点的
 // ReplAckOffset >= 当前 master offset，或超时。返回已确认的从节点数。
 func (h *Handler) handleWAIT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'WAIT' command")
+	if len(args) != 2 {
+		return arityError("wait")
 	}
 	numReplicas, err := strconv.Atoi(string(args[0]))
 	if err != nil {
-		return proto.NewError("ERR numreplicas is not an integer or out of range")
+		return proto.NewError("ERR value is not an integer or out of range")
 	}
 	timeoutMs, err := strconv.ParseInt(string(args[1]), 10, 64)
 	if err != nil {
@@ -259,7 +274,7 @@ func (h *Handler) handleWAIT(state *connState, args [][]byte, remoteAddr string)
 // handleSLOWLOG 实现 SLOWLOG 命令
 func (h *Handler) handleSLOWLOG(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'SLOWLOG' command")
+		return arityError("slowlog")
 	}
 	subCommand := strings.ToUpper(string(args[0]))
 	sl := h.ensureSlowlog()
@@ -268,8 +283,8 @@ func (h *Handler) handleSLOWLOG(state *connState, args [][]byte, remoteAddr stri
 		n := 128
 		if len(args) >= 2 {
 			v, err := strconv.Atoi(string(args[1]))
-			if err != nil {
-				return proto.NewError("ERR value is not an integer or out of range")
+			if err != nil || v < -1 {
+				return proto.NewError("ERR count should be greater than or equal to -1")
 			}
 			n = v
 		}
@@ -302,21 +317,21 @@ func (h *Handler) handleSLOWLOG(state *connState, args [][]byte, remoteAddr stri
 			[]byte("SLOWLOG HELP - shows this help message"),
 		}}
 	default:
-		return proto.NewError("ERR unknown subcommand for 'SLOWLOG'")
+		return proto.NewError("ERR unknown subcommand '" + string(args[0]) + "'. Try SLOWLOG HELP.")
 	}
 }
 
 // handleMEMORY 实现 MEMORY 命令
 func (h *Handler) handleMEMORY(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'MEMORY' command")
+		return arityError("memory")
 	}
 	subCommand := strings.ToUpper(string(args[0]))
 	switch subCommand {
 	case "USAGE":
 		// MEMORY USAGE key [SAMPLES count]
 		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'MEMORY USAGE' command")
+			return arityError("memory|usage")
 		}
 		key := string(args[1])
 		// 可选 SAMPLES count：Redis 语义下影响近似采样数；BoltDB 的
@@ -342,11 +357,8 @@ func (h *Handler) handleMEMORY(state *connState, args [][]byte, remoteAddr strin
 		}
 		return proto.NewInteger(size)
 	case "DOCTOR":
-		// Return basic memory info
-		return &proto.Array{Args: [][]byte{
-			[]byte("BoltDB uses BadgerDB for storage"),
-			[]byte("Memory usage is managed by the underlying BadgerDB engine"),
-		}}
+		// MEMORY DOCTOR 返回纯文本报告（bulk string）。
+		return textReportRESP(state, "Sam, I detected a few issues in this Redis instance memory implants:\n\n * BoltDB uses BadgerDB for storage; memory is managed by the BadgerDB engine.\n")
 	case "HELP":
 		return &proto.Array{Args: [][]byte{
 			[]byte("MEMORY USAGE key [SAMPLES count] - estimate memory usage of key"),
@@ -386,12 +398,12 @@ func (h *Handler) handleMEMORY(state *connState, args [][]byte, remoteAddr strin
 	case "MALLOC-STATS":
 		// MEMORY MALLOC-STATS - plain-text dump; empty (BadgerDB manages
 		// its own allocator).
-		return proto.NewBulkString([]byte(""))
+		return textReportRESP(state, "")
 	case "PURGE":
 		// MEMORY PURGE - no-op; BadgerDB handles page reclamation itself.
 		return proto.OK
 	default:
-		return proto.NewError("ERR unknown subcommand for 'MEMORY'")
+		return unknownSubcommand(string(args[0]), "MEMORY")
 	}
 
 	// ==================== MODULE ====================
@@ -425,13 +437,13 @@ func (h *Handler) handleAUTH(state *connState, args [][]byte, remoteAddr string)
 // handleDEBUG 实现 DEBUG 命令
 func (h *Handler) handleDEBUG(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'DEBUG' command")
+		return arityError("debug")
 	}
 	subcommand := strings.ToUpper(string(args[0]))
 	switch subcommand {
 	case "SLEEP":
 		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'DEBUG SLEEP' command")
+			return arityError("debug|sleep")
 		}
 		duration, err := strconv.ParseFloat(string(args[1]), 64)
 		if err != nil || duration < 0 {
@@ -441,7 +453,7 @@ func (h *Handler) handleDEBUG(state *connState, args [][]byte, remoteAddr string
 		return proto.OK
 	case "OBJECT":
 		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'DEBUG OBJECT' command")
+			return arityError("debug|object")
 		}
 		key := string(args[1])
 		keyType, err := h.Db.Type(key)
@@ -463,7 +475,7 @@ func (h *Handler) handleDEBUG(state *connState, args [][]byte, remoteAddr string
 		return proto.NewError("ERR DEBUG SEGFAULT requested (simulated)")
 	case "ERROR":
 		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'DEBUG ERROR' command")
+			return arityError("debug|error")
 		}
 		message := string(args[1])
 		return proto.NewError("ERR " + message)
@@ -535,8 +547,8 @@ func (h *Handler) handleRESET(state *connState, args [][]byte, remoteAddr string
 // WAITAOF numlocal numreplicas timeout，返回 [numlocal, numreplicas]。
 // BoltDB 无 AOF，numlocal 恒为 0；复制传播不做逐命令确认，numreplicas 恒为 0。
 func (h *Handler) handleWAITAOF(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'WAITAOF' command")
+	if len(args) != 3 {
+		return arityError("waitaof")
 	}
 	return &proto.NestedArray{Elems: []proto.RESP{
 		proto.NewInteger(0),
@@ -545,7 +557,10 @@ func (h *Handler) handleWAITAOF(state *connState, args [][]byte, remoteAddr stri
 }
 
 // handleBGREWRITEAOF 实现 BGREWRITEAOF 命令：
-// BoltDB 无 AOF 支持，与 Redis 在 appendonly no 时的行为一致返回错误。
+// BoltDB 无 AOF，但返回与 Redis 一致的形式化 SimpleString（客户端兼容性）。
 func (h *Handler) handleBGREWRITEAOF(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	return proto.NewError("ERR Background append only file rewriting disabled")
+	// 实测 Redis 8.2.1 在 appendonly no 时仍返回 "+Background append only file
+	// rewriting started"（raw socket 确认）。BoltDB 无 AOF，返回与该参考行为一致的
+	// 形式化 SimpleString，而非旧的 "disabled" 错误。
+	return proto.NewSimpleString("Background append only file rewriting started")
 }

@@ -1,72 +1,97 @@
 package server
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/store"
 )
+
+// configGetAll 返回 BoltDB 支持的可查询配置项（name, value 对）。
+// Redis 有数百项，BoltDB 仅暴露这些；CONFIG GET <pattern> 用 glob 匹配此集合。
+func (h *Handler) configGetAll() [][2]string {
+	sl := h.ensureSlowlog()
+	return [][2]string{
+		{"save", ""},
+		{"appendonly", "no"},
+		{"maxmemory", "0"},
+		{"maxmemory-policy", "noeviction"},
+		{"slowlog-log-slower-than", strconv.FormatInt(sl.threshold.Load(), 10)},
+		{"slowlog-max-len", strconv.FormatInt(sl.maxLen.Load(), 10)},
+	}
+}
+
+// configGetRESP 把 name/value 对编码为 CONFIG GET 响应：RESP3 为 Map，RESP2 为扁平数组。
+func (h *Handler) configGetRESP(state *connState, pairs [][2]string) proto.RESP {
+	if state.respVersion == 3 {
+		elems := make([]proto.RESP, 0, len(pairs)*2)
+		for _, p := range pairs {
+			elems = append(elems,
+				proto.NewBulkString([]byte(p[0])),
+				proto.NewBulkString([]byte(p[1])),
+			)
+		}
+		return &proto.Map{Elems: elems}
+	}
+	args := make([][]byte, 0, len(pairs)*2)
+	for _, p := range pairs {
+		args = append(args, []byte(p[0]), []byte(p[1]))
+	}
+	return &proto.Array{Args: args}
+}
+
+// isMemoryValue 校验 Redis 内存值形式：整数 + 可选单位后缀（k/m/g/t，可带 b）。
+func isMemoryValue(s string) bool {
+	if s == "" {
+		return false
+	}
+	lower := strings.ToLower(s)
+	// 去掉单位后缀
+	for _, suf := range []string{"kb", "mb", "gb", "tb", "k", "m", "g", "t", "b"} {
+		if strings.HasSuffix(lower, suf) {
+			lower = lower[:len(lower)-len(suf)]
+			break
+		}
+	}
+	if lower == "" {
+		return false
+	}
+	_, err := strconv.ParseInt(lower, 10, 64)
+	return err == nil
+}
 
 // handleCONFIG 实现 CONFIG 命令
 func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'CONFIG' command")
+		return arityError("config")
 	}
 	subcommand := strings.ToUpper(string(args[0]))
 	switch subcommand {
 	case "GET":
-		if len(args) == 1 || (len(args) >= 2 && string(args[1]) == "*") {
-			sl := h.ensureSlowlog()
-			slowlogThreshold := sl.threshold.Load()
-			slowlogMaxLen := int(sl.maxLen.Load())
-			configs := []string{
-				"save", "",
-				"appendonly", "no",
-				"maxmemory", "0",
-				"maxmemory-policy", "noeviction",
-				"slowlog-log-slower-than", strconv.FormatInt(slowlogThreshold, 10),
-				"slowlog-max-len", strconv.Itoa(slowlogMaxLen),
-			}
-			results := make([][]byte, len(configs))
-			for i, cfg := range configs {
-				results[i] = []byte(cfg)
-			}
-			// RESP3: CONFIG GET must be a Map ('%') so clients return a dict.
-			if state.respVersion == 3 {
-				return h.configArrayToMap(results)
-			}
-			return &proto.Array{Args: results}
+		// CONFIG GET <pattern> [<pattern> ...]：至少一个 pattern，glob 匹配。
+		if len(args) < 2 {
+			return arityError("config|get")
 		}
-		if len(args) >= 2 {
-			key := string(args[1])
-			var value string
-			switch strings.ToLower(key) {
-			case "save":
-				value = ""
-			case "appendonly":
-				value = "no"
-			case "maxmemory":
-				value = "0"
-			case "maxmemory-policy":
-				value = "noeviction"
-			case "slowlog-log-slower-than":
-				value = strconv.FormatInt(h.ensureSlowlog().threshold.Load(), 10)
-			case "slowlog-max-len":
-				value = strconv.FormatInt(h.ensureSlowlog().maxLen.Load(), 10)
-			default:
-				value = ""
+		all := h.configGetAll()
+		matched := [][2]string{}
+		seen := map[string]bool{}
+		for _, pat := range args[1:] {
+			p := strings.ToLower(string(pat))
+			for _, kv := range all {
+				if seen[kv[0]] {
+					continue
+				}
+				if store.GlobMatch(p, kv[0]) {
+					matched = append(matched, kv)
+					seen[kv[0]] = true
+				}
 			}
-			// RESP3: CONFIG GET must be a Map ('%') so clients return a dict.
-			if state.respVersion == 3 {
-				return h.configArrayToMap([][]byte{[]byte(key), []byte(value)})
-			}
-			return &proto.Array{Args: [][]byte{[]byte(key), []byte(value)}}
 		}
-		return proto.NewError("ERR wrong number of arguments for 'CONFIG GET' command")
+		return h.configGetRESP(state, matched)
 	case "SET":
 		if len(args) < 3 {
-			return proto.NewError("ERR wrong number of arguments for 'CONFIG SET' command")
+			return arityError("config|set")
 		}
 		param := strings.ToLower(string(args[1]))
 		val := string(args[2])
@@ -74,25 +99,49 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 		case "slowlog-log-slower-than":
 			us, err := strconv.ParseInt(val, 10, 64)
 			if err != nil {
-				return proto.NewError("ERR value is not an integer or out of range")
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'slowlog-log-slower-than') - argument couldn't be parsed into an integer")
 			}
 			h.ensureSlowlog().setThreshold(us)
 		case "slowlog-max-len":
 			n, err := strconv.Atoi(val)
 			if err != nil {
-				return proto.NewError("ERR value is not an integer or out of range")
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'slowlog-max-len') - argument couldn't be parsed into an integer")
 			}
 			h.ensureSlowlog().setMaxLen(n)
-		case "backlog-size", "save", "appendonly", "maxmemory", "maxmemory-policy":
+		case "maxmemory":
+			if !isMemoryValue(val) {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'maxmemory') - argument must be a memory value")
+			}
+			// 接受但不强制（BoltDB 由 BadgerDB 管理内存）。
+		case "maxmemory-policy", "backlog-size", "save", "appendonly":
 			// Known no-op configs: accepted for client compatibility.
 			// backlog-size 曾控制复制环大小——S2 backlog 退役后无实际存储，保留为 no-op。
 		default:
-			return proto.NewError("ERR unsupported config parameter: " + param)
+			return proto.NewError("ERR Unknown option or number of arguments for CONFIG SET - '" + param + "'")
 		}
 		return proto.OK
-	case "REWRITE":
+	case "RESETSTAT":
+		// CONFIG RESETSTAT：重置 INFO 统计计数器。BoltDB 统计为只读派生值，
+		// 无独立可重置计数器，按 Redis 形式返回 OK。
 		return proto.OK
+	case "REWRITE":
+		// BoltDB 不使用配置文件启动。
+		return proto.NewError("ERR The server is running without a config file")
+	case "HELP":
+		return &proto.Array{Args: [][]byte{
+			[]byte("CONFIG <subcommand> [<arg> [value] [opt] ...]. Subcommands are:"),
+			[]byte("GET <pattern> [<pattern> ...]"),
+			[]byte("    Return parameters matching the glob-style <pattern> and their values."),
+			[]byte("SET <directive> <value> [<directive> <value> ...]"),
+			[]byte("    Set configuration directives to the given values."),
+			[]byte("RESETSTAT"),
+			[]byte("    Reset statistics reported by INFO."),
+			[]byte("REWRITE"),
+			[]byte("    Rewrite the configuration file (not supported: no config file)."),
+			[]byte("HELP"),
+			[]byte("    Print this help."),
+		}}
 	default:
-		return proto.NewError(fmt.Sprintf("ERR unknown subcommand '%s'", subcommand))
+		return unknownSubcommand(string(args[0]), "CONFIG")
 	}
 }

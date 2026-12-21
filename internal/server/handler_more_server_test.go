@@ -64,9 +64,10 @@ func TestServerAdditionalCommands(t *testing.T) {
 			args: [][]byte{[]byte("DOCTOR")},
 			check: func(t *testing.T, resp proto.RESP) {
 				t.Helper()
-				arr, ok := resp.(*proto.Array)
+				// DOCTOR 为文本报告：RESP2 下 bulk string。
+				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
-				assert.True(t, len(arr.Args) > 0)
+				assert.True(t, len(*bs) > 0)
 			},
 		},
 		// MEMORY HELP
@@ -111,9 +112,10 @@ func TestServerAdditionalCommands(t *testing.T) {
 			args: [][]byte{[]byte("DOCTOR")},
 			check: func(t *testing.T, resp proto.RESP) {
 				t.Helper()
-				arr, ok := resp.(*proto.Array)
+				// DOCTOR 为文本报告：RESP2 下 bulk string。
+				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
-				assert.True(t, len(arr.Args) > 0)
+				assert.True(t, len(*bs) > 0)
 			},
 		},
 		// READONLY

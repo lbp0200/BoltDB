@@ -4685,6 +4685,8 @@ func TestCommandCompleteness_Connection(t *testing.T) {
 
 	// --- CLIENT CACHING ---
 	t.Run("CLIENT_CACHING", func(t *testing.T) {
+		// Redis：CACHING 仅在 TRACKING OPTIN/OPTOUT 模式下可用。
+		doAny(t, ctx, "CLIENT", "TRACKING", "ON", "OPTIN")
 		r, _ := doAny(
 			t,
 			ctx,
@@ -4693,6 +4695,7 @@ func TestCommandCompleteness_Connection(t *testing.T) {
 			"YES",
 		)
 		assert.NotNil(t, r)
+		doAny(t, ctx, "CLIENT", "TRACKING", "OFF")
 	})
 
 	// --- CLIENT GETREDIR ---

@@ -91,7 +91,7 @@ func TestClientListRESP_Empty_Coverage(t *testing.T) {
 	handler, _ := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	resp := handler.clientListRESP()
+	resp := handler.clientListRESP(nil)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*bs), "id=1"))
@@ -104,7 +104,7 @@ func TestClientListRESP_WithConnections_Coverage(t *testing.T) {
 	handler := setupHandlerWithConns(t, []*connState{state})
 	defer handler.Db.Close()
 
-	resp := handler.clientListRESP()
+	resp := handler.clientListRESP(nil)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*bs), "127.0.0.1:12345"))
@@ -120,7 +120,7 @@ func TestClientListRESP_Subscribed_Coverage(t *testing.T) {
 	handler := setupHandlerWithConns(t, []*connState{state})
 	defer handler.Db.Close()
 
-	resp := handler.clientListRESP()
+	resp := handler.clientListRESP(nil)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*bs), "flags=P"))
@@ -135,7 +135,7 @@ func TestClientListRESP_NoEvict_Coverage(t *testing.T) {
 	handler := setupHandlerWithConns(t, []*connState{state})
 	defer handler.Db.Close()
 
-	resp := handler.clientListRESP()
+	resp := handler.clientListRESP(nil)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*bs), "flags=O"))
@@ -148,7 +148,7 @@ func TestClientListRESP_NoEvict_Coverage(t *testing.T) {
 	handler2 := setupHandlerWithConns(t, []*connState{state2})
 	defer handler2.Db.Close()
 
-	resp2 := handler2.clientListRESP()
+	resp2 := handler2.clientListRESP(nil)
 	bs2, ok := resp2.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*bs2), "flags=PO"))
@@ -164,7 +164,7 @@ func TestClientListRESP_InTransaction_Coverage(t *testing.T) {
 	handler := setupHandlerWithConns(t, []*connState{state})
 	defer handler.Db.Close()
 
-	resp := handler.clientListRESP()
+	resp := handler.clientListRESP(nil)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*bs), "flags=t"))
@@ -185,7 +185,7 @@ func TestClientListRESP_OutputBufferOverLimit_Coverage(t *testing.T) {
 	}
 	handler.connsMu.Unlock()
 
-	resp := handler.clientListRESP()
+	resp := handler.clientListRESP(nil)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*bs), "oFlags=>"))
@@ -493,10 +493,8 @@ func TestExecuteCommand_ACL_SETUSER_Coverage(t *testing.T) {
 		[][]byte{[]byte("SETUSER"), []byte("test")},
 		"127.0.0.1:12345",
 	)
-	// ACL SETUSER is not implemented — returns unknown subcommand error
-	err, ok := resp.(*proto.Error)
-	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*err), "unknown subcommand"))
+	// ACL SETUSER 现为接受的 no-op（声明的单用户模型），返回 OK。
+	assert.Equal(t, proto.OK, resp)
 }
 
 func TestExecuteCommand_RENAME_NonExistent_Coverage(t *testing.T) {
@@ -544,8 +542,10 @@ func TestExecuteCommand_CLIENT_UNBLOCK_Coverage(t *testing.T) {
 		[][]byte{[]byte("UNBLOCK"), []byte("1")},
 		"127.0.0.1:12345",
 	)
-	_, ok := resp.(*proto.Error)
+	// 客户端不存在时 Redis 返回 0（非错误）。
+	i, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
+	assert.Equal(t, int64(0), int64(*i))
 }
 
 func TestExecuteCommand_CLIENT_LIST_Multiple_Coverage(t *testing.T) {
@@ -606,16 +606,16 @@ func TestExecuteCommand_CLIENT_KILL_NoMatch_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	// KILL <nonexistent-addr> returns Integer(0) — no matching client
+	// KILL <nonexistent-addr> → Redis 返回 "No such client" 错误
 	resp := handler.executeCommand(
 		state,
 		"CLIENT",
 		[][]byte{[]byte("KILL"), []byte("1.2.3.4:5678")},
 		"127.0.0.1:12345",
 	)
-	integer, ok := resp.(*proto.Integer)
+	err, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.Equal(t, int64(0), int64(*integer))
+	assert.True(t, strings.Contains(string(*err), "No such client"))
 }
 
 func TestExecuteCommand_CLIENT_KILL_InvalidFilter_Coverage(t *testing.T) {
