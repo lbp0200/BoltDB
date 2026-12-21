@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"testing"
 
@@ -620,6 +621,21 @@ func TestRESP3_Write(t *testing.T) {
 			name:     "double integer",
 			resp:     Double{Value: 42},
 			expected: ",42\r\n",
+		},
+		{
+			name:     "double positive infinity",
+			resp:     Double{Value: math.Inf(1)},
+			expected: ",inf\r\n",
+		},
+		{
+			name:     "double negative infinity pointer",
+			resp:     &Double{Value: math.Inf(-1)},
+			expected: ",-inf\r\n",
+		},
+		{
+			name:     "double NaN",
+			resp:     Double{Value: math.NaN()},
+			expected: ",nan\r\n",
 		},
 		{
 			name:     "boolean true",

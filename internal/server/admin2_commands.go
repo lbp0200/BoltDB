@@ -347,6 +347,80 @@ func (h *Handler) handleSLOWLOG(state *connState, args [][]byte, remoteAddr stri
 	}
 }
 
+// memoryStatsRESP 返回 Redis MEMORY STATS 的标准字段与数值类型。
+// BadgerDB 指标当前以 0 占位，但协议形态不再把所有值都伪装成字符串。
+func memoryStatsRESP(state *connState) proto.RESP {
+	fields := []struct {
+		name     string
+		floating bool
+	}{
+		{name: "peak.allocated"},
+		{name: "total.allocated"},
+		{name: "startup.allocated"},
+		{name: "replication.backlog"},
+		{name: "replica.fullsync.buffer"},
+		{name: "clients.slaves"},
+		{name: "clients.normal"},
+		{name: "cluster.links"},
+		{name: "aof.buffer"},
+		{name: "lua.caches"},
+		{name: "functions.caches"},
+		{name: "script.VMs"},
+		{name: "db.0"},
+		{name: "overhead.db.hashtable.lut"},
+		{name: "overhead.db.hashtable.rehashing"},
+		{name: "overhead.total"},
+		{name: "db.dict.rehashing.count"},
+		{name: "keys.count"},
+		{name: "keys.bytes-per-key"},
+		{name: "dataset.bytes"},
+		{name: "dataset.percentage", floating: true},
+		{name: "peak.percentage", floating: true},
+		{name: "allocator.allocated"},
+		{name: "allocator.active"},
+		{name: "allocator.resident"},
+		{name: "allocator.muzzy"},
+		{name: "allocator-fragmentation.ratio", floating: true},
+		{name: "allocator-fragmentation.bytes"},
+		{name: "allocator-rss.ratio", floating: true},
+		{name: "allocator-rss.bytes"},
+		{name: "rss-overhead.ratio", floating: true},
+		{name: "rss-overhead.bytes"},
+		{name: "fragmentation", floating: true},
+		{name: "fragmentation.bytes"},
+	}
+	resp3 := state.respVersion == 3
+	elems := make([]proto.RESP, 0, len(fields)*2)
+	for _, field := range fields {
+		elems = append(elems, proto.NewBulkString([]byte(field.name)))
+		if field.name == "db.0" {
+			dbElems := []proto.RESP{
+				proto.NewBulkString([]byte("overhead.hashtable.main")), proto.NewInteger(0),
+				proto.NewBulkString([]byte("overhead.hashtable.expires")), proto.NewInteger(0),
+			}
+			if resp3 {
+				elems = append(elems, &proto.Map{Elems: dbElems})
+			} else {
+				elems = append(elems, &proto.NestedArray{Elems: dbElems})
+			}
+			continue
+		}
+		if field.floating {
+			if resp3 {
+				elems = append(elems, &proto.Double{Value: 0})
+			} else {
+				elems = append(elems, proto.NewBulkString([]byte("0")))
+			}
+			continue
+		}
+		elems = append(elems, proto.NewInteger(0))
+	}
+	if resp3 {
+		return &proto.Map{Elems: elems}
+	}
+	return &proto.NestedArray{Elems: elems}
+}
+
 // handleMEMORY 实现 MEMORY 命令
 func (h *Handler) handleMEMORY(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
@@ -395,32 +469,7 @@ func (h *Handler) handleMEMORY(state *connState, args [][]byte, remoteAddr strin
 			[]byte("MEMORY HELP - shows this help message"),
 		}}
 	case "STATS":
-		// MEMORY STATS - BadgerDB manages its own memory, so return the
-		// minimal key/value shape clients expect. RESP3 wire is a Map
-		// (like Redis 8.2), RESP2 a flat array.
-		pairs := [][]byte{
-			[]byte("peak.allocated"), []byte("0"),
-			[]byte("total.allocated"), []byte("0"),
-			[]byte("startup.allocated"), []byte("0"),
-			[]byte("replication.backlog"), []byte("0"),
-			[]byte("clients.slaves"), []byte("0"),
-			[]byte("clients.normal"), []byte("0"),
-			[]byte("dataset.bytes"), []byte("0"),
-			[]byte("keys.count"), []byte("0"),
-			[]byte("keys.bytes-per-key"), []byte("0"),
-			[]byte("allocator.allocated"), []byte("0"),
-			[]byte("allocator.active"), []byte("0"),
-			[]byte("allocator.resident"), []byte("0"),
-			[]byte("fragmentation"), []byte("0"),
-		}
-		if state.respVersion == 3 {
-			elems := make([]proto.RESP, len(pairs))
-			for i, p := range pairs {
-				elems[i] = proto.NewBulkString(p)
-			}
-			return &proto.Map{Elems: elems}
-		}
-		return &proto.Array{Args: pairs}
+		return memoryStatsRESP(state)
 	case "MALLOC-STATS":
 		// MEMORY MALLOC-STATS - plain-text dump; empty (BadgerDB manages
 		// its own allocator).

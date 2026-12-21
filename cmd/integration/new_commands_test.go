@@ -917,7 +917,18 @@ func TestClientCaching(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
 
-	// CLIENT CACHING NO
+	// OPTIN 下 CACHING NO 报错；切换 OPTOUT 后 NO 才合法（Redis 8.2.1）。
+	result, err = sharedClient.Do(
+		ctx,
+		"CLIENT",
+		"CACHING",
+		"NO",
+	).Result()
+	assert.Error(t, err)
+	_ = result
+	setupRes, setupErr = sharedClient.Do(ctx, "CLIENT", "TRACKING", "ON", "OPTOUT").Result()
+	assert.NoError(t, setupErr)
+	assert.Equal(t, "OK", setupRes)
 	result, err = sharedClient.Do(
 		ctx,
 		"CLIENT",

@@ -397,14 +397,17 @@ func commandInfoPart3() []cmdInfo {
 	}
 }
 
-func buildCommandInfo(c cmdInfo) proto.RESP {
+func buildCommandInfo(c cmdInfo, resp3 bool) proto.RESP {
 	nameResp := proto.NewBulkString([]byte(c.name))
 	arityResp := proto.NewInteger(int64(c.arity))
-	flags := make([][]byte, len(c.flags))
+	flagElems := make([]proto.RESP, len(c.flags))
 	for i, f := range c.flags {
-		flags[i] = []byte(f)
+		flagElems[i] = proto.NewSimpleString(string(f))
 	}
-	flagsResp := &proto.Array{Args: flags}
+	var flagsResp proto.RESP = &proto.NestedArray{Elems: flagElems}
+	if resp3 {
+		flagsResp = &proto.Set{Elems: flagElems}
+	}
 	firstKeyResp := proto.NewInteger(int64(c.firstKey))
 	lastKeyResp := proto.NewInteger(int64(c.lastKey))
 	stepResp := proto.NewInteger(int64(c.step))
@@ -480,7 +483,7 @@ func handleCommand(state *connState, args [][]byte) proto.RESP {
 	if len(args) == 0 {
 		infos := make([]proto.RESP, len(commandRegistry))
 		for i, c := range commandRegistry {
-			infos[i] = buildCommandInfo(c)
+			infos[i] = buildCommandInfo(c, resp3)
 		}
 		return &proto.NestedArray{Elems: infos}
 	}
@@ -528,7 +531,7 @@ func handleCommand(state *connState, args [][]byte) proto.RESP {
 			// COMMAND INFO（不带命令名）返回全部命令信息（Redis 语义）。
 			infos := make([]proto.RESP, len(commandRegistry))
 			for i, c := range commandRegistry {
-				infos[i] = buildCommandInfo(c)
+				infos[i] = buildCommandInfo(c, resp3)
 			}
 			return &proto.NestedArray{Elems: infos}
 		}
@@ -536,9 +539,11 @@ func handleCommand(state *connState, args [][]byte) proto.RESP {
 		for _, nameBytes := range args[1:] {
 			name := strings.ToUpper(string(nameBytes))
 			if c, ok := commandMap[name]; ok {
-				infos = append(infos, buildCommandInfo(c))
+				infos = append(infos, buildCommandInfo(c, resp3))
+			} else if resp3 {
+				infos = append(infos, &proto.Null{})
 			} else {
-				infos = append(infos, proto.NilArray{})
+				infos = append(infos, proto.NewBulkString(nil))
 			}
 		}
 		return &proto.NestedArray{Elems: infos}

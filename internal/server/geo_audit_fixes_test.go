@@ -123,14 +123,13 @@ func TestGeoAudit_Server_MessagesAndShapes(t *testing.T) {
 	got := shapeBulkString(t, resp, 1)
 	assert.Equal(t, "166274.1516", got)
 
-	// GEOPOS 缺失成员 → 空数组元素（RESP2，GEO-07）
+	// GEOPOS 缺失成员 → nil array 元素（RESP2，Redis 8.2.1 实测）
 	resp = stringAuditExec(t, handler, state, "GEOPOS", "sicily", "nope")
 	outer, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(outer.Elems))
-	empty, ok := outer.Elems[0].(*proto.NestedArray)
+	_, ok = outer.Elems[0].(proto.NilArray)
 	assert.True(t, ok)
-	assert.Equal(t, 0, len(empty.Elems))
 
 	// GEOHASH key（无成员）→ 空数组
 	resp = stringAuditExec(t, handler, state, "GEOHASH", "sicily")

@@ -171,7 +171,8 @@ func TestExecuteCommand_CLIENT_TRACKING_Coverage(t *testing.T) {
 	assert.False(t, state.tracking.Load())
 	assert.Equal(t, int64(0), state.trackingRedirect.Load())
 
-	// ON with REDIRECT 42 — sets both the flag and the redirect target
+	// ON with REDIRECT 42 — 42 是当前连接 ID，目标存在时设置成功。
+	state.clientInfo = &ClientInfo{ID: 42}
 	resp := handler.executeCommand(
 		state,
 		"CLIENT",
@@ -193,7 +194,7 @@ func TestExecuteCommand_CLIENT_TRACKING_Coverage(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, int64(42), int64(*integer))
 
-	// OFF clears tracking (redirect retained, matching Redis behavior)
+	// OFF clears tracking and resets the internal redirect target.
 	resp = handler.executeCommand(
 		state,
 		"CLIENT",
@@ -202,6 +203,7 @@ func TestExecuteCommand_CLIENT_TRACKING_Coverage(t *testing.T) {
 	)
 	assert.Equal(t, proto.OK, resp)
 	assert.False(t, state.tracking.Load())
+	assert.Equal(t, int64(0), state.trackingRedirect.Load())
 
 	// Invalid mode rejected
 	resp = handler.executeCommand(

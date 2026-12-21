@@ -63,10 +63,14 @@ type connState struct {
 	// trackingRedirect 是 CLIENT TRACKING ... REDIRECT <id> 的重定向目标
 	// 客户端 ID（GETREDIR 返回；0 = 无重定向）。
 	trackingRedirect atomic.Int64
-	// trackingMode 记录 CLIENT TRACKING 选中的模式位（optin/optout/bcast/loop），
+	// CLIENT TRACKING 的模式与 TRACKINGINFO 可见状态。
 	// CLIENT CACHING 要求连接处于 OPTIN/OPTOUT 模式才可用（Redis 语义）。
-	trackingOptIn  bool
-	trackingOptOut bool
+	trackingOptIn    bool
+	trackingOptOut   bool
+	trackingBcast    bool
+	trackingNoLoop   bool
+	trackingCaching  int // 0=未设置，1=caching-yes，-1=caching-no
+	trackingPrefixes []string
 	// currentCmd is set for the duration of executeCommand so redirect/fence
 	// helpers know whether the access is a write (IMPORTING write fence).
 	currentCmd string

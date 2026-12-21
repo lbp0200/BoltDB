@@ -99,6 +99,15 @@ func (h *Handler) handleLPOP(state *connState, args [][]byte, remoteAddr string)
 		return wrapLogError(err)
 	}
 	if len(values) == 0 {
+		if count == 0 {
+			exists, existsErr := h.Db.Exists(key)
+			if existsErr != nil {
+				return wrapStoreError(existsErr)
+			}
+			if exists {
+				return &proto.Array{Args: [][]byte{}}
+			}
+		}
 		return h.nilArrayOrNull(state)
 	}
 	h.markDirtyKeys(state, key)
@@ -147,6 +156,15 @@ func (h *Handler) handleRPOP(state *connState, args [][]byte, remoteAddr string)
 		return wrapLogError(err)
 	}
 	if len(values) == 0 {
+		if count == 0 {
+			exists, existsErr := h.Db.Exists(key)
+			if existsErr != nil {
+				return wrapStoreError(existsErr)
+			}
+			if exists {
+				return &proto.Array{Args: [][]byte{}}
+			}
+		}
 		return h.nilArrayOrNull(state)
 	}
 	h.markDirtyKeys(state, key)

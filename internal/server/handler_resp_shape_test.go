@@ -212,10 +212,9 @@ func TestRESPShape_GEOPOS(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 	na = shapeNestedArray(t, resp, 1)
-	// GEO-07：缺失成员 RESP2 回空数组（Redis 语义）
-	empty, ok := na.Elems[0].(*proto.NestedArray)
+	// Redis 8.2.1：缺失成员 RESP2 回 nil array。
+	_, ok = na.Elems[0].(proto.NilArray)
 	assert.True(t, ok)
-	assert.Equal(t, 0, len(empty.Elems))
 }
 
 // TestRESPShape_GEOSEARCH_WITHCOORD verifies GEOSEARCH WITHCOORD returns [member, [lon, lat]]

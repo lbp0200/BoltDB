@@ -106,13 +106,17 @@ func (h *Handler) handleLCS(state *connState, args [][]byte, remoteAddr string) 
 			}
 			matchElems[i] = &proto.NestedArray{Elems: me}
 		}
-		// Redis IDX 回复：[ "matches", [...], "len", <LCS 长度> ]
-		return &proto.NestedArray{Elems: []proto.RESP{
+		// Redis IDX 回复：RESP2 为扁平 field/value 数组，RESP3 为 Map。
+		elems := []proto.RESP{
 			proto.NewBulkString([]byte("matches")),
 			&proto.NestedArray{Elems: matchElems},
 			proto.NewBulkString([]byte("len")),
 			proto.NewInteger(int64(store.LCSLengthOf(val1, val2))),
-		}}
+		}
+		if state.respVersion == 3 {
+			return &proto.Map{Elems: elems}
+		}
+		return &proto.NestedArray{Elems: elems}
 	}
 
 	lcs, err := h.Db.GetLCS(key1, key2)

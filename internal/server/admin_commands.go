@@ -26,7 +26,7 @@ const aclNoACLFileErr = "ERR This Redis instance is not configured to use an ACL
 //   - 只读/自省子命令（WHOAMI/LIST/USERS/CAT/GENPASS/LOG/GETUSER）按 Redis 语义返回；
 //   - 变更子命令（SETUSER/DELUSER/DRYRUN）返回形状一致的 no-op 响应（声明偏差）；
 //   - SAVE/LOAD 返回与 Redis 未配置 aclfile 相同的错误。
-func handleACL(args [][]byte) proto.RESP {
+func handleACL(state *connState, args [][]byte) proto.RESP {
 	if len(args) < 1 {
 		return arityError("acl")
 	}
@@ -56,7 +56,7 @@ func handleACL(args [][]byte) proto.RESP {
 		if len(args) != 2 {
 			return arityError("acl|getuser")
 		}
-		return aclGetUser(string(args[1]))
+		return aclGetUser(string(args[1]), state != nil && state.respVersion == 3)
 	case "SETUSER":
 		if len(args) < 2 {
 			return arityError("acl|setuser")
@@ -187,13 +187,25 @@ func aclLog(args [][]byte) proto.RESP {
 }
 
 // aclGetUser 实现 ACL GETUSER <username>。
-func aclGetUser(name string) proto.RESP {
+func aclGetUser(name string, resp3 bool) proto.RESP {
 	if name != "default" {
-		return &proto.Array{Args: [][]byte{}}
+		if resp3 {
+			return &proto.Null{}
+		}
+		return proto.NewBulkString(nil)
 	}
-	return &proto.NestedArray{Elems: []proto.RESP{
+	flagElems := []proto.RESP{
+		proto.NewBulkString([]byte("on")),
+		proto.NewBulkString([]byte("nopass")),
+		proto.NewBulkString([]byte("sanitize-payload")),
+	}
+	var flags proto.RESP = &proto.NestedArray{Elems: flagElems}
+	if resp3 {
+		flags = &proto.Set{Elems: flagElems}
+	}
+	elems := []proto.RESP{
 		proto.NewBulkString([]byte("flags")),
-		&proto.Array{Args: [][]byte{[]byte("on"), []byte("nopass"), []byte("sanitize-payload")}},
+		flags,
 		proto.NewBulkString([]byte("passwords")),
 		&proto.Array{Args: [][]byte{}},
 		proto.NewBulkString([]byte("commands")),
@@ -204,7 +216,11 @@ func aclGetUser(name string) proto.RESP {
 		proto.NewBulkString([]byte("&*")),
 		proto.NewBulkString([]byte("selectors")),
 		&proto.Array{Args: [][]byte{}},
-	}}
+	}
+	if resp3 {
+		return &proto.Map{Elems: elems}
+	}
+	return &proto.NestedArray{Elems: elems}
 }
 
 // handleExpireTime 实现 EXPIRETIME 命令

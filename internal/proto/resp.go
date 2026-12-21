@@ -570,13 +570,7 @@ func appendRESP(w io.Writer, buf []byte, resp RESP) ([]byte, error) {
 		buf = append(buf, "_\r\n"...)
 	case Double:
 		buf = append(buf, ',')
-		buf = strconv.AppendFloat(
-			buf,
-			v.Value,
-			'g',
-			-1,
-			64,
-		)
+		buf = append(buf, formatRESPDouble(v.Value)...)
 		buf = append(buf, crlfBytes...)
 	case Boolean:
 		if v.Value {

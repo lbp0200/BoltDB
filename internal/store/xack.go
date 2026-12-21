@@ -282,6 +282,7 @@ func (s *BotreonStore) XClaim(key, group, consumer string, opts XClaimOptions, i
 		if opts.TimeMS > 0 {
 			lastDelivery = opts.TimeMS
 		}
+		touchStreamConsumer(groupData, consumer, now, false)
 
 		for _, id := range ids {
 			its, iseq, perr := parseStreamID(id)
@@ -318,6 +319,10 @@ func (s *BotreonStore) XClaim(key, group, consumer string, opts XClaimOptions, i
 				}
 				claimed = append(claimed, id)
 			}
+		}
+
+		if len(claimed) > 0 {
+			touchStreamConsumer(groupData, consumer, now, true)
 		}
 
 		// XCLAIM LASTID <id>：设置组的 last-delivered ID（Redis 语义）

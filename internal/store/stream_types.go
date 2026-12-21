@@ -150,6 +150,23 @@ type StreamConsumer struct {
 	LastRead int64
 }
 
+// touchStreamConsumer 更新消费者的 seen/active 时间，并在需要时创建消费者。
+// XCLAIM/XAUTOCLAIM 即使没有认领条目也会创建消费者，但只有成功认领才刷新 LastRead。
+func touchStreamConsumer(group *StreamGroup, name string, now int64, claimed bool) {
+	if group.Consumers == nil {
+		group.Consumers = make(map[string]*StreamConsumer)
+	}
+	consumer, exists := group.Consumers[name]
+	if !exists {
+		consumer = &StreamConsumer{Name: name}
+		group.Consumers[name] = consumer
+	}
+	consumer.LastSeen = now
+	if claimed {
+		consumer.LastRead = now
+	}
+}
+
 // StreamPendingEntry represents a pending entry in a consumer group
 type StreamPendingEntry struct {
 	ID            string

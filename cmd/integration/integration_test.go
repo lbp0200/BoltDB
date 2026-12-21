@@ -1643,7 +1643,13 @@ func TestHashAdvancedCommands(t *testing.T) {
 	assert.NoError(t, err)
 	arr, ok = result.([]any)
 	assert.True(t, ok)
-	assert.Equal(t, 4, len(arr)) // 2个字段 + 2个值
+	// RESP3：2 个 [field,value] 对（RESP2 才是平铺四元素）。
+	assert.Equal(t, 2, len(arr))
+	for _, item := range arr {
+		pair, isPair := item.([]any)
+		assert.True(t, isPair)
+		assert.Equal(t, 2, len(pair))
+	}
 
 	// HRANDFIELD - 空哈希（无 count → nil bulk，Redis 语义；go-redis 表现为 redis.Nil）
 	result, err = sharedClient.Do(ctx, "HRANDFIELD", "emptyhash").Result()

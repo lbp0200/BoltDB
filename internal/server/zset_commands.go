@@ -327,13 +327,16 @@ parseOpts:
 	}
 	if opts.INCR {
 		if changed == 0 {
-			// 未变更（NX 命中或 XX 不命中）：返回 nil
-			return proto.NewBulkString(nil)
+			// 未变更（NX 命中或 XX 不命中）：返回 nil bulk / RESP3 Null。
+			return h.nilBulkOrNull(state)
 		}
-		// 读取实际 score（INCR 只有一个成员）
+		// 读取实际 score（INCR 只有一个成员）。
 		score, _, sErr := h.Db.ZScore(key, members[0].Member)
 		if sErr != nil {
 			return wrapStoreError(sErr)
+		}
+		if state.respVersion == 3 {
+			return &proto.Double{Value: score}
 		}
 		return proto.NewBulkString([]byte(formatScore(score)))
 	}

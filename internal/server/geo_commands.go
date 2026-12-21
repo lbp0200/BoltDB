@@ -171,11 +171,11 @@ func (h *Handler) handleGEOPOS(state *connState, args [][]byte, remoteAddr strin
 	results := make([]proto.RESP, len(positions))
 	for i, pos := range positions {
 		if pos[0] == 0 && pos[1] == 0 {
-			// Redis：缺失成员 RESP2 回空数组（GEO-07），RESP3 回 Null
+			// Redis 8.2.1：缺失成员 RESP2 回 nil array，RESP3 回 Null。
 			if state.respVersion == 3 {
 				results[i] = &proto.Null{}
 			} else {
-				results[i] = &proto.NestedArray{Elems: []proto.RESP{}}
+				results[i] = proto.NilArray{}
 			}
 		} else if state.respVersion == 3 {
 			// RESP3 坐标为 Double 类型（GEO-08）

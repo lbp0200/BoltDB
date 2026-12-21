@@ -134,7 +134,7 @@ func (h *Handler) dispatchConnection(state *connState, cmd string, args [][]byte
 		return proto.NewBulkString(args[0])
 
 	case "ACL":
-		return handleACL(args)
+		return handleACL(state, args)
 
 	case "CLIENT":
 		return h.handleCLIENT(state, args, remoteAddr)
@@ -185,9 +185,9 @@ func (h *Handler) dispatchDiagnostics(state *connState, cmd string, args [][]byt
 			}
 			version = string(args[1])
 		}
-		// Return a simple artistic pattern
+		// 文本报告在 RESP3 使用 verbatim string，RESP2 使用 bulk string。
 		result := fmt.Sprintf("BoltDB %s - A disk-persistent Redis-compatible database", version)
-		return proto.NewBulkString([]byte(result))
+		return textReportRESP(state, result)
 
 	// ==================== LATENCY ====================
 	case "LATENCY":

@@ -313,13 +313,11 @@ func TestAdminAudit_AclSubcommands(t *testing.T) {
 	assert.Equal(t, 8, len(*bs2))
 	adminErr(t, adminExec(t, h, state, "ACL", "GENPASS", "x"), "value is not an integer or out of range")
 
-	// GETUSER default → 平铺 field/value；不存在用户 → 空数组。
+	// GETUSER default → 平铺 field/value；不存在用户 → nil bulk。
 	gu, ok := adminExec(t, h, state, "ACL", "GETUSER", "default").(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.True(t, len(gu.Elems) > 0)
-	gu2, ok := adminExec(t, h, state, "ACL", "GETUSER", "noexist").(*proto.Array)
-	assert.True(t, ok)
-	assert.Equal(t, 0, len(gu2.Args))
+	shapeIsNilBulk(t, adminExec(t, h, state, "ACL", "GETUSER", "noexist"))
 
 	// CAT 无参 → 类别列表；未知类别 → 报错。
 	cat, ok := adminExec(t, h, state, "ACL", "CAT").(*proto.Array)

@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -177,16 +178,80 @@ func (h *Handler) handleCLIENT_REPLY(state *connState, args [][]byte, remoteAddr
 
 // handleCLIENT_TRACKINGINFO 实现 CLIENT TRACKINGINFO。
 func (h *Handler) handleCLIENT_TRACKINGINFO(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	// BoltDB 不推送失效通知：flags 恒空、redirect 为 0、prefixes 恒空。
+	flagNames := []string{}
+	redirect := state.trackingRedirect.Load()
+	if !state.tracking.Load() {
+		flagNames = append(flagNames, "off")
+		redirect = -1
+	} else {
+		flagNames = append(flagNames, "on")
+		if state.trackingOptIn {
+			flagNames = append(flagNames, "optin")
+		}
+		if state.trackingOptOut {
+			flagNames = append(flagNames, "optout")
+		}
+		if state.trackingCaching > 0 {
+			flagNames = append(flagNames, "caching-yes")
+		} else if state.trackingCaching < 0 {
+			flagNames = append(flagNames, "caching-no")
+		}
+		if state.trackingBcast {
+			flagNames = append(flagNames, "bcast")
+		}
+		if state.trackingNoLoop {
+			flagNames = append(flagNames, "noloop")
+		}
+	}
+	flagElems := make([]proto.RESP, len(flagNames))
+	for i, name := range flagNames {
+		flagElems[i] = proto.NewBulkString([]byte(name))
+	}
+	var flags proto.RESP = &proto.NestedArray{Elems: flagElems}
+	if state.respVersion == 3 {
+		flags = &proto.Set{Elems: flagElems}
+	}
+	prefixElems := make([]proto.RESP, len(state.trackingPrefixes))
+	for i, prefix := range state.trackingPrefixes {
+		prefixElems[i] = proto.NewBulkString([]byte(prefix))
+	}
 	elems := []proto.RESP{
-		proto.NewBulkString([]byte("flags")), &proto.NestedArray{Elems: []proto.RESP{}},
-		proto.NewBulkString([]byte("redirect")), proto.NewInteger(state.trackingRedirect.Load()),
-		proto.NewBulkString([]byte("prefixes")), &proto.NestedArray{Elems: []proto.RESP{}},
+		proto.NewBulkString([]byte("flags")), flags,
+		proto.NewBulkString([]byte("redirect")), proto.NewInteger(redirect),
+		proto.NewBulkString([]byte("prefixes")), &proto.NestedArray{Elems: prefixElems},
 	}
 	if state.respVersion == 3 {
 		return &proto.Map{Elems: elems}
 	}
 	return &proto.NestedArray{Elems: elems}
+}
+
+func resetClientTracking(state *connState) {
+	state.tracking.Store(false)
+	state.trackingOptIn = false
+	state.trackingOptOut = false
+	state.trackingBcast = false
+	state.trackingNoLoop = false
+	state.trackingCaching = 0
+	state.trackingPrefixes = nil
+	state.trackingRedirect.Store(0)
+}
+
+func (h *Handler) trackingClientExists(state *connState, id int64) bool {
+	if id <= 0 {
+		return false
+	}
+	if state.clientInfo != nil && state.clientInfo.ID == id {
+		return true
+	}
+	h.connsMu.RLock()
+	defer h.connsMu.RUnlock()
+	for _, meta := range h.conns {
+		if meta.id == id {
+			return true
+		}
+	}
+	return false
 }
 
 // handleCLIENT_UNBLOCK 实现 CLIENT UNBLOCK <clientid> [TIMEOUT|ERROR]。
@@ -456,7 +521,7 @@ func (h *Handler) handleClientTracking(
 ) proto.RESP {
 	switch subcommand {
 	case "TRACKING":
-		// CLIENT TRACKING ON|OFF [REDIRECT <id>]
+		// CLIENT TRACKING ON|OFF [REDIRECT id] [OPTIN|OPTOUT|BCAST|NOLOOP] [PREFIX p ...]
 		if len(args) < 2 {
 			return arityError("client|tracking")
 		}
@@ -464,13 +529,12 @@ func (h *Handler) handleClientTracking(
 		if mode != "ON" && mode != "OFF" {
 			return proto.NewError("ERR syntax error")
 		}
-		state.tracking.Store(mode == "ON")
-		if mode == "OFF" {
-			state.trackingOptIn = false
-			state.trackingOptOut = false
-			state.trackingRedirect.Store(0)
-		}
-		// 可选 REDIRECT <id>：设置失效通知的重定向目标客户端
+		optIn := false
+		optOut := false
+		bcast := false
+		noloop := false
+		redirect := int64(0)
+		prefixes := []string{}
 		for i := 2; i < len(args); i++ {
 			opt := strings.ToUpper(string(args[i]))
 			switch opt {
@@ -482,22 +546,47 @@ func (h *Handler) handleClientTracking(
 				if err != nil || id < 0 {
 					return proto.NewError("ERR value is not an integer or out of range")
 				}
-				state.trackingRedirect.Store(id)
+				if !h.trackingClientExists(state, id) {
+					return proto.NewError("ERR The client ID you want redirect to does not exist")
+				}
+				redirect = id
 				i++
 			case "BCAST":
-				// 接受的附加选项（BoltDB 不推送失效通知，语义无差异）
+				bcast = true
+			case "PREFIX":
+				if i+1 >= len(args) {
+					return proto.NewError("ERR syntax error")
+				}
+				prefixes = append(prefixes, string(args[i+1]))
+				i++
 			case "OPTIN":
-				state.trackingOptIn = true
-				state.trackingOptOut = false
+				optIn = true
+				optOut = false
 			case "OPTOUT":
-				state.trackingOptOut = true
-				state.trackingOptIn = false
+				optOut = true
+				optIn = false
 			case "NOLOOP":
-				// 接受（无失效推送，语义无差异）
+				noloop = true
 			default:
 				return proto.NewError("ERR syntax error")
 			}
 		}
+		if mode == "OFF" {
+			resetClientTracking(state)
+			return proto.OK
+		}
+		if bcast && len(prefixes) == 0 {
+			prefixes = append(prefixes, "")
+		}
+		sort.Strings(prefixes)
+		state.trackingOptIn = optIn
+		state.trackingOptOut = optOut
+		state.trackingBcast = bcast
+		state.trackingNoLoop = noloop
+		state.trackingCaching = 0
+		state.trackingPrefixes = prefixes
+		state.trackingRedirect.Store(redirect)
+		state.tracking.Store(true)
 		return proto.OK
 	case "SETINFO":
 		// CLIENT SETINFO [LIB-NAME name] [LIB-VER ver]
@@ -530,11 +619,11 @@ func (h *Handler) handleClientTracking(
 		}
 		return proto.OK
 	case "CACHING":
-		// CLIENT CACHING <YES|NO>：仅在 TRACKING OPTIN/OPTOUT 模式下可用（Redis 语义）
+		// CLIENT CACHING YES 仅用于 OPTIN，NO 仅用于 OPTOUT。
 		if len(args) != 2 {
 			return arityError("client|caching")
 		}
-		if !state.trackingOptIn && !state.trackingOptOut {
+		if !state.tracking.Load() || (!state.trackingOptIn && !state.trackingOptOut) {
 			return proto.NewError(
 				"ERR CLIENT CACHING can be called only when the client is in tracking mode with OPTIN or OPTOUT mode enabled",
 			)
@@ -542,6 +631,17 @@ func (h *Handler) handleClientTracking(
 		mode := strings.ToUpper(string(args[1]))
 		if mode != "YES" && mode != "NO" {
 			return proto.NewError("ERR syntax error")
+		}
+		if mode == "YES" && !state.trackingOptIn {
+			return proto.NewError("ERR CLIENT CACHING YES is only valid when tracking is enabled in OPTIN mode.")
+		}
+		if mode == "NO" && !state.trackingOptOut {
+			return proto.NewError("ERR CLIENT CACHING NO is only valid when tracking is enabled in OPTOUT mode.")
+		}
+		if mode == "YES" {
+			state.trackingCaching = 1
+		} else {
+			state.trackingCaching = -1
 		}
 		return proto.OK
 	case "GETREDIR":

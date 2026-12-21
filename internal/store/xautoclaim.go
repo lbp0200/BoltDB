@@ -69,6 +69,7 @@ func (s *BotreonStore) XAutoClaim(
 		if opts.TimeMS > 0 {
 			lastDelivery = opts.TimeMS
 		}
+		touchStreamConsumer(groupData, consumer, now, false)
 
 		startTS, startSeq, err := parseStreamID(start)
 		if err != nil {
@@ -151,6 +152,10 @@ func (s *BotreonStore) XAutoClaim(
 				}
 				break
 			}
+		}
+
+		if len(result.ClaimedIDs) > 0 {
+			touchStreamConsumer(groupData, consumer, now, true)
 		}
 
 		if result.NextID == "" {

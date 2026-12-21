@@ -56,9 +56,17 @@ func TestListAudit_Server_LPopRPopCountShapes(t *testing.T) {
 	_, ok = resp.(proto.NilArray)
 	assert.True(t, ok)
 
-	// count 0 → nil（不弹任何元素）
+	// 存在的 list + count 0 → 空数组；缺失键仍为 nil array。
 	listAuditExec(t, handler, state, "RPUSH", "k2", "x")
 	resp = listAuditExec(t, handler, state, "LPOP", "k2", "0")
+	arr, ok = resp.(*proto.Array)
+	assert.True(t, ok)
+	assert.Equal(t, 0, len(arr.Args))
+	resp = listAuditExec(t, handler, state, "RPOP", "k2", "0")
+	arr, ok = resp.(*proto.Array)
+	assert.True(t, ok)
+	assert.Equal(t, 0, len(arr.Args))
+	resp = listAuditExec(t, handler, state, "LPOP", "missing-zero", "0")
 	_, ok = resp.(proto.NilArray)
 	assert.True(t, ok)
 	resp = listAuditExec(t, handler, state, "LLEN", "k2")

@@ -683,8 +683,8 @@ func TestExecuteCommand_MEMORY_STATS_Coverage(t *testing.T) {
 		[][]byte{[]byte("STATS")},
 		"127.0.0.1:12345",
 	)
-	// MEMORY STATS — flat key/value pairs (minimal shape)
-	arr, ok := resp.(*proto.Array)
+	// MEMORY STATS — flat field/value array with typed numeric values.
+	arr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.True(t, len(arr.Args) >= 4)
+	assert.True(t, len(arr.Elems) >= 4)
 }

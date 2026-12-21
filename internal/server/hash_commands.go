@@ -450,6 +450,16 @@ func (h *Handler) handleHRANDFIELD(state *connState, args [][]byte, remoteAddr s
 		return proto.NewBulkString([]byte(fields[0]))
 	}
 	if withValues {
+		if state.respVersion == 3 {
+			pairs := make([]proto.RESP, len(fields))
+			for i, field := range fields {
+				pairs[i] = &proto.NestedArray{Elems: []proto.RESP{
+					proto.NewBulkString([]byte(field)),
+					proto.NewBulkString([]byte(values[i])),
+				}}
+			}
+			return &proto.NestedArray{Elems: pairs}
+		}
 		result := make([][]byte, 0, len(fields)*2)
 		for i, field := range fields {
 			result = append(result, []byte(field), []byte(values[i]))

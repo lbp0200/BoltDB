@@ -338,11 +338,17 @@ func (h *Handler) handleXRANGE(state *connState, args [][]byte, remoteAddr strin
 		}
 		return wrapLogError(err)
 	}
+	keyExists := false
 	if len(entries) == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
-			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
+		exists, existsErr := h.Db.Exists(key)
+		if existsErr != nil {
+			return wrapStoreError(existsErr)
+		}
+		keyExists = exists
+		if exists {
 			h.recordKeyspaceHit()
+		} else {
+			h.recordKeyspaceMiss()
 		}
 	} else {
 		h.recordKeyspaceHit()
@@ -352,11 +358,9 @@ func (h *Handler) handleXRANGE(state *connState, args [][]byte, remoteAddr strin
 	// go-redis parses nested arrays as flat when structure is [id, [fields...]]
 	// Format expected by test: [[id1, field1, value1], [id2, field2, value2]]
 	if len(entries) == 0 {
-		if count == 0 {
-			// Redis：COUNT 0 短路 → RESP2 空数组 / RESP3 Null
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
+		// Redis：存在的流 + COUNT 0 回 nil array / RESP3 Null；缺失流仍回空数组。
+		if count == 0 && keyExists {
+			return h.nilArrayOrNull(state)
 		}
 		return &proto.Array{Args: [][]byte{}}
 	}
@@ -419,11 +423,17 @@ func (h *Handler) handleXREVRANGE(state *connState, args [][]byte, remoteAddr st
 		}
 		return wrapLogError(err)
 	}
+	keyExists := false
 	if len(entries) == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
-			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
+		exists, existsErr := h.Db.Exists(key)
+		if existsErr != nil {
+			return wrapStoreError(existsErr)
+		}
+		keyExists = exists
+		if exists {
 			h.recordKeyspaceHit()
+		} else {
+			h.recordKeyspaceMiss()
 		}
 	} else {
 		h.recordKeyspaceHit()
@@ -431,6 +441,9 @@ func (h *Handler) handleXREVRANGE(state *connState, args [][]byte, remoteAddr st
 
 	// XREVRANGE returns [[entryID, [field, value, ...]], ...] (reverse order)
 	if len(entries) == 0 {
+		if count == 0 && keyExists {
+			return h.nilArrayOrNull(state)
+		}
 		return &proto.Array{Args: [][]byte{}}
 	}
 	resultElems := []proto.RESP{}
@@ -1303,11 +1316,11 @@ func (h *Handler) handleXPENDING(state *connState, args [][]byte, remoteAddr str
 	}
 	var consumersResp proto.RESP = &proto.NestedArray{Elems: consumers}
 	if len(consumers) == 0 {
-		// Redis：RESP2 空数组 *0 / RESP3 Null _
+		// Redis：RESP2 nil array *-1 / RESP3 Null _。
 		if state.respVersion == 3 {
 			consumersResp = &proto.Null{}
 		} else {
-			consumersResp = &proto.NestedArray{Elems: []proto.RESP{}}
+			consumersResp = proto.NilArray{}
 		}
 	}
 	return &proto.NestedArray{Elems: []proto.RESP{

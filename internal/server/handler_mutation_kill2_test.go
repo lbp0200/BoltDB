@@ -1154,7 +1154,27 @@ func TestClientMutationKill_NoTouchCaching(t *testing.T) {
 	_, ok = resp.(*proto.SimpleString)
 	assert.True(t, ok)
 
-	// CLIENT CACHING NO → OK
+	// OPTIN 下 CACHING NO 报错；切换 OPTOUT 后 NO 才合法（Redis 8.2.1）。
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{
+			[]byte("CACHING"), []byte("NO"),
+		},
+		"127.0.0.1:12345",
+	)
+	_, ok = resp.(*proto.Error)
+	assert.True(t, ok)
+	resp = handler.executeCommand(
+		state,
+		"CLIENT",
+		[][]byte{
+			[]byte("TRACKING"), []byte("ON"), []byte("OPTOUT"),
+		},
+		"127.0.0.1:12345",
+	)
+	_, ok = resp.(*proto.SimpleString)
+	assert.True(t, ok)
 	resp = handler.executeCommand(
 		state,
 		"CLIENT",

@@ -92,8 +92,7 @@ func TestHandleCommandInfoUnknown(t *testing.T) {
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(na.Elems))
-	_, ok = na.Elems[0].(proto.NilArray)
-	assert.True(t, ok)
+	shapeIsNilBulk(t, na.Elems[0])
 }
 
 func TestHandleCommandInfoMixed(t *testing.T) {
@@ -105,8 +104,7 @@ func TestHandleCommandInfoMixed(t *testing.T) {
 
 	_, ok = na.Elems[0].(*proto.NestedArray)
 	assert.True(t, ok)
-	_, ok = na.Elems[1].(proto.NilArray)
-	assert.True(t, ok)
+	shapeIsNilBulk(t, na.Elems[1])
 }
 
 func TestHandleCommandInfoNoArgsReturnsAllCommands(t *testing.T) {
@@ -137,7 +135,7 @@ func TestBuildCommandInfoStructure(t *testing.T) {
 		lastKey:  1,
 		step:     1,
 	}
-	resp := buildCommandInfo(c)
+	resp := buildCommandInfo(c, false)
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 6, len(na.Elems))
@@ -148,8 +146,8 @@ func TestBuildCommandInfoStructure(t *testing.T) {
 	arity := na.Elems[1].(*proto.Integer)
 	assert.Equal(t, int64(3), int64(*arity))
 
-	flags := na.Elems[2].(*proto.Array)
-	assert.Equal(t, 2, len(flags.Args))
+	flags := na.Elems[2].(*proto.NestedArray)
+	assert.Equal(t, 2, len(flags.Elems))
 
 	firstKey := na.Elems[3].(*proto.Integer)
 	assert.Equal(t, int64(1), int64(*firstKey))
@@ -168,13 +166,14 @@ func TestBuildCommandInfoNoKeyPositions(t *testing.T) {
 		arity: 1,
 		flags: []commandFlag{flagReadonly},
 	}
-	resp := buildCommandInfo(c)
+	resp := buildCommandInfo(c, false)
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 
-	flags := na.Elems[2].(*proto.Array)
-	assert.Equal(t, 1, len(flags.Args))
-	assert.Equal(t, "readonly", string(flags.Args[0]))
+	flags := na.Elems[2].(*proto.NestedArray)
+	assert.Equal(t, 1, len(flags.Elems))
+	flag := flags.Elems[0].(*proto.SimpleString)
+	assert.Equal(t, "readonly", string(*flag))
 }
 
 func TestBuildCommandInfoNoFlags(t *testing.T) {
@@ -183,12 +182,12 @@ func TestBuildCommandInfoNoFlags(t *testing.T) {
 		name:  "TESTCMD",
 		arity: 1,
 	}
-	resp := buildCommandInfo(c)
+	resp := buildCommandInfo(c, false)
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 
-	flags := na.Elems[2].(*proto.Array)
-	assert.Equal(t, 0, len(flags.Args))
+	flags := na.Elems[2].(*proto.NestedArray)
+	assert.Equal(t, 0, len(flags.Elems))
 }
 
 func TestHandleCommandCaseInsensitive(t *testing.T) {

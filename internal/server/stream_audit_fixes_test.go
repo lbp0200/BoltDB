@@ -104,9 +104,15 @@ func TestStreamAudit_Server_XRange(t *testing.T) {
 	resp = stringAuditExec(t, handler, state, "XRANGE", "k", "abc", "+")
 	assert.Equal(t, "ERR Invalid stream ID specified as stream command argument", streamAuditErr(t, resp))
 
-	// COUNT 0 → 空数组；exclusive；部分终点；XREVRANGE 取高端
+	// 存在的流 + COUNT 0 → nil array；缺失流仍为空数组。
 	arr := stringAuditExec(t, handler, state, "XRANGE", "k", "-", "+", "COUNT", "0")
-	a, ok := arr.(*proto.Array)
+	_, ok := arr.(proto.NilArray)
+	assert.True(t, ok)
+	arr = stringAuditExec(t, handler, state, "XREVRANGE", "k", "+", "-", "COUNT", "0")
+	_, ok = arr.(proto.NilArray)
+	assert.True(t, ok)
+	missing := stringAuditExec(t, handler, state, "XRANGE", "missing", "-", "+", "COUNT", "0")
+	a, ok := missing.(*proto.Array)
 	assert.True(t, ok)
 	assert.Equal(t, 0, len(a.Args))
 
