@@ -3309,11 +3309,12 @@ func TestExecuteCommand_ZCOUNT_Coverage(t *testing.T) {
 	assert.Equal(t, int64(1), int64(*integer))
 }
 
-// TestExecuteQueuedCommand tests executeQueuedCommand for MULTI/EXEC transactions
+// TestExecuteQueuedCommand tests the transaction execution path (now the
+// full dispatch reused by EXEC) for MULTI/EXEC transactions
 func TestExecuteQueuedCommand(t *testing.T) {
 	t.Parallel()
 
-	handler, _ := setupTestHandler(t)
+	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
 	tests := []struct {
@@ -3676,7 +3677,7 @@ func TestExecuteQueuedCommand(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp := handler.executeQueuedCommand(tt.cmd, tt.args, 2)
+			resp := handler.executeCommand(state, tt.cmd, tt.args, "127.0.0.1:12345")
 			tt.validate(t, resp)
 		})
 	}

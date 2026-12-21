@@ -288,10 +288,8 @@ func TestXREAD_EmptyStream(t *testing.T) {
 		[][]byte{[]byte("STREAMS"), []byte("xread_empty"), []byte("0")},
 		"127.0.0.1:12345",
 	)
-	// ST-17：RESP2 空结果回空数组（Redis），非 nil bulk
-	arr, isArray := resp.(*proto.Array)
-	assert.True(t, isArray)
-	assert.Equal(t, 0, len(arr.Args))
+	// XREAD 无数据 → Redis 回 nil 数组（RESP2 *-1），非空数组。
+	assert.True(t, resp == proto.NilArray{})
 }
 
 // ---------- XDEL ----------

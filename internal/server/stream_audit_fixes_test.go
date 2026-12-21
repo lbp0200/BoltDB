@@ -145,11 +145,9 @@ func TestStreamAudit_Server_XRead(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(outer.Elems))
 
-	// 空结果 → RESP2 空数组
+	// 空结果 → Redis 回 nil 数组（RESP2 *-1），非空数组。
 	resp = stringAuditExec(t, handler, state, "XREAD", "STREAMS", "k", "100-5")
-	arr, ok := resp.(*proto.Array)
-	assert.True(t, ok)
-	assert.Equal(t, 0, len(arr.Args))
+	assert.True(t, resp == proto.NilArray{})
 }
 
 // TestStreamAudit_Server_XGROUP 守卫 ST-19/20/21/22/23。
@@ -224,9 +222,8 @@ func TestStreamAudit_Server_XReadGroupAndPending(t *testing.T) {
 	assert.Equal(t, 5, len(streamPair.Elems[1].(*proto.NestedArray).Elems))
 
 	resp = stringAuditExec(t, handler, state, "XREADGROUP", "GROUP", "g", "c1", "STREAMS", "k", ">")
-	arr, ok := resp.(*proto.Array)
-	assert.True(t, ok)
-	assert.Equal(t, 0, len(arr.Args))
+	// `>` 无新消息 → Redis 回 nil 数组（RESP2 *-1），非空数组。
+	assert.True(t, resp == proto.NilArray{})
 
 	// PEL 读（"0"）：c1 的 pending（5 条）
 	outer, ok = stringAuditExec(t, handler, state, "XREADGROUP", "GROUP", "g", "c1", "STREAMS", "k", "0").(*proto.NestedArray)

@@ -25,8 +25,8 @@ func (h *Handler) handleUNLINK(state *connState, args [][]byte, remoteAddr strin
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
 		return resp
 	}
-	h.markDirtyKeys(state, keys...)
 	count := int64(0)
+	deletedKeys := make([]string, 0, len(keys))
 	for _, arg := range args {
 		key := string(arg)
 		deleted, err := h.Db.Del(key)
@@ -34,7 +34,13 @@ func (h *Handler) handleUNLINK(state *connState, args [][]byte, remoteAddr strin
 			return wrapStoreError(err)
 		}
 		count += deleted
+		if deleted > 0 {
+			deletedKeys = append(deletedKeys, key)
+		}
 	}
+	// T-14：仅对真正删除的键标脏（DEL/UNLINK 不存在的键为 no-op，
+	// 不得使其他连接 WATCH abort）。
+	h.markDirtyKeys(state, deletedKeys...)
 	// #nosec G115 - count is bounded by practical data size limits
 	return proto.NewInteger(count)
 }
@@ -52,8 +58,8 @@ func (h *Handler) handleDEL(state *connState, args [][]byte, remoteAddr string) 
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
 		return resp
 	}
-	h.markDirtyKeys(state, keys...)
 	count := int64(0)
+	deletedKeys := make([]string, 0, len(keys))
 	for _, arg := range args {
 		key := string(arg)
 		deleted, err := h.Db.Del(key)
@@ -61,7 +67,13 @@ func (h *Handler) handleDEL(state *connState, args [][]byte, remoteAddr string) 
 			return wrapStoreError(err)
 		}
 		count += deleted
+		if deleted > 0 {
+			deletedKeys = append(deletedKeys, key)
+		}
 	}
+	// T-14：仅对真正删除的键标脏（DEL/UNLINK 不存在的键为 no-op，
+	// 不得使其他连接 WATCH abort）。
+	h.markDirtyKeys(state, deletedKeys...)
 	// #nosec G115 - count is bounded by practical data size limits
 	return proto.NewInteger(count)
 }

@@ -1198,11 +1198,19 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 			return proto.NewError("NOAUTH Authentication required."), func() {}, true
 		}
 	}
-	if state.inTransaction {
+	if state.inTransaction && !state.inExec {
 		switch cmd {
-		case "MULTI", "EXEC", "DISCARD", "WATCH", "UNWATCH", "PING", "QUIT", "RESET":
-			// 事务控制/连接命令不排队
+		case "MULTI", "EXEC", "DISCARD", "WATCH", "RESET", "QUIT":
+			// Redis 事务控制/连接命令不排队（WATCH 在 MULTI 内报错误，见 handleWATCH；
+			// MULTI 嵌套报错）。PING/SELECT/SUBSCRIBE/UNWATCH 等均正常入队。
 		default:
+			// 入队前做 Redis 队列期校验：未知命令 / arity 错误立即报错、置 txError、
+			// 不入队；EXEC 据此回 EXECABORT（T-02）。
+			if errResp := validateQueueCommand(cmd, args); errResp != nil {
+				state.txError = true
+				state.mu.Unlock()
+				return errResp, func() {}, true
+			}
 			state.commands = append(state.commands, TransactionCommand{
 				Command: cmd,
 				Args:    args,
@@ -1222,7 +1230,7 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 
 func (h *Handler) handleUnknownCommand(state *connState, cmd string, args [][]byte) proto.RESP {
 	state.mu.Lock()
-	inTx := state.inTransaction
+	inTx := state.inTransaction && !state.inExec
 	if inTx {
 		state.commands = append(state.commands, TransactionCommand{
 			Command: cmd,

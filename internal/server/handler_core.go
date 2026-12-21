@@ -29,6 +29,12 @@ type connState struct {
 	inTransaction bool
 	commands      []TransactionCommand
 	transaction   *TransactionState
+	// inExec 为 true 表示正在 handleEXEC 内逐条执行队列命令：此时
+	// prepareCommandExecution 不得再把命令重新入队（直接分发），且阻塞命令
+	// 必须走"非阻塞"语义（Redis：MULTI 内队列的 BLPOP 等在 EXEC 执行时不阻塞）。
+	inExec bool
+	// txError 记录事务入队阶段是否已发生 arity / 未知命令错误（EXECABORT）。
+	txError       bool
 	clientInfo    *ClientInfo
 	clusterAsking bool
 	authenticated bool
@@ -73,6 +79,13 @@ func (s *connState) blockCtx() context.Context {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	s.blockCancel = cancel
+	// EXEC 内的阻塞命令（BLPOP/BRPOP/BLMOVE/BLMPOP/BZPOP*/BZMPOP/BRPOPLPUSH/XREAD BLOCK）
+	// 在 Redis 中按"非阻塞"语义执行：仅做立即尝试（store 的 blocking* 先走立即
+	// 路径 + 注册复查），取不到即回空、绝不进入等待。用一个已取消的 ctx 让 store
+	// 的 select 立即命中 ctx.Done() 返回空，从而统一实现该语义。
+	if s.inExec {
+		cancel()
+	}
 	return ctx
 }
 
@@ -877,27 +890,52 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 		return proto.NewError("ERR internal error")
 	}
 
-	// 如果是主节点且是写命令，传播到从节点
-	// 非确定性命令在传播前规范化
-	// 失败回复不进入 backlog（避免 slave 上触发 apply 错误 / FULLRESYNC thrash）
-	// SPOP 等已由 handler 内单路径规范化传播，见 shouldPropagateCommand
-	propagateArgs := req.Args
+	// 如果是主节点且是写命令，传播到从节点（规范化 + 条件写/非确定性过滤）。
+	// 该逻辑与 EXEC 内逐命令传播共用 propagateCommandResult，保证主从一致。
+	h.propagateCommandResult(cmd, req.Args, resp)
+
+	// 广播到 MONITOR 客户端（不广播 MONITOR 自身的请求）
+	if cmd != "MONITOR" {
+		h.broadcastToMonitors(cmd, args[1:], remoteAddr)
+	}
+
+	logger.Logger.Debug().
+		Str("remote_addr", remoteAddr).
+		Str("command", cmd).
+		Str("response_type", getResponseType(resp)).
+		Msg("命令执行完成")
+
+	return resp
+}
+
+// propagateCommandResult 将一条成功执行的写命令传播到从节点（非确定性命令
+// 先规范化，失败/空转命令不进 backlog）。processRequest 与 EXEC 内逐命令传播
+// 共用本函数，保证单命令路径与事务路径的主从规范化完全一致。
+//
+// fullArgs 含命令名（fullArgs[0]=cmd，余为参数）。
+func (h *Handler) propagateCommandResult(cmd string, fullArgs [][]byte, resp proto.RESP) {
+	if h.Replication == nil || !h.Replication.IsMaster() {
+		return
+	}
+	// 失败回复不进入 backlog（避免 slave 上触发 apply 错误 / FULLRESYNC thrash）。
+	// SPOP 等已由 handler 内单路径规范化传播，见 shouldPropagateCommand。
+	propagateArgs := fullArgs
 	switch cmd {
 	case "EXPIRE":
 		// EXPIRE key seconds [NX|XX|GT|LT] → PEXPIREAT key absoluteMS
-		// args[0]=EXPIRE, args[1]=key, args[2]=seconds
-		if len(args) >= 3 {
-			if seconds, err := strconv.Atoi(string(args[2])); err == nil {
+		// fullArgs[0]=EXPIRE, fullArgs[1]=key, fullArgs[2]=seconds
+		if len(fullArgs) >= 3 {
+			if seconds, err := strconv.Atoi(string(fullArgs[2])); err == nil {
 				absoluteMS := time.Now().UnixNano()/int64(time.Millisecond) + int64(seconds)*1000
-				propagateArgs = [][]byte{[]byte("PEXPIREAT"), args[1], []byte(strconv.FormatInt(absoluteMS, 10))}
+				propagateArgs = [][]byte{[]byte("PEXPIREAT"), fullArgs[1], []byte(strconv.FormatInt(absoluteMS, 10))}
 			}
 		}
 	case "PEXPIRE":
 		// PEXPIRE key milliseconds [NX|XX|GT|LT] → PEXPIREAT key absoluteMS
-		if len(args) >= 3 {
-			if ms, err := strconv.ParseInt(string(args[2]), 10, 64); err == nil {
+		if len(fullArgs) >= 3 {
+			if ms, err := strconv.ParseInt(string(fullArgs[2]), 10, 64); err == nil {
 				absoluteMS := time.Now().UnixNano()/int64(time.Millisecond) + ms
-				propagateArgs = [][]byte{[]byte("PEXPIREAT"), args[1], []byte(strconv.FormatInt(absoluteMS, 10))}
+				propagateArgs = [][]byte{[]byte("PEXPIREAT"), fullArgs[1], []byte(strconv.FormatInt(absoluteMS, 10))}
 			}
 		}
 	}
@@ -912,7 +950,7 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 	// SORT 仅在带 STORE 时写目标 key；不带 STORE 的 SORT 是只读（R7），不应进 backlog。
 	if cmd == "SORT" {
 		hasStore := false
-		for _, a := range args {
+		for _, a := range fullArgs {
 			if strings.EqualFold(string(a), "STORE") {
 				hasStore = true
 				break
@@ -926,7 +964,7 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 	if cmd == "SET" {
 		hasNX := false
 		hasXX := false
-		for _, a := range args {
+		for _, a := range fullArgs {
 			switch strings.ToUpper(string(a)) {
 			case "NX":
 				hasNX = true
@@ -946,20 +984,7 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 	if cmd == "SETNX" || cmd == "MSETNX" || cmd == "HSETNX" {
 		shouldProp = shouldProp && isPositiveIntegerResp(resp)
 	}
-	if h.Replication != nil && h.Replication.IsMaster() && shouldProp {
+	if shouldProp {
 		h.Replication.PropagateCommand(propagateArgs)
 	}
-
-	// 广播到 MONITOR 客户端（不广播 MONITOR 自身的请求）
-	if cmd != "MONITOR" {
-		h.broadcastToMonitors(cmd, args[1:], remoteAddr)
-	}
-
-	logger.Logger.Debug().
-		Str("remote_addr", remoteAddr).
-		Str("command", cmd).
-		Str("response_type", getResponseType(resp)).
-		Msg("命令执行完成")
-
-	return resp
 }

@@ -533,15 +533,16 @@ func FuzzTransactionOps(f *testing.F) {
 			addr,
 		)
 		assertNotNil(t, queueResp)
-		queuedStr, qok := queueResp.(*proto.SimpleString)
-		assert.True(
-			t,
-			qok,
-			"queued command must return SimpleString QUEUED, got %T",
-			queueResp,
-		)
-		if qok {
-			assert.Equal(t, "QUEUED", string(*queuedStr))
+		// T-02：入队期做 arity/未知命令校验——合法命令回 SimpleString QUEUED，
+		// 非法（未知命令/arity 错误）回 Error 并置 txError（EXEC 将 EXECABORT）。
+		// 两种回复均合法，这里只断言不会 panic 且类型为二者之一。
+		switch qr := queueResp.(type) {
+		case *proto.SimpleString:
+			assert.Equal(t, "QUEUED", string(*qr))
+		case *proto.Error:
+			// 入队校验拒绝，属预期路径
+		default:
+			t.Fatalf("queued command must return SimpleString QUEUED or Error, got %T", queueResp)
 		}
 
 		discardResp := handler.executeCommand(

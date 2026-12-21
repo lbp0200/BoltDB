@@ -3489,10 +3489,10 @@ func TestExecuteCommand_UNWATCH_Coverage(t *testing.T) {
 	assert.Equal(t, proto.OK, resp)
 }
 
-// TestExecuteCommand_EXEC_UnsupportedQueued verifies EXEC surfaces the
-// per-command error when a queued command is not supported inside a
-// transaction (executeQueuedCommand default branch).
-func TestExecuteCommand_EXEC_UnsupportedQueued(t *testing.T) {
+// TestExecuteCommand_EXEC_UnknownQueuedAbort verifies that an unknown command
+// queued inside MULTI is rejected at queue time (Redis semantics) and EXEC
+// aborts the whole transaction with EXECABORT.
+func TestExecuteCommand_EXEC_UnknownQueuedAbort(t *testing.T) {
 	t.Parallel()
 
 	handler, state := setupTestHandler(t)
@@ -3506,29 +3506,27 @@ func TestExecuteCommand_EXEC_UnsupportedQueued(t *testing.T) {
 	)
 	assert.Equal(t, proto.OK, resp)
 
-	// Unknown commands are queued inside MULTI (handler_dispatch default branch)
+	// Unknown command inside MULTI is rejected immediately at queue time.
 	queued := handler.executeCommand(
 		state,
 		"FOOBAR",
 		[][]byte{[]byte("x")},
 		"127.0.0.1:12345",
 	)
-	queuedStr, ok := queued.(*proto.SimpleString)
+	errResp, ok := queued.(*proto.Error)
 	assert.True(t, ok)
-	assert.Equal(t, "QUEUED", string(*queuedStr))
+	assert.True(t, strings.Contains(string(*errResp), "unknown command 'FOOBAR'"))
 
+	// EXEC now aborts the whole transaction.
 	execResp := handler.executeCommand(
 		state,
 		"EXEC",
 		nil,
 		"127.0.0.1:12345",
 	)
-	arr, ok := execResp.(*proto.NestedArray)
+	execErr, ok := execResp.(*proto.Error)
 	assert.True(t, ok)
-	assert.Equal(t, 1, len(arr.Elems))
-	errResp, ok := arr.Elems[0].(*proto.Error)
-	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "not supported in transaction"))
+	assert.Equal(t, "EXECABORT Transaction discarded because of previous errors.", string(*execErr))
 }
 
 // TestClientPause_PauseUnpause verifies CLIENT PAUSE sets the pause window

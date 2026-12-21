@@ -231,7 +231,7 @@ func (h *Handler) handleXREAD(state *connState, args [][]byte, remoteAddr string
 		state.blocking.Store(true)
 	}
 	results, err := h.Db.XRead(
-		state.ctx,
+		state.blockCtx(),
 		count,
 		block,
 		allArgs...,
@@ -258,11 +258,9 @@ func (h *Handler) handleXREAD(state *connState, args [][]byte, remoteAddr string
 
 	// Format response
 	if len(results) == 0 {
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		// ST-17：RESP2 空结果回空数组（Redis），非 nil bulk
-		return &proto.Array{Args: [][]byte{}}
+		// XREAD 无数据（key 不存在 / 无新条目 / BLOCK 超时）→ Redis 回 nil 数组
+		// （RESP2 *-1，RESP3 _），修正 ST-17 此前误置的空数组。
+		return h.nilArrayOrNull(state)
 	}
 	streamResults := make([]proto.RESP, 0, len(results))
 	for _, streamMap := range results {
@@ -807,11 +805,9 @@ func (h *Handler) formatXReadGroupResponse(state *connState, results []map[strin
 		}
 	}
 	if len(response) == 0 {
-		if state.respVersion == 3 {
-			return &proto.Null{}
-		}
-		// ST-27：RESP2 空结果回空数组（Redis），非 nil bulk
-		return &proto.Array{Args: [][]byte{}}
+		// XREADGROUP `>` 无新消息（含 key 不存在）→ Redis 回 nil 数组
+		// （RESP2 *-1，RESP3 _）；具体 ID 的 PEL 读不会走此分支（流必现）。
+		return h.nilArrayOrNull(state)
 	}
 	// RESP3: XREADGROUP must be a Map of stream name → entries. The map is
 	// a flat [key, value, ...] list, so unwrap the [key, entries] pairs.
@@ -840,7 +836,7 @@ func (h *Handler) handleXREADGROUP(state *connState, args [][]byte, remoteAddr s
 	if parsed.block >= 0 {
 		state.blocking.Store(true)
 	}
-	results, err := h.Db.XReadGroup(h.Ctx, store.XReadGroupOptions{
+	results, err := h.Db.XReadGroup(state.blockCtx(), store.XReadGroupOptions{
 		Group:    parsed.group,
 		Consumer: parsed.consumer,
 		Count:    parsed.count,

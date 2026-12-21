@@ -27,15 +27,15 @@
 >
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
-> - **命令类型审核覆盖面**：8 个命令族已审（zset / hash / list / string 含 bitmap+LCS / set / geo / stream / 通用键命令），
->   其余命令族尚未审计（事务 / pubsub / HLL / 管理命令 /
+> - **命令类型审核覆盖面**：9 个命令族已审（zset / hash / list / string 含 bitmap+LCS / set / geo / stream / 通用键命令 / 事务），
+>   其余命令族尚未审计（pubsub / HLL / 管理命令 /
 >   cluster / JSON / TimeSeries）；完整清单与建议优先级见下方「命令族审核覆盖」表。
 >   set 审核顺带修复 3 项跨族发现：`SCAN ... TYPE` 过滤（此前未实现）、`RANDOMKEY` 判活、
 >   `RESTORE` 已存在键文案 `BUSYKEY Target key name already exists.`。
 
 ### 命令族审核覆盖（2026-12-20 统计）
 
-**已审：8/12 命令族**（均已出报告并落地修复）
+**已审：9/12 命令族**（均已出报告并落地修复）
 
 | 族 | 规模 | 审核报告 | 修复状态 |
 |---|---|---|---|
@@ -47,12 +47,12 @@
 | geo（GEO* 10 命令，含 _RO 变体） | 10 | `docs/audits/geo-code-audit-2026-12-21.md` | 17 项：`21074d2` |
 | stream（X* 19 命令） | 19 | `docs/audits/stream-code-audit-2026-12-21.md` | 55 项：`317c1fa` |
 | 通用键命令（DEL/EXPIRE 族/RENAME/COPY/DUMP/SORT 等 25 命令） | 25 | `docs/audits/key-code-audit-2026-12-21.md` | 33 项：`f4c459c` |
+| 事务/队列（MULTI/EXEC/DISCARD/WATCH/UNWATCH） | 5 | `docs/audits/tx-code-audit-2026-12-21.md` | 18 项（本轮，待提交） |
 
 **未审命令族（按建议优先级）**
 
 | 优先级 | 族 | 命令数 | 代码位置 | 重点审计项（与已审 4 族同类的共性风险 + 族特性） |
 |---|---|---|---|---|
-| 中 | **事务/队列** | 5 | `transaction_commands.go` + `queued_commands.go` | 入队时 arity/子命令校验 vs 执行时错误（`EXECABORT`）、`WATCH` 脏键覆盖（所有写路径/过期/FLUSHDB/SWAPDB/RENAME）、`MULTI` 嵌套、`RESET`/`DISCARD`/连接关闭清理、阻塞命令入队、跨 slot、RESP3 形态 |
 | 中 | **HyperLogLog** | 4 | `hyperloglog.go` + dispatch | `PFADD` 空元素/返回值、`PFCOUNT` 缓存与合并精度、`PFMERGE` 覆盖类型/TTL/多键、`PFINFO`、寄存器编码/RDB/DUMP、错误文案 |
 | 中 | **Pub/Sub** | 9 | `pubsub_commands.go` + `pubsub_lifecycle.go` | RESP2/RESP3 订阅态回复形态、`SUBSCRIBE/UNSUBSCRIBE` 计数与重复订阅、`PSUBSCRIBE` glob 匹配、`SSUBSCRIBE/SUNSUBSCRIBE` 分片频道、`PUBSUB CHANNELS/NUMSUB/NUMPAT/SHARD*`、事务内 `PUBLISH`、连接关闭/模式退订清理、集群路由 |
 | 中 | **协议/RESP 形态** | — | `internal/proto` + `handler_utils.go` | RESP3 map/set/double/bignum/verbatim/push/attributes 与 RESP2 降级逐命令覆盖（补齐 `docs/resp-shape-contract.md` 未覆盖族） |
@@ -134,6 +134,7 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | **v8.61.0 部署 118/2.16 + code style 第 2+3 轮 + modernize 第 2 轮 + govulncheck 安全修复** | 2026-12-15 | `4f84e6f`（Go 1.27.5、otel 1.48.0、无可达漏洞）部署 118/2.16；`ce540f3` + `5929fd0` + `477a423`（style 收口：非测试长函数 0、longline 0/0、4+ 实参单行、测试重排）；`02f4519`（modernize：Go 1.27.5、测试现代化、CI `go fix -diff` 门禁）——远程 `--full` 全绿 + CI/CD success |
 | **测试套件加固 P0/P1/P2（隔离/真实 bus 地址/单测/子测试/泄漏 guard/测试 lint/环境隔离/Poll+synctest）** | 2026-12-15 | cmd/boltDB fixture 化（去全局 + client→Shutdown→CloseWithTimeout）；integration 唯一临时目录 + TestConnection 迁 StartIsolatedServer；ClusterBus 回退端口经 `Node.BusAddr`/gossip `bus_addr` 广播真实地址；config/main 单测；表格命名子测试；goroutineLeakGuard；`.golangci-test.yml`（thelper，338 处 t.Helper 补齐）接入 release-check/GHA；bench `b.TempDir` + `testutil.Poll`/synctest；BOLTDB_PASSWORD/git/sentinel 隔离——本地全门禁绿 + 远程 `--full` 全绿（cmd/integration 1176s/regressions 1015s）+ govulncheck 0 漏洞 |
 | **string 审核修复（20 项全修）+ 回归守卫** | 2026-12-20 | `docs/audits/string-code-audit-2026-12-20.md` 修复状态表——P0：压缩魔数逃逸（`0x00` 前缀，ST-01）/string 写路径事务内判活+WRONGTYPE（ST-02/05）/`SET` 选项/条件/GET 语义（`ParseSetOptionsArgs`+`SetWithOptions`，ST-03）/原地修改保留 TTL（ST-04）；P1：`MGET` 逐键存在位（ST-06）/`BITFIELD` 重写 MSB 位序+只读不扩写+整数数组+OVERFLOW FAIL nil（ST-07）/`BITPOS`+`BITCOUNT` 边界（ST-08）/`SETBIT`/`GETBIT`/`BITOP` 校验与全空删 dest（ST-09）/`LCS` 缺失键+`IDX` 全部形态（ST-10）/`INCR*` string2ll 严格解析+溢出文案+`INCRBYFLOAT` big.Float 精度（ST-11）/`SETRANGE` 空值/负偏移/上限（ST-12）/`GETDEL`/`GETEX` 原子+EXAT/PXAT+`RESTORE ttl=0`（ST-13）/严格 arity（ST-14）；P2：读命令错误上抛（ST-15）/`MSET` 等存储层清扫压缩（ST-16）/nan 文案（ST-17）/SET 传播 PXAT 绝对点+DUMP 字符串明文（ST-18）/LCS 超限显式错误+快照（ST-19）/compatibility 声明（ST-20）；差分 182 探针仅剩已声明偏差；回归 `TestStringAudit_*`（store 15 + server 11） |
+| **事务/队列审核修复（18 项全修）+ 回归守卫** | 2026-12-21 | `docs/audits/tx-code-audit-2026-12-21.md`——EXEC 废弃手写 mini-dispatcher（原仅支持约 40 命令，XADD/ZRANGE/GETDEL/SORT/COPY/FLUSHDB/SELECT/SUBSCRIBE 等全部报 `not supported in transaction`），改为逐命令经正常 `dispatchCommand*` 全量路径执行（T-01）；入队期 arity/未知命令校验 + EXECABORT 整体丢弃（T-02/09）；EXEC（成功/abort）与 DISCARD 清空 WATCH/dirty 修复乐观锁永久失效（T-03）；WATCH 在 MULTI 内一律禁止（T-04）；UNWATCH/PING/SELECT 改为入队（T-05/06）；MULTI/EXEC/DISCARD/WATCH/UNWATCH arity 小写（T-07/08）；阻塞命令（BLPOP/BRPOP/BZPOP*/BLMPOP/XREAD BLOCK/XREADGROUP BLOCK）在 EXEC 内非阻塞（blockCtx 取消 ctx，同事务前置写入可见）（T-12）；DEL/UNLINK 仅真删标脏（T-14）；EXEC 逐命令 propagateCommandResult 与单命令路径共用规范化（T-15/16）；跨族顺带修复 XREAD/XREADGROUP 无数据回 nil 数组（原误空数组，T-18）；已声明偏差：MULTI 内容器命令未知子命令不入队期校验（无统一子命令注册表，T-17）；Redis 8.2.1 差分 51 用例（RESP2+RESP3）34→3（剩 OBJECT ENCODING/SCAN 序/DUMP 格式既有偏差 + 1 项声明偏差）；回归 `TestTxAudit_*`（server 11 项） |
 | **通用键命令审核修复（33 项全修）+ 回归守卫** | 2026-12-21 | `docs/audits/key-code-audit-2026-12-21.md`——EXPIRE 族四命令统一 NX/XX/GT/LT + 溢出校验（K-01~03）；RENAME 同键/过期源/过期目标语义 + RENAMENX 单帧传播（K-04/05/22）；COPY 同键拒绝 + DB 0..15 校验（K-06）；SORT 系统性重写（zset 按成员值非 score、LIMIT 排序后应用、dontsort、BY+ALPHA 字符串权重、平手字典序+DESC 整体反转、GET #/hash->field/nil/交错、STORE 空结果删目标）（K-07~10）；RESTORE 完整参数体系 + CRC64 校验 + ABSTTL 过去即过期（K-11）；arity 小写/精确参数数 25 命令（K-12/13）；OBJECT 子命令 arity/未知子命令/FREQ/HELP（K-14~17）；SWAPDB 校验（K-18）；RESP3 SORT GET 缺失 Null（K-19）；Redis 8.2.1 差分 253 用例（RESP2+RESP3）仅剩 6 项 OBJECT ENCODING 已声明偏差；回归 `TestKeyAudit_*`（store 3 + server 9） |
 | **stream 审核修复（55 项全修）+ 回归守卫** | 2026-12-21 | `docs/audits/stream-code-audit-2026-12-21.md` 修复状态表——P0 存储/核心语义：数据键 16 字节大端二进制（ST-02a 字典序==数值序）/字段有序对数组保留重复（ST-09）/XREADGROUP 具体 ID 的 PEL 读实现（ST-26）/XREAD·XREADGROUP 的 STREAMS 两块语法（ST-17，交错对解析致多流必挂）/XADD MINID 修剪语义+MAXLEN 0+ID 严格校验（ST-01/05/06）/XTRIM MINID off-by-one（ST-52）/XAUTOCLAIM 三元素回复+有序扫描+游标+deleted 清单（ST-43~47）；P1/P2：XGROUP 全套（BUSYGROUP/nokey/NOGROUP 变体/`$` 解析/DESTROY 三态）、XRANGE exclusive+部分终点补全、XREVRANGE COUNT 取高端、XPENDING 数值序+数值比较+NOGROUP、XCLAIM WRONGTYPE 优先/FORCE 只认流内条目、XINFO 全字段（entries-added 累计/entries-read/lag/pending/inactive）、小写 arity 文案全套、XACK 部分 ID 规范化、RESP3 Null 形态、时钟回退单调、meta 64 字节（MaxDelSeq/EntriesAdded 持久化）、重放/RDB/COPY/DUMP 保序同步；Redis 8.2.1 差分 159 用例（RESP2+RESP3）仅剩 `~` 近似修剪 2 项已声明偏差；回归 `TestStreamAudit_*`（store 14 + server 9） |
 | **geo 审核修复（17 项全修）+ 回归守卫** | 2026-12-21 | `docs/audits/geo-code-audit-2026-12-21.md` 修复状态表——P0：搜索 ASC/DESC 按距离排序（`finalizeGeoResults`，GEO-01）/COUNT 无 ANY 取最近 N（GEO-02）/STORE 空结果删 dest（GEO-03）/STORE 覆盖语义含 dst==src + `markZSetDirty`（GEO-04）/异类型 dest 无条件覆盖（GEO-05）；P1：`GEODIST` 缺失回 nil 三态 API（GEO-06）/`GEOPOS` 缺失 RESP2 空数组（GEO-07）/RESP3 坐标 Double（GEO-08）/`GEOADD` 尾随参数（GEO-09）/NX+XX 文案（GEO-10）/坐标文案 `%.6f`+not a float（GEO-11）/小写 arity+阈值（GEO-12）/未知选项纯 syntax error（GEO-13）/COUNT 文案（GEO-14）/BYBOX 负值专用文案（GEO-15）/FROMMEMBER 文案（GEO-16）；P2：GEOSEARCHSTORE WITH* 专用文案（GEO-17）；重放路径透传 ASC/DESC/ANY；Redis 8.2.1 差分 74 用例（RESP2+RESP3）仅剩 STOREDIST long-double 精度已声明偏差；回归 `TestGeoAudit_*`（store 6 + server 5） |
