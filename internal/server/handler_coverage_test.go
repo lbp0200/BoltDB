@@ -1185,16 +1185,27 @@ func TestExecuteCommand_COPY_DB0_Coverage(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 
-	// COPY src dst DB 1 → rejected (cross-DB unsupported)
+	// COPY src dst DB 1 → 合法索引（Redis databases=16；单库下等同默认库）→ 1
 	resp = handler.executeCommand(
 		state,
 		"COPY",
 		[][]byte{[]byte("sourcekey"), []byte("destkey2"), []byte("DB"), []byte("1")},
 		"127.0.0.1:12345",
 	)
+	integer, ok = resp.(*proto.Integer)
+	assert.True(t, ok)
+	assert.Equal(t, int64(1), int64(*integer))
+
+	// COPY src dst DB -1 → ERR DB index is out of range
+	resp = handler.executeCommand(
+		state,
+		"COPY",
+		[][]byte{[]byte("sourcekey"), []byte("destkey3"), []byte("DB"), []byte("-1")},
+		"127.0.0.1:12345",
+	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "DB option not supported"))
+	assert.True(t, strings.Contains(string(*errResp), "DB index is out of range"))
 }
 
 // TestExecuteCommand_TYPE tests TYPE command
@@ -3865,7 +3876,7 @@ func TestExecuteCommand_EXPIRE_Conditions_Coverage(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "unsupported option"))
+	assert.True(t, strings.Contains(string(*errResp), "Unsupported option"))
 
 	// GT on a key WITHOUT TTL → must NOT set (Redis: no-TTL key has infinite TTL,
 	// GT requires a larger expiry, so any finite TTL is rejected → 0)

@@ -157,7 +157,9 @@ func TestSORTOrdering_EmptyList(t *testing.T) {
 	assert.Equal(t, 0, len(arr.Args))
 }
 
-// TestSORTOrdering_StringKey verifies SORT on string key returns the single value.
+// TestSORTOrdering_StringKey verifies SORT on a string key is WRONGTYPE
+// (Redis 8.2: SORT supports list/set/zset only; single-string sort was
+// never valid despite the historical handler accepting it).
 func TestSORTOrdering_StringKey(t *testing.T) {
 	t.Parallel()
 	handler, state := setupTestHandler(t)
@@ -175,10 +177,10 @@ func TestSORTOrdering_StringKey(t *testing.T) {
 		[][]byte{[]byte("strkey")},
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
+	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.Equal(t, 1, len(arr.Args))
-	assert.Equal(t, "hello", string(arr.Args[0]))
+	assert.Equal(t, "WRONGTYPE Operation against a key holding the wrong kind of value",
+		string(*errResp))
 }
 
 // TestSORTOrdering_SetKey verifies SORT on set returns sorted members.
@@ -208,7 +210,9 @@ func TestSORTOrdering_SetKey(t *testing.T) {
 	assert.Equal(t, []string{"a", "m", "z"}, got)
 }
 
-// TestSORTOrdering_ZSetByScore verifies SORT on zset sorts by score (numeric).
+// TestSORTOrdering_ZSetByScore verifies SORT on zset sorts by member value
+// (Redis 8.2 semantics: the zset score is NOT used as the sort weight —
+// ZADD z 1 30 2 10 3 20 sorts to 10,20,30, not score order 30,10,20).
 func TestSORTOrdering_ZSetByScore(t *testing.T) {
 	t.Parallel()
 	handler, state := setupTestHandler(t)
@@ -219,12 +223,12 @@ func TestSORTOrdering_ZSetByScore(t *testing.T) {
 		"ZADD",
 		[][]byte{
 			[]byte("myzset"),
-			[]byte("3.5"),
-			[]byte("alpha"),
-			[]byte("1.0"),
-			[]byte("gamma"),
-			[]byte("2.0"),
-			[]byte("beta"),
+			[]byte("1"),
+			[]byte("30"),
+			[]byte("2"),
+			[]byte("10"),
+			[]byte("3"),
+			[]byte("20"),
 		},
 		"127.0.0.1:12345",
 	)
@@ -240,11 +244,11 @@ func TestSORTOrdering_ZSetByScore(t *testing.T) {
 	for i, a := range arr.Args {
 		got[i] = string(a)
 	}
-	// SORT on zset returns member names ordered by score ascending
-	assert.Equal(t, []string{"gamma", "beta", "alpha"}, got)
+	// 成员数值序（非 score 序）
+	assert.Equal(t, []string{"10", "20", "30"}, got)
 }
 
-// TestSORTOrdering_ZSetByScoreDESC verifies SORT DESC on zset sorts by score descending.
+// TestSORTOrdering_ZSetByScoreDESC verifies SORT DESC on zset sorts by member value desc.
 func TestSORTOrdering_ZSetByScoreDESC(t *testing.T) {
 	t.Parallel()
 	handler, state := setupTestHandler(t)
@@ -255,12 +259,12 @@ func TestSORTOrdering_ZSetByScoreDESC(t *testing.T) {
 		"ZADD",
 		[][]byte{
 			[]byte("myzset"),
-			[]byte("3.5"),
-			[]byte("alpha"),
-			[]byte("1.0"),
-			[]byte("gamma"),
-			[]byte("2.0"),
-			[]byte("beta"),
+			[]byte("1"),
+			[]byte("30"),
+			[]byte("2"),
+			[]byte("10"),
+			[]byte("3"),
+			[]byte("20"),
 		},
 		"127.0.0.1:12345",
 	)
@@ -276,7 +280,7 @@ func TestSORTOrdering_ZSetByScoreDESC(t *testing.T) {
 	for i, a := range arr.Args {
 		got[i] = string(a)
 	}
-	assert.Equal(t, []string{"alpha", "beta", "gamma"}, got)
+	assert.Equal(t, []string{"30", "20", "10"}, got)
 }
 
 // TestSORTOrdering_DuplicateValues verifies duplicate values are all present and sorted.

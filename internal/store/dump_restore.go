@@ -178,6 +178,9 @@ func readRDBBytes(buf *bytes.Buffer) ([]byte, error) {
 	return buf.Next(int(length)), nil
 }
 
+// errDumpPayload 与 Redis RESTORE 对损坏/不兼容 payload 的报错一致。
+var errDumpPayload = errors.New("ERR DUMP payload version or checksum are wrong")
+
 // readRDBExpireTime 读取 RDB 过期时间
 func readRDBExpireTime(buf *bytes.Buffer) (int64, bool) {
 	if buf.Len() == 0 {
@@ -233,7 +236,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 	// 检查 RDB magic
 	magic := make([]byte, 5)
 	if _, err := buf.Read(magic); err != nil {
-		return fmt.Errorf("ERR invalid RDB format: %v", err)
+		return errDumpPayload
 	}
 	if string(magic) != "REDIS" {
 		// 可能是旧格式，尝试向后兼容
@@ -245,10 +248,28 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		)
 	}
 
+	// CRC64 校验：footer = 0xFF + crc64(body)，损坏 → Redis payload 错误文案。
+	if len(serializedData) < 14 {
+		return errDumpPayload
+	}
+	body := serializedData[:len(serializedData)-9]
+	if serializedData[len(serializedData)-9] != 0xFF {
+		return errDumpPayload
+	}
+	// CRC 覆盖范围含 0xFF footer（与 Dump 写入侧及 Redis 一致）。
+	hash := crc64.New(crc64.MakeTable(crc64.ECMA))
+	hash.Write(serializedData[:len(serializedData)-8])
+	if !bytes.Equal(hash.Sum(nil), serializedData[len(serializedData)-8:]) {
+		return errDumpPayload
+	}
+	buf = bytes.NewBuffer(body)
+	// 新 buffer 从头开始：跳过已校验的 magic（5 字节）再读版本。
+	buf.Next(5)
+
 	// 读取版本
 	version := make([]byte, 4)
 	if _, err := buf.Read(version); err != nil {
-		return fmt.Errorf("ERR invalid RDB format: %v", err)
+		return errDumpPayload
 	}
 
 	// 读取可选的过期时间
@@ -272,7 +293,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 
 	// 读取类型
 	if buf.Len() == 0 {
-		return errors.New("ERR invalid RDB format: unexpected end")
+		return errDumpPayload
 	}
 	typeByte, _ := buf.ReadByte()
 
@@ -292,7 +313,7 @@ func (s *BotreonStore) restoreLegacy(key string, serializedData []byte, ttl time
 	dataStr := string(serializedData)
 	before, after, ok := strings.Cut(dataStr, ":")
 	if !ok {
-		return errors.New("ERR invalid serialized data")
+		return errDumpPayload
 	}
 
 	keyType := before
@@ -646,11 +667,11 @@ func (s *BotreonStore) restorePrimitiveValue(
 	case 0: // STRING
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		value, err := readRDBBytes(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		if finalTTL > 0 {
 			return s.SetWithTTL(key, string(value), finalTTL)
@@ -660,16 +681,16 @@ func (s *BotreonStore) restorePrimitiveValue(
 	case 1: // LIST
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		for range length {
 			val, err := readRDBString(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			if _, err := s.RPush(key, val); err != nil {
 				return err
@@ -685,17 +706,17 @@ func (s *BotreonStore) restorePrimitiveValue(
 	case 2: // SET
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		members := make([]string, 0, length)
 		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			members = append(members, member)
 		}
@@ -712,20 +733,20 @@ func (s *BotreonStore) restorePrimitiveValue(
 	case 3: // HASH
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		for range length {
 			field, err := readRDBString(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			value, err := readRDBBytes(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			if err := s.HSet(key, field, string(value)); err != nil {
 				return err
@@ -741,21 +762,21 @@ func (s *BotreonStore) restorePrimitiveValue(
 	case 4: // ZSET
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		members := make([]ZSetMember, 0, length)
 		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			scoreBytes, err := readRDBBytes(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			score, err := strconv.ParseFloat(string(scoreBytes), 64)
 			if err != nil {
@@ -783,55 +804,55 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 	case 15, 5: // STREAM
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		var firstID, lastID string
 		if length > 0 {
 			firstID, err = readRDBString(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			lastID, err = readRDBString(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			_ = firstID
 			_ = lastID
 		} else {
 			// 兼容空 stream：仍有占位 first/last
 			if _, err := readRDBString(buf); err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			if _, err := readRDBString(buf); err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 		}
 		numEntries, err := readRDBLength(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		for range numEntries {
 			entryID, err := readRDBString(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			numFields, err := readRDBLength(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			fields := make(map[string]string, numFields)
 			for range numFields {
 				fk, err := readRDBString(buf)
 				if err != nil {
-					return fmt.Errorf("ERR invalid RDB format: %v", err)
+					return errDumpPayload
 				}
 				fv, err := readRDBString(buf)
 				if err != nil {
-					return fmt.Errorf("ERR invalid RDB format: %v", err)
+					return errDumpPayload
 				}
 				fields[fk] = fv
 			}
@@ -848,16 +869,16 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 		if typeByte == 15 {
 			numGroups, err := readRDBLength(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			for range numGroups {
 				gName, err := readRDBString(buf)
 				if err != nil {
-					return fmt.Errorf("ERR invalid RDB format: %v", err)
+					return errDumpPayload
 				}
 				lastDelID, err := readRDBString(buf)
 				if err != nil {
-					return fmt.Errorf("ERR invalid RDB format: %v", err)
+					return errDumpPayload
 				}
 				group := &StreamGroup{
 					Name:            gName,
@@ -867,38 +888,38 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 				}
 				nCons, err := readRDBLength(buf)
 				if err != nil {
-					return fmt.Errorf("ERR invalid RDB format: %v", err)
+					return errDumpPayload
 				}
 				for range nCons {
 					cName, err := readRDBString(buf)
 					if err != nil {
-						return fmt.Errorf("ERR invalid RDB format: %v", err)
+						return errDumpPayload
 					}
 					var lastSeen int64
 					if err := binary.Read(buf, binary.LittleEndian, &lastSeen); err != nil {
-						return fmt.Errorf("ERR invalid RDB format: %v", err)
+						return errDumpPayload
 					}
 					group.Consumers[cName] = &StreamConsumer{Name: cName, LastSeen: lastSeen}
 				}
 				nPend, err := readRDBLength(buf)
 				if err != nil {
-					return fmt.Errorf("ERR invalid RDB format: %v", err)
+					return errDumpPayload
 				}
 				for range nPend {
 					pID, err := readRDBString(buf)
 					if err != nil {
-						return fmt.Errorf("ERR invalid RDB format: %v", err)
+						return errDumpPayload
 					}
 					pCons, err := readRDBString(buf)
 					if err != nil {
-						return fmt.Errorf("ERR invalid RDB format: %v", err)
+						return errDumpPayload
 					}
 					var dCount, lastDel int64
 					if err := binary.Read(buf, binary.LittleEndian, &dCount); err != nil {
-						return fmt.Errorf("ERR invalid RDB format: %v", err)
+						return errDumpPayload
 					}
 					if err := binary.Read(buf, binary.LittleEndian, &lastDel); err != nil {
-						return fmt.Errorf("ERR invalid RDB format: %v", err)
+						return errDumpPayload
 					}
 					group.Pending[pID] = &StreamPendingEntry{ID: pID, Consumer: pCons, DeliveryCount: dCount, LastDelivery: lastDel}
 				}
@@ -922,24 +943,24 @@ func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL tim
 	case 6: // GEO
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		geoMembers := []GeoMember{}
 		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			var lat, lon float64
 			if err := binary.Read(buf, binary.LittleEndian, &lat); err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			if err := binary.Read(buf, binary.LittleEndian, &lon); err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			geoMembers = append(geoMembers, GeoMember{Member: member, Lat: lat, Lon: lon})
 		}
@@ -958,11 +979,11 @@ func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL tim
 	case 7: // JSON
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		val, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		if _, _, err := s.JSONSet(JSONSetOptions{
 			Key:   key,
@@ -983,11 +1004,11 @@ func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL tim
 	case 9: // HLL
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		data, err := readRDBBytes(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		if err := s.RestoreHLL(key, data); err != nil {
 			return err
@@ -1002,20 +1023,20 @@ func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL tim
 	case 8: // TIMESERIES
 		_, err := readRDBString(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
-			return fmt.Errorf("ERR invalid RDB format: %v", err)
+			return errDumpPayload
 		}
 		for range length {
 			var ts int64
 			var v float64
 			if err := binary.Read(buf, binary.LittleEndian, &ts); err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			if err := binary.Read(buf, binary.LittleEndian, &v); err != nil {
-				return fmt.Errorf("ERR invalid RDB format: %v", err)
+				return errDumpPayload
 			}
 			if _, err := s.TSAdd(
 				key,

@@ -2,7 +2,7 @@ package server
 
 import (
 	"cmp"
-	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,7 +15,7 @@ import (
 // handleUNLINK 实现 UNLINK 命令（异步删除，语义等同 DEL 但立即返回）
 func (h *Handler) handleUNLINK(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'UNLINK' command")
+		return proto.NewError("ERR wrong number of arguments for 'unlink' command")
 	}
 	keys := make([]string, len(args))
 	for i, arg := range args {
@@ -42,7 +42,7 @@ func (h *Handler) handleUNLINK(state *connState, args [][]byte, remoteAddr strin
 // handleDEL 实现 DEL 命令
 func (h *Handler) handleDEL(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'DEL' command")
+		return proto.NewError("ERR wrong number of arguments for 'del' command")
 	}
 	keys := make([]string, len(args))
 	for i, arg := range args {
@@ -69,7 +69,7 @@ func (h *Handler) handleDEL(state *connState, args [][]byte, remoteAddr string) 
 // handleEXISTS 实现 EXISTS 命令
 func (h *Handler) handleEXISTS(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'EXISTS' command")
+		return proto.NewError("ERR wrong number of arguments for 'exists' command")
 	}
 	keys := make([]string, len(args))
 	for i, arg := range args {
@@ -99,8 +99,8 @@ func (h *Handler) handleEXISTS(state *connState, args [][]byte, remoteAddr strin
 
 // handleTYPE 实现 TYPE 命令
 func (h *Handler) handleTYPE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'TYPE' command")
+	if len(args) != 1 {
+		return proto.NewError("ERR wrong number of arguments for 'type' command")
 	}
 	key := string(args[0])
 	// 检查集群重定向
@@ -121,8 +121,8 @@ func (h *Handler) handleTYPE(state *connState, args [][]byte, remoteAddr string)
 
 // handleDUMP 实现 DUMP 命令
 func (h *Handler) handleDUMP(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'DUMP' command")
+	if len(args) != 1 {
+		return proto.NewError("ERR wrong number of arguments for 'dump' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -140,116 +140,160 @@ func (h *Handler) handleDUMP(state *connState, args [][]byte, remoteAddr string)
 	return proto.NewBulkString(data)
 }
 
-// handleRESTORE 实现 RESTORE 命令
+// handleRESTORE 实现 RESTORE 命令。
+// 语法（Redis 8.2）：RESTORE key ttl serialized-value [REPLACE] [ABSTTL]
+//
+//	[IDLETIME seconds] [FREQ frequency]
+//
+// 参数错误在键查找与 payload 校验之前报出；ABSTTL 过去时刻 → 恢复后键立即过期
+// （最终不存在），BUSYKEY 与 payload 错误仍优先暴露。
 func (h *Handler) handleRESTORE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'RESTORE' command")
+	if len(args) < 3 {
+		return proto.NewError("ERR wrong number of arguments for 'restore' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	// 必须在成功写入后才污染 WATCH，失败路径（参数错误、Restore 报错）不脏。
-	// 这里先不标记，改为在每次 Restore 成功后标记。
-	// 解析 TTL（毫秒）
-	var ttl time.Duration = 0
-	replace := false
-	if len(args) > 2 {
-		ttlArg := string(args[1])
-		// 检查是否是 TTL（数字）而不是序列化数据
-		if ttlMS, err := strconv.ParseInt(ttlArg, 10, 64); err == nil {
-			// 参数位置偏移：key, ttl, serializedData, [REPLACE|ABSTTL]
-			if len(args) < 3 {
-				return proto.NewError("ERR wrong number of arguments for 'RESTORE' command")
-			}
-			// 序列化数据现在在 args[2]
-			absttl := false
-			for i := 3; i < len(args); i++ {
-				upper := strings.ToUpper(string(args[i]))
-				switch upper {
-				case "REPLACE":
-					replace = true
-				case "ABSTTL":
-					absttl = true
-				}
-			}
-			if absttl {
-				// ABSTTL: TTL 是绝对时间戳（毫秒）
-				now := time.Now().UnixMilli()
-				if ttlMS > now {
-					ttl = time.Duration(ttlMS-now) * time.Millisecond
-				}
-			} else {
-				// TTL 是相对时间（毫秒）
-				ttl = time.Duration(ttlMS) * time.Millisecond
-			}
-			serializedData := string(args[2])
-			err := h.Db.Restore(
-				key,
-				[]byte(serializedData),
-				ttl,
-				replace,
-			)
-			if err != nil {
-				return wrapStoreError(err)
-			}
-			h.markDirtyKeys(state, key)
-			return proto.OK
-		}
-	}
-	// 旧格式：key, serializedData, [REPLACE]
-	serializedData := string(args[1])
-	for i := 2; i < len(args); i++ {
-		if strings.EqualFold(string(args[i]), "REPLACE") {
-			replace = true
-			break
-		}
-	}
-	err := h.Db.Restore(
-		key,
-		[]byte(serializedData),
-		ttl,
-		replace,
-	)
+	ttlMS, err := strconv.ParseInt(string(args[1]), 10, 64)
 	if err != nil {
+		return proto.NewError("ERR value is not an integer or out of range")
+	}
+	if ttlMS < 0 {
+		return proto.NewError("ERR Invalid TTL value, must be >= 0")
+	}
+	replace := false
+	absttl := false
+	for i := 3; i < len(args); i++ {
+		switch strings.ToUpper(string(args[i])) {
+		case "REPLACE":
+			replace = true
+		case "ABSTTL":
+			absttl = true
+		case "IDLETIME":
+			i++
+			if i >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
+			v, parseErr := strconv.ParseInt(string(args[i]), 10, 64)
+			if parseErr != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			if v < 0 {
+				return proto.NewError("ERR Invalid IDLETIME value, must be >= 0")
+			}
+			// BoltDB 无访问频度/空闲时间追踪：接受并忽略（声明偏差）。
+		case "FREQ":
+			i++
+			if i >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
+			v, parseErr := strconv.ParseInt(string(args[i]), 10, 64)
+			if parseErr != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			if v < 0 || v > 255 {
+				return proto.NewError("ERR Invalid FREQ value, must be >= 0 and <= 255")
+			}
+		default:
+			return proto.NewError("ERR syntax error")
+		}
+	}
+
+	// 计算相对 TTL；ABSTTL 为绝对毫秒时间戳。
+	ttl := time.Duration(0)
+	past := false
+	if absttl {
+		now := time.Now().UnixMilli()
+		if ttlMS <= now {
+			past = true
+		} else {
+			ttl = time.Duration(ttlMS-now) * time.Millisecond
+		}
+	} else {
+		ttl = time.Duration(ttlMS) * time.Millisecond
+	}
+
+	// 必须先成功写入才污染 WATCH；BUSYKEY / payload 错误由 store 报出。
+	serializedData := args[2]
+	if err := h.Db.Restore(key, serializedData, ttl, replace); err != nil {
 		return wrapStoreError(err)
 	}
 	h.markDirtyKeys(state, key)
+	if past {
+		// ABSTTL 过去时刻：Redis 恢复成功但键立即过期（对外表现为不存在）。
+		// 通过 DEL 达成同一终态（传播帧确定：RESTORE + DEL）。
+		if _, err := h.Db.Del(key); err != nil {
+			return wrapStoreError(err)
+		}
+		h.recordExpired()
+	}
 	return proto.OK
 }
+
+// maxSupportedDBIndex 是 Redis 默认 databases 数量（0..15 合法）。
+const maxSupportedDBIndex = 16
+
+// objectHelpLines 与 Redis 8.2 的 OBJECT HELP 输出一致（SimpleString 数组）。
+var objectHelpLines = []string{
+	"OBJECT <subcommand> [<arg> [value] [opt] ...]. Subcommands are:",
+	"ENCODING <key>",
+	"    Return the kind of internal representation used in order to store the value",
+	"    associated with a <key>.",
+	"FREQ <key>",
+	"    Return the access frequency index of the <key>. The returned integer is",
+	"    proportional to the logarithm of the recent access frequency of the key.",
+	"IDLETIME <key>",
+	"    Return the idle time of the <key>, that is the approximated number of",
+	"    seconds elapsed since the last access to the key.",
+	"REFCOUNT <key>",
+	"    Return the number of references of the value associated with the specified",
+	"    <key>.",
+	"HELP",
+	"    Print this help.",
+}
+
+// objectLFUError 与 Redis 在未启用 LFU 策略时的 OBJECT FREQ 报错一致。
+const objectLFUError = "ERR An LFU maxmemory policy is not selected, access frequency not tracked. " +
+	"Please note that when switching between policies at runtime LRU and LFU data will take some time to adjust."
 
 // handleOBJECT 实现 OBJECT 命令
 func (h *Handler) handleOBJECT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'OBJECT' command")
+		return proto.NewError("ERR wrong number of arguments for 'object' command")
 	}
 	subcommand := strings.ToUpper(string(args[0]))
 
-	// HELP doesn't require a key argument
 	if subcommand == "HELP" {
-		response := [][]byte{
-			[]byte("OBJECT <subcommand> [<arg> ...]"),
-			[]byte("Subcommands:"),
-			[]byte("ENCODING"),
-			[]byte("  -- Return the internal encoding of an object."),
-			[]byte("FREQ"),
-			[]byte("  -- Return the access frequency of an object (always 0; no LFU)."),
-			[]byte("HELP"),
-			[]byte("  -- Return this help text."),
-			[]byte("IDLETIME"),
-			[]byte("  -- Return the idle time of an object."),
-			[]byte("REFCOUNT"),
-			[]byte("  -- Return the reference count of an object."),
+		elems := make([]proto.RESP, len(objectHelpLines))
+		for i, line := range objectHelpLines {
+			ss := proto.SimpleString(line)
+			elems[i] = &ss
 		}
-		return &proto.Array{Args: response}
+		return &proto.NestedArray{Elems: elems}
 	}
 
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'OBJECT' command")
+	switch subcommand {
+	case "REFCOUNT", "ENCODING", "IDLETIME", "FREQ":
+		// 各子命令均只接受一个 key 参数（object|<sub> 形式的 arity 文案）。
+	default:
+		return proto.NewError("ERR unknown subcommand '" + string(args[0]) + "'. Try OBJECT HELP.")
+	}
+	if len(args) != 2 {
+		return proto.NewError("ERR wrong number of arguments for 'object|" +
+			strings.ToLower(subcommand) + "' command")
 	}
 	key := string(args[1])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
+	}
+
+	nilReply := func() proto.RESP {
+		h.recordKeyspaceMiss()
+		if state.respVersion == 3 {
+			return &proto.Null{}
+		}
+		return proto.NewBulkString(nil)
 	}
 
 	switch subcommand {
@@ -259,11 +303,7 @@ func (h *Handler) handleOBJECT(state *connState, args [][]byte, remoteAddr strin
 			return wrapStoreError(err)
 		}
 		if refcount == 0 {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
+			return nilReply()
 		}
 		h.recordKeyspaceHit()
 		return proto.NewInteger(refcount)
@@ -273,27 +313,18 @@ func (h *Handler) handleOBJECT(state *connState, args [][]byte, remoteAddr strin
 			return wrapStoreError(err)
 		}
 		if encoding == "" {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
+			return nilReply()
 		}
 		h.recordKeyspaceHit()
 		return proto.NewBulkString([]byte(encoding))
 	case "IDLETIME":
-		// BadgerDB 不维护访问时间，空闲时间恒为 0；但与其他 OBJECT
-		// 子命令保持一致：不存在的 key 返回 nil（RESP3）/ 空 bulk（RESP2）。
+		// BadgerDB 不维护访问时间，空闲时间恒为 0；不存在的 key 回 nil。
 		exists, err := h.Db.Exists(key)
 		if err != nil {
 			return wrapStoreError(err)
 		}
 		if !exists {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
+			return nilReply()
 		}
 		h.recordKeyspaceHit()
 		idletime, err := h.Db.ObjectIdleTime(key)
@@ -302,166 +333,196 @@ func (h *Handler) handleOBJECT(state *connState, args [][]byte, remoteAddr strin
 		}
 		return proto.NewInteger(idletime)
 	case "FREQ":
-		// BoltDB doesn't support LFU, so the frequency is always 0.
-		// Keep consistency with other OBJECT subcommands: a non-existent
-		// key returns nil (RESP3) / empty bulk (RESP2), not an integer.
+		// BoltDB 不支持 LFU：键存在时与 Redis 默认策略一样报错；键不存在回 nil。
 		exists, err := h.Db.Exists(key)
 		if err != nil {
 			return wrapStoreError(err)
 		}
 		if !exists {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
+			return nilReply()
 		}
 		h.recordKeyspaceHit()
-		return proto.NewInteger(0)
-	default:
-		return proto.NewError("ERR syntax error")
+		return proto.NewError(objectLFUError)
 	}
+	return proto.NewError("ERR unknown subcommand '" + string(args[0]) + "'. Try OBJECT HELP.")
 }
 
-// handleEXPIRE 实现 EXPIRE 命令
-func (h *Handler) handleEXPIRE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+// EXPIRE 族条件标志（Redis 7+ NX/XX/GT/LT）。
+const (
+	expireFlagNX = 1 << iota
+	expireFlagXX
+	expireFlagGT
+	expireFlagLT
+)
+
+// parseExpireArgs 解析 EXPIRE/PEXPIRE/EXPIREAT/PEXPIREAT 的 TTL 与条件选项。
+// 文案对齐 Redis 8.2：选项冲突与未知选项在键查找之前报错。
+func parseExpireArgs(args [][]byte, cmdName string) (int64, int, proto.RESP) {
 	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'EXPIRE' command")
+		return 0, 0, proto.NewError("ERR wrong number of arguments for '" + cmdName + "' command")
 	}
-	key := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
-	seconds, err := strconv.Atoi(string(args[1]))
+	ttl, err := strconv.ParseInt(string(args[1]), 10, 64)
 	if err != nil {
-		return proto.NewError("ERR value is not an integer or out of range")
+		return 0, 0, proto.NewError("ERR value is not an integer or out of range")
 	}
-	// 可选 NX/XX/GT/LT 条件（Redis 7 语义）
-	if len(args) >= 3 {
-		cond := strings.ToUpper(string(args[2]))
-		switch cond {
-		case "NX", "XX", "GT", "LT":
-			// 条件判断：基于当前 TTL（-1 = 无过期时间）
-			curTTL, ttlErr := h.Db.TTL(key)
-			if ttlErr != nil {
-				return wrapStoreError(ttlErr)
-			}
-			switch cond {
-			case "NX":
-				if curTTL != -1 {
-					return proto.NewInteger(0) // 已有过期时间，不设置
-				}
-			case "XX":
-				if curTTL == -1 {
-					return proto.NewInteger(0) // 无过期时间，不设置
-				}
-			case "GT":
-				// Redis 语义：key 无 TTL（curTTL==-1）视为无限 TTL，
-				// GT 要求新 TTL 大于当前，任何有限 TTL 都不大于无限 → 不设置。
-				if curTTL == -1 || int64(seconds) <= curTTL {
-					return proto.NewInteger(0) // key 无 TTL 或新 TTL 不晚于当前，不设置
-				}
-			case "LT":
-				if curTTL != -1 && int64(seconds) >= curTTL {
-					return proto.NewInteger(0) // 新 TTL 不早于当前
-				}
-			}
+	flags := 0
+	for _, a := range args[2:] {
+		switch strings.ToUpper(string(a)) {
+		case "NX":
+			flags |= expireFlagNX
+		case "XX":
+			flags |= expireFlagXX
+		case "GT":
+			flags |= expireFlagGT
+		case "LT":
+			flags |= expireFlagLT
 		default:
-			return proto.NewError(fmt.Sprintf("ERR unsupported option '%s'", string(args[2])))
+			return 0, 0, proto.NewError("ERR Unsupported option " + string(a))
 		}
 	}
-	success, err := h.Db.Expire(key, seconds)
+	if flags&expireFlagNX != 0 && flags&(expireFlagXX|expireFlagGT|expireFlagLT) != 0 {
+		return 0, 0, proto.NewError("ERR NX and XX, GT or LT options at the same time are not compatible")
+	}
+	if flags&expireFlagGT != 0 && flags&expireFlagLT != 0 {
+		return 0, 0, proto.NewError("ERR GT and LT options at the same time are not compatible")
+	}
+	return ttl, flags, nil
+}
+
+// expireTargetMs 计算目标过期时刻（毫秒，绝对 Unix 时间）。
+// absolute=true 时 ttl 为绝对时间戳（秒或毫秒）；否则为相对量。
+// 溢出时返回 "ERR invalid expire time in '<cmd>' command"（Redis 文案）。
+func expireTargetMs(
+	ttl int64,
+	absolute bool,
+	milliseconds bool,
+	nowMs int64,
+	cmdName string,
+) (int64, proto.RESP) {
+	overflowErr := proto.NewError("ERR invalid expire time in '" + cmdName + "' command")
+	if milliseconds {
+		if absolute {
+			return ttl, nil
+		}
+		if ttl > 0 && nowMs > math.MaxInt64-ttl {
+			return 0, overflowErr
+		}
+		return nowMs + ttl, nil
+	}
+	if ttl > math.MaxInt64/1000 || ttl < math.MinInt64/1000 {
+		return 0, overflowErr
+	}
+	ms := ttl * 1000
+	if absolute {
+		return ms, nil
+	}
+	if ms > 0 && nowMs > math.MaxInt64-ms {
+		return 0, overflowErr
+	}
+	return nowMs + ms, nil
+}
+
+// handleExpireGeneric 是 EXPIRE/PEXPIRE/EXPIREAT/PEXPIREAT 的统一实现。
+// 语义（Redis 8.2）：
+//   - 键不存在：无条件/带条件均回 0（但参数与溢出错误优先）。
+//   - NX：仅当键当前无 TTL；XX：仅当有 TTL。
+//   - GT：无 TTL 视为无限大 → 恒不设置；否则要求新过期时刻更晚。
+//   - LT：无 TTL 视为无限大 → 恒设置；否则要求新过期时刻更早。
+//   - 条件通过且目标时刻已过 → 删除键并回 1。
+func (h *Handler) handleExpireGeneric(
+	state *connState,
+	args [][]byte,
+	cmdName string,
+	absolute bool,
+	milliseconds bool,
+) proto.RESP {
+	ttl, flags, errResp := parseExpireArgs(args, cmdName)
+	if errResp != nil {
+		return errResp
+	}
+	key := string(args[0])
+	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
+		return resp
+	}
+	nowMs := time.Now().UnixMilli()
+	targetMs, errResp := expireTargetMs(ttl, absolute, milliseconds, nowMs, cmdName)
+	if errResp != nil {
+		return errResp
+	}
+
+	if flags != 0 {
+		curPTTL, err := h.Db.PTTL(key)
+		if err != nil {
+			curPTTL = -2
+		}
+		if curPTTL == -2 {
+			return proto.NewInteger(0)
+		}
+		curExpiryMs := int64(0)
+		if curPTTL >= 0 {
+			curExpiryMs = nowMs + curPTTL
+		}
+		switch {
+		case flags&expireFlagNX != 0 && curPTTL != -1:
+			return proto.NewInteger(0)
+		case flags&expireFlagXX != 0 && curPTTL == -1:
+			return proto.NewInteger(0)
+		case flags&expireFlagGT != 0 && (curPTTL == -1 || targetMs <= curExpiryMs):
+			return proto.NewInteger(0)
+		case flags&expireFlagLT != 0 && curPTTL != -1 && targetMs >= curExpiryMs:
+			return proto.NewInteger(0)
+		}
+	}
+
+	var success bool
+	var err error
+	switch {
+	case absolute && milliseconds:
+		success, err = h.Db.PExpireAt(key, ttl)
+	case absolute:
+		success, err = h.Db.ExpireAt(key, ttl)
+	case milliseconds:
+		success, err = h.Db.PExpire(key, ttl)
+	default:
+		// #nosec G115 - ttl 秒级实际值远小于 int64 上限（溢出已在 expireTargetMs 拦截）
+		success, err = h.Db.Expire(key, int(ttl))
+	}
 	if err != nil {
 		return wrapStoreError(err)
 	}
 	if success {
 		h.markDirtyKeys(state, key)
 	}
-	if success && seconds <= 0 {
+	if success && targetMs <= nowMs {
 		h.recordExpired()
 	}
 	return proto.NewInteger(int64(boolToInt(success)))
 }
 
-// handleEXPIREAT 实现 EXPIREAT 命令
+// handleEXPIRE 实现 EXPIRE 命令（秒，相对）
+func (h *Handler) handleEXPIRE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	return h.handleExpireGeneric(state, args, "expire", false, false)
+}
+
+// handleEXPIREAT 实现 EXPIREAT 命令（秒，绝对）
 func (h *Handler) handleEXPIREAT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'EXPIREAT' command")
-	}
-	key := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
-	timestamp, err := strconv.ParseInt(string(args[1]), 10, 64)
-	if err != nil {
-		return proto.NewError("ERR value is not an integer or out of range")
-	}
-	success, err := h.Db.ExpireAt(key, timestamp)
-	if err != nil {
-		return wrapStoreError(err)
-	}
-	if success {
-		h.markDirtyKeys(state, key)
-	}
-	if success && timestamp <= time.Now().Unix() {
-		h.recordExpired()
-	}
-	return proto.NewInteger(int64(boolToInt(success)))
+	return h.handleExpireGeneric(state, args, "expireat", true, false)
 }
 
-// handlePEXPIRE 实现 PEXPIRE 命令
+// handlePEXPIRE 实现 PEXPIRE 命令（毫秒，相对）
 func (h *Handler) handlePEXPIRE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'PEXPIRE' command")
-	}
-	key := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
-	milliseconds, err := strconv.ParseInt(string(args[1]), 10, 64)
-	if err != nil {
-		return proto.NewError("ERR value is not an integer or out of range")
-	}
-	success, err := h.Db.PExpire(key, milliseconds)
-	if err != nil {
-		return wrapStoreError(err)
-	}
-	if success {
-		h.markDirtyKeys(state, key)
-	}
-	if success && milliseconds <= 0 {
-		h.recordExpired()
-	}
-	return proto.NewInteger(int64(boolToInt(success)))
+	return h.handleExpireGeneric(state, args, "pexpire", false, true)
 }
 
-// handlePEXPIREAT 实现 PEXPIREAT 命令
+// handlePEXPIREAT 实现 PEXPIREAT 命令（毫秒，绝对）
 func (h *Handler) handlePEXPIREAT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'PEXPIREAT' command")
-	}
-	key := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
-	timestamp, err := strconv.ParseInt(string(args[1]), 10, 64)
-	if err != nil {
-		return proto.NewError("ERR value is not an integer or out of range")
-	}
-	success, err := h.Db.PExpireAt(key, timestamp)
-	if err != nil {
-		return wrapStoreError(err)
-	}
-	if success && timestamp <= time.Now().UnixMilli() {
-		h.recordExpired()
-	}
-	return proto.NewInteger(int64(boolToInt(success)))
+	return h.handleExpireGeneric(state, args, "pexpireat", true, true)
 }
 
 // handleTTL 实现 TTL 命令
 func (h *Handler) handleTTL(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'TTL' command")
+	if len(args) != 1 {
+		return proto.NewError("ERR wrong number of arguments for 'ttl' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -481,8 +542,8 @@ func (h *Handler) handleTTL(state *connState, args [][]byte, remoteAddr string) 
 
 // handlePTTL 实现 PTTL 命令
 func (h *Handler) handlePTTL(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'PTTL' command")
+	if len(args) != 1 {
+		return proto.NewError("ERR wrong number of arguments for 'pttl' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -512,8 +573,8 @@ func (h *Handler) handlePEXPIRETIME(state *connState, args [][]byte, remoteAddr 
 
 // handlePERSIST 实现 PERSIST 命令
 func (h *Handler) handlePERSIST(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'PERSIST' command")
+	if len(args) != 1 {
+		return proto.NewError("ERR wrong number of arguments for 'persist' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -531,8 +592,8 @@ func (h *Handler) handlePERSIST(state *connState, args [][]byte, remoteAddr stri
 
 // handleRENAME 实现 RENAME 命令
 func (h *Handler) handleRENAME(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'RENAME' command")
+	if len(args) != 2 {
+		return proto.NewError("ERR wrong number of arguments for 'rename' command")
 	}
 	key, newKey := string(args[0]), string(args[1])
 	if resp := h.checkAndHandleMultiKeyRedirect([]string{key, newKey}); resp != nil {
@@ -547,8 +608,8 @@ func (h *Handler) handleRENAME(state *connState, args [][]byte, remoteAddr strin
 
 // handleRENAMENX 实现 RENAMENX 命令
 func (h *Handler) handleRENAMENX(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'RENAMENX' command")
+	if len(args) != 2 {
+		return proto.NewError("ERR wrong number of arguments for 'renamenx' command")
 	}
 	key, newKey := string(args[0]), string(args[1])
 	if resp := h.checkAndHandleMultiKeyRedirect([]string{key, newKey}); resp != nil {
@@ -567,15 +628,18 @@ func (h *Handler) handleRENAMENX(state *connState, args [][]byte, remoteAddr str
 // handleCOPY 实现 COPY 命令
 func (h *Handler) handleCOPY(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'COPY' command")
+		return proto.NewError("ERR wrong number of arguments for 'copy' command")
 	}
 	srcKey := string(args[0])
 	dstKey := string(args[1])
+	// Redis 在键查找之前先拒绝同源/异名冲突（键不存在同样报错）。
+	if srcKey == dstKey {
+		return proto.NewError("ERR source and destination objects are the same")
+	}
 	if resp := h.checkAndHandleMultiKeyRedirect([]string{srcKey, dstKey}); resp != nil {
 		return resp
 	}
 	replace := false
-	db := int(0)
 	i := 2
 	for i < len(args) {
 		opt := strings.ToUpper(string(args[i]))
@@ -587,19 +651,20 @@ func (h *Handler) handleCOPY(state *connState, args [][]byte, remoteAddr string)
 			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
-			dbNum, err := strconv.Atoi(string(args[i+1]))
+			dbNum, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return proto.NewError("ERR value is not an integer or out of range")
 			}
-			db = dbNum
+			// BoltDB 单数据库：DB 0 合法（默认库），越界回 Redis 文案；
+			// 1..15 在单库下等价于默认库（无第 2 个库可复制），按 Redis
+			// 语义仍视为合法索引返回成功但不跨库。
+			if dbNum < 0 || dbNum >= maxSupportedDBIndex {
+				return proto.NewError("ERR DB index is out of range")
+			}
 			i += 2
 		default:
-			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+			return proto.NewError("ERR syntax error")
 		}
-	}
-	// 单 DB 服务器：DB 0 合法（显式指定默认库），>0 不支持
-	if db > 0 {
-		return proto.NewError("ERR DB option not supported")
 	}
 	// 获取源键类型
 	srcType, err := h.Db.Type(srcKey)
@@ -663,8 +728,20 @@ func (h *Handler) handleCOPY(state *connState, args [][]byte, remoteAddr string)
 
 // handleSWAPDB 实现 SWAPDB 命令
 func (h *Handler) handleSWAPDB(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'SWAPDB' command")
+	if len(args) != 2 {
+		return proto.NewError("ERR wrong number of arguments for 'swapdb' command")
+	}
+	// 参数校验文案与 Redis 一致（first/second 位置区分）。
+	first, err := strconv.ParseInt(string(args[0]), 10, 64)
+	if err != nil {
+		return proto.NewError("ERR invalid first DB index")
+	}
+	second, err := strconv.ParseInt(string(args[1]), 10, 64)
+	if err != nil {
+		return proto.NewError("ERR invalid second DB index")
+	}
+	if first < 0 || first >= maxSupportedDBIndex || second < 0 || second >= maxSupportedDBIndex {
+		return proto.NewError("ERR DB index is out of range")
 	}
 	// BoltDB 是单数据库实现，SWAPDB 是空操作
 	return proto.NewSimpleString("OK")
@@ -673,7 +750,7 @@ func (h *Handler) handleSWAPDB(state *connState, args [][]byte, remoteAddr strin
 // handleTOUCH 实现 TOUCH 命令
 func (h *Handler) handleTOUCH(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'TOUCH' command")
+		return proto.NewError("ERR wrong number of arguments for 'touch' command")
 	}
 	count := int64(0)
 	for _, arg := range args {
@@ -724,8 +801,8 @@ func (h *Handler) handleSHUTDOWN(state *connState, args [][]byte, remoteAddr str
 
 // handleKEYS 实现 KEYS 命令
 func (h *Handler) handleKEYS(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'KEYS' command")
+	if len(args) != 1 {
+		return proto.NewError("ERR wrong number of arguments for 'keys' command")
 	}
 	pattern := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, pattern); resp != nil {
@@ -810,6 +887,9 @@ func (h *Handler) handleSCAN(state *connState, args [][]byte, remoteAddr string)
 
 // handleRANDOMKEY 实现 RANDOMKEY 命令
 func (h *Handler) handleRANDOMKEY(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) != 0 {
+		return proto.NewError("ERR wrong number of arguments for 'randomkey' command")
+	}
 	key, err := h.Db.RandomKey()
 	if err != nil || key == "" {
 		h.recordKeyspaceMiss()
@@ -826,6 +906,9 @@ func (h *Handler) handleRANDOMKEY(state *connState, args [][]byte, remoteAddr st
 
 // handleSORT_RO 实现 SORT_RO 命令（只读变体，禁止 STORE 选项）。
 func (h *Handler) handleSORT_RO(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) < 1 {
+		return proto.NewError("ERR wrong number of arguments for 'sort_ro' command")
+	}
 	for _, a := range args[1:] {
 		if strings.EqualFold(string(a), "STORE") {
 			return proto.NewError("ERR syntax error")
@@ -845,6 +928,24 @@ type sortCommandOptions struct {
 	getPatterns []string
 }
 
+var errSortScore = proto.NewError("ERR One or more scores can't be converted into double")
+var errSortSyntax = proto.NewError("ERR syntax error")
+var errSortInt = proto.NewError("ERR value is not an integer or out of range")
+
+// sortPatternParts 拆分 SORT BY/GET 模式为目标键与可选 hash 字段
+// （"obj_*->name" → ("obj_", "name", true)；"#" / 无 "->" 原样返回）。
+func sortPatternParts(pattern string) (keyPart string, field string, isHash bool) {
+	if before, after, ok := strings.Cut(pattern, "->"); ok {
+		return before, after, true
+	}
+	return pattern, "", false
+}
+
+// sortApplyPattern 把模式中的首个 * 替换为元素值。
+func sortApplyPattern(pattern, elem string) string {
+	return strings.Replace(pattern, "*", elem, 1)
+}
+
 // parseSortCommandOptions parses SORT options after the key.
 func parseSortCommandOptions(args [][]byte) (sortCommandOptions, proto.RESP) {
 	opts := sortCommandOptions{
@@ -855,31 +956,31 @@ func parseSortCommandOptions(args [][]byte) (sortCommandOptions, proto.RESP) {
 	}
 	i := 1
 	for i < len(args) {
-		opt := strings.ToUpper(string(args[i]))
-		switch opt {
+		switch strings.ToUpper(string(args[i])) {
 		case "BY":
 			if i+1 >= len(args) {
-				return opts, proto.NewError("ERR syntax error")
+				return opts, errSortSyntax
 			}
 			opts.byPattern = string(args[i+1])
 			i += 2
 		case "LIMIT":
 			if i+2 >= len(args) {
-				return opts, proto.NewError("ERR syntax error")
+				return opts, errSortSyntax
 			}
-			parseResult, err := strconv.ParseInt(string(args[i+1]), 10, 64)
+			offset, err := strconv.ParseInt(string(args[i+1]), 10, 64)
 			if err != nil {
-				return opts, proto.NewError("ERR value is not an integer")
+				return opts, errSortInt
 			}
-			opts.offset = parseResult
-			opts.count, err = strconv.ParseInt(string(args[i+2]), 10, 64)
+			count, err := strconv.ParseInt(string(args[i+2]), 10, 64)
 			if err != nil {
-				return opts, proto.NewError("ERR value is not an integer")
+				return opts, errSortInt
 			}
+			opts.offset = offset
+			opts.count = count
 			i += 3
 		case "GET":
 			if i+1 >= len(args) {
-				return opts, proto.NewError("ERR syntax error")
+				return opts, errSortSyntax
 			}
 			opts.getPatterns = append(opts.getPatterns, string(args[i+1]))
 			i += 2
@@ -894,197 +995,273 @@ func parseSortCommandOptions(args [][]byte) (sortCommandOptions, proto.RESP) {
 			i++
 		case "STORE":
 			if i+1 >= len(args) {
-				return opts, proto.NewError("ERR syntax error")
+				return opts, errSortSyntax
 			}
 			opts.destKey = string(args[i+1])
 			i += 2
 		default:
-			i++
+			return opts, errSortSyntax
 		}
 	}
 	return opts, nil
 }
 
-// applySortCommand executes BY/LIMIT/GET/STORE and builds the SORT reply.
+// sortElementScore 解析元素（或其 BY 权重）为 double。
+// 返回 ok=false 表示无法转换（Redis: One or more scores can't be converted）。
+func sortElementScore(v string) (float64, bool) {
+	f, err := strconv.ParseFloat(v, 64)
+	return f, err == nil
+}
+
+// sortWeightFor 解析 SORT BY 指向的外部权重键（数值模式）。
+// 模式含 "->" → 读 hash 字段；否则读 string；"#" → 元素自身。
+// 键/字段缺失与空串 → 0（Redis 实测）；非空且不可转 double → 报错。
+func (h *Handler) sortWeightFor(byPattern, elem string) (float64, proto.RESP) {
+	if byPattern == "#" {
+		if f, ok := sortElementScore(elem); ok {
+			return f, nil
+		}
+		return 0, errSortScore
+	}
+	keyPart, field, isHash := sortPatternParts(byPattern)
+	target := sortApplyPattern(keyPart, elem)
+	if isHash {
+		val, err := h.Db.HGet(target, field)
+		if err != nil || len(val) == 0 {
+			h.recordKeyspaceMiss()
+			return 0, nil
+		}
+		h.recordKeyspaceHit()
+		if f, ok := sortElementScore(string(val)); ok {
+			return f, nil
+		}
+		return 0, errSortScore
+	}
+	str, err := h.Db.Get(target)
+	if err != nil || str == "" {
+		h.recordKeyspaceMiss()
+		return 0, nil
+	}
+	h.recordKeyspaceHit()
+	if f, ok := sortElementScore(str); ok {
+		return f, nil
+	}
+	return 0, errSortScore
+}
+
+// sortAlphaWeightFor 解析 SORT BY 的字符串权重（ALPHA 模式）。
+// 缺失 → 空串（Redis：NULL 权重按空串参与字典序，平手保持原序）。
+func (h *Handler) sortAlphaWeightFor(byPattern, elem string) string {
+	if byPattern == "#" {
+		return elem
+	}
+	keyPart, field, isHash := sortPatternParts(byPattern)
+	target := sortApplyPattern(keyPart, elem)
+	if isHash {
+		val, err := h.Db.HGet(target, field)
+		if err != nil {
+			h.recordKeyspaceMiss()
+			return ""
+		}
+		h.recordKeyspaceHit()
+		return string(val)
+	}
+	str, err := h.Db.Get(target)
+	if err != nil {
+		h.recordKeyspaceMiss()
+		return ""
+	}
+	h.recordKeyspaceHit()
+	return str
+}
+
+// sortGetValueFor 解析 SORT GET 指向的外部值（缺失 → RESP nil）。
+func (h *Handler) sortGetValueFor(pattern, elem string) ([]byte, error) {
+	if pattern == "#" {
+		return []byte(elem), nil
+	}
+	keyPart, field, isHash := sortPatternParts(pattern)
+	target := sortApplyPattern(keyPart, elem)
+	if isHash {
+		val, err := h.Db.HGet(target, field)
+		if err != nil || len(val) == 0 {
+			h.recordKeyspaceMiss()
+			return nil, nil
+		}
+		h.recordKeyspaceHit()
+		return val, nil
+	}
+	str, err := h.Db.Get(target)
+	if err != nil {
+		h.recordKeyspaceMiss()
+		return nil, nil
+	}
+	h.recordKeyspaceHit()
+	return []byte(str), nil
+}
+
+// applySortCommand 实现 Redis SORT 的完整排序/窗口/取值流水线。
+// 顺序（实测 Redis 8.2）：
+//  1. 计算全部元素的排序键（BY 权重或元素自身），数值转换失败即报错——
+//     即使元素落在 LIMIT 窗口之外；
+//  2. 稳定排序：数值模式按 score，平手按元素字典序；ALPHA 按字符串，平手保持原序；
+//  3. DESC 为比较器整体反转（数值平手的字典序同样反转）；
+//  4. BY 模式不含 "*" → dontsort：不做任何排序与权重查找，DESC 仅反转源序；
+//  5. LIMIT 在排序之后应用（offset<0 → 0，count<0 → 不限）；
+//  6. GET 展开（每元素按模式顺序交错），最后 STORE/回复。
 func (h *Handler) applySortCommand(
 	state *connState,
 	opts sortCommandOptions,
 	values []string,
-	scores []float64,
 ) proto.RESP {
-	// Apply BY pattern - get weights from external keys
-	// Note: BY pattern keys are per-element external lookups; they are not
-	// required to be on the same slot as the source key (cross-slot SORT BY
-	// is allowed in single-node / non-cluster deployment). In cluster mode
-	// Redis requires caller to ensure hash-tag grouping; we document the
-	// limitation and keep the fetch best-effort. Each lookup contributes a
-	// keyspace hit/miss for observability parity.
-	if opts.byPattern != "" && len(values) > 0 {
-		weights := make([]float64, len(values))
-		for idx, val := range values {
-			targetKey := strings.Replace(
-				opts.byPattern,
-				"*",
-				val,
-				1,
-			)
-			weightVal, err := h.Db.Get(targetKey)
-			if err != nil {
-				h.recordKeyspaceMiss()
-				// Redis: BY key not found → weight = 0 (skip, don't error)
-				weights[idx] = 0
-				continue
-			}
-			h.recordKeyspaceHit()
-			if weightVal != "" {
-				if f, err := strconv.ParseFloat(weightVal, 64); err == nil {
-					weights[idx] = f
-				} else {
-					weights[idx] = float64(idx)
-				}
-			} else {
-				weights[idx] = float64(idx)
-			}
-		}
-		scores = weights
-		// When using BY, sort by scores (numeric)
-		opts.alpha = false
-	}
+	dontSort := opts.byPattern != "" && !strings.Contains(opts.byPattern, "*")
 
-	// Sort values
-	if len(scores) == 0 && !opts.alpha && len(values) > 0 {
-		// Numeric sort
-		scores = make([]float64, len(values))
-		for idx, v := range values {
-			if f, err := strconv.ParseFloat(v, 64); err == nil {
-				scores[idx] = f
-			} else {
-				scores[idx] = 0
-			}
-		}
-	}
-
-	// Sort values using standard library (O(n log n))
-	// Use helper struct to keep values and scores in sync
 	type sortItem struct {
 		value string
 		score float64
+		key   string
 	}
 	items := make([]sortItem, len(values))
-	for i := range values {
-		items[i] = sortItem{value: values[i]}
-		if i < len(scores) {
-			items[i].score = scores[i]
-		}
-	}
-	slices.SortFunc(items, func(a, b sortItem) int {
-		if opts.alpha {
-			if opts.asc {
-				return cmp.Compare(a.value, b.value)
-			}
-			return cmp.Compare(b.value, a.value)
-		}
-		if opts.asc {
-			return cmp.Compare(a.score, b.score)
-		}
-		return cmp.Compare(b.score, a.score)
-	})
-	for i := range items {
-		values[i] = items[i].value
-	}
-	if len(scores) > 0 {
-		scores = make([]float64, len(items))
-		for i := range items {
-			scores[i] = items[i].score
-		}
+	for i, v := range values {
+		items[i] = sortItem{value: v}
 	}
 
-	// Apply LIMIT
-	if opts.offset > 0 {
-		if opts.offset >= int64(len(values)) {
-			values = []string{}
-		} else if opts.offset < int64(len(values)) {
-			values = values[opts.offset:]
-		}
-	}
-	if opts.count >= 0 && int64(len(values)) > opts.count {
-		values = values[:opts.count]
-	}
-
-	// Apply GET patterns
-	if len(opts.getPatterns) > 0 {
-		finalValues := make([]string, 0)
-		for _, pattern := range opts.getPatterns {
-			for _, val := range values {
-				targetKey := strings.Replace(
-					pattern,
-					"*",
-					val,
-					1,
-				)
-				targetVal, err := h.Db.Get(targetKey)
-				if err != nil {
-					h.recordKeyspaceMiss()
-					// Redis: GET key not found → empty string (don't error)
-					finalValues = append(finalValues, "")
-					continue
+	if !dontSort {
+		if opts.byPattern != "" && !opts.alpha {
+			for i := range items {
+				w, errResp := h.sortWeightFor(opts.byPattern, items[i].value)
+				if errResp != nil {
+					return errResp
 				}
-				h.recordKeyspaceHit()
-				finalValues = append(finalValues, targetVal)
+				items[i].score = w
+			}
+		} else if opts.byPattern != "" {
+			for i := range items {
+				items[i].key = h.sortAlphaWeightFor(opts.byPattern, items[i].value)
+			}
+		} else if opts.alpha {
+			for i := range items {
+				items[i].key = items[i].value
+			}
+		} else {
+			for i := range items {
+				f, ok := sortElementScore(items[i].value)
+				if !ok {
+					return errSortScore
+				}
+				items[i].score = f
 			}
 		}
-		values = finalValues
+
+		if opts.alpha {
+			// 字符串比较；平手保持稳定（原序）。
+			slices.SortStableFunc(items, func(a, b sortItem) int {
+				if opts.asc {
+					return cmp.Compare(a.key, b.key)
+				}
+				return cmp.Compare(b.key, a.key)
+			})
+		} else {
+			// 数值比较；平手按元素字典序（同方向）。
+			slices.SortStableFunc(items, func(a, b sortItem) int {
+				if c := cmp.Compare(a.score, b.score); c != 0 {
+					if opts.asc {
+						return c
+					}
+					return -c
+				}
+				if opts.asc {
+					return cmp.Compare(a.value, b.value)
+				}
+				return cmp.Compare(b.value, a.value)
+			})
+		}
+	} else if !opts.asc {
+		slices.Reverse(items)
 	}
 
+	// LIMIT（排序之后）
+	offset := max(opts.offset, 0)
+	count := opts.count
+	if offset >= int64(len(items)) {
+		items = items[:0]
+	} else {
+		end := int64(len(items))
+		if count >= 0 && offset+count < end {
+			end = offset + count
+		}
+		items = items[offset:end]
+	}
+
+	if len(opts.getPatterns) > 0 {
+		// Redis: 多 GET 时输出按元素交错（elem1-getA, elem1-getB, elem2-getA...）。
+		results := make([][]byte, 0, len(items)*len(opts.getPatterns))
+		for _, it := range items {
+			for _, pattern := range opts.getPatterns {
+				got, err := h.sortGetValueFor(pattern, it.value)
+				if err != nil {
+					return wrapStoreError(err)
+				}
+				results = append(results, got)
+			}
+		}
+		if opts.destKey != "" {
+			return h.storeSortedResult(state, opts.destKey, results)
+		}
+		return makeBulkArrayRESP(state.respVersion, results)
+	}
+
+	results := make([][]byte, len(items))
+	for i, it := range items {
+		results[i] = []byte(it.value)
+	}
 	if opts.destKey != "" {
-		return h.storeSortedResult(state, opts.destKey, values)
+		return h.storeSortedResult(state, opts.destKey, results)
 	}
+	return makeBulkArrayRESP(state.respVersion, results)
+}
 
-	// Return result
-	results := make([][]byte, len(values))
-	for idx, v := range values {
-		results[idx] = []byte(v)
+// makeBulkArrayRESP 构造 bulk 数组；nil 元素在 RESP2 为 $-1、RESP3 为 Null。
+func makeBulkArrayRESP(respVersion int, items [][]byte) proto.RESP {
+	if respVersion == 3 {
+		elems := make([]proto.RESP, len(items))
+		for i, b := range items {
+			if b == nil {
+				elems[i] = &proto.Null{}
+				continue
+			}
+			elems[i] = proto.NewBulkString(b)
+		}
+		return &proto.NestedArray{Elems: elems}
 	}
-	return &proto.Array{Args: results}
+	return &proto.Array{Args: items}
 }
 
 // handleSORT 实现 SORT 命令
 func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'SORT' command")
+		return proto.NewError("ERR wrong number of arguments for 'sort' command")
 	}
 	// Defer redirect until STORE target is known — SORT may write to destKey,
 	// so both keys must be co-located (Redis CROSSSLOT).
-	// We do a provisional single-key check here and re-check with all keys
-	// after parsing STORE below.
-	if resp := h.checkAndHandleRedirect(state, string(args[0])); resp != nil {
-		return resp
-	}
 	opts, errResp := parseSortCommandOptions(args)
 	if errResp != nil {
 		return errResp
+	}
+	if resp := h.checkAndHandleRedirect(state, opts.key); resp != nil {
+		return resp
 	}
 	if opts.destKey != "" {
 		if resp := h.checkAndHandleMultiKeyRedirect([]string{opts.key, opts.destKey}); resp != nil {
 			return resp
 		}
 	}
-	// Get source type
+	// Redis: SORT 仅支持 list/set/zset；string/hash/stream → WRONGTYPE。
 	keyType, err := h.Db.Type(opts.key)
 	if err != nil {
 		return wrapStoreError(err)
 	}
-	// Redis: SORT on non-existent key returns empty array
-	if keyType == "none" {
-		h.recordKeyspaceMiss()
-		if opts.destKey != "" {
-			_, _ = h.Db.Del(opts.destKey)
-		}
-		return &proto.Array{Args: [][]byte{}}
-	}
-	h.recordKeyspaceHit()
 	values := []string{}
-	scores := []float64{}
 	switch keyType {
 	case "list":
 		listValues, err := h.Db.LRange(opts.key, 0, -1)
@@ -1098,44 +1275,44 @@ func (h *Handler) handleSORT(state *connState, args [][]byte, remoteAddr string)
 			return wrapStoreError(err)
 		}
 		values = setValues
-	case "string":
-		val, err := h.Db.Get(opts.key)
-		if err != nil {
-			return wrapStoreError(err)
-		}
-		values = []string{val}
 	case "zset":
+		// Redis SORT 按成员值排序（非 zset score——实测 ZADD z 1 2 2 10 3 9
+		// 的结果为成员数值序 2,9,10，而非 score 序 2,10,9）。
 		members, err := h.Db.ZRange(opts.key, 0, -1)
 		if err != nil {
 			return wrapStoreError(err)
 		}
 		for _, m := range members {
 			values = append(values, m.Member)
-			scores = append(scores, m.Score)
 		}
+	case "none":
+		// 不存在键：空结果 + STORE 删目标（Redis 实测）
+		h.recordKeyspaceMiss()
+		if opts.destKey != "" {
+			return h.storeSortedResult(state, opts.destKey, [][]byte{})
+		}
+		return &proto.Array{Args: [][]byte{}}
 	default:
 		return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 	}
+	h.recordKeyspaceHit()
 	return h.applySortCommand(
 		state,
 		opts,
 		values,
-		scores,
 	)
 }
 
 // ==================== AUTH ====================
 
-func (h *Handler) storeSortedResult(state *connState, destKey string, values []string) proto.RESP {
+func (h *Handler) storeSortedResult(state *connState, destKey string, values [][]byte) proto.RESP {
 	h.markDirtyKeys(state, destKey)
-	// Store as a list
-	for idx, v := range values {
-		if idx == 0 {
-			if _, err := h.Db.Del(destKey); err != nil {
-				return wrapStoreError(err)
-			}
-		}
-		if _, err := h.Db.RPush(destKey, v); err != nil {
+	// Redis: STORE 无论结果是否为空都先删除目标键（LIMIT 0 0 → 目标被删）。
+	if _, err := h.Db.Del(destKey); err != nil {
+		return wrapStoreError(err)
+	}
+	for _, v := range values {
+		if _, err := h.Db.RPush(destKey, string(v)); err != nil {
 			return wrapStoreError(err)
 		}
 	}

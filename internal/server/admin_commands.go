@@ -56,8 +56,8 @@ func handleACL(args [][]byte) proto.RESP {
 
 // handleExpireTime 实现 EXPIRETIME 命令
 func (h *Handler) handleExpireTime(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'EXPIRETIME' command")
+	if len(args) != 1 {
+		return proto.NewError("ERR wrong number of arguments for 'expiretime' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -77,8 +77,8 @@ func (h *Handler) handleExpireTime(state *connState, args [][]byte, remoteAddr s
 
 // handlePExpireTime 实现 PEXPIRETIME 命令
 func (h *Handler) handlePExpireTime(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'PEXPIRETIME' command")
+	if len(args) != 1 {
+		return proto.NewError("ERR wrong number of arguments for 'pexpiretime' command")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {

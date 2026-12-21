@@ -10,8 +10,16 @@ import (
 
 // Rename 实现 Redis RENAME 命令
 func (s *BotreonStore) Rename(key, newKey string) error {
-	// Redis compatibility: RENAME with same source and dest is a no-op (+OK)
+	// Redis compatibility: RENAME with same source and dest is a no-op (+OK),
+	// but only when the key exists — RENAME nokey nokey → ERR no such key.
 	if key == newKey {
+		exists, err := s.Exists(key)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return errors.New("no such key")
+		}
 		return nil
 	}
 	unlock := s.keyLockMgr.LockMulti([]string{key, newKey})
@@ -33,24 +41,38 @@ func (s *BotreonStore) Rename(key, newKey string) error {
 		}
 		keyType := string(val)
 
-		// 如果新键存在，先删除它（在同一事务中）
+		// TYPE_ 可在值键过期后滞留：过期源键按不存在处理（Redis 语义）。
+		srcAlive, _, liveErr := s.keyIsAliveInTxn(txn, key)
+		if liveErr != nil {
+			return liveErr
+		}
+		if !srcAlive {
+			return errors.New("no such key")
+		}
+
+		// 如果新键存活，先删除它（在同一事务中）；
+		// 目标已过期时仅清扫残留，不阻塞覆盖。
 		newTypeKey := TypeOfKeyGet(newKey)
 		newItem, err := txn.Get(newTypeKey)
 		if err == nil {
-			// 新键存在，需要删除
 			newVal, err := newItem.ValueCopy(nil)
 			if err != nil {
 				return err
 			}
 			newKeyType := string(newVal)
-			// 删除新键的所有相关数据（全类型覆盖，避免旧值残留）
-			if err := s.renameDeleteTarget(
-				txn,
-				newKey,
-				newTypeKey,
-				newKeyType,
-			); err != nil {
-				return err
+			dstAlive, _, dstLiveErr := s.keyIsAliveInTxn(txn, newKey)
+			if dstLiveErr != nil {
+				return dstLiveErr
+			}
+			if dstAlive {
+				if err := s.renameDeleteTarget(
+					txn,
+					newKey,
+					newTypeKey,
+					newKeyType,
+				); err != nil {
+					return err
+				}
 			}
 		} else if !errors.Is(err, badger.ErrKeyNotFound) {
 			return err
@@ -74,27 +96,18 @@ func (s *BotreonStore) RenameNX(key, newKey string) (bool, error) {
 	// LockMulti([key, newKey])；此处再加锁会与委托的 Rename 自死锁（RWMutex
 	// 不可重入——2026-09-03 远程挂起实证）。NX 检查的竞态由过渡期 badger
 	// 乐观冲突检测覆盖（S1-A2 切引擎前的双保险形态）。
-	success := false
-	err := s.retryUpdate(func(txn *badger.Txn) error {
-		// 检查新键是否已存在
-		newTypeKey := TypeOfKeyGet(newKey)
-		_, err := txn.Get(newTypeKey)
-		if err == nil {
-			// 新键已存在，返回false
-			return nil
-		}
-		if !errors.Is(err, badger.ErrKeyNotFound) {
-			return err
-		}
-
-		// 新键不存在，执行重命名
-		if err := s.Rename(key, newKey); err != nil {
-			return err
-		}
-		success = true
-		return nil
-	}, 30, encodePropagateCommand([]byte("RENAMENX"), []byte(key), []byte(newKey)))
-	return success, err
+	// 目标存在性须按存活判断：过期键的 TYPE_ 残留不应阻塞 RENAMENX。
+	dstExists, err := s.Exists(newKey)
+	if err != nil {
+		return false, err
+	}
+	if dstExists {
+		return false, nil
+	}
+	if err := s.Rename(key, newKey); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // copyKeysByPrefixOptions holds parameters for copyKeysByPrefix.

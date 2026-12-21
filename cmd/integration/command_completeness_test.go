@@ -1425,7 +1425,7 @@ func TestCommandCompleteness_Key(t *testing.T) {
 			"BOGUS",
 		)
 		assert.Error(t, err)
-		assert.True(t, strings.Contains(err.Error(), "unsupported option"))
+		assert.True(t, strings.Contains(err.Error(), "Unsupported option"))
 	})
 
 	// --- TTL / PTTL ---

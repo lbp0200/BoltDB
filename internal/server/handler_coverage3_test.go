@@ -102,9 +102,10 @@ func TestExecuteCommand_OBJECT_FREQ_Coverage(t *testing.T) {
 		[][]byte{[]byte("FREQ"), []byte("freq_key")},
 		"127.0.0.1:12345",
 	)
-	integer, ok := resp.(*proto.Integer)
+	// Redis 默认（非 LFU 策略）下 OBJECT FREQ 对存在的键报错；BoltDB 无 LFU，同文案。
+	freqErr, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.Equal(t, int64(0), int64(*integer))
+	assert.True(t, strings.HasPrefix(string(*freqErr), "ERR An LFU maxmemory policy is not selected"))
 }
 
 // TestExecuteCommand_OBJECT_IDLETIME_Coverage tests OBJECT IDLETIME: 0 for an

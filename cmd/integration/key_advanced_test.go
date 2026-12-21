@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
@@ -306,6 +307,7 @@ func TestRestore(t *testing.T) {
 			ctx,
 			"RESTORE",
 			"restored:string",
+			"0",
 			dumpData,
 		).Result()
 		assert.NoError(t, err)
@@ -338,6 +340,7 @@ func TestRestore(t *testing.T) {
 			ctx,
 			"RESTORE",
 			"restored:list",
+			"0",
 			dumpData,
 		).Result()
 		assert.NoError(t, err)
@@ -376,6 +379,7 @@ func TestRestore(t *testing.T) {
 			ctx,
 			"RESTORE",
 			"restored:hash",
+			"0",
 			dumpData,
 		).Result()
 		assert.NoError(t, err)
@@ -412,6 +416,7 @@ func TestRestore(t *testing.T) {
 			ctx,
 			"RESTORE",
 			"restored:set",
+			"0",
 			dumpData,
 		).Result()
 		assert.NoError(t, err)
@@ -465,6 +470,7 @@ func TestRestore(t *testing.T) {
 			ctx,
 			"RESTORE",
 			"zsetsaved",
+			"0",
 			dumpData,
 		).Result()
 		assert.NoError(t, err)
@@ -515,6 +521,7 @@ func TestRestore(t *testing.T) {
 			ctx,
 			"RESTORE",
 			"replace:key",
+			"0",
 			dumpData,
 			"REPLACE",
 		).Result()
@@ -545,6 +552,7 @@ func TestRestore(t *testing.T) {
 			ctx,
 			"RESTORE",
 			"noreplace:newkey",
+			"0",
 			dumpData,
 		).Result()
 		assert.NoError(t, err)
@@ -687,11 +695,12 @@ func TestSortGet(t *testing.T) {
 		0,
 	).Err()
 
-	// SORT GET - 获取外部键
+	// SORT GET - 获取外部键（非数值元素需 ALPHA——Redis 同样要求）
 	result, err := sharedClient.Do(
 		ctx,
 		"SORT",
 		"sortget",
+		"ALPHA",
 		"GET",
 		"data_*",
 	).Result()
@@ -853,14 +862,14 @@ func TestObjectFreq(t *testing.T) {
 		0,
 	).Err()
 
-	// OBJECT FREQ
-	result, err := sharedClient.Do(
+	// OBJECT FREQ：Redis 默认（非 LFU maxmemory-policy）对存在的键报错，
+	// BoltDB 无 LFU 统计，同文案返回错误。
+	_, err := sharedClient.Do(
 		ctx,
 		"OBJECT",
 		"FREQ",
 		"freqkey",
 	).Result()
-	assert.NoError(t, err)
-	// LFU频率应该是0（刚创建）
-	assert.Equal(t, int64(0), result)
+	assert.Error(t, err)
+	assert.True(t, strings.Contains(err.Error(), "An LFU maxmemory policy is not selected"))
 }
