@@ -341,7 +341,7 @@ func (h *Handler) handleBITLEN(state *connState, args [][]byte, remoteAddr strin
 // handlePFADD 实现 PFADD 命令
 func (h *Handler) handlePFADD(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'PFADD' command")
+		return proto.NewError("ERR wrong number of arguments for 'pfadd' command")
 	}
 	key := string(args[0])
 	// 检查集群重定向
@@ -365,7 +365,7 @@ func (h *Handler) handlePFADD(state *connState, args [][]byte, remoteAddr string
 // handlePFCOUNT 实现 PFCOUNT 命令
 func (h *Handler) handlePFCOUNT(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'PFCOUNT' command")
+		return proto.NewError("ERR wrong number of arguments for 'pfcount' command")
 	}
 	keys := make([]string, len(args))
 	for i, arg := range args {
@@ -385,8 +385,9 @@ func (h *Handler) handlePFCOUNT(state *connState, args [][]byte, remoteAddr stri
 
 // handlePFMERGE 实现 PFMERGE 命令
 func (h *Handler) handlePFMERGE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'PFMERGE' command")
+	// Redis PFMERGE 允许只有 dest（创建/保留空 HLL），故只需 1 个参数。
+	if len(args) < 1 {
+		return proto.NewError("ERR wrong number of arguments for 'pfmerge' command")
 	}
 	destKey := string(args[0])
 	sourceKeys := make([]string, len(args)-1)
@@ -397,18 +398,19 @@ func (h *Handler) handlePFMERGE(state *connState, args [][]byte, remoteAddr stri
 	if resp := h.checkAndHandleMultiKeyRedirect(allKeys); resp != nil {
 		return resp
 	}
-	h.markDirtyKeys(state, destKey)
 	err := h.Db.PFMerge(destKey, sourceKeys...)
 	if err != nil {
 		return wrapStoreError(err)
 	}
+	// 仅在成功（dest 已写入）后标脏，避免错误路径误使其他连接 WATCH abort。
+	h.markDirtyKeys(state, destKey)
 	return proto.OK
 }
 
 // handlePFINFO 实现 PFINFO 命令
 func (h *Handler) handlePFINFO(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'PFINFO' command")
+		return proto.NewError("ERR wrong number of arguments for 'pfinfo' command")
 	}
 	key := string(args[0])
 	// 检查集群重定向

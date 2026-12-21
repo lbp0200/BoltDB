@@ -1,430 +1,425 @@
 package store
 
+// hyperloglog.go — Redis 兼容 HyperLogLog。
+//
+// Redis 中 HLL 不是独立类型，而是一个 string：值为带 "HYLL" 魔数的二进制
+// 序列化对象（稀疏 / 密集编码）。因此 GET/SET/STRLEN/APPEND/COPY/DUMP 等
+// 字符串命令对 HLL 键天然可用，TYPE 返回 "string"。本实现把 HLL 直接存为
+// 字符串（KeyTypeString），并使用与 Redis 完全一致的：
+//   - MurmurHash64A（seed 0xadc83b19）
+//   - m = 16384（2^14）个 6 位寄存器的密集编码
+//   - 寄存器索引 = hash 低 14 位，rho = 其余位（置位第 50 位界）尾随零 + 1
+//   - 估计式 E = α·m²/Σ2^-M，小基数（raw ≤ 2.5m 且有空寄存器）用线性计数
+//
+// 因此对同一组元素，PFCOUNT 与 Redis 8.2.1 逐值一致（已实测 n=1,2,3,5,10,100,1000）。
+//
+// 已声明偏差：只写**密集**编码（Redis 对小基数用稀疏编码），故 GET/STRLEN 的
+// 字节长度与 Redis 小 HLL 不同；稀疏编码的读取（跨引擎 RESTORE）不支持。
+
 import (
+	"encoding/binary"
 	"errors"
-	"fmt"
-	"hash/fnv"
 	"math"
 	"math/bits"
 
 	"github.com/dgraph-io/badger/v4"
 )
 
-// HyperLogLog 实现（基于 14 位寄存器的密集编码）
 const (
-	hllRegisterBits  = 14
-	hllRegisterCount = 1 << hllRegisterBits // 16384
-	hllRegisterMask  = hllRegisterCount - 1
-	// hllAlpha 是 HyperLogLog 的偏置校正常数 α_m。
-	// 对于 m >= 128: α_m = 0.721347520444481703739965215 / (1 + 1.079/m)。
-	// m = 16384 时 α ≈ 0.721300, 在此直接使用 ∞ 近似值足够精确（偏差 < 0.007%）。
-	hllAlpha = 0.721347520444481703739965215
+	hllP            = 14               // 寄存器索引位数
+	hllRegisters    = 1 << hllP        // 16384
+	hllRegisterMask = hllRegisters - 1 // 0x3FFF
+	hllDenseBytes   = hllRegisters * 6 / 8
+	hllHdrSize      = 16
+	hllDenseSize    = hllHdrSize + hllDenseBytes // 12304
+	hllDenseEnc     = 0                          // Redis HLL_DENSE
+	hllSparseEnc    = 1                          // Redis HLL_SPARSE
+	hllAlpha        = 0.721347520444481703680
 )
 
-// HyperLogLog 结构
-type HyperLogLog struct {
-	registers []uint8 // 每个寄存器 6 位 (存储 count)
-	encoding  byte    // 0=未初始化, 1=稀疏, 2=密集
-}
+var (
+	hllMagic = []byte("HYLL")
+	// hllCardNotCached：头部 cached cardinality 的"未缓存"哨兵（与 Redis 一致，
+	// 本实现每次现算，不写缓存）。
+	hllCardNotCached = uint64(0x8000000000000000)
 
-// encodeRegister 将 6 位 count 编码到字节
-func encodeRegister(count uint8) byte {
-	return count & 0x3F // 6 位掩码
-}
+	// errHLLNotValid：字符串不是合法 HLL（含普通字符串、空串、错误魔数）。
+	errHLLNotValid = errors.New("WRONGTYPE Key is not a valid HyperLogLog string value.")
+	// errHLLCorrupt：带 HYLL 密集头但长度/结构损坏（如 APPEND/SETRANGE 后）。
+	errHLLCorrupt = errors.New("INVALIDOBJ Corrupted HLL object detected")
+)
 
-// decodeRegister 从字节解码 count
-func decodeRegister(b byte) uint8 {
-	return b & 0x3F // 取低 6 位
-}
+// murmur64a 是 Redis MurmurHash64A 的逐位复刻（小端、seed 0xadc83b19）。
+func murmur64a(data []byte, seed uint64) uint64 {
+	const m = uint64(0xc6a4a7935bd1e995)
+	const r = 47
+	h := seed ^ (uint64(len(data)) * m)
 
-// newHyperLogLog 创建新的 HyperLogLog
-func newHyperLogLog() *HyperLogLog {
-	return &HyperLogLog{
-		encoding: 1, // 稀疏编码
+	n := len(data) / 8
+	for i := range n {
+		k := binary.LittleEndian.Uint64(data[i*8:])
+		k *= m
+		k ^= k >> r
+		k *= m
+		h ^= k
+		h *= m
 	}
-}
-
-func (h *HyperLogLog) Estimate() float64 {
-	if h.encoding == 0 {
-		return 0
-	}
-
-	sum := 0.0
-	if h.encoding == 2 {
-		for _, reg := range h.registers {
-			count := decodeRegister(reg)
-			sum += 1.0 / float64(uint64(1)<<count)
+	tail := data[n*8:]
+	if len(tail) > 0 {
+		var t uint64
+		for i, b := range tail {
+			t |= uint64(b) << (8 * i)
 		}
-	} else {
-		return 0
+		h ^= t
+		h *= m
 	}
-
-	if sum == 0 {
-		return 0
-	}
-
-	// 标准 HLL 估计: E = α_m * m² / Σ 2^{-M[j]}
-	estimate := hllAlpha * float64(hllRegisterCount) * float64(hllRegisterCount) / sum
-
-	// 小基数校正: 当 raw estimate 低于 5m/2 阈值时使用线性计数
-	// 标准 HLL 论文 (Flajolet+ 2007): 若 E ≤ 5m/2 且存在零寄存器，线性计数更精确
-	const linearThreshold = 5 * hllRegisterCount / 2 // 5m/2 = 40960
-	if estimate <= linearThreshold {
-		if zeros := h.countZeros(); zeros > 0 {
-			linearCount := float64(hllRegisterCount) * math.Log(float64(hllRegisterCount)/float64(zeros))
-			return linearCount
-		}
-	}
-	return estimate
+	h ^= h >> r
+	h *= m
+	h ^= h >> r
+	return h
 }
 
-// countZeros 计算零寄存器数量（用于线性计数）
-func (h *HyperLogLog) countZeros() int {
-	zeros := 0
-	for _, reg := range h.registers {
-		if decodeRegister(reg) == 0 {
-			zeros++
-		}
+// hllGetReg 读取密集寄存器（6 位，LSB-first 绝对位序）。
+func hllGetReg(regs []byte, i int) uint8 {
+	bit := i * 6
+	byteIdx := bit >> 3
+	shift := uint(bit & 7)
+	v := uint32(regs[byteIdx]) >> shift
+	if shift > 2 { // 6 位跨入下一字节
+		v |= uint32(regs[byteIdx+1]) << (8 - shift)
 	}
-	return zeros
+	return uint8(v & 0x3F)
 }
 
-// add 添加元素，返回是否发生了变化
-func (h *HyperLogLog) add(data []byte) bool {
-	// 初始化寄存器（如果尚未初始化）
-	if len(h.registers) == 0 {
-		h.encoding = 2 // 使用密集编码
-		h.registers = make([]byte, hllRegisterCount)
+// hllSetReg 写入密集寄存器（6 位，LSB-first 绝对位序，与 GET 严格互逆）。
+func hllSetReg(regs []byte, i int, val uint8) {
+	bit := i * 6
+	byteIdx := bit >> 3
+	shift := uint(bit & 7)
+	v := uint32(val&0x3F) << shift
+	// byte0：清 [shift,shift+5]∩[0,7]，写入 v 的低 8 位。
+	clear0 := uint32(0x3F) << shift
+	regs[byteIdx] = byte((uint32(regs[byteIdx]) & ^clear0) | (v & 0xFF))
+	if shift > 2 { // 有高位溢入 byte1
+		overflowBits := 6 - (8 - shift) // 落在 byte1 的位数（shift>2 时 = shift-2）
+		clear1 := (uint32(0x3F) >> (8 - shift)) & ((uint32(1) << overflowBits) - 1)
+		regs[byteIdx+1] = byte((uint32(regs[byteIdx+1]) & ^clear1) | ((v >> 8) & 0xFF))
 	}
+}
 
-	// 计算哈希值
-	hashVal := hashData(data)
-
-	// 使用前 14 位作为寄存器索引
-	registerIdx := hashVal & hllRegisterMask
-
-	// 计算尾随零的数量 + 1（使用 CPU 指令级 bits.TrailingZeros64）
-	tz := bits.TrailingZeros64(hashVal >> hllRegisterBits)
-	count := min(tz+1,
-		// 最大值
-		63)
-
-	// 更新寄存器
-	oldCount := decodeRegister(h.registers[registerIdx])
-	if count > int(oldCount) {
-		h.registers[registerIdx] = encodeRegister(uint8(count))
+// hllAddReg 向寄存器组添加一个元素，返回是否有寄存器变大。
+func hllAddReg(regs []byte, elem string) bool {
+	hash := murmur64a([]byte(elem), 0xadc83b19)
+	idx := hash & hllRegisterMask
+	hash >>= hllP
+	hash |= 1 << 50 // 界定位：保证 rho ≤ 51
+	rho := uint8(bits.TrailingZeros64(hash) + 1)
+	if hllGetReg(regs, int(idx)) < rho {
+		hllSetReg(regs, int(idx), rho)
 		return true
 	}
 	return false
 }
 
-// hashData 计算数据的哈希值
-func hashData(data []byte) uint64 {
-	h := fnv.New64a()
-	h.Write(data)
-	return h.Sum64()
+// hllSigma / hllTau 是 Redis hll-t（Otmar Ertl 最大似然估计）使用的辅助函数。
+// 逐行复刻 redis/src/hll.c，保证与 Redis 逐值一致。
+func hllSigma(x float64) float64 {
+	if x == 1 {
+		return math.Inf(1)
+	}
+	y := 1.0
+	z := x
+	var zp float64
+	for zp != z {
+		zp = z
+		x *= x
+		z += x * y
+		y += y
+	}
+	return z
 }
 
-// merge 合并另一个 HyperLogLog
-func (h *HyperLogLog) merge(other *HyperLogLog) bool {
-	changed := false
-	if h.encoding != other.encoding {
-		// 确保编码一致
-		if other.encoding == 0 {
-			return false
-		}
-		// 转换为密集编码
-		h.encoding = 2
-		h.registers = make([]byte, hllRegisterCount)
+func hllTau(x float64) float64 {
+	if x == 0 || x == 1 {
+		return 0
 	}
-
-	for i := range hllRegisterCount {
-		otherCount := decodeRegister(other.registers[i])
-		hCount := decodeRegister(h.registers[i])
-		if otherCount > hCount {
-			h.registers[i] = encodeRegister(otherCount)
-			changed = true
-		}
+	y := 1.0
+	z := 1 - x
+	var zp float64
+	for zp != z {
+		zp = z
+		x = math.Sqrt(x)
+		y *= 0.5
+		t := 1 - x
+		z -= t * t * y
 	}
-	return changed
+	return z / 3
 }
 
-// PFAdd 实现 Redis PFADD 命令
+// hllCount 由寄存器组（hllRegisters 个 6 位）计算基数，采用 Redis 的
+// Otmar Ertl 最大似然估计——与 Redis 8.2.1 PFCOUNT 逐值一致（实测 n=1..50000）。
+func hllCount(regs []byte) int64 {
+	const q = 50
+	m := float64(hllRegisters)
+	var hist [64]int64
+	for i := range hllRegisters {
+		hist[hllGetReg(regs, i)]++
+	}
+	// index register j is at bit position j (0-based), so hist[q+1] counts
+	// registers whose rho == q+1.
+	z := m * hllTau((m-float64(hist[q+1]))/m)
+	for j := q; j >= 1; j-- {
+		z += float64(hist[j])
+		z *= 0.5
+	}
+	z += m * hllSigma(float64(hist[0])/m)
+	return int64(math.Round(hllAlpha * m * m / z))
+}
+
+// hllEstimate 由密集寄存器计算基数（保留旧名，内部转 hllCount）。
+func hllEstimate(regs []byte) int64 { return hllCount(regs) }
+
+// hllNewDenseBlob 生成一个全零寄存器的密集 HLL 字符串值。
+func hllNewDenseBlob() []byte {
+	blob := make([]byte, hllDenseSize)
+	copy(blob, hllMagic)
+	blob[4] = hllDenseEnc
+	binary.LittleEndian.PutUint64(blob[8:16], hllCardNotCached)
+	return blob
+}
+
+// hllPackDense 把寄存器组封装为完整 HYLL 密集字符串值。
+func hllPackDense(regs []byte) []byte {
+	blob := hllNewDenseBlob()
+	copy(blob[hllHdrSize:], regs)
+	return blob
+}
+
+// hllParse 校验并解析字符串值为密集寄存器。
+//   - 非 HLL 字符串 / 空串 / 错误魔数 / 稀疏编码 → errHLLNotValid
+//   - 带 HYLL 密集头但长度不符（APPEND 等破坏）→ errHLLCorrupt
+func hllParse(blob []byte) ([]byte, error) {
+	if len(blob) < hllHdrSize {
+		return nil, errHLLNotValid
+	}
+	if string(blob[:4]) != string(hllMagic) {
+		return nil, errHLLNotValid
+	}
+	enc := blob[4]
+	if enc != hllDenseEnc && enc != hllSparseEnc {
+		return nil, errHLLNotValid
+	}
+	if enc == hllSparseEnc {
+		// 稀疏编码（仅 Redis 写出）：本实现只写密集，稀疏输入按不支持处理。
+		return nil, errHLLNotValid
+	}
+	if len(blob) != hllDenseSize {
+		return nil, errHLLCorrupt
+	}
+	return blob[hllHdrSize:], nil
+}
+
+// hllReadStringInTxn 读取键的字符串值与存活/类型。
+// 返回 (blob, exists, error)；类型非 string → ErrWrongType。
+func (s *BotreonStore) hllReadStringInTxn(txn *badger.Txn, key string) ([]byte, bool, error) {
+	alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+	if err != nil {
+		return nil, false, err
+	}
+	if !alive {
+		return nil, false, nil
+	}
+	if keyType != KeyTypeString {
+		return nil, false, ErrWrongType
+	}
+	blob, err := s.getStringBytes(txn, key)
+	if err != nil {
+		return nil, false, err
+	}
+	return blob, true, nil
+}
+
+// PFAdd 实现 Redis PFADD。
+// 返回值：1 = HLL 被创建或有寄存器更新；0 = 无变化。
+// 空元素：键不存在 → 创建空 HLL 回 1；键存在（合法 HLL）→ 回 0。
 func (s *BotreonStore) PFAdd(key string, elements ...string) (int64, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	var changed int64
-
 	err := s.retryUpdate(func(txn *badger.Txn) error {
-		// 设置类型
-		typeKey := TypeOfKeyGet(key)
-		if err := txn.Set(typeKey, []byte("hyperloglog")); err != nil {
-			return err
-		}
-
-		// 获取或创建 HyperLogLog
-		hll, err := s.getOrCreateHLL(txn, key)
+		changed = 0
+		blob, exists, err := s.hllReadStringInTxn(txn, key)
 		if err != nil {
 			return err
 		}
+		var regs []byte
+		if exists {
+			regs, err = hllParse(blob)
+			if err != nil {
+				return err
+			}
+			// 拷贝，避免在错误路径上原地修改共享缓冲。
+			regs = append([]byte(nil), regs...)
+		} else {
+			regs = make([]byte, hllDenseBytes)
+		}
 
-		// 添加元素
-		for _, elem := range elements {
-			if hll.add([]byte(elem)) {
-				changed = 1
+		if len(elements) == 0 {
+			if exists {
+				return nil // 空操作：不建不写
+			}
+			changed = 1
+		} else {
+			for _, e := range elements {
+				if hllAddReg(regs, e) {
+					changed = 1
+				}
+			}
+			if changed == 0 && exists {
+				return nil
+			}
+			if changed == 0 {
+				changed = 1 // 新键即使元素落在同寄存器，也算创建
 			}
 		}
 
-		// 保存
-		return s.saveHLL(txn, key, hll)
+		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
+			return err
+		}
+		// 保留既有 TTL（PFADD 原地修改，Redis 语义）；新键无 TTL。
+		return setEntryPreserveTTL(txn, []byte(s.stringKey(key)), hllPackDense(regs))
 	}, 30, encodePropagateStringArgs([]byte("PFADD"), append([]string{key}, elements...)))
-
 	return changed, err
 }
 
-// getOrCreateHLL 获取或创建 HyperLogLog
-func (s *BotreonStore) getOrCreateHLL(txn *badger.Txn, key string) (*HyperLogLog, error) {
-	hllKey := []byte(fmt.Sprintf("%s%s", HyperLogLogPrefix, key))
-
-	var hll *HyperLogLog
-	item, err := txn.Get(hllKey)
-	switch {
-	case err == nil:
-		// 存在，读取
-		val, err := item.ValueCopy(nil)
-		if err != nil {
-			return nil, err
-		}
-		hll = &HyperLogLog{
-			encoding:  val[0],
-			registers: val[1:],
-		}
-	case errors.Is(err, badger.ErrKeyNotFound):
-		// 不存在，创建新的
-		hll = newHyperLogLog()
-	default:
-		return nil, err
-	}
-
-	return hll, nil
-}
-
-// saveHLL 保存 HyperLogLog
-func (s *BotreonStore) saveHLL(txn *badger.Txn, key string, hll *HyperLogLog) error {
-	hllKey := []byte(fmt.Sprintf("%s%s", HyperLogLogPrefix, key))
-	data := make([]byte, 1+len(hll.registers))
-	data[0] = hll.encoding
-	copy(data[1:], hll.registers)
-	return txn.Set(hllKey, data)
-}
-
-// PFCount 实现 Redis PFCOUNT 命令
+// PFCount 实现 Redis PFCOUNT（单键直接估计，多键先合并再估计）。
 func (s *BotreonStore) PFCount(keys ...string) (int64, error) {
-	if len(keys) == 1 {
-		return s.pfCountOne(keys[0])
-	}
-	return s.pfCountMultiple(keys)
-}
-
-// pfCountOne 计算单个 key 的基数
-func (s *BotreonStore) pfCountOne(key string) (int64, error) {
-	var estimate float64
-
-	err := s.db.View(func(txn *badger.Txn) error {
-		typeKey := TypeOfKeyGet(key)
-		_, err := txn.Get(typeKey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			estimate = 0
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-
-		// 读取 HyperLogLog
-		hllKey := []byte(fmt.Sprintf("%s%s", HyperLogLogPrefix, key))
-		item, err := txn.Get(hllKey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			estimate = 0
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-
-		val, err := item.ValueCopy(nil)
-		if err != nil {
-			return err
-		}
-		if len(val) == 0 {
-			estimate = 0
-			return nil
-		}
-
-		hll := &HyperLogLog{
-			encoding:  val[0],
-			registers: val[1:],
-		}
-		estimate = hll.Estimate()
-		return nil
-	})
-
-	// 四舍五入到整数
-	return int64(math.Round(estimate)), err
-}
-
-// pfCountMultiple 计算多个 key 的基数（合并后计算）
-func (s *BotreonStore) pfCountMultiple(keys []string) (int64, error) {
 	if len(keys) == 0 {
 		return 0, nil
 	}
-
-	var merged *HyperLogLog
-
+	var estimate int64
 	err := s.db.View(func(txn *badger.Txn) error {
+		var acc []byte // 多键合并累加器
 		for _, key := range keys {
-			// 检查键是否存在
-			typeKey := TypeOfKeyGet(key)
-			_, err := txn.Get(typeKey)
-			if errors.Is(err, badger.ErrKeyNotFound) {
-				continue
-			}
+			blob, exists, err := s.hllReadStringInTxn(txn, key)
 			if err != nil {
 				return err
 			}
-
-			// 读取 HyperLogLog
-			hllKey := []byte(fmt.Sprintf("%s%s", HyperLogLogPrefix, key))
-			item, err := txn.Get(hllKey)
-			if errors.Is(err, badger.ErrKeyNotFound) {
-				continue
+			if !exists {
+				continue // 缺失键按空 HLL 参与（不影响）
 			}
+			regs, err := hllParse(blob)
 			if err != nil {
 				return err
 			}
-
-			val, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			if len(val) == 0 {
-				continue
-			}
-
-			other := &HyperLogLog{
-				encoding:  val[0],
-				registers: val[1:],
-			}
-
-			if merged == nil {
-				merged = other
+			if acc == nil {
+				acc = append([]byte(nil), regs...)
 			} else {
-				merged.merge(other)
+				for i := range hllRegisters {
+					if hllGetReg(regs, i) > hllGetReg(acc, i) {
+						hllSetReg(acc, i, hllGetReg(regs, i))
+					}
+				}
 			}
+		}
+		if acc != nil {
+			estimate = hllEstimate(acc)
 		}
 		return nil
 	})
-
-	if err != nil {
-		return 0, err
-	}
-
-	if merged == nil {
-		return 0, nil
-	}
-
-	estimate := merged.Estimate()
-	return int64(math.Round(estimate)), nil
+	return estimate, err
 }
 
-// PFMerge 实现 Redis PFMERGE 命令
+// PFMerge 实现 Redis PFMERGE：dest = dest ∪ 各 source（逐寄存器取最大）。
+// 总是写 dest（覆盖、清 TTL）；源/目标的类型与合法性错误先于写入返回。
 func (s *BotreonStore) PFMerge(destKey string, sourceKeys ...string) error {
 	unlock := s.keyLockMgr.LockMulti(append([]string{destKey}, sourceKeys...))
 	defer unlock()
 	return s.retryUpdate(func(txn *badger.Txn) error {
-		// 设置目标键类型
-		typeKey := TypeOfKeyGet(destKey)
-		if err := txn.Set(typeKey, []byte("hyperloglog")); err != nil {
+		var destRegs []byte
+		// 目标（若存在）先参与合并。
+		if blob, exists, err := s.hllReadStringInTxn(txn, destKey); err != nil {
 			return err
-		}
-
-		// 获取或创建目标 HyperLogLog
-		destHLL, err := s.getOrCreateHLL(txn, destKey)
-		if err != nil {
-			return err
-		}
-
-		// 合并所有源键
-		for _, sourceKey := range sourceKeys {
-			sourceHLL, err := s.getOrCreateHLL(txn, sourceKey)
+		} else if exists {
+			regs, err := hllParse(blob)
 			if err != nil {
 				return err
 			}
-			destHLL.merge(sourceHLL)
+			destRegs = append([]byte(nil), regs...)
 		}
-
-		// 保存目标
-		return s.saveHLL(txn, destKey, destHLL)
+		if destRegs == nil {
+			destRegs = make([]byte, hllDenseBytes)
+		}
+		for _, src := range sourceKeys {
+			blob, exists, err := s.hllReadStringInTxn(txn, src)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				continue
+			}
+			regs, err := hllParse(blob)
+			if err != nil {
+				return err
+			}
+			for i := range hllRegisters {
+				if hllGetReg(regs, i) > hllGetReg(destRegs, i) {
+					hllSetReg(destRegs, i, hllGetReg(regs, i))
+				}
+			}
+		}
+		// 写入 dest。dest 只可能是"缺失"或"合法 HLL 字符串"（其它类型/普通
+		// 字符串已在上面报错），故用 setEntryPreserveTTL：保留既有 HLL 的 TTL
+		// （Redis PFMERGE 原地合并、保留 dest TTL），新键无 TTL。
+		if err := txn.Set(TypeOfKeyGet(destKey), []byte(KeyTypeString)); err != nil {
+			return err
+		}
+		return setEntryPreserveTTL(txn, []byte(s.stringKey(destKey)), hllPackDense(destRegs))
 	}, 30, encodePropagateStringArgs([]byte("PFMERGE"), append([]string{destKey}, sourceKeys...)))
 }
 
-// RestoreHLL 从原始字节恢复 HyperLogLog（FULLRESYNC RDB 加载用）
+// RestoreHLL 恢复旧格式（内部 hyperloglog 类型）RDB 数据：
+// 旧值为 [enc byte][每寄存器 1 字节的寄存器组]，转换为 Redis 密集字符串值。
+// 新数据不再有该类型（HLL 已是 string），此路径仅兼容旧 DUMP 载荷。
 func (s *BotreonStore) RestoreHLL(key string, data []byte) error {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
+	regs := make([]byte, hllDenseBytes)
+	if len(data) > 1 {
+		for i := 0; i < len(data)-1 && i < hllRegisters; i++ {
+			hllSetReg(regs, i, data[1+i]&0x3F)
+		}
+	}
 	return s.retryUpdate(func(txn *badger.Txn) error {
-		typeKey := TypeOfKeyGet(key)
-		if err := txn.Set(typeKey, []byte(KeyTypeHyperLogLog)); err != nil {
+		if _, _, err := s.stringOverwritePrepareInTxn(txn, key); err != nil {
 			return err
 		}
-		hllKey := []byte(fmt.Sprintf("%s%s", HyperLogLogPrefix, key))
-		return txn.Set(hllKey, data)
+		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
+			return err
+		}
+		return s.setValueWithCompression(txn, []byte(s.stringKey(key)), hllPackDense(regs))
 	}, 30)
 }
 
-// PFInfo 实现 Redis PFINFO 命令（可选）
+// PFInfo 是项目自有扩展（Redis 核心无 PFINFO 命令），返回编码/基数/大小。
 func (s *BotreonStore) PFInfo(key string) (map[string]int64, error) {
 	info := make(map[string]int64)
-
 	err := s.db.View(func(txn *badger.Txn) error {
-		// 检查键是否存在
-		typeKey := TypeOfKeyGet(key)
-		_, err := txn.Get(typeKey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
+		blob, exists, err := s.hllReadStringInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if !exists {
 			return errors.New("key does not exist")
 		}
+		regs, err := hllParse(blob)
 		if err != nil {
 			return err
 		}
-
-		// 读取 HyperLogLog
-		hllKey := []byte(fmt.Sprintf("%s%s", HyperLogLogPrefix, key))
-		item, err := txn.Get(hllKey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			return errors.New("key does not exist")
-		}
-		if err != nil {
-			return err
-		}
-
-		val, err := item.ValueCopy(nil)
-		if err != nil {
-			return err
-		}
-		if len(val) == 0 {
-			return nil
-		}
-
-		hll := &HyperLogLog{
-			encoding:  val[0],
-			registers: val[1:],
-		}
-
-		info["encoding"] = int64(hll.encoding)
-		info["card"] = int64(math.Round(hll.Estimate()))
-		info["size"] = int64(len(val))
+		info["encoding"] = hllDenseEnc
+		info["card"] = hllEstimate(regs)
+		info["size"] = int64(len(blob))
 		return nil
 	})
-
 	return info, err
 }

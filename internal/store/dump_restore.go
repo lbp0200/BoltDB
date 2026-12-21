@@ -448,7 +448,7 @@ func (s *BotreonStore) dumpKeyValue(txn *badger.Txn, key, keyType string, buf *b
 			keyType,
 			buf,
 		)
-	case KeyTypeStream, KeyTypeJSON, KeyTypeHyperLogLog, KeyTypeTimeSeries:
+	case KeyTypeStream, KeyTypeJSON, KeyTypeTimeSeries:
 		return s.dumpComplexKeyValue(
 			txn,
 			key,
@@ -591,20 +591,6 @@ func (s *BotreonStore) dumpComplexKeyValue(txn *badger.Txn, key, keyType string,
 		buf.WriteByte(7) // JSON
 		writeRDBString(buf, key)
 		writeRDBString(buf, string(dec))
-
-	case KeyTypeHyperLogLog:
-		hllKey := []byte(HyperLogLogPrefix + key)
-		item, err := txn.Get(hllKey)
-		if err != nil {
-			return err
-		}
-		data, err := item.ValueCopy(nil)
-		if err != nil {
-			return err
-		}
-		buf.WriteByte(9) // HLL
-		writeRDBString(buf, key)
-		writeRDBBytes(buf, data)
 
 	case KeyTypeTimeSeries:
 		points, err := s.TSRange(

@@ -38,8 +38,6 @@ func (s *BotreonStore) getKeyValueKey(key string, keyType string) ([]byte, error
 		return tsMetaKey(key), nil
 	case KeyTypeStream:
 		return streamKey(key), nil
-	case KeyTypeHyperLogLog:
-		return []byte(HyperLogLogPrefix + key), nil
 	default:
 		return nil, fmt.Errorf("unknown key type: %s", keyType)
 	}
@@ -128,8 +126,6 @@ func (s *BotreonStore) Type(key string) (string, error) {
 		return "ts", nil
 	case KeyTypeStream:
 		return "stream", nil
-	case KeyTypeHyperLogLog:
-		return "string", nil // HyperLogLog 内部存储为 string
 	default:
 		return "none", nil
 	}
@@ -638,8 +634,6 @@ func (s *BotreonStore) ObjectEncoding(key string) (string, error) {
 		return "skiplist", nil // 有序集合使用 skiplist 编码
 	case KeyTypeStream:
 		return "stream", nil // 流使用 stream 编码
-	case KeyTypeHyperLogLog:
-		return "string", nil // HyperLogLog 内部使用 string 编码
 	case KeyTypeJSON:
 		return "string", nil // JSON 内部使用 string 编码
 	case KeyTypeTimeSeries:

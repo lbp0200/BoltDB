@@ -173,6 +173,7 @@ func hasRedisErrorPrefix(msg string) bool {
 		"ERR ", "WRONGTYPE ", "NOAUTH ", "NOPERM ", "EXECABORT ", "BUSYKEY ",
 		"NOSCRIPT ", "MOVED ", "ASK ", "CROSSSLOT ", "CLUSTERDOWN ", "LOADING ",
 		"MASTERDOWN ", "READONLY ", "MISCONF ", "TRYAGAIN ", "OOM ", "NOGROUP ",
+		"INVALIDOBJ ",
 	} {
 		if strings.HasPrefix(msg, prefix) {
 			return true
