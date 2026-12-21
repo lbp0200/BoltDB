@@ -1864,7 +1864,7 @@ func TestFAILOVER_Errors(t *testing.T) {
 	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "FAILOVER without TO"))
+	assert.True(t, strings.Contains(string(*errResp), "FAILOVER requires connected replicas"))
 
 	resp = handler.executeCommand(
 		state,

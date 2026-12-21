@@ -1957,10 +1957,12 @@ func TestReplicationBoundary_RoleMaster(t *testing.T) {
 		[][]byte{},
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
+	arr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, 2, len(arr.Args)) // ROLE returns [role, replication-id]
-	assert.Equal(t, []byte("master"), arr.Args[0])
+	assert.Equal(t, 3, len(arr.Elems)) // [role, offset, replicas]
+	role, ok := arr.Elems[0].(*proto.BulkString)
+	assert.True(t, ok)
+	assert.Equal(t, "master", string(*role))
 }
 
 // TestReplicationBoundary_ReplconfListeningPort tests REPLCONF LISTENING-PORT
@@ -2064,7 +2066,8 @@ func TestSentinelBoundary_InfoReplication(t *testing.T) {
 	assert.True(t, strings.Contains(info, "master_link_status:"))
 }
 
-// TestSentinelBoundary_ReplconfGetack tests REPLCONF GETACK returns ACK format
+// TestSentinelBoundary_ReplconfGetack verifies ordinary clients receive no
+// GETACK reply; real replica connections use the dedicated replication loop.
 func TestSentinelBoundary_ReplconfGetack(t *testing.T) {
 	t.Parallel()
 
@@ -2080,11 +2083,8 @@ func TestSentinelBoundary_ReplconfGetack(t *testing.T) {
 		[][]byte{[]byte("GETACK"), []byte("*")},
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
+	_, ok := resp.(*NoReplySignal)
 	assert.True(t, ok)
-	assert.Equal(t, 4, len(arr.Args))
-	assert.Equal(t, []byte("REPLCONF"), arr.Args[0])
-	assert.Equal(t, []byte("ACK"), arr.Args[1])
 }
 
 // TestSentinelError_ReplconfUnknownSubcommand tests REPLCONF with unknown subcommand

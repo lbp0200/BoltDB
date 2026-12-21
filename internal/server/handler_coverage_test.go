@@ -75,10 +75,12 @@ func TestExecuteCommand_ROLE_Master_Coverage(t *testing.T) {
 		nil,
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
+	arr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, 2, len(arr.Args))
-	assert.Equal(t, "master", string(arr.Args[0]))
+	assert.Equal(t, 3, len(arr.Elems))
+	role, ok := arr.Elems[0].(*proto.BulkString)
+	assert.True(t, ok)
+	assert.Equal(t, "master", string(*role))
 }
 
 // TestExecuteCommand_CLIENT_LIST tests CLIENT LIST command

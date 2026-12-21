@@ -125,7 +125,7 @@ func commandInfoPart1() []cmdInfo {
 		{name: "DISCARD", arity: 1, flags: []commandFlag{flagReadonly, flagNoscript}},
 		{name: "DUMP", arity: 2, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: 1, step: 1},
 		{name: "ECHO", arity: 2, flags: []commandFlag{flagReadonly}},
-		{name: "FAILOVER", arity: -2, flags: []commandFlag{flagAdmin, flagNoscript}},
+		{name: "FAILOVER", arity: -1, flags: []commandFlag{flagAdmin, flagNoscript}},
 		{name: "EXEC", arity: 1, flags: []commandFlag{flagNoscript, flagReadonly}},
 		{name: "EXISTS", arity: -2, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: -1, step: 1},
 		{name: "EXPIRETIME", arity: 2, flags: []commandFlag{flagReadonly}, firstKey: 1, lastKey: 1, step: 1},

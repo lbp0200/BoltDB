@@ -217,51 +217,71 @@ func getWriteCommandSet() map[string]bool {
 	return writeCommandSet
 }
 
-// handleFAILOVER 实现 FAILOVER 命令（Redis 7+）：
+// handleFAILOVER 实现 FAILOVER 的 Redis 选项语法与副本前置条件。
 //
-//	FAILOVER [TO host port] [FORCE] [ABORT]
-//
-// BoltDB 无哨兵/自动故障转移：ABORT 无进行中故障转移报错；
-// 无 TO 时返回不支持错误；TO host port 时当前 master 转为新 master
-// 的副本（等价于 REPLICAOF host port，Redis 的 FAILOVER TO 语义）。
+// BoltDB 无哨兵/自动故障转移：ABORT 无进行中故障转移报错；有副本但无 TO
+// 时返回不支持错误；TO host port 时当前 master 转为目标节点的副本（等价于
+// REPLICAOF host port）。FORCE/TIMEOUT 被解析但不改变该简化模型。
 func (h *Handler) handleFAILOVER(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if h.Replication == nil {
 		return proto.NewError("ERR replication not enabled")
 	}
 
+	// ABORT 必须独占整个命令（Redis 语法）。
+	for _, arg := range args {
+		if strings.EqualFold(string(arg), "ABORT") {
+			if len(args) != 1 {
+				return proto.NewError("ERR syntax error")
+			}
+			return proto.NewError("ERR No failover in progress.")
+		}
+	}
+
 	toHost, toPort := "", ""
-	force := false
-	abort := false
+	seenTO := false
 	for len(args) > 0 {
 		opt := strings.ToUpper(string(args[0]))
 		args = args[1:]
 		switch opt {
 		case "TO":
-			if len(args) < 2 {
+			if seenTO || len(args) < 2 {
 				return proto.NewError("ERR syntax error")
 			}
+			seenTO = true
 			toHost = string(args[0])
 			toPort = string(args[1])
+			port, valid := parseRedisInteger(args[1])
+			if !valid || port < 0 || port > 65535 {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
 			args = args[2:]
 		case "FORCE":
-			force = true
-		case "ABORT":
-			abort = true
+			// 简化故障转移模型中 FORCE 不改变行为。
+		case "TIMEOUT":
+			if len(args) < 1 {
+				return proto.NewError("ERR syntax error")
+			}
+			timeout, valid := parseRedisInteger(args[0])
+			if !valid {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			if timeout <= 0 {
+				return proto.NewError("ERR FAILOVER timeout must be greater than 0")
+			}
+			args = args[1:]
 		default:
 			return proto.NewError("ERR syntax error")
 		}
 	}
-	_ = force
 
-	if abort {
-		// 无进行中的 FAILOVER 流程
-		return proto.NewError("ERR No failover in progress.")
+	if h.Replication.GetSlaveCount() == 0 {
+		return proto.NewError("ERR FAILOVER requires connected replicas.")
 	}
 	if toHost == "" {
 		return proto.NewError("ERR FAILOVER without TO is not supported (no sentinel/auto-failover)")
 	}
 
-	// 当前 master 转为新 master 的副本
+	// 当前 master 转为新 master 的副本。
 	if err := replication.StartSlaveReplication(h.Replication, h.Db, toHost+":"+toPort); err != nil {
 		return wrapLogError(err)
 	}

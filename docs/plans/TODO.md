@@ -28,7 +28,7 @@
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
 > - **命令类型审核覆盖面**：13 个命令族已审（zset / hash / list / string 含 bitmap+LCS / set / geo / stream / 通用键命令 / 事务 / HLL / PubSub / 管理可观测 / Cluster），
->   其余命令族尚未审计（JSON / TimeSeries / 复制协议）；完整清单与建议优先级见下方「命令族审核覆盖」表。
+>   其余命令族尚未审计（JSON / TimeSeries）；完整清单与建议优先级见下方「命令族审核覆盖」表。
 >   set 审核顺带修复 3 项跨族发现：`SCAN ... TYPE` 过滤（此前未实现）、`RANDOMKEY` 判活、
 >   `RESTORE` 已存在键文案 `BUSYKEY Target key name already exists.`。
 
@@ -51,6 +51,7 @@
 | Pub/Sub（PUBLISH/SPUBLISH/(P|S)SUBSCRIBE/(P|S)UNSUBSCRIBE/PUBSUB） | 9 | `docs/audits/pubsub-code-audit-2026-12-21.md` | 11 项：`2f94b9e` |
 | 管理/可观测（CLIENT/CONFIG/COMMAND/ACL/SLOWLOG/MEMORY/LATENCY/DEBUG/INFO 等约 40 命令） | ~40 | `docs/audits/admin-code-audit-2026-12-21.md` | `5ccbd91` |
 | Cluster 命令面（CLUSTER 约 28 子命令 + KEYSLOT/哈希） | ~28 | `docs/audits/cluster-code-audit-2026-12-22.md` | `8d23be7` |
+| 复制协议（REPLICAOF/SLAVEOF/ROLE/WAIT/REPLCONF/PSYNC/SYNC/FAILOVER） | 8 | `docs/audits/replication-code-audit-2026-12-22.md` | 待提交 |
 
 **未审命令族（按建议优先级）**
 
@@ -58,7 +59,6 @@
 |---|---|---|---|---|
 | 中 | **协议/RESP 形态** | — | `internal/proto` + `handler_utils.go` | RESP3 map/set/double/bignum/verbatim/push/attributes 与 RESP2 降级逐命令覆盖（补齐 `docs/resp-shape-contract.md` 未覆盖族） |
 | 中低 | **扩展类型 JSON / TimeSeries** | 12 / 16 | `json.go`+`json_commands.go` / `timeseries.go`+`timeseries_commands.go` | 非 Redis 核心（对齐 RedisJSON / RedisTimeSeries 语义）：先确定目标基线（Redis 8.2 模块语义/版本），再审路径 JSONPath、数字精度、RANGE 聚合、规则/标签索引、类型/过期/DUMP/RDB |
-| 低 | **复制协议命令** | — | `replication_handler.go`/`replconf_commands.go`/`replication_helper.go` | 已由 `docs/replication/*` 架构文档 + 回归守卫（FULLRESYNC/CONTINUE/ts 域）覆盖，但未做 Redis 文案/arity 逐命令审计；按需补 |
 | 不做 | Lua/EVAL/FUNCTION、Vector Set、PFDEBUG/PFSELFTEST | — | — | 已列入上方「架构边界（已决策：不做）」 |
 
 > 审核方法沿用：全量静态阅读 + Redis 8.2.1 差分探针（本机 `16379` 对照）→ 报告落

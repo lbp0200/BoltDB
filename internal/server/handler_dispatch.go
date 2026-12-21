@@ -355,15 +355,19 @@ func (h *Handler) dispatchReplication(state *connState, cmd string, args [][]byt
 		if h.Replication == nil {
 			return proto.NewError("ERR replication not enabled")
 		}
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'REPLICAOF' command")
+		if len(args) != 2 {
+			return arityError(strings.ToLower(cmd))
 		}
 		host := string(args[0])
 		port := string(args[1])
-		if host == "NO" && port == "ONE" {
+		if strings.EqualFold(host, "NO") && strings.EqualFold(port, "ONE") {
 			// 停止复制
 			replication.StopSlaveReplication(h.Replication)
 			return proto.OK
+		}
+		portNumber, valid := parseRedisInteger(args[1])
+		if !valid || portNumber < 0 || portNumber > 65535 {
+			return proto.NewError("ERR Invalid master port")
 		}
 		// 启动复制
 		masterAddr := fmt.Sprintf("%s:%s", host, port)
@@ -381,6 +385,9 @@ func (h *Handler) dispatchReplication(state *connState, cmd string, args [][]byt
 	case "PSYNC", "SYNC":
 		if h.Replication == nil {
 			return proto.NewError("ERR replication not enabled")
+		}
+		if (cmd == "PSYNC" && len(args) < 2) || (cmd == "SYNC" && len(args) != 0) {
+			return arityError(strings.ToLower(cmd))
 		}
 		return proto.NewError("ERR PSYNC is handled by the replication layer")
 

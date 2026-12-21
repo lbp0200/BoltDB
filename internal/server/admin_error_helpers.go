@@ -1,6 +1,9 @@
 package server
 
-import "github.com/lbp0200/BoltDB/internal/proto"
+import (
+	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/store"
+)
 
 // arityError 生成 Redis 统一的形式参数个数错误：
 //
@@ -9,6 +12,12 @@ import "github.com/lbp0200/BoltDB/internal/proto"
 // name 使用小写；容器子命令用 "container|subcommand" 形式（如 "client|id"）。
 func arityError(name string) proto.RESP {
 	return proto.NewError("ERR wrong number of arguments for '" + name + "' command")
+}
+
+// parseRedisInteger 使用 Redis string2ll 兼容的严格整数解析：
+// 拒绝 '+'、前导零、'-0'、空格与非数字尾缀。
+func parseRedisInteger(arg []byte) (int64, bool) {
+	return store.ParseRedisInt64(string(arg))
 }
 
 // unknownSubcommand 生成 Redis 统一的未知子命令错误：

@@ -23,7 +23,7 @@ func TestRole(t *testing.T) {
 
 	arr, ok := result.([]any)
 	assert.True(t, ok)
-	assert.Equal(t, 2, len(arr))
+	assert.Equal(t, 3, len(arr))
 	assert.Equal(t, "master", arr[0])
 }
 

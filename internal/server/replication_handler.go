@@ -27,6 +27,8 @@ type handlePSyncWithRDBOptions struct {
 	Conn       net.Conn
 	Reader     *bufio.Reader
 	Writer     *bufio.Writer
+	// LegacySync: Redis SYNC 直接发送 RDB bulk，不写 +FULLRESYNC 状态行。
+	LegacySync bool
 }
 
 // handlePSyncWithRDB 处理PSYNC命令并发送RDB数据（全量同步）
@@ -39,13 +41,13 @@ func (h *Handler) handlePSyncWithRDB(opts handlePSyncWithRDBOptions) proto.RESP 
 	conn := opts.Conn
 	writer := opts.Writer
 	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'PSYNC' command")
+		return arityError("psync")
 	}
 
 	replId := string(args[0])
-	offset, err := strconv.ParseInt(string(args[1]), 10, 64)
-	if err != nil {
-		return proto.NewError("ERR invalid offset")
+	offset, valid := parseRedisInteger(args[1])
+	if !valid {
+		return proto.NewError("ERR value is not an integer or out of range")
 	}
 	// S2 PSYNC-ts（④——len 向后兼容）：第 3 参为从侧 lastAppliedTS——旧从节点
 	// 不发（ts 保持 0——字节模式）。
@@ -98,10 +100,12 @@ func (h *Handler) handlePSyncWithRDB(opts handlePSyncWithRDBOptions) proto.RESP 
 			return proto.NewError("ERR failed to generate RDB")
 		}
 
-		response := fmt.Sprintf("+FULLRESYNC %s 0 %d\r\n", result.ReplId, snapshotTS)
-		if _, err := writer.WriteString(response); err != nil {
-			logger.Logger.Error().Err(err).Msg("发送FULLRESYNC失败")
-			return proto.NewError("ERR failed to send FULLRESYNC")
+		if !opts.LegacySync {
+			response := fmt.Sprintf("+FULLRESYNC %s 0 %d\r\n", result.ReplId, snapshotTS)
+			if _, err := writer.WriteString(response); err != nil {
+				logger.Logger.Error().Err(err).Msg("发送FULLRESYNC失败")
+				return proto.NewError("ERR failed to send FULLRESYNC")
+			}
 		}
 
 		rdbHeader := fmt.Sprintf("$%d\r\n", len(rdbData))

@@ -426,7 +426,7 @@ func TestServerRoleCommand(t *testing.T) {
 		nil,
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
+	arr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.True(t, len(arr.Args) > 0)
+	assert.True(t, len(arr.Elems) > 0)
 }

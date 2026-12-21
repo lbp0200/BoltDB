@@ -15,47 +15,73 @@ import (
 	"github.com/lbp0200/BoltDB/internal/store"
 )
 
-// handleROLE 实现 ROLE 命令
+// handleROLE 实现 Redis ROLE 的完整数组形状：
+//   - master: [master, offset, [[replica-ip, replica-port, offset], ...]]
+//   - slave:  [slave, master-ip, master-port, link-state, offset]
+//
+// BoltDB 的复制水位为 ts 域；offset 字段沿用该水位。主侧副本端口目前取
+// 复制 TCP 连接的对端端口（REPLCONF LISTENING-PORT 尚未持久到副本元数据）。
 func (h *Handler) handleROLE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	// 返回角色信息，兼容 redis-sentinel
-	// 格式: [master|slave|sentinel, master地址, 复制偏移量]
-	// 对于主节点: ["master", "repl_offset"]
-	// 对于从节点: ["slave", "master地址", master端口, 状态, 已同步偏移量]
-	if h.Replication != nil {
-		role := h.Replication.GetRole()
-		if role == replication.RoleMaster {
-			offset := h.Replication.GetMasterReplOffset()
-			return &proto.Array{Args: [][]byte{
-				[]byte(replication.RoleMaster),
-				[]byte(strconv.FormatInt(offset, 10)),
-			}}
+	if len(args) != 0 {
+		return arityError("role")
+	}
+	if h.Replication == nil || h.Replication.GetRole() == replication.RoleMaster {
+		offset := int64(0)
+		replicas := &proto.NestedArray{Elems: []proto.RESP{}}
+		if h.Replication != nil {
+			offset = h.Replication.GetMasterReplOffset()
+			replicas = roleMasterReplicas(h.Replication.GetSlaves())
 		}
-		// 从节点
-		masterAddr := h.Replication.GetMasterAddr()
-		masterHost := ""
-		masterPort := "6379"
-		if masterAddr != "" {
-			if host, port, err := net.SplitHostPort(masterAddr); err == nil {
-				masterHost = host
-				masterPort = port
-			} else {
-				masterHost = masterAddr
-			}
-		}
-		offset := h.Replication.GetMasterReplOffset()
-		return &proto.Array{Args: [][]byte{
-			[]byte(replication.RoleSlave),
-			[]byte(masterHost),
-			[]byte(masterPort),
-			[]byte("connected"),
-			[]byte(strconv.FormatInt(offset, 10)),
+		return &proto.NestedArray{Elems: []proto.RESP{
+			proto.NewBulkString([]byte(replication.RoleMaster)),
+			proto.NewInteger(offset),
+			replicas,
 		}}
 	}
-	// 默认主节点
-	return &proto.Array{Args: [][]byte{
-		[]byte(replication.RoleMaster),
-		[]byte("0"),
+
+	masterAddr := h.Replication.GetMasterAddr()
+	masterHost := ""
+	masterPort := "6379"
+	if masterAddr != "" {
+		if host, port, err := net.SplitHostPort(masterAddr); err == nil {
+			masterHost = host
+			masterPort = port
+		} else {
+			masterHost = masterAddr
+		}
+	}
+	linkState := h.Replication.GetSlaveLinkState()
+	// #nosec G115 —— ts 单调小步增长，远低于 MaxInt64。
+	offset := int64(h.Replication.GetSlaveLastAppliedTS())
+	if linkState != "connected" && offset == 0 {
+		offset = -1
+	}
+	return &proto.NestedArray{Elems: []proto.RESP{
+		proto.NewBulkString([]byte(replication.RoleSlave)),
+		proto.NewBulkString([]byte(masterHost)),
+		proto.NewBulkString([]byte(masterPort)),
+		proto.NewBulkString([]byte(linkState)),
+		proto.NewInteger(offset),
 	}}
+}
+
+func roleMasterReplicas(slaves []*replication.SlaveConnection) *proto.NestedArray {
+	rows := &proto.NestedArray{Elems: make([]proto.RESP, 0, len(slaves))}
+	for _, slave := range slaves {
+		host, port, err := net.SplitHostPort(slave.Addr)
+		if err != nil {
+			host = slave.Addr
+			port = "0"
+		}
+		// #nosec G115 —— 与主侧相同，副本确认水位为 ts 域。
+		ackOffset := int64(slave.GetReplAckTS())
+		rows.Elems = append(rows.Elems, &proto.NestedArray{Elems: []proto.RESP{
+			proto.NewBulkString([]byte(host)),
+			proto.NewBulkString([]byte(port)),
+			proto.NewInteger(ackOffset),
+		}})
+	}
+	return rows
 }
 
 // handleHELLO 实现 HELLO 命令
@@ -223,19 +249,19 @@ func (h *Handler) handleWAIT(state *connState, args [][]byte, remoteAddr string)
 	if len(args) != 2 {
 		return arityError("wait")
 	}
-	numReplicas, err := strconv.Atoi(string(args[0]))
-	if err != nil {
+	numReplicas, ok := parseRedisInteger(args[0])
+	if !ok {
 		return proto.NewError("ERR value is not an integer or out of range")
 	}
-	timeoutMs, err := strconv.ParseInt(string(args[1]), 10, 64)
-	if err != nil {
+	timeoutMs, ok := parseRedisInteger(args[1])
+	if !ok {
 		return proto.NewError("ERR timeout is not an integer or out of range")
 	}
 	if numReplicas < 0 {
 		numReplicas = 0
 	}
 	if timeoutMs < 0 {
-		timeoutMs = 0
+		return proto.NewError("ERR timeout is negative")
 	}
 
 	if h.Replication == nil || !h.Replication.IsMaster() {
@@ -249,7 +275,7 @@ func (h *Handler) handleWAIT(state *connState, args [][]byte, remoteAddr string)
 	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 
 	for {
-		acked := 0
+		acked := int64(0)
 		for _, slave := range h.Replication.GetSlaves() {
 			// #nosec G115——targetOffset 由非负 ts 装入 int64
 			if slave.GetReplAckTS() >= uint64(targetOffset) {
@@ -257,10 +283,10 @@ func (h *Handler) handleWAIT(state *connState, args [][]byte, remoteAddr string)
 			}
 		}
 		if numReplicas == 0 || acked >= numReplicas {
-			return proto.NewInteger(int64(acked))
+			return proto.NewInteger(acked)
 		}
 		if timeoutMs == 0 || time.Now().After(deadline) {
-			return proto.NewInteger(int64(acked))
+			return proto.NewInteger(acked)
 		}
 		// Short poll; Redis blocks on slave ACKs — this is a bounded approximation.
 		sleep := 10 * time.Millisecond

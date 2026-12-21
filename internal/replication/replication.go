@@ -185,6 +185,27 @@ func (rm *ReplicationManager) GetSlaveLastAppliedTS() uint64 {
 	return 0
 }
 
+// GetSlaveLinkState 返回 ROLE 使用的 Redis 主连接状态。
+// 无重连器表示尚未建立连接，对应 Redis 的 connect（而非 connected）。
+func (rm *ReplicationManager) GetSlaveLinkState() string {
+	rm.mu.RLock()
+	reconnector := rm.slaveReconnector
+	rm.mu.RUnlock()
+	if reconnector == nil {
+		return "connect"
+	}
+	switch reconnector.GetState() {
+	case SlaveConnected:
+		return "connected"
+	case SlaveSyncing:
+		return "sync"
+	case SlaveConnecting:
+		return "connecting"
+	default:
+		return "connect"
+	}
+}
+
 // GetSlaveApplyIdleMs 返回从侧最近一次成功应用复制命令后的空闲毫秒数
 // （B2 应用进度探针——INFO repl_apply_idle_ms 数据源——§1c 冻结链的
 // "收到数据但应用卡住"检测面）。0 = 从侧不在复制或从未应用。

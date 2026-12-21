@@ -786,6 +786,8 @@ func (h *Handler) writeCommandResponses(
 			continue
 		}
 		switch r := resp.(type) {
+		case *NoReplySignal:
+			continue
 		case *SkipReplySignal:
 			// SKIP 自身不写，且跳过下一条响应
 			state.replySkip = true
@@ -855,14 +857,22 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 		Int("arg_count", len(args)-1).
 		Msg("执行命令")
 
-	// PSYNC特殊处理
-	if cmd == "PSYNC" && h.Replication != nil && h.Replication.IsMaster() {
+	// PSYNC/SYNC 特殊处理：SYNC 是旧式全量同步入口，等价于 PSYNC ? -1。
+	if (cmd == "PSYNC" || cmd == "SYNC") && h.Replication != nil && h.Replication.IsMaster() {
+		psyncArgs := args[1:]
+		if cmd == "SYNC" {
+			if len(args) != 1 {
+				return arityError("sync")
+			}
+			psyncArgs = [][]byte{[]byte("?"), []byte("-1")}
+		}
 		resp := h.handlePSyncWithRDB(handlePSyncWithRDBOptions{
-			Args:       args[1:],
+			Args:       psyncArgs,
 			RemoteAddr: remoteAddr,
 			Conn:       conn,
 			Reader:     reader,
 			Writer:     writer,
+			LegacySync: cmd == "SYNC",
 		})
 		// 如果返回nil，表示连接已由复制接管，需要关闭处理循环
 		if resp == nil {
