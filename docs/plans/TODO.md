@@ -47,7 +47,7 @@
 | geo（GEO* 10 命令，含 _RO 变体） | 10 | `docs/audits/geo-code-audit-2026-12-21.md` | 17 项：`21074d2` |
 | stream（X* 19 命令） | 19 | `docs/audits/stream-code-audit-2026-12-21.md` | 55 项：`317c1fa` |
 | 通用键命令（DEL/EXPIRE 族/RENAME/COPY/DUMP/SORT 等 25 命令） | 25 | `docs/audits/key-code-audit-2026-12-21.md` | 33 项：`f4c459c` |
-| 事务/队列（MULTI/EXEC/DISCARD/WATCH/UNWATCH） | 5 | `docs/audits/tx-code-audit-2026-12-21.md` | 18 项（本轮，待提交） |
+| 事务/队列（MULTI/EXEC/DISCARD/WATCH/UNWATCH） | 5 | `docs/audits/tx-code-audit-2026-12-21.md` | 18 项：`4dc232a` |
 
 **未审命令族（按建议优先级）**
 
