@@ -50,7 +50,7 @@
 | HyperLogLog（PFADD/PFCOUNT/PFMERGE/PFINFO） | 4 | `docs/audits/hll-code-audit-2026-12-21.md` | 18 项：`f97635a` |
 | Pub/Sub（PUBLISH/SPUBLISH/(P|S)SUBSCRIBE/(P|S)UNSUBSCRIBE/PUBSUB） | 9 | `docs/audits/pubsub-code-audit-2026-12-21.md` | 11 项：`2f94b9e` |
 | 管理/可观测（CLIENT/CONFIG/COMMAND/ACL/SLOWLOG/MEMORY/LATENCY/DEBUG/INFO 等约 40 命令） | ~40 | `docs/audits/admin-code-audit-2026-12-21.md` | `5ccbd91` |
-| Cluster 命令面（CLUSTER 约 28 子命令 + KEYSLOT/哈希） | ~28 | `docs/audits/cluster-code-audit-2026-12-22.md` | 待提交 |
+| Cluster 命令面（CLUSTER 约 28 子命令 + KEYSLOT/哈希） | ~28 | `docs/audits/cluster-code-audit-2026-12-22.md` | `8d23be7` |
 
 **未审命令族（按建议优先级）**
 
@@ -67,6 +67,10 @@
 >
 > **已知观察项（非阻塞，不属发版门禁）**：
 >
+> - **`TestClusterSoak` 全量 `--full` 下偶发 `GET after SET: MOVED`**（2026-12-22 Cluster 审核期间观察到）：
+>   5 分钟 soak 内 1 次 MOVED（迁移窗口竞态），隔离 `-race -run TestClusterSoak` 复跑全绿（339s）。
+>   本次 cluster 改动对有效迁移输入行为中性（仅改无效输入 arity 文案/校验），与迁移逻辑无关，定性为负载敏感 flake。
+
 > - **`TestClusterFailover` 在 `-count=10` 连续压测下的 mesh flake**：单次运行与 `--full` 均通过
 >   （`-race` 无竞态）；仅在同一进程快速重跑 10 次时约 3/10 次在 15s 等待内未形成 3 节点 mesh
 >   （上轮节点 bus 端口复用导致一次性 `CLUSTER MEET` 连接失败后不重试）。如需彻底消除，可让
