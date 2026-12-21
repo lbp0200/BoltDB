@@ -2,6 +2,8 @@ package store
 
 import (
 	"bytes"
+	"strings"
+
 	"github.com/dgraph-io/badger/v4"
 )
 
@@ -55,16 +57,28 @@ func (s *BotreonStore) scanBookmarkRelease(cursor uint64) {
 	delete(s.scanBookmarks, cursor)
 }
 
-// Scan 实现 SCAN 命令，增量迭代数据库中的键。
+// Scan 实现 SCAN 命令，增量迭代数据库中的键（无 TYPE 过滤）。
 // 游标从位置计数器改为书签（最后返回的 key），
 // 复杂度从 O(n²) 降为 O(n)。
 func (s *BotreonStore) Scan(cursor uint64, pattern string, count int) (ScanResult, error) {
+	return s.ScanWithType(cursor, pattern, "", count)
+}
+
+// ScanWithType 实现 SCAN 命令（可选 TYPE 过滤，对齐 Redis SCAN ... TYPE t，
+// 类型名大小写不敏感；未知类型匹配不到任何键）。
+func (s *BotreonStore) ScanWithType(
+	cursor uint64,
+	pattern string,
+	typeFilter string,
+	count int,
+) (ScanResult, error) {
 	var result ScanResult
 	result.Keys = []string{}
 
 	if count <= 0 {
 		count = 10 // 默认值
 	}
+	wantType := strings.ToLower(typeFilter)
 
 	// 从书签恢复 seek key
 	seekKey := s.scanBookmarkLookup(cursor)
@@ -100,8 +114,17 @@ func (s *BotreonStore) Scan(cursor uint64, pattern string, count int) (ScanResul
 				// 不进 SCAN 结果（对齐 Redis；string/list/hash/zset 实测均泄漏）。
 				alive, aliveErr := s.keyScanAliveInTxn(txn, key)
 				if aliveErr == nil && alive {
-					result.Keys = append(result.Keys, key)
-					collected++
+					matchType := true
+					if wantType != "" {
+						matchType, aliveErr = s.keyScanTypeMatchesInTxn(txn, key, wantType)
+					}
+					if aliveErr != nil {
+						return aliveErr
+					}
+					if matchType {
+						result.Keys = append(result.Keys, key)
+						collected++
+					}
 				} else if aliveErr != nil {
 					return aliveErr
 				}
@@ -301,18 +324,27 @@ func (s *BotreonStore) RandomKey() (string, error) {
 
 		prefix := prefixKeyTypeBytes
 
-		// 蓄水池采样：单次遍历，每个键以 1/i 概率替换选中键
+		// 蓄水池采样：单次遍历，每个键以 1/i 概率替换选中键。
+		// 判活（SET-26 跨族）：过期键（TYPE_ 残留但 TTL 锚键已过期）不入选。
 		count := 0
 		for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
-			count++
 			item := iter.Item()
 			keyBytes := item.KeyCopy(nil)
+			candidate := string(keyBytes[len(prefixKeyTypeBytes):])
+			alive, aliveErr := s.keyScanAliveInTxn(txn, candidate)
+			if aliveErr != nil {
+				return aliveErr
+			}
+			if !alive {
+				continue
+			}
+			count++
 			if count == 1 {
-				key = string(keyBytes[len(prefixKeyTypeBytes):])
+				key = candidate
 			} else {
 				j := randomIntn(count)
 				if j == 0 {
-					key = string(keyBytes[len(prefixKeyTypeBytes):])
+					key = candidate
 				}
 			}
 		}
@@ -320,6 +352,47 @@ func (s *BotreonStore) RandomKey() (string, error) {
 		return nil
 	})
 	return key, err
+}
+
+// redisTypeNameOf 将内部 keyType 映射为 Redis TYPE 名（SCAN TYPE 过滤用；
+// 与 Type() 的对外命名一致）。
+func redisTypeNameOf(keyType string) string {
+	switch keyType {
+	case KeyTypeString, KeyTypeHyperLogLog:
+		return "string"
+	case KeyTypeList:
+		return "list"
+	case KeyTypeHash:
+		return "hash"
+	case KeyTypeSet:
+		return "set"
+	case KeyTypeSortedSet:
+		return "zset"
+	case KeyTypeStream:
+		return "stream"
+	case KeyTypeJSON:
+		return "json"
+	case KeyTypeTimeSeries:
+		return "ts"
+	default:
+		return "none"
+	}
+}
+
+// keyScanTypeMatchesInTxn 报告活键的 Redis 类型名是否等于 wantType（小写）。
+func (s *BotreonStore) keyScanTypeMatchesInTxn(
+	txn *badger.Txn,
+	key,
+	wantType string,
+) (bool, error) {
+	alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+	if err != nil {
+		return false, err
+	}
+	if !alive {
+		return false, nil
+	}
+	return redisTypeNameOf(keyType) == wantType, nil
 }
 
 // keyScanAliveInTxn 是 SCAN/KEYS/DBSIZE 共用的判活检查：TYPE_ 记录在且

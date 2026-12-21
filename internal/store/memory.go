@@ -85,8 +85,8 @@ func (s *BotreonStore) MemoryUsage(key string) (int64, error) {
 				size += int64(len(valCopy))
 			}
 		case KeyTypeSet:
-			// Count all set members
-			prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, key))
+			// Count all set members（长度定界根前缀）
+			prefix := setDataPrefixBytes(key)
 			iter := txn.NewIterator(badger.DefaultIteratorOptions)
 			defer iter.Close()
 			for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {

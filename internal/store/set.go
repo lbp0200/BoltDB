@@ -1,10 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -181,13 +183,155 @@ func (s *BotreonStore) recordUpdateLatency(d time.Duration) {
 	}
 }
 
-// setKey 方法用于生成存储在 Badger 数据库中的键
-func (s *BotreonStore) setKey(key string, parts ...string) string {
-	base := KeyTypeSet + ":" + key
-	if len(parts) == 0 {
-		return base
+// setNamespace 是 set 的长度定界键空间根前缀（SET-01）：
+//
+//	SET|<len(key)>|<key>|m|<member>   成员键
+//	SET|<len(key)>|<key>|c            计数键（键级 TTL 唯一锚点 + 存活锚点）
+//
+// 长度定界保证不同 key 的物理键空间永不重叠（嵌套键 a / a:member 完全隔离），
+// 键名与成员名均可含冒号等任意字节。不做旧格式（SET:<key>:member:<m>）历史迁移。
+const setNamespace = "SET|"
+
+// setRoot 返回 set 键空间的根前缀（以 "|" 结尾）。
+func setRoot(key string) string {
+	return setNamespace + strconv.Itoa(len(key)) + "|" + key + "|"
+}
+
+// setDataPrefixBytes 返回该 key 全部 set 数据（成员+计数）的物理前缀，
+// 用于 DEL/RENAME/cleanup 的前缀删除——长度定界后不再误伤嵌套兄弟键。
+func setDataPrefixBytes(key string) []byte {
+	return []byte(setRoot(key))
+}
+
+// setMemberPrefix 返回成员键前缀（SET|<len>|<key>|m|）。
+func setMemberPrefix(key string) []byte {
+	return []byte(setRoot(key) + "m|")
+}
+
+// setCountKeyBytes 返回计数键（SET|<len>|<key>|c）。
+func setCountKeyBytes(key string) []byte {
+	return []byte(setRoot(key) + "c")
+}
+
+// SetRootOf 导出 set 数据根前缀（供 replication/RDB 使用）。
+func SetRootOf(key string) []byte { return setDataPrefixBytes(key) }
+
+// SetCountKeyOf 导出计数键（键级 TTL 唯一挂点，存活判定的 value key）。
+func SetCountKeyOf(key string) []byte { return setCountKeyBytes(key) }
+
+// SetMemberPrefixOf 导出成员键前缀（供 replication/RDB 读取成员使用）。
+func SetMemberPrefixOf(key string) []byte { return setMemberPrefix(key) }
+
+// setMemberKey 生成成员物理键：SET|<len(key)>|<key>|m|<member>。
+func (s *BotreonStore) setMemberKey(key, member string) []byte {
+	return []byte(setRoot(key) + "m|" + member)
+}
+
+// parseSetStorageKey 从 SET|<len>|<key>|<rest> 还原逻辑键；格式不符返回 false。
+func parseSetStorageKey(k string) (string, bool) {
+	rest, ok := strings.CutPrefix(k, setNamespace)
+	if !ok {
+		return "", false
 	}
-	return base + ":" + strings.Join(parts, ":")
+	bar := strings.IndexByte(rest, '|')
+	if bar <= 0 {
+		return "", false
+	}
+	length, err := strconv.Atoi(rest[:bar])
+	if err != nil || length < 0 {
+		return "", false
+	}
+	rest = rest[bar+1:]
+	if len(rest) <= length || rest[length] != '|' {
+		return "", false
+	}
+	return rest[:length], true
+}
+
+// setWriteCheckInTxn 是 set 写路径的统一前置检查（SET-02/03/13）：
+//  1. 活的非 set → ErrWrongType；
+//  2. 死键/孤儿残留 → 清扫任意陈旧类型容器数据 + 本类型残留 + TYPE_，返回 alive=false；
+//  3. 活 set → alive=true。
+func (s *BotreonStore) setWriteCheckInTxn(txn *badger.Txn, key string) (bool, error) {
+	alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+	if err != nil {
+		return false, err
+	}
+	if alive {
+		if keyType != KeyTypeSet {
+			return false, ErrWrongType
+		}
+		return true, nil
+	}
+	if keyType != "" {
+		if err := purgeContainerDataInTxn(txn, s, key, keyType); err != nil {
+			return false, err
+		}
+		if keyType == KeyTypeSortedSet {
+			s.markZSetDirty(key)
+		}
+		if err := txn.Delete(TypeOfKeyGet(key)); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+			return false, err
+		}
+	}
+	// 清理 TYPE_ 已缺失的本类型孤儿残留（成员键 / count 键）。
+	if err := deleteByPrefix(txn, setDataPrefixBytes(key)); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+// setReadCheckInTxn 读路径检查（SET-02/03）：活的非 set → ErrWrongType；
+// 缺失/过期（含死残留）→ (false, nil)。读事务内不写。
+func (s *BotreonStore) setReadCheckInTxn(txn *badger.Txn, key string) (bool, error) {
+	alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+	if err != nil {
+		return false, err
+	}
+	if !alive {
+		return false, nil
+	}
+	if keyType != KeyTypeSet {
+		return false, ErrWrongType
+	}
+	return true, nil
+}
+
+// setLiveMembersInTxn 读取活 set 的全部成员（判活 + 类型检查；缺失/过期 → 空）。
+func (s *BotreonStore) setLiveMembersInTxn(txn *badger.Txn, key string) ([]string, error) {
+	alive, err := s.setReadCheckInTxn(txn, key)
+	if err != nil || !alive {
+		return nil, err
+	}
+	return s.getAllMembers(txn, key)
+}
+
+// setReadCountInTxn 读取 count 键（缺失 → 0）。
+func (s *BotreonStore) setReadCountInTxn(txn *badger.Txn, key string) (uint64, error) {
+	item, err := txn.Get(setCountKeyBytes(key))
+	if errors.Is(err, badger.ErrKeyNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	val, err := item.ValueCopy(nil)
+	if err != nil {
+		return 0, err
+	}
+	return helper.BytesToUint64(val), nil
+}
+
+// deleteSetKeyInTxn 删除 set 键的全部数据（成员 + count）与 TYPE_
+// （弹空删键 SET-04 / STORE 覆盖 SET-07）。
+func deleteSetKeyInTxn(txn *badger.Txn, key string) error {
+	if err := deleteByPrefix(txn, setDataPrefixBytes(key)); err != nil {
+		return err
+	}
+	if err := txn.Delete(TypeOfKeyGet(key)); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
+		return err
+	}
+	return nil
 }
 
 // SAdd 实现 Redis SADD 命令
@@ -200,133 +344,92 @@ func (s *BotreonStore) SAdd(key string, members ...string) (int, error) {
 	added := 0
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		added = 0 // reset each attempt; stale value must not survive conflict retry
-		badgerTypeKey := TypeOfKeyGet(key)
-
-		// 写路径判活（LS-07b 跨类型同族）：过期死键不再 WRONGTYPE 拒写，
-		// 先清扫残留再重建 Type=set。
-		alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+		alive, err := s.setWriteCheckInTxn(txn, key)
 		if err != nil {
 			return err
 		}
-		if alive && keyType != KeyTypeSet {
-			return ErrWrongType
-		}
-		if !alive && keyType != "" {
-			if err := purgeContainerDataInTxn(txn, s, key, keyType); err != nil {
-				return err
-			}
-			if err := txn.Delete(badgerTypeKey); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
-				return err
-			}
-		}
-
-		if err := txn.Set(badgerTypeKey, []byte(KeyTypeSet)); err != nil {
+		count, err := s.setReadCountInTxn(txn, key)
+		if err != nil {
 			return err
 		}
-		countKey := s.setKey(key, "count")
-		var count uint64
-
-		// 获取当前计数器值
-		item, err := txn.Get([]byte(countKey))
-		if !errors.Is(err, badger.ErrKeyNotFound) {
-			if err != nil {
-				return err
-			}
-			countBytes, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			count = helper.BytesToUint64(countBytes)
-		}
-
 		for _, member := range members {
-			memberKey := s.setKey(key, "member", member)
-
-			// 检查成员是否存在
-			if _, err := txn.Get([]byte(memberKey)); errors.Is(err, badger.ErrKeyNotFound) {
-				// 新成员：写入成员键并增加计数器
-				if err := txn.Set([]byte(memberKey), []byte{}); err != nil {
+			memberKey := s.setMemberKey(key, member)
+			_, err := txn.Get(memberKey)
+			if errors.Is(err, badger.ErrKeyNotFound) {
+				if err := txn.Set(memberKey, []byte{}); err != nil {
 					return err
 				}
 				count++
 				added++
+				continue
+			}
+			if err != nil {
+				return err
 			}
 		}
-
-		// 更新计数器
-		if added > 0 {
-			return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(count))
+		if added == 0 {
+			return nil
 		}
-		return nil
-	}, 30, encodePropagateStringArgs([]byte("SADD"), append([]string{key}, members...))) // 最多重试 30 次（高并发时需要更多重试）
+		countKey := setCountKeyBytes(key)
+		if alive {
+			// 既有键：保留键级 TTL（挂 count 键，SET-04/09 同族）。
+			return setEntryPreserveTTL(txn, countKey, helper.Uint64ToBytes(count))
+		}
+		if err := txn.Set(countKey, helper.Uint64ToBytes(count)); err != nil {
+			return err
+		}
+		return txn.Set(TypeOfKeyGet(key), []byte(KeyTypeSet))
+	}, 30, encodePropagateStringArgs([]byte("SADD"), append([]string{key}, members...)))
 	return added, err
 }
 
 // SRem 实现 Redis SREM 命令
 func (s *BotreonStore) SRem(key string, members ...string) (int, error) {
+	if err := s.checkErrorInjector("SRem"); err != nil {
+		return 0, err
+	}
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	removed := 0
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		removed = 0 // reset each attempt; stale value must not survive conflict retry
-		// 写路径判活（LS-07b 跨类型同族）：过期死键不再 WRONGTYPE 拒写；
-		// 死键残留清扫后按空集合处理。
-		typeKey := TypeOfKeyGet(key)
-		alive, keyType, err := s.keyIsAliveInTxn(txn, key)
+		alive, err := s.setWriteCheckInTxn(txn, key)
 		if err != nil {
 			return err
 		}
-		if alive && keyType != KeyTypeSet {
-			return ErrWrongType
-		}
 		if !alive {
-			if keyType != "" {
-				if err := purgeContainerDataInTxn(txn, s, key, keyType); err != nil {
-					return err
-				}
-				if err := txn.Delete(typeKey); err != nil && !errors.Is(err, badger.ErrKeyNotFound) {
-					return err
-				}
-			}
-			removed = 0
 			return nil
 		}
-
-		countKey := s.setKey(key, "count")
-		var count uint64
-
-		// 获取当前计数器值
-		item, err := txn.Get([]byte(countKey))
-		if !errors.Is(err, badger.ErrKeyNotFound) {
-			if err != nil {
-				return err
-			}
-			countBytes, err := item.ValueCopy(nil)
-			if err != nil {
-				return err
-			}
-			count = helper.BytesToUint64(countBytes)
+		count, err := s.setReadCountInTxn(txn, key)
+		if err != nil {
+			return err
 		}
-
 		for _, member := range members {
-			memberKey := s.setKey(key, "member", member)
-
-			// 检查成员是否存在
-			if _, err := txn.Get([]byte(memberKey)); err == nil {
-				if err := txn.Delete([]byte(memberKey)); err != nil {
-					return err
-				}
-				count--
-				removed++
+			memberKey := s.setMemberKey(key, member)
+			_, err := txn.Get(memberKey)
+			if errors.Is(err, badger.ErrKeyNotFound) {
+				continue
 			}
+			if err != nil {
+				return err
+			}
+			if err := txn.Delete(memberKey); err != nil {
+				return err
+			}
+			if count > 0 {
+				count--
+			}
+			removed++
 		}
-
-		// 更新计数器（即使计数器为0也要保留）
-		if removed > 0 {
-			return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(count))
+		if removed == 0 {
+			return nil
 		}
-		return nil
-	}, 30, encodePropagateStringArgs([]byte("SREM"), append([]string{key}, members...))) // 最多重试 30 次（高并发时需要更多重试）
+		if count == 0 {
+			// 弹空删键（SET-04）：Redis 中空集合不存在。
+			return deleteSetKeyInTxn(txn, key)
+		}
+		return setEntryPreserveTTL(txn, setCountKeyBytes(key), helper.Uint64ToBytes(count))
+	}, 30, encodePropagateStringArgs([]byte("SREM"), append([]string{key}, members...)))
 	return removed, err
 }
 
@@ -334,27 +437,12 @@ func (s *BotreonStore) SRem(key string, members ...string) (int, error) {
 func (s *BotreonStore) SCard(key string) (uint64, error) {
 	var count uint64
 	err := s.db.View(func(txn *badger.Txn) error {
-		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeSet)
-		if liveErr != nil {
-			return liveErr
-		}
-		if !live {
-			return nil
-		}
-		countKey := s.setKey(key, "count")
-		item, err := txn.Get([]byte(countKey))
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			return nil
-		}
-		if err != nil {
+		alive, err := s.setReadCheckInTxn(txn, key)
+		if err != nil || !alive {
 			return err
 		}
-		countBytes, err := item.ValueCopy(nil)
-		if err != nil {
-			return err
-		}
-		count = helper.BytesToUint64(countBytes)
-		return nil
+		count, err = s.setReadCountInTxn(txn, key)
+		return err
 	})
 	return count, err
 }
@@ -363,16 +451,11 @@ func (s *BotreonStore) SCard(key string) (uint64, error) {
 func (s *BotreonStore) SIsMember(key string, member string) (bool, error) {
 	exists := false
 	err := s.db.View(func(txn *badger.Txn) error {
-		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeSet)
-		if liveErr != nil {
-			return liveErr
+		alive, err := s.setReadCheckInTxn(txn, key)
+		if err != nil || !alive {
+			return err
 		}
-		if !live {
-			return nil
-		}
-
-		memberKey := s.setKey(key, "member", member)
-		_, err := txn.Get([]byte(memberKey))
+		_, err = txn.Get(s.setMemberKey(key, member))
 		if err == nil {
 			exists = true
 			return nil
@@ -385,23 +468,16 @@ func (s *BotreonStore) SIsMember(key string, member string) (bool, error) {
 	return exists, err
 }
 
-// getAllMembers 获取集合中的所有成员
+// getAllMembers 获取集合中的所有成员（前缀 SET|<len>|<key>|m|）。
 func (s *BotreonStore) getAllMembers(txn *badger.Txn, key string) ([]string, error) {
 	members := []string{}
-	prefix := s.setKey(key, "member")
-	prefixBytes := []byte(prefix + ":")
+	prefix := setMemberPrefix(key)
 	iter := txn.NewIterator(badger.DefaultIteratorOptions)
 	defer iter.Close()
 
-	for iter.Seek(prefixBytes); iter.ValidForPrefix(prefixBytes); iter.Next() {
+	for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
 		k := iter.Item().Key()
-		kStr := string(k)
-		// 提取成员名：SET:key:member:memberName
-		// 移除前缀，获取成员名
-		if strings.HasPrefix(kStr, prefix+":") {
-			member := kStr[len(prefix)+1:] // 跳过 "SET:key:member:" 前缀
-			members = append(members, member)
-		}
+		members = append(members, string(k[len(prefix):]))
 	}
 	return members, nil
 }
@@ -410,173 +486,153 @@ func (s *BotreonStore) getAllMembers(txn *badger.Txn, key string) ([]string, err
 func (s *BotreonStore) SMembers(key string) ([]string, error) {
 	members := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		live, liveErr := s.checkLiveKeyType(txn, key, KeyTypeSet)
-		if liveErr != nil {
-			return liveErr
+		alive, err := s.setReadCheckInTxn(txn, key)
+		if err != nil || !alive {
+			return err
 		}
-		if !live {
-			return nil
-		}
-		var err error
 		members, err = s.getAllMembers(txn, key)
 		return err
 	})
 	return members, err
 }
 
-// SPop 实现 Redis SPOP 命令，随机弹出并删除一个成员
-// 优化：使用迭代器随机选择，避免加载所有成员
-// 双向搜索：目标索引在后半部时从末尾反向扫描，平均迭代步数 N/2 → N/4
-func (s *BotreonStore) SPop(key string) (string, error) {
+// SPop 实现 Redis SPOP 命令，随机弹出并删除一个成员。
+// 返回 (member, found, err)：found=false 表示键不存在/空；空串成员是合法成员
+// （found=true 且 member==""），调用方必须按 found 判空（SET-06 三态 API）。
+// 双向搜索：目标索引在后半部时从末尾反向扫描，平均迭代步数 N/2 → N/4。
+func (s *BotreonStore) SPop(key string) (string, bool, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	var member string
+	found := false
 	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
 		member = "" // reset each attempt; stale value must not survive conflict retry
-		// 先获取集合大小
-		countKey := s.setKey(key, "count")
-		item, err := txn.Get([]byte(countKey))
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			return nil // 集合为空
-		}
+		found = false
+		alive, err := s.setWriteCheckInTxn(txn, key)
 		if err != nil {
 			return err
 		}
-		countBytes, err := item.ValueCopy(nil)
+		if !alive {
+			return nil
+		}
+		count, err := s.setReadCountInTxn(txn, key)
 		if err != nil {
 			return err
 		}
-		count := helper.BytesToUint64(countBytes)
 		if count == 0 {
-			return nil // 集合为空
+			return deleteSetKeyInTxn(txn, key)
 		}
 
-		// 随机选择一个索引（0 到 count-1）
 		// #nosec G115 - count is bounded by practical set size limits
 		targetIndex := randomIntn(int(count))
+		prefix := setMemberPrefix(key)
 
-		// 使用迭代器遍历到目标索引位置
-		prefix := s.setKey(key, "member")
-		prefixBytes := []byte(prefix + ":")
+		popMember := func(k []byte) error {
+			member = string(k[len(prefix):])
+			found = true
+			if err := txn.Delete(k); err != nil {
+				return err
+			}
+			count--
+			if count == 0 {
+				return deleteSetKeyInTxn(txn, key)
+			}
+			return setEntryPreserveTTL(txn, setCountKeyBytes(key), helper.Uint64ToBytes(count))
+		}
 
-		// 双向搜索：随机索引在后半部时反向扫描，减半平均迭代步数
 		if uint64(targetIndex) < count/2 {
-			// 正向扫描
 			iter := txn.NewIterator(badger.DefaultIteratorOptions)
 			defer iter.Close()
-
 			currentIndex := 0
-			for iter.Seek(prefixBytes); iter.ValidForPrefix(prefixBytes); iter.Next() {
+			for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
 				if currentIndex == targetIndex {
-					k := iter.Item().Key()
-					kStr := string(k)
-					if strings.HasPrefix(kStr, prefix+":") {
-						member = kStr[len(prefix)+1:]
-						if err := txn.Delete(k); err != nil {
-							return err
-						}
-						count--
-						return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(count))
-					}
+					return popMember(iter.Item().KeyCopy(nil))
 				}
 				currentIndex++
 			}
 		} else {
-			// 反向扫描：从最后一个成员向前
 			reverseOpts := badger.DefaultIteratorOptions
 			reverseOpts.Reverse = true
 			iter := txn.NewIterator(reverseOpts)
 			defer iter.Close()
-
 			targetFromEnd := int(count) - 1 - targetIndex
-			// Seek 到 prefix + 0xFF 即最后一个可能的 key
-			endKey := make([]byte, len(prefixBytes)+1)
-			copy(endKey, prefixBytes)
-			endKey[len(prefixBytes)] = 0xFF
+			endKey := make([]byte, len(prefix)+1)
+			copy(endKey, prefix)
+			endKey[len(prefix)] = 0xFF
 			currentFromEnd := 0
-			for iter.Seek(endKey); iter.ValidForPrefix(prefixBytes); iter.Next() {
+			for iter.Seek(endKey); iter.ValidForPrefix(prefix); iter.Next() {
 				if currentFromEnd == targetFromEnd {
-					k := iter.Item().Key()
-					kStr := string(k)
-					if strings.HasPrefix(kStr, prefix+":") {
-						member = kStr[len(prefix)+1:]
-						if err := txn.Delete(k); err != nil {
-							return err
-						}
-						count--
-						return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(count))
-					}
+					return popMember(iter.Item().KeyCopy(nil))
 				}
 				currentFromEnd++
 			}
 		}
 
-		// 如果迭代器没有找到（理论上不应该发生），回退到旧方法
-		return nil
+		// 计数与实际成员不一致（孤儿残留）：按空集合清理。
+		return deleteSetKeyInTxn(txn, key)
 	}, 30, func() []byte {
 		// D4 确定性规范化：传播实际弹出的成员（SREM），而非 raw SPOP——
 		// raw SPOP 在从侧独立随机 pop 会弹出不同成员导致主从发散
 		// （TestRegressionLiveSPOPNoDoubleProp——Redis/KVrocks 同理：
 		// 复制的是 effect 不是 intent）。空 pop 记 NOOP 墓碑（占住本 ts——
 		// feed 连续性要求每个已分配 ts 恰一日志键）。
-		if member == "" {
+		if !found {
 			return noopLogValue()
 		}
 		return encodePropagateCommand([]byte("SREM"), []byte(key), []byte(member))
-	}) // 最多重试 30 次（高并发时需要更多重试）
-	return member, err
+	})
+	return member, found, err
 }
 
 // SPopN 实现 Redis SPOP 命令（带count参数），随机弹出并删除多个成员
 func (s *BotreonStore) SPopN(key string, count int) ([]string, error) {
+	if err := s.checkErrorInjector("SPopN"); err != nil {
+		return nil, err
+	}
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	members := []string{}
 	err := s.retryUpdateLazy(func(txn *badger.Txn) error {
 		members = nil // reset each attempt; stale slice must not survive conflict retry
+		alive, err := s.setWriteCheckInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		if !alive || count <= 0 {
+			return nil
+		}
 		allMembers, err := s.getAllMembers(txn, key)
 		if err != nil {
 			return err
 		}
 		if len(allMembers) == 0 {
-			return nil
+			return deleteSetKeyInTxn(txn, key)
 		}
-
-		popCount := max(min(count, len(allMembers)), 0)
-
-		// 随机选择成员
+		popCount := min(count, len(allMembers))
 		randomShuffle(len(allMembers), func(i, j int) {
 			allMembers[i], allMembers[j] = allMembers[j], allMembers[i]
 		})
-
-		// 删除选中的成员
 		for i := range popCount {
 			member := allMembers[i]
-			memberKey := s.setKey(key, "member", member)
-			if err := txn.Delete([]byte(memberKey)); err != nil {
+			if err := txn.Delete(s.setMemberKey(key, member)); err != nil {
 				return err
 			}
 			members = append(members, member)
 		}
-
-		// 更新计数器
-		if popCount > 0 {
-			countKey := s.setKey(key, "count")
-			item, err := txn.Get([]byte(countKey))
-			if err == nil {
-				countBytes, err := item.ValueCopy(nil)
-				if err != nil {
-					return err
-				}
-				currentCount := helper.BytesToUint64(countBytes)
-				// #nosec G115 - popCount is bounded by practical set size limits
-				if currentCount >= uint64(popCount) {
-					currentCount -= uint64(popCount)
-					return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(currentCount))
-				}
-			}
+		countVal, err := s.setReadCountInTxn(txn, key)
+		if err != nil {
+			return err
 		}
-		return nil
+		if countVal >= uint64(popCount) {
+			countVal -= uint64(popCount)
+		} else {
+			countVal = 0
+		}
+		if countVal == 0 {
+			// 弹空删键（SET-04）
+			return deleteSetKeyInTxn(txn, key)
+		}
+		return setEntryPreserveTTL(txn, setCountKeyBytes(key), helper.Uint64ToBytes(countVal))
 	}, 30, func() []byte {
 		// D4 确定性规范化：同 SPop（SREM of actual members——EXEC 内 SPOP
 		// 经此同一 store 路径规范化——TestRegressionMultiExecSPOPCanonical）。
@@ -589,49 +645,67 @@ func (s *BotreonStore) SPopN(key string, count int) ([]string, error) {
 			args = append(args, []byte(m))
 		}
 		return encodePropagateCommand(args...)
-	}) // 最多重试 30 次（高并发时需要更多重试）
+	})
 	return members, err
 }
 
-// SRandMember 实现 Redis SRANDMEMBER 命令，随机获取一个成员（不删除）
-func (s *BotreonStore) SRandMember(key string) (string, error) {
+// SRandMember 实现 Redis SRANDMEMBER 命令，随机获取一个成员（不删除）。
+// 返回 (member, found, err)：空串成员合法（found=true, member==""）。
+func (s *BotreonStore) SRandMember(key string) (string, bool, error) {
 	var member string
+	found := false
 	err := s.db.View(func(txn *badger.Txn) error {
+		alive, err := s.setReadCheckInTxn(txn, key)
+		if err != nil || !alive {
+			return err
+		}
 		// Single random: reservoir of size 1, O(1) memory
-		prefix := s.setKey(key, "member")
-		prefixBytes := []byte(prefix + ":")
+		prefix := setMemberPrefix(key)
 		iter := txn.NewIterator(badger.DefaultIteratorOptions)
 		defer iter.Close()
 
-		found := false
 		i := 0
-		for iter.Seek(prefixBytes); iter.ValidForPrefix(prefixBytes); iter.Next() {
+		for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
 			k := iter.Item().Key()
-			kStr := string(k)
-			if strings.HasPrefix(kStr, prefix+":") {
-				m := kStr[len(prefix)+1:]
-				if !found {
+			m := string(k[len(prefix):])
+			if !found {
+				member = m
+				found = true
+			} else {
+				j := randomIntn(i + 1)
+				if j == 0 {
 					member = m
-					found = true
-				} else {
-					j := randomIntn(i + 1)
-					if j == 0 {
-						member = m
-					}
 				}
-				i++
 			}
+			i++
 		}
 		return nil
 	})
-	return member, err
+	return member, found, err
 }
 
-// SRandMemberN 实现 Redis SRANDMEMBER 命令（带count参数），随机获取多个成员（不删除）
-func (s *BotreonStore) SRandMemberN(key string, count int) ([]string, error) {
+// maxSRandMemberNegative 限制 SRANDMEMBER 负 count（可重复抽样）的绝对值上限，
+// 防止巨大负数（如 -9e18）构造超大响应耗尽内存（SET-10，已声明偏差：
+// Redis 无显式上限，但会受 output-buffer-limit 断开连接/耗尽内存）。
+const maxSRandMemberNegative = 1_000_000
+
+// errSetRandMemberRange 表示 SRANDMEMBER 负 count 超出实现上限。
+var errSetRandMemberRange = errors.New("value is out of range")
+
+// SRandMemberN 实现 Redis SRANDMEMBER 命令（带count参数），随机获取多个成员（不删除）。
+//   - count > 0：不重复抽样 min(count, 基数) 个成员（SET-10：Redis 语义）；
+//   - count < 0：返回 |count| 个可重复成员（绝对值上限 maxSRandMemberNegative）；
+//   - count == 0：空数组。
+func (s *BotreonStore) SRandMemberN(key string, count int64) ([]string, error) {
+	if count < -maxSRandMemberNegative {
+		return nil, errSetRandMemberRange
+	}
 	members := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
-		// Original behavior: both positive and negative count allow duplicates
+		alive, err := s.setReadCheckInTxn(txn, key)
+		if err != nil || !alive || count == 0 {
+			return err
+		}
 		allMembers, err := s.getAllMembers(txn, key)
 		if err != nil {
 			return err
@@ -639,89 +713,113 @@ func (s *BotreonStore) SRandMemberN(key string, count int) ([]string, error) {
 		if len(allMembers) == 0 {
 			return nil
 		}
-		n := count
-		if n < 0 {
-			n = -n
+		if count < 0 {
+			n := int(-count)
+			for range n {
+				index := randomIntn(len(allMembers))
+				members = append(members, allMembers[index])
+			}
+			return nil
 		}
-		for range n {
-			index := randomIntn(len(allMembers))
-			members = append(members, allMembers[index])
-		}
+		n := min(count, int64(len(allMembers)))
+		// 不重复抽样：partial Fisher-Yates，取前 n 个。
+		randomShuffle(len(allMembers), func(i, j int) {
+			allMembers[i], allMembers[j] = allMembers[j], allMembers[i]
+		})
+		members = append(members, allMembers[:int(n)]...)
 		return nil
 	})
 	return members, err
 }
 
-// SMove 实现 Redis SMOVE 命令，将成员从源集合移动到目标集合
+// SMove 实现 Redis SMOVE 命令，将成员从源集合移动到目标集合。
+// 语义对齐 Redis（SET-03/04/05/13）：
+//   - 源键不存在/过期 → 0（不检查目标类型）；
+//   - 源活异类型 → ErrWrongType；目标活异类型 → ErrWrongType（即使成员不在源）；
+//   - source == destination：成员在 → 1 不变；不在 → 0（不删除成员）；
+//   - 源弹空即删键；目标保留自身 TTL，新建目标无 TTL。
 func (s *BotreonStore) SMove(source, destination, member string) (bool, error) {
+	if err := s.checkErrorInjector("SMove"); err != nil {
+		return false, err
+	}
 	unlock := s.keyLockMgr.LockMulti([]string{source, destination})
 	defer unlock()
 	moved := false
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		moved = false // reset each attempt; stale value must not survive conflict retry
-		// 检查成员是否在源集合中
-		sourceMemberKey := s.setKey(source, "member", member)
-		_, err := txn.Get([]byte(sourceMemberKey))
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			return nil // 成员不存在，返回false
-		}
+		sourceAlive, err := s.setWriteCheckInTxn(txn, source)
 		if err != nil {
 			return err
 		}
-
-		// 检查成员是否已在目标集合中
-		destMemberKey := s.setKey(destination, "member", member)
-		_, err = txn.Get([]byte(destMemberKey))
-		alreadyInDest := err == nil
-
-		// 从源集合删除
-		if err := txn.Delete([]byte(sourceMemberKey)); err != nil {
+		if !sourceAlive {
+			return nil
+		}
+		if source == destination {
+			_, err := txn.Get(s.setMemberKey(source, member))
+			if err == nil {
+				moved = true
+				return nil
+			}
+			if errors.Is(err, badger.ErrKeyNotFound) {
+				return nil
+			}
 			return err
 		}
-
-		// 更新源集合计数器
-		sourceCountKey := s.setKey(source, "count")
-		item, err := txn.Get([]byte(sourceCountKey))
-		if err == nil {
-			countBytes, err := item.ValueCopy(nil)
+		// 目标类型检查（Redis 在成员查询前检查目标类型）。
+		destAlive, err := s.setWriteCheckInTxn(txn, destination)
+		if err != nil {
+			return err
+		}
+		sourceMemberKey := s.setMemberKey(source, member)
+		if _, err := txn.Get(sourceMemberKey); errors.Is(err, badger.ErrKeyNotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		// 从源集合删除。
+		if err := txn.Delete(sourceMemberKey); err != nil {
+			return err
+		}
+		srcCount, err := s.setReadCountInTxn(txn, source)
+		if err != nil {
+			return err
+		}
+		if srcCount > 0 {
+			srcCount--
+		}
+		if srcCount == 0 {
+			if err := deleteSetKeyInTxn(txn, source); err != nil {
+				return err
+			}
+		} else if err := setEntryPreserveTTL(txn, setCountKeyBytes(source), helper.Uint64ToBytes(srcCount)); err != nil {
+			return err
+		}
+		// 目标集合：仅当不含该成员时添加（保留目标自身 TTL）。
+		destMemberKey := s.setMemberKey(destination, member)
+		if _, err := txn.Get(destMemberKey); errors.Is(err, badger.ErrKeyNotFound) {
+			if err := txn.Set(destMemberKey, []byte{}); err != nil {
+				return err
+			}
+			destCount, err := s.setReadCountInTxn(txn, destination)
 			if err != nil {
 				return err
 			}
-			count := helper.BytesToUint64(countBytes)
-			if count > 0 {
-				count--
-				if err := setEntryPreserveTTL(txn, []byte(sourceCountKey), helper.Uint64ToBytes(count)); err != nil {
-					return err
-				}
-			}
-		}
-
-		// 如果成员不在目标集合中，添加到目标集合
-		if !alreadyInDest {
-			if err := txn.Set(TypeOfKeyGet(destination), []byte(KeyTypeSet)); err != nil {
-				return err
-			}
-			if err := txn.Set([]byte(destMemberKey), []byte{}); err != nil {
-				return err
-			}
-
-			// 更新目标集合计数器
-			destCountKey := s.setKey(destination, "count")
-			item, err = txn.Get([]byte(destCountKey))
-			var destCount uint64
-			if err == nil {
-				countBytes, err := item.ValueCopy(nil)
-				if err != nil {
-					return err
-				}
-				destCount = helper.BytesToUint64(countBytes)
-			}
 			destCount++
-			if err := setEntryPreserveTTL(txn, []byte(destCountKey), helper.Uint64ToBytes(destCount)); err != nil {
-				return err
+			if destAlive {
+				if err := setEntryPreserveTTL(txn, setCountKeyBytes(destination), helper.Uint64ToBytes(destCount)); err != nil {
+					return err
+				}
+			} else {
+				if err := txn.Set(setCountKeyBytes(destination), helper.Uint64ToBytes(destCount)); err != nil {
+					return err
+				}
+				if err := txn.Set(TypeOfKeyGet(destination), []byte(KeyTypeSet)); err != nil {
+					return err
+				}
 			}
+		} else if err != nil {
+			return err
 		}
-
 		moved = true
 		return nil
 	}, 30, encodePropagateCommand(
@@ -733,35 +831,39 @@ func (s *BotreonStore) SMove(source, destination, member string) (bool, error) {
 	return moved, err
 }
 
-// SInter 实现 Redis SINTER 命令，计算多个集合的交集
+// SInter 实现 Redis SINTER 命令，计算多个集合的交集（判活 + 类型检查，SET-02/03）。
 func (s *BotreonStore) SInter(keys ...string) ([]string, error) {
 	result := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if len(keys) == 0 {
 			return nil
 		}
-
-		// 获取第一个集合的所有成员
-		firstMembers, err := s.getAllMembers(txn, keys[0])
-		if err != nil {
-			return err
+		// 先对所有源键判活/类型（Redis 对任一源异类型都报 WRONGTYPE）。
+		membersPerKey := make([][]string, len(keys))
+		for i, k := range keys {
+			m, err := s.setLiveMembersInTxn(txn, k)
+			if err != nil {
+				return err
+			}
+			membersPerKey[i] = m
 		}
-		if len(firstMembers) == 0 {
+		if len(membersPerKey[0]) == 0 {
 			return nil
 		}
-
-		// 检查每个成员是否在所有其他集合中
-		for _, member := range firstMembers {
+		other := make([]map[string]struct{}, 0, len(keys)-1)
+		for i := 1; i < len(keys); i++ {
+			m := make(map[string]struct{}, len(membersPerKey[i]))
+			for _, mem := range membersPerKey[i] {
+				m[mem] = struct{}{}
+			}
+			other = append(other, m)
+		}
+		for _, member := range membersPerKey[0] {
 			inAll := true
-			for i := 1; i < len(keys); i++ {
-				memberKey := s.setKey(keys[i], "member", member)
-				_, err := txn.Get([]byte(memberKey))
-				if errors.Is(err, badger.ErrKeyNotFound) {
+			for _, m := range other {
+				if _, ok := m[member]; !ok {
 					inAll = false
 					break
-				}
-				if err != nil {
-					return err
 				}
 			}
 			if inAll {
@@ -773,19 +875,19 @@ func (s *BotreonStore) SInter(keys ...string) ([]string, error) {
 	return result, err
 }
 
-// SUnion 实现 Redis SUNION 命令，计算多个集合的并集
+// SUnion 实现 Redis SUNION 命令，计算多个集合的并集（判活 + 类型检查，SET-02/03）。
 func (s *BotreonStore) SUnion(keys ...string) ([]string, error) {
 	result := []string{}
-	seen := make(map[string]bool)
 	err := s.db.View(func(txn *badger.Txn) error {
+		seen := make(map[string]struct{})
 		for _, key := range keys {
-			members, err := s.getAllMembers(txn, key)
+			members, err := s.setLiveMembersInTxn(txn, key)
 			if err != nil {
 				return err
 			}
 			for _, member := range members {
-				if !seen[member] {
-					seen[member] = true
+				if _, ok := seen[member]; !ok {
+					seen[member] = struct{}{}
 					result = append(result, member)
 				}
 			}
@@ -795,35 +897,29 @@ func (s *BotreonStore) SUnion(keys ...string) ([]string, error) {
 	return result, err
 }
 
-// SDiff 实现 Redis SDIFF 命令，计算第一个集合与其他集合的差集
+// SDiff 实现 Redis SDIFF 命令，计算第一个集合与其他集合的差集（判活 + 类型检查，SET-02/03）。
 func (s *BotreonStore) SDiff(keys ...string) ([]string, error) {
 	result := []string{}
 	err := s.db.View(func(txn *badger.Txn) error {
 		if len(keys) == 0 {
 			return nil
 		}
-
-		// 获取第一个集合的所有成员
-		firstMembers, err := s.getAllMembers(txn, keys[0])
-		if err != nil {
-			return err
-		}
-
-		// 构建其他集合的成员集合
-		otherMembers := make(map[string]bool)
-		for i := 1; i < len(keys); i++ {
-			members, err := s.getAllMembers(txn, keys[i])
+		membersPerKey := make([][]string, len(keys))
+		for i, k := range keys {
+			m, err := s.setLiveMembersInTxn(txn, k)
 			if err != nil {
 				return err
 			}
-			for _, member := range members {
-				otherMembers[member] = true
+			membersPerKey[i] = m
+		}
+		other := make(map[string]struct{})
+		for i := 1; i < len(keys); i++ {
+			for _, mem := range membersPerKey[i] {
+				other[mem] = struct{}{}
 			}
 		}
-
-		// 找出只在第一个集合中的成员
-		for _, member := range firstMembers {
-			if !otherMembers[member] {
+		for _, member := range membersPerKey[0] {
+			if _, ok := other[member]; !ok {
 				result = append(result, member)
 			}
 		}
@@ -832,34 +928,79 @@ func (s *BotreonStore) SDiff(keys ...string) ([]string, error) {
 	return result, err
 }
 
+// setStoreResultInTxn 将 STORE 类命令（SINTERSTORE/SUNIONSTORE/SDIFFSTORE）的
+// 计算结果写入 destination（SET-07/08/09）：
+//   - 覆盖任意类型 destination（活异类型容器数据清扫 + zset rank cache 失效）；
+//   - 空结果删除 destination 键（EXISTS=0 / TYPE=none）；
+//   - 结果非空时重写成员 + count + TYPE_，**清除旧 TTL**（Redis STORE 语义）。
+func (s *BotreonStore) setStoreResultInTxn(txn *badger.Txn, destination string, result []string) (int, error) {
+	_, keyType, err := s.keyIsAliveInTxn(txn, destination)
+	if err != nil {
+		return 0, err
+	}
+	if keyType != "" && keyType != KeyTypeSet {
+		if err := purgeContainerDataInTxn(txn, s, destination, keyType); err != nil {
+			return 0, err
+		}
+		if keyType == KeyTypeSortedSet {
+			s.markZSetDirty(destination)
+		}
+	}
+	if err := deleteSetKeyInTxn(txn, destination); err != nil {
+		return 0, err
+	}
+	if len(result) == 0 {
+		return 0, nil
+	}
+	if err := txn.Set(TypeOfKeyGet(destination), []byte(KeyTypeSet)); err != nil {
+		return 0, err
+	}
+	for _, member := range result {
+		if err := txn.Set(s.setMemberKey(destination, member), []byte{}); err != nil {
+			return 0, err
+		}
+	}
+	// #nosec G115 - count is bounded by practical set size limits
+	if err := txn.Set(setCountKeyBytes(destination), helper.Uint64ToBytes(uint64(len(result)))); err != nil {
+		return 0, err
+	}
+	return len(result), nil
+}
+
 // SInterStore 实现 Redis SINTERSTORE 命令，计算交集并存储到目标集合
 func (s *BotreonStore) SInterStore(destination string, keys ...string) (int, error) {
+	if err := s.checkErrorInjector("SInterStore"); err != nil {
+		return 0, err
+	}
 	unlock := s.keyLockMgr.LockMulti(append([]string{destination}, keys...))
 	defer unlock()
 	var count int
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		count = 0 // reset each attempt; stale value must not survive conflict retry
-		// 在事务中计算交集
-		result := []string{}
-		if len(keys) > 0 {
-			// 获取第一个集合的所有成员
-			firstMembers, err := s.getAllMembers(txn, keys[0])
+		membersPerKey := make([][]string, len(keys))
+		for i, k := range keys {
+			m, err := s.setLiveMembersInTxn(txn, k)
 			if err != nil {
 				return err
 			}
-
-			// 检查每个成员是否在所有其他集合中
-			for _, member := range firstMembers {
+			membersPerKey[i] = m
+		}
+		result := []string{}
+		if len(keys) > 0 && len(membersPerKey[0]) > 0 {
+			other := make([]map[string]struct{}, 0, len(keys)-1)
+			for i := 1; i < len(keys); i++ {
+				m := make(map[string]struct{}, len(membersPerKey[i]))
+				for _, mem := range membersPerKey[i] {
+					m[mem] = struct{}{}
+				}
+				other = append(other, m)
+			}
+			for _, member := range membersPerKey[0] {
 				inAll := true
-				for i := 1; i < len(keys); i++ {
-					memberKey := s.setKey(keys[i], "member", member)
-					_, err := txn.Get([]byte(memberKey))
-					if errors.Is(err, badger.ErrKeyNotFound) {
+				for _, m := range other {
+					if _, ok := m[member]; !ok {
 						inAll = false
 						break
-					}
-					if err != nil {
-						return err
 					}
 				}
 				if inAll {
@@ -867,161 +1008,88 @@ func (s *BotreonStore) SInterStore(destination string, keys ...string) (int, err
 				}
 			}
 		}
-
-		// 删除目标集合的现有成员
-		existingMembers, err := s.getAllMembers(txn, destination)
-		if err == nil {
-			for _, member := range existingMembers {
-				memberKey := s.setKey(destination, "member", member)
-				if err := txn.Delete([]byte(memberKey)); err != nil {
-					return err
-				}
-			}
+		c, err := s.setStoreResultInTxn(txn, destination, result)
+		if err != nil {
+			return err
 		}
-
-		// 添加交集结果到目标集合
-		if len(result) > 0 {
-			if err := txn.Set(TypeOfKeyGet(destination), []byte(KeyTypeSet)); err != nil {
-				return err
-			}
-			for _, member := range result {
-				memberKey := s.setKey(destination, "member", member)
-				if err := txn.Set([]byte(memberKey), []byte{}); err != nil {
-					return err
-				}
-			}
-		}
-
-		// 更新计数器
-		count = len(result)
-		countKey := s.setKey(destination, "count")
-		// #nosec G115 - count is bounded by practical set size limits
-		return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(uint64(count)))
+		count = c
+		return nil
 	}, 30, encodePropagateStringArgs([]byte("SINTERSTORE"), append([]string{destination}, keys...)))
 	return count, err
 }
 
 // SUnionStore 实现 Redis SUNIONSTORE 命令，计算并集并存储到目标集合
 func (s *BotreonStore) SUnionStore(destination string, keys ...string) (int, error) {
+	if err := s.checkErrorInjector("SUnionStore"); err != nil {
+		return 0, err
+	}
 	unlock := s.keyLockMgr.LockMulti(append([]string{destination}, keys...))
 	defer unlock()
 	var count int
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		count = 0 // reset each attempt; stale value must not survive conflict retry
-		// 在事务中计算并集
 		result := []string{}
-		seen := make(map[string]bool)
+		seen := make(map[string]struct{})
 		for _, key := range keys {
-			members, err := s.getAllMembers(txn, key)
+			members, err := s.setLiveMembersInTxn(txn, key)
 			if err != nil {
 				return err
 			}
 			for _, member := range members {
-				if !seen[member] {
-					seen[member] = true
+				if _, ok := seen[member]; !ok {
+					seen[member] = struct{}{}
 					result = append(result, member)
 				}
 			}
 		}
-
-		// 删除目标集合的现有成员
-		existingMembers, err := s.getAllMembers(txn, destination)
-		if err == nil {
-			for _, member := range existingMembers {
-				memberKey := s.setKey(destination, "member", member)
-				if err := txn.Delete([]byte(memberKey)); err != nil {
-					return err
-				}
-			}
+		c, err := s.setStoreResultInTxn(txn, destination, result)
+		if err != nil {
+			return err
 		}
-
-		// 添加并集结果到目标集合
-		if len(result) > 0 {
-			if err := txn.Set(TypeOfKeyGet(destination), []byte(KeyTypeSet)); err != nil {
-				return err
-			}
-			for _, member := range result {
-				memberKey := s.setKey(destination, "member", member)
-				if err := txn.Set([]byte(memberKey), []byte{}); err != nil {
-					return err
-				}
-			}
-		}
-
-		// 更新计数器
-		count = len(result)
-		countKey := s.setKey(destination, "count")
-		// #nosec G115 - count is bounded by practical set size limits
-		return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(uint64(count)))
+		count = c
+		return nil
 	}, 30, encodePropagateStringArgs([]byte("SUNIONSTORE"), append([]string{destination}, keys...)))
 	return count, err
 }
 
 // SDiffStore 实现 Redis SDIFFSTORE 命令，计算差集并存储到目标集合
 func (s *BotreonStore) SDiffStore(destination string, keys ...string) (int, error) {
+	if err := s.checkErrorInjector("SDiffStore"); err != nil {
+		return 0, err
+	}
 	unlock := s.keyLockMgr.LockMulti(append([]string{destination}, keys...))
 	defer unlock()
 	var count int
 	err := s.retryUpdate(func(txn *badger.Txn) error {
 		count = 0 // reset each attempt; stale value must not survive conflict retry
-		// 在事务中计算差集
-		result := []string{}
-		if len(keys) > 0 {
-			// 获取第一个集合的所有成员
-			firstMembers, err := s.getAllMembers(txn, keys[0])
+		membersPerKey := make([][]string, len(keys))
+		for i, k := range keys {
+			m, err := s.setLiveMembersInTxn(txn, k)
 			if err != nil {
 				return err
 			}
-
-			// 构建其他集合的成员集合
-			otherMembers := make(map[string]bool)
+			membersPerKey[i] = m
+		}
+		result := []string{}
+		if len(keys) > 0 {
+			other := make(map[string]struct{})
 			for i := 1; i < len(keys); i++ {
-				members, err := s.getAllMembers(txn, keys[i])
-				if err != nil {
-					return err
-				}
-				for _, member := range members {
-					otherMembers[member] = true
+				for _, mem := range membersPerKey[i] {
+					other[mem] = struct{}{}
 				}
 			}
-
-			// 找出只在第一个集合中的成员
-			for _, member := range firstMembers {
-				if !otherMembers[member] {
+			for _, member := range membersPerKey[0] {
+				if _, ok := other[member]; !ok {
 					result = append(result, member)
 				}
 			}
 		}
-
-		// 删除目标集合的现有成员
-		existingMembers, err := s.getAllMembers(txn, destination)
-		if err == nil {
-			for _, member := range existingMembers {
-				memberKey := s.setKey(destination, "member", member)
-				if err := txn.Delete([]byte(memberKey)); err != nil {
-					return err
-				}
-			}
+		c, err := s.setStoreResultInTxn(txn, destination, result)
+		if err != nil {
+			return err
 		}
-
-		// 添加差集结果到目标集合
-		if len(result) > 0 {
-			if err := txn.Set(TypeOfKeyGet(destination), []byte(KeyTypeSet)); err != nil {
-				return err
-			}
-			for _, member := range result {
-				memberKey := s.setKey(destination, "member", member)
-				if err := txn.Set([]byte(memberKey), []byte{}); err != nil {
-					return err
-				}
-			}
-		}
-
-		// 更新计数器
-		count = len(result)
-		countKey := s.setKey(destination, "count")
-		// #nosec G115 - count is bounded by practical set size limits
-		return setEntryPreserveTTL(txn, []byte(countKey), helper.Uint64ToBytes(uint64(count)))
+		count = c
+		return nil
 	}, 30, encodePropagateStringArgs([]byte("SDIFFSTORE"), append([]string{destination}, keys...)))
 	return count, err
 }
@@ -1030,9 +1098,12 @@ func (s *BotreonStore) SDiffStore(destination string, keys ...string) (int, erro
 func (s *BotreonStore) SMIsMember(key string, members ...string) ([]int64, error) {
 	results := make([]int64, len(members))
 	err := s.db.View(func(txn *badger.Txn) error {
+		alive, err := s.setReadCheckInTxn(txn, key)
+		if err != nil || !alive {
+			return err
+		}
 		for i, member := range members {
-			memberKey := s.setKey(key, "member", member)
-			_, err := txn.Get([]byte(memberKey))
+			_, err := txn.Get(s.setMemberKey(key, member))
 			switch {
 			case errors.Is(err, badger.ErrKeyNotFound):
 				results[i] = 0
@@ -1060,28 +1131,31 @@ func (s *BotreonStore) SInterCardWithLimit(limit int64, keys ...string) (int64, 
 		if len(keys) == 0 {
 			return nil
 		}
-
-		// 获取第一个集合的所有成员
-		firstMembers, err := s.getAllMembers(txn, keys[0])
-		if err != nil {
-			return err
+		membersPerKey := make([][]string, len(keys))
+		for i, k := range keys {
+			m, err := s.setLiveMembersInTxn(txn, k)
+			if err != nil {
+				return err
+			}
+			membersPerKey[i] = m
 		}
-		if len(firstMembers) == 0 {
+		if len(membersPerKey[0]) == 0 {
 			return nil
 		}
-
-		// 统计在所有集合中都存在的成员
-		for _, member := range firstMembers {
+		other := make([]map[string]struct{}, 0, len(keys)-1)
+		for i := 1; i < len(keys); i++ {
+			m := make(map[string]struct{}, len(membersPerKey[i]))
+			for _, mem := range membersPerKey[i] {
+				m[mem] = struct{}{}
+			}
+			other = append(other, m)
+		}
+		for _, member := range membersPerKey[0] {
 			inAll := true
-			for i := 1; i < len(keys); i++ {
-				memberKey := s.setKey(keys[i], "member", member)
-				_, err := txn.Get([]byte(memberKey))
-				if errors.Is(err, badger.ErrKeyNotFound) {
+			for _, m := range other {
+				if _, ok := m[member]; !ok {
 					inAll = false
 					break
-				}
-				if err != nil {
-					return err
 				}
 			}
 			if inAll {
@@ -1117,7 +1191,7 @@ func (s *BotreonStore) SScan(key string, cursor uint64, pattern string, count in
 	s.scanBookmarkRelease(cursor)
 
 	err := s.db.View(func(txn *badger.Txn) error {
-		live, err := s.checkLiveKeyType(txn, key, KeyTypeSet)
+		live, err := s.setReadCheckInTxn(txn, key)
 		if err != nil {
 			return err
 		}
@@ -1125,7 +1199,7 @@ func (s *BotreonStore) SScan(key string, cursor uint64, pattern string, count in
 			return nil
 		}
 		opts := badger.DefaultIteratorOptions
-		prefix := []byte(KeyTypeSet + ":" + key + ":member:")
+		prefix := setMemberPrefix(key)
 		opts.Prefix = prefix
 		opts.PrefetchValues = false
 
@@ -1134,7 +1208,9 @@ func (s *BotreonStore) SScan(key string, cursor uint64, pattern string, count in
 
 		if seekKey != nil {
 			iter.Seek(seekKey)
-			if iter.ValidForPrefix(prefix) {
+			// 只跳过 bookmark 键本身（HA-09 同族）：bookmark 键若已被删除，
+			// Seek 落到下一个存活键——必须返回它。
+			if iter.ValidForPrefix(prefix) && bytes.Equal(iter.Item().Key(), seekKey) {
 				iter.Next()
 			}
 		} else {
@@ -1146,8 +1222,6 @@ func (s *BotreonStore) SScan(key string, cursor uint64, pattern string, count in
 		for iter.ValidForPrefix(prefix) && collected < count {
 			item := iter.Item()
 			keyBytes := item.KeyCopy(nil)
-
-			// 解析键格式: set:key:member:memberValue
 			member := string(keyBytes[len(prefix):])
 
 			if pattern == "" || pattern == "*" || matchPattern(member, pattern) {

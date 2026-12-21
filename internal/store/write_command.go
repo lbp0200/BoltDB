@@ -695,7 +695,7 @@ func (s *BotreonStore) writeCmdSetType(ctx context.Context, cmd string, args [][
 				_, err = s.SPopN(key, count)
 				return err
 			}
-			_, err := s.SPop(key)
+			_, _, err := s.SPop(key)
 			return err
 		}
 

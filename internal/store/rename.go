@@ -158,6 +158,11 @@ func copyKeysByPrefix(options copyKeysByPrefixOptions) error {
 			// length/start/end/节点后缀原样保留——length 锚 TTL 随 ExpiresAt 拷贝）
 			oldKeyPrefix := listRoot(oldKey)
 			newKeyStr = listRoot(newKey) + oldKeyStr[len(oldKeyPrefix):]
+		case KeyTypeSet:
+			// SET|<len>|oldKey|... → SET|<len>|newKey|...（长度定界根，
+			// m|member / c 后缀原样保留——count 锚 TTL 随 ExpiresAt 拷贝）
+			oldKeyPrefix := setRoot(oldKey)
+			newKeyStr = setRoot(newKey) + oldKeyStr[len(oldKeyPrefix):]
 		default:
 			// 其他类型使用TYPE:oldKey:...格式
 			oldKeyPrefix := fmt.Sprintf("%s:%s:", keyType, oldKey)
@@ -229,7 +234,7 @@ func (s *BotreonStore) renameDeleteTarget(txn *badger.Txn, newKey string, newTyp
 			return err
 		}
 	case KeyTypeSet:
-		if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, newKey))); err != nil {
+		if err := deleteByPrefix(txn, setDataPrefixBytes(newKey)); err != nil {
 			return err
 		}
 		if err := txn.Delete(newTypeKey); err != nil {
@@ -488,7 +493,7 @@ func (s *BotreonStore) renameCopyCollectionKeys(
 		}
 		return txn.Delete(typeKey)
 	case KeyTypeSet:
-		prefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, key))
+		prefix := setDataPrefixBytes(key)
 		if err := copyKeysByPrefix(copyKeysByPrefixOptions{
 			Txn:       txn,
 			OldPrefix: prefix,

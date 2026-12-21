@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dgraph-io/badger/v4"
+	"github.com/lbp0200/BoltDB/internal/helper"
 )
 
 // writeRDBLength 写入 RDB 长度编码
@@ -216,7 +217,7 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		return err
 	}
 	if exists && !replace {
-		return errors.New("ERR target key already exists")
+		return errors.New("BUSYKEY Target key name already exists.")
 	}
 
 	// 删除已存在的键
@@ -341,6 +342,35 @@ func (s *BotreonStore) restoreLegacy(key string, serializedData []byte, ttl time
 	}
 }
 
+// restoreSetKey 在单事务内写入 RESTORE 恢复的 set 键（SET-22：RESTORE 原子，
+// 避免逐成员 SAdd 造成部分可见）。空成员集合不创建键（Redis 不存在空集合）。
+func (s *BotreonStore) restoreSetKey(key string, members []string) error {
+	s.keyLockMgr.Lock(key)
+	defer s.keyLockMgr.Unlock(key)
+	return s.retryUpdateLazy(func(txn *badger.Txn) error {
+		if err := deleteSetKeyInTxn(txn, key); err != nil {
+			return err
+		}
+		if len(members) == 0 {
+			return nil
+		}
+		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeSet)); err != nil {
+			return err
+		}
+		for _, member := range members {
+			if err := txn.Set(s.setMemberKey(key, member), []byte{}); err != nil {
+				return err
+			}
+		}
+		return txn.Set(setCountKeyBytes(key), helper.Uint64ToBytes(uint64(len(members))))
+	}, 30, func() []byte {
+		if len(members) == 0 {
+			return noopLogValue()
+		}
+		return encodePropagateStringArgs([]byte("SADD"), append([]string{key}, members...))
+	})
+}
+
 // getListData 获取列表的所有元素（单趟正向遍历，LS-13：原 LLen+逐下标
 // LIndex 是 O(n²)——5k 元素 DUMP 需 ~1250 万次 txn.Get）。
 func (s *BotreonStore) getListData(key string) ([]string, error) {
@@ -459,8 +489,8 @@ func (s *BotreonStore) dumpSimpleKeyValue(txn *badger.Txn, key, keyType string, 
 		}
 
 	case KeyTypeSet:
-		// 获取集合所有成员
-		members, err := s.SMembers(key)
+		// 获取集合所有成员（同一事务内读取，避免嵌套 View 与判活/类型分叉）
+		members, err := s.getAllMembers(txn, key)
 		if err != nil {
 			return err
 		}
@@ -660,14 +690,16 @@ func (s *BotreonStore) restorePrimitiveValue(
 		if err != nil {
 			return fmt.Errorf("ERR invalid RDB format: %v", err)
 		}
+		members := make([]string, 0, length)
 		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
 				return fmt.Errorf("ERR invalid RDB format: %v", err)
 			}
-			if _, err := s.SAdd(key, member); err != nil {
-				return err
-			}
+			members = append(members, member)
+		}
+		if err := s.restoreSetKey(key, members); err != nil {
+			return err
 		}
 		if finalTTL > 0 {
 			if _, err := s.PExpire(key, int64(finalTTL.Milliseconds())); err != nil {

@@ -375,11 +375,11 @@ func (h *Handler) executeQueuedSet(cmd string, args [][]byte, respVersion int) p
 			}
 			return &proto.Array{Args: results}
 		}
-		member, err := h.Db.SPop(key)
+		member, found, err := h.Db.SPop(key)
 		if err != nil {
 			return wrapStoreError(err)
 		}
-		if member == "" {
+		if !found {
 			return nilBulkString(respVersion)
 		}
 		return proto.NewBulkString([]byte(member))

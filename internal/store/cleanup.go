@@ -92,9 +92,8 @@ func (s *BotreonStore) checkDataExists(txn *badger.Txn, key, keyType string) (bo
 		}
 		return err == nil, err
 	case KeyTypeSet:
-		// Set检查count键
-		countKey := s.setKey(key, "count")
-		_, err := txn.Get([]byte(countKey))
+		// Set检查count键（长度定界键空间）
+		_, err := txn.Get(setCountKeyBytes(key))
 		if errors.Is(err, badger.ErrKeyNotFound) {
 			return false, nil
 		}
@@ -237,31 +236,23 @@ func parseListStorageKey(storageKey string) (string, bool) {
 	return key, true
 }
 
-// cleanupOrphanedSetData 清理没有TYPE_键的Set数据
+// cleanupOrphanedSetData 清理没有TYPE_键的Set数据（长度定界键空间 SET|<len>|<key>|...）
 func cleanupOrphanedSetData(txn *badger.Txn) error {
 	iter := txn.NewIterator(badger.DefaultIteratorOptions)
 	defer iter.Close()
 
-	prefix := []byte(KeyTypeSet + ":")
+	prefix := []byte(setNamespace)
 	for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
 		item := iter.Item()
-		keyBytes := item.KeyCopy(nil)
-		keyStr := string(keyBytes)
-
-		// 格式: set:key:member 或 set:key:count
-		parts := strings.SplitN(keyStr, ":", 3)
-		if len(parts) < 2 {
+		keyStr := string(item.KeyCopy(nil))
+		key, ok := parseSetStorageKey(keyStr)
+		if !ok {
 			continue
 		}
-		key := parts[1]
-
-		// 检查TYPE_键是否存在
-		typeKey := TypeOfKeyGet(key)
-		_, err := txn.Get(typeKey)
-		if errors.Is(err, badger.ErrKeyNotFound) {
-			// 删除整个set的数据
-			setPrefix := []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, key))
-			if err := deleteByPrefix(txn, setPrefix); err != nil {
+		// 检查 TYPE_ 键是否存在
+		if _, err := txn.Get(TypeOfKeyGet(key)); errors.Is(err, badger.ErrKeyNotFound) {
+			// 删除整个 set 的数据
+			if err := deleteByPrefix(txn, setDataPrefixBytes(key)); err != nil {
 				continue
 			}
 		}

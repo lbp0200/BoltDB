@@ -1446,7 +1446,10 @@ func TestSPopNEmptyReturnsEmptyArray_RESP3(t *testing.T) {
 		[][]byte{[]byte("nosuchkey"), []byte("2")},
 		"127.0.0.1:12345",
 	)
-	shapeEmptyArray(t, resp)
+	// RESP3: SPOP with count returns a Set type (~), even when empty (Redis 8)
+	set, ok := resp.(*proto.Set)
+	assert.True(t, ok)
+	assert.Equal(t, 0, len(set.Elems))
 }
 
 func TestSPopSingleMissingReturnsNull_RESP3(t *testing.T) {

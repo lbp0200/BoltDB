@@ -889,7 +889,15 @@ func extractRawKey(k string) string {
 			}
 		}
 		return rest
+	case strings.HasPrefix(k, setNamespace):
+		// SET|<len>|<keyname>|m|<member> / SET|<len>|<keyname>|c（长度定界，
+		// keyname 与 member 都可包含冒号等任意字节）
+		if key, ok := parseSetStorageKey(k); ok {
+			return key
+		}
+		return k
 	case strings.HasPrefix(k, KeyTypeSet+":"):
+		// 旧扁平格式（SET:<keyname>:<rest>，仅兼容历史残留键解析）
 		// SET:<keyname>:<rest>，keyname 可以包含冒号
 		rest := strings.TrimPrefix(k, KeyTypeSet+":")
 		// 已知后缀: :count, :member:<member>

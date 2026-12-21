@@ -193,8 +193,9 @@ func TestSPop(t *testing.T) {
 	key := "myset"
 
 	// 空集合
-	member, err := store.SPop(key)
+	member, found, err := store.SPop(key)
 	assert.NoError(t, err)
+	assert.False(t, found)
 	assert.Equal(t, "", member)
 
 	// 添加成员
@@ -206,8 +207,9 @@ func TestSPop(t *testing.T) {
 	)
 
 	// 弹出成员
-	member, err = store.SPop(key)
+	member, found, err = store.SPop(key)
 	assert.NoError(t, err)
+	assert.True(t, found)
 	assert.NotEqual(t, "", member)
 
 	// 验证成员被删除
@@ -266,8 +268,9 @@ func TestSRandMember(t *testing.T) {
 	key := "myset"
 
 	// 空集合
-	member, err := store.SRandMember(key)
+	member, found, err := store.SRandMember(key)
 	assert.NoError(t, err)
+	assert.False(t, found)
 	assert.Equal(t, "", member)
 
 	// 添加成员
@@ -279,8 +282,9 @@ func TestSRandMember(t *testing.T) {
 	)
 
 	// 随机获取成员（不删除）
-	member, err = store.SRandMember(key)
+	member, found, err = store.SRandMember(key)
 	assert.NoError(t, err)
+	assert.True(t, found)
 	assert.NotEqual(t, "", member)
 
 	// 验证成员仍在集合中
@@ -317,10 +321,15 @@ func TestSRandMemberN(t *testing.T) {
 		assert.True(t, exists)
 	}
 
-	// 获取超过集合大小的数量
+	// 获取超过集合大小的数量（Redis 语义：正 count 不重复，超基数返回全部成员）
 	members, err = store.SRandMemberN(key, 10)
 	assert.NoError(t, err)
-	assert.Equal(t, 10, len(members)) // 正数 count > set size: 返回 count 个（可重复）
+	assert.Equal(t, 3, len(members))
+	seen := map[string]bool{}
+	for _, m := range members {
+		seen[m] = true
+	}
+	assert.Equal(t, 3, len(seen))
 
 	// 负数count（允许重复）
 	members, err = store.SRandMemberN(key, -5)

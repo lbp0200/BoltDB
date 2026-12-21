@@ -749,27 +749,49 @@ func (h *Handler) handleKEYS(state *connState, args [][]byte, remoteAddr string)
 
 // handleSCAN 实现 SCAN 命令
 func (h *Handler) handleSCAN(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	cursor := uint64(0)
+	if len(args) < 1 {
+		return proto.NewError("ERR wrong number of arguments for 'scan' command")
+	}
+	cursor, err := strconv.ParseUint(string(args[0]), 10, 64)
+	if err != nil {
+		return proto.NewError("ERR invalid cursor")
+	}
 	pattern := "*"
 	count := 10
-	if len(args) >= 1 {
-		var err error
-		cursor, err = strconv.ParseUint(string(args[0]), 10, 64)
-		if err != nil {
-			return proto.NewError("ERR invalid cursor")
+	typeFilter := ""
+	for i := 1; i < len(args); i++ {
+		opt := strings.ToUpper(string(args[i]))
+		switch opt {
+		case "MATCH":
+			if i+1 >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
+			pattern = string(args[i+1])
+			i++
+		case "COUNT":
+			if i+1 >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
+			n, err := strconv.Atoi(string(args[i+1]))
+			if err != nil {
+				return proto.NewError("ERR value is not an integer or out of range")
+			}
+			if n <= 0 {
+				return proto.NewError("ERR syntax error")
+			}
+			count = n
+			i++
+		case "TYPE":
+			if i+1 >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
+			typeFilter = string(args[i+1])
+			i++
+		default:
+			return proto.NewError("ERR syntax error")
 		}
 	}
-	if len(args) >= 3 && strings.EqualFold(string(args[1]), "MATCH") {
-		pattern = string(args[2])
-	}
-	if len(args) >= 5 && strings.EqualFold(string(args[3]), "COUNT") {
-		var err error
-		count, err = strconv.Atoi(string(args[4]))
-		if err != nil {
-			return proto.NewError("ERR value is not an integer or out of range")
-		}
-	}
-	result, err := h.Db.Scan(cursor, pattern, count)
+	result, err := h.Db.ScanWithType(cursor, pattern, typeFilter, count)
 	if err != nil {
 		return wrapStoreError(err)
 	}

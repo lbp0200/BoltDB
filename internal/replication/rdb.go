@@ -655,7 +655,7 @@ func rdbPrimaryValueKey(keyType, key string) []byte {
 	case store.KeyTypeHash:
 		return store.HashCountKeyOf(key)
 	case store.KeyTypeSet:
-		return []byte("SET:" + key + ":count")
+		return store.SetCountKeyOf(key)
 	case store.KeyTypeSortedSet:
 		return []byte("zset:" + key + ":meta")
 	case store.KeyTypeJSON:
@@ -811,9 +811,9 @@ func readHashInTxn(txn *badger.Txn, key string) (map[string][]byte, error) {
 	return result, nil
 }
 
-// readSetInTxn 从事务中读取集合的全部成员
+// readSetInTxn 从事务中读取集合的全部成员（长度定界键空间 SET|<len>|<key>|m|）
 func readSetInTxn(txn *badger.Txn, key string) ([]string, error) {
-	prefix := []byte("SET:" + key + ":member:")
+	prefix := store.SetMemberPrefixOf(key)
 	opts := badger.DefaultIteratorOptions
 	opts.PrefetchValues = false
 	it := txn.NewIterator(opts)

@@ -360,7 +360,7 @@ func TestDeterministicConflict_SPopConcurrent(t *testing.T) {
 	for i := range members {
 		wg.Go(func() {
 			idx := i
-			member, err := s.SPop(key)
+			member, _, err := s.SPop(key)
 			errs[idx] = err
 			popped[idx] = member
 		})

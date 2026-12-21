@@ -88,7 +88,8 @@ func (s *BotreonStore) Del(key string) (int64, error) {
 				return err
 			}
 		case KeyTypeSet:
-			if err := deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, key))); err != nil {
+			// 长度定界前缀（SET|<len>|<key>|）——嵌套键不误删
+			if err := deleteByPrefix(txn, setDataPrefixBytes(key)); err != nil {
 				return err
 			}
 			if err := txn.Delete(typeKey); err != nil {
@@ -177,7 +178,7 @@ func purgeContainerDataInTxn(txn *badger.Txn, s *BotreonStore, key, keyType stri
 	case KeyTypeHash:
 		return deleteByPrefix(txn, hashDataPrefixBytes(key))
 	case KeyTypeSet:
-		return deleteByPrefix(txn, []byte(fmt.Sprintf("%s:%s:", KeyTypeSet, key)))
+		return deleteByPrefix(txn, setDataPrefixBytes(key))
 	case KeyTypeSortedSet:
 		return deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixKeySortedSetBytes, key)))
 	case KeyTypeStream:

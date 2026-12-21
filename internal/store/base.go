@@ -25,8 +25,8 @@ func (s *BotreonStore) getKeyValueKey(key string, keyType string) ([]byte, error
 		// Hash的主键是count键（与 hashCountKey 一致：HASH:key:__count__）
 		return s.hashCountKey(key), nil
 	case KeyTypeSet:
-		// Set的主键是count键
-		return []byte(s.setKey(key, "count")), nil
+		// Set的主键是count键（长度定界键空间 SET|<len>|<key>|c）
+		return setCountKeyBytes(key), nil
 	case KeyTypeSortedSet:
 		// SortedSet的主键是meta键
 		return sortedSetKeyMeta(key), nil
