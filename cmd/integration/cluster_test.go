@@ -288,15 +288,15 @@ func TestClusterForget(t *testing.T) {
 
 	ctx := t.Context()
 
-	// CLUSTER FORGET 应该返回 OK（简化实现）
-	result, err := clusterClient.Do(
+	// CLUSTER FORGET 未知节点：与 Redis 一致报 "Unknown node" 错误。
+	_, err := clusterClient.Do(
 		ctx,
 		"CLUSTER",
 		"FORGET",
 		"somenodeid",
 	).Result()
-	assert.NoError(t, err)
-	assert.Equal(t, "OK", result)
+	assert.True(t, err != nil)
+	assert.True(t, strings.Contains(err.Error(), "Unknown node"))
 }
 
 // TestClusterReplicate 测试 REPLICATE 命令

@@ -31,5 +31,10 @@ func Slot(key string) uint32 {
 	if end == -1 {
 		return uint32(crc16([]byte(key))) % SlotCount
 	}
+	// Redis：第一个 { 与紧随的 } 之间若为空（如 "foo{}{bar}"），
+	// 忽略该花括号、哈希整个键，而非哈希空串。
+	if end == 0 {
+		return uint32(crc16([]byte(key))) % SlotCount
+	}
 	return uint32(crc16([]byte(key[start+1:start+1+end]))) % SlotCount
 }

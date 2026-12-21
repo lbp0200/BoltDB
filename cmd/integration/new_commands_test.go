@@ -1551,15 +1551,17 @@ func TestClusterNewSubcommands(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, "BUMPED", resultStr)
 
-	// CLUSTER COUNT-FAILURE-REPORTS
+	// CLUSTER COUNT-FAILURE-REPORTS：用本节点真实 MYID（未知节点会报错）。
+	myidRes, myidErr := clusterClient.Do(ctx, "CLUSTER", "MYID").Result()
+	assert.NoError(t, myidErr)
+	myid, _ := myidRes.(string)
 	result, err = clusterClient.Do(
 		ctx,
 		"CLUSTER",
 		"COUNT-FAILURE-REPORTS",
-		"some-node-id",
+		myid,
 	).Result()
 	assert.NoError(t, err)
-	// Returns 0 in simplified implementation
 	count, ok := result.(int64)
 	assert.True(t, ok)
 	assert.Equal(t, int64(0), count)

@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/lbp0200/BoltDB/internal/cluster"
 	"github.com/lbp0200/BoltDB/internal/proto"
@@ -14,7 +13,7 @@ func (h *Handler) handleCLUSTER(state *connState, args [][]byte, remoteAddr stri
 		return proto.NewError("ERR This instance has cluster support disabled")
 	}
 	if len(args) == 0 {
-		return proto.NewError("ERR wrong number of arguments for 'CLUSTER' command")
+		return arityError("cluster")
 	}
 	clusterCmd := cluster.NewClusterCommands(h.Cluster)
 	subcommandArgs := make([]string, len(args))
@@ -28,13 +27,31 @@ func (h *Handler) handleCLUSTER(state *connState, args [][]byte, remoteAddr stri
 	// 根据返回类型转换
 	switch v := result.(type) {
 	case string:
-		// 使用 BulkString 以正确处理多行响应（如 CLUSTER INFO）
+		// 状态类（OK/BUMPED）→ SimpleString；文本报告（NODES/INFO/MYID）→ BulkString。
+		if v == "OK" || v == "BUMPED" {
+			return proto.NewSimpleString(v)
+		}
 		return proto.NewBulkString([]byte(v))
 	case int64:
 		return proto.NewInteger(v)
 	case []string:
-		// 对于CLUSTER NODES，返回多行字符串
-		return proto.NewBulkString([]byte(strings.Join(v, "\n")))
+		// GETKEYSINSLOT / SLAVES → 字符串数组（Redis 返回 array，非拼接文本）。
+		args := make([][]byte, len(v))
+		for i, s := range v {
+			args[i] = []byte(s)
+		}
+		return &proto.Array{Args: args}
+	case [][]string:
+		// LINKS → 嵌套数组。
+		outer := make([]proto.RESP, len(v))
+		for i, row := range v {
+			args := make([][]byte, len(row))
+			for j, s := range row {
+				args[j] = []byte(s)
+			}
+			outer[i] = &proto.Array{Args: args}
+		}
+		return &proto.NestedArray{Elems: outer}
 	case [][]any:
 		// 对于CLUSTER SLOTS，槽位信息
 		// 标准 Redis 格式：[[start(integer), end(integer), [host, port(integer), nodeId]], ...]
