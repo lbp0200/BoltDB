@@ -920,7 +920,7 @@ func TestBoundary_RENAME_NonExistentKey(t *testing.T) {
 	assert.True(t, strings.Contains(string(*errResp), "ERR no such key"))
 }
 
-// TestBoundary_PING_WithArg verifies PING returns PONG even with an argument.
+// TestBoundary_PING_WithArg verifies Redis PING msg semantics: echoes msg as bulk.
 func TestBoundary_PING_WithArg(t *testing.T) {
 	t.Parallel()
 
@@ -933,9 +933,9 @@ func TestBoundary_PING_WithArg(t *testing.T) {
 		[][]byte{[]byte("hello")},
 		"127.0.0.1:12345",
 	)
-	ss, ok := resp.(*proto.SimpleString)
+	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
-	assert.Equal(t, "PONG", string(*ss))
+	assert.Equal(t, "hello", string(*bs))
 }
 
 // TestBoundary_ECHO_Verifies ECHO returns the argument.

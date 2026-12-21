@@ -455,7 +455,14 @@ func TestCompatPubSubPINGinPubSub(t *testing.T) {
 	sendPubSubCmd(t, conn, "PING")
 	line, err := reader.ReadString('\n')
 	assert.NoError(t, err)
-	assert.Equal(t, "+PONG\r\n", line)
+	// Redis 8.2 RESP2 受限模式下 PING 回数组 [pong, ""]（非 +PONG）。
+	// 实测：*2\r\n$4\r\npong\r\n$0\r\n\r\n
+	assert.Equal(t, "*2\r\n", line)
+	// 消费该数组剩余帧，避免影响连接后续读取。
+	_, _ = reader.ReadString('\n') // $4
+	_, _ = reader.ReadString('\n') // pong
+	_, _ = reader.ReadString('\n') // $0
+	_, _ = reader.ReadString('\n') // (empty)
 }
 
 func TestCompatPubSubQUIT(t *testing.T) {

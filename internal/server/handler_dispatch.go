@@ -106,7 +106,15 @@ func (h *Handler) dispatchConnection(state *connState, cmd string, args [][]byte
 	switch cmd {
 	// 连接命令
 	case "PING":
-		return proto.NewSimpleString("PONG")
+		// Redis：PING → +PONG；PING msg → $msg；≥2 个参数 → arity 错误。
+		switch len(args) {
+		case 0:
+			return proto.NewSimpleString("PONG")
+		case 1:
+			return proto.NewBulkString(args[0])
+		default:
+			return proto.NewError("ERR wrong number of arguments for 'ping' command")
+		}
 
 	case "COMMAND":
 		return handleCommand(args)

@@ -435,7 +435,7 @@ func (psm *PubSubManager) GetChannels(pattern string) []string {
 
 	channels := make([]string, 0)
 	for channel := range psm.channels {
-		if pattern == "" || pattern == "*" || matchPattern(channel, pattern) {
+		if pattern == "*" || matchPattern(channel, pattern) {
 			channels = append(channels, channel)
 		}
 	}
@@ -449,7 +449,7 @@ func (psm *PubSubManager) GetShardChannels(pattern string) []string {
 
 	channels := make([]string, 0)
 	for channel := range psm.shardChannels {
-		if pattern == "" || pattern == "*" || matchPattern(channel, pattern) {
+		if pattern == "*" || matchPattern(channel, pattern) {
 			channels = append(channels, channel)
 		}
 	}

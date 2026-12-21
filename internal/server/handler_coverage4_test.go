@@ -113,7 +113,10 @@ func TestClientListRESP_WithConnections_Coverage(t *testing.T) {
 func TestClientListRESP_Subscribed_Coverage(t *testing.T) {
 	t.Parallel()
 
-	state := &connState{subscriber: store.NewSubscriber("test")}
+	// flags=P 需要有活跃订阅（subscriber 保留但 0 订阅时应为 N）。
+	sub := store.NewSubscriber("test")
+	sub.Channels["c"] = true
+	state := &connState{subscriber: sub}
 	handler := setupHandlerWithConns(t, []*connState{state})
 	defer handler.Db.Close()
 
@@ -138,7 +141,9 @@ func TestClientListRESP_NoEvict_Coverage(t *testing.T) {
 	assert.True(t, strings.Contains(string(*bs), "flags=O"))
 
 	// Subscriber + NOEVICT ON → flags=PO（组合标志）
-	state2 := &connState{subscriber: store.NewSubscriber("test2")}
+	sub2 := store.NewSubscriber("test2")
+	sub2.Channels["c"] = true
+	state2 := &connState{subscriber: sub2}
 	state2.noEvict.Store(true)
 	handler2 := setupHandlerWithConns(t, []*connState{state2})
 	defer handler2.Db.Close()
@@ -546,7 +551,9 @@ func TestExecuteCommand_CLIENT_UNBLOCK_Coverage(t *testing.T) {
 func TestExecuteCommand_CLIENT_LIST_Multiple_Coverage(t *testing.T) {
 	t.Parallel()
 
-	subState := &connState{subscriber: store.NewSubscriber("test")}
+	sub := store.NewSubscriber("test")
+	sub.Channels["c"] = true
+	subState := &connState{subscriber: sub}
 	handler := setupHandlerWithConns(t, []*connState{subState})
 	defer handler.Db.Close()
 

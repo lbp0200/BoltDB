@@ -215,11 +215,12 @@ func TestProcessPubSubCommand_Unsubscribe_Coverage(t *testing.T) {
 	handler.PubSub = store.NewPubSubManager()
 	state.subscriber = store.NewSubscriber("test")
 
-	// Unsubscribe without channels — returns NestedArray for empty subscriber
+	// 无参数退订：回一帧确认（MultiResponse，channel 为 nil，count 0）。
 	req := &proto.Array{Args: [][]byte{[]byte("UNSUBSCRIBE")}}
 	resp := handler.processPubSubCommand(state, req, "127.0.0.1:12345")
-	_, ok := resp.(*proto.NestedArray)
+	mr, ok := resp.(*MultiResponse)
 	assert.True(t, ok)
+	assert.Equal(t, 1, len(mr.Responses))
 }
 
 func TestProcessPubSubCommand_UnsubscribeSpecific_Coverage(t *testing.T) {
@@ -250,8 +251,9 @@ func TestProcessPubSubCommand_PUnsubscribe_Coverage(t *testing.T) {
 
 	req := &proto.Array{Args: [][]byte{[]byte("PUNSUBSCRIBE")}}
 	resp := handler.processPubSubCommand(state, req, "127.0.0.1:12345")
-	_, ok := resp.(*proto.NestedArray)
+	mr, ok := resp.(*MultiResponse)
 	assert.True(t, ok)
+	assert.Equal(t, 1, len(mr.Responses))
 }
 
 func TestProcessPubSubCommand_PUnsubscribeSpecific_Coverage(t *testing.T) {
@@ -277,11 +279,17 @@ func TestProcessPubSubCommand_Ping_Coverage(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
+	handler.PubSub = store.NewPubSubManager()
+	state.subscriber = store.NewSubscriber("cov")
+	handler.PubSub.Subscribe(state.subscriber, "c")
+	state.respVersion = 2
+
+	// RESP2 受限模式 PING → 数组 [pong, ""]。
 	req := &proto.Array{Args: [][]byte{[]byte("PING")}}
 	resp := handler.processPubSubCommand(state, req, "127.0.0.1:12345")
-	ss, ok := resp.(*proto.SimpleString)
+	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, "PONG", string(*ss))
+	assert.Equal(t, 2, len(na.Elems))
 }
 
 func TestProcessPubSubCommand_Quit_Coverage(t *testing.T) {
@@ -289,6 +297,12 @@ func TestProcessPubSubCommand_Quit_Coverage(t *testing.T) {
 
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
+
+	// 受限模式需要活跃订阅（RESP2）。
+	handler.PubSub = store.NewPubSubManager()
+	state.subscriber = store.NewSubscriber("cov")
+	handler.PubSub.Subscribe(state.subscriber, "c")
+	state.respVersion = 2
 
 	req := &proto.Array{Args: [][]byte{[]byte("QUIT")}}
 	resp := handler.processPubSubCommand(state, req, "127.0.0.1:12345")
@@ -301,6 +315,12 @@ func TestProcessPubSubCommand_Default_Coverage(t *testing.T) {
 
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
+
+	// 受限模式需要活跃订阅（RESP2）。
+	handler.PubSub = store.NewPubSubManager()
+	state.subscriber = store.NewSubscriber("cov")
+	handler.PubSub.Subscribe(state.subscriber, "c")
+	state.respVersion = 2
 
 	req := &proto.Array{Args: [][]byte{[]byte("GET"), []byte("key")}}
 	resp := handler.processPubSubCommand(state, req, "127.0.0.1:12345")

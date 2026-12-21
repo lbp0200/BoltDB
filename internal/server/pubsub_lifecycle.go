@@ -200,8 +200,14 @@ func makePushOrArray(elems []proto.RESP, respVersion int) proto.RESP {
 	return &proto.NestedArray{Elems: elems}
 }
 
-// processPubSubCommand handles commands received while in PubSub mode.
-// Only (P)SUBSCRIBE / (P)UNSUBSCRIBE / PING / QUIT are allowed.
+// processPubSubCommand handles commands received while a connection retains a
+// subscriber (i.e. it has subscribed at least once and the connection lives in
+// the pubsub loop).
+//
+// RESP3：Redis 不进入受限模式——订阅消息以 push 帧投递，普通命令照常执行
+// （GET/SET/MULTI/CLIENT 等均可用），因此直接走完整分发。
+// RESP2：仅在仍有活跃订阅（总数 > 0）时受限，只允许 (P|S)SUBSCRIBE /
+// (P|S)UNSUBSCRIBE / PING / QUIT / RESET；退订到 0 后恢复普通命令处理。
 func (h *Handler) processPubSubCommand(state *connState, req *proto.Array, remoteAddr string) proto.RESP {
 	args := req.Args
 	if len(args) == 0 {
@@ -209,20 +215,82 @@ func (h *Handler) processPubSubCommand(state *connState, req *proto.Array, remot
 	}
 	cmd := strings.ToUpper(string(args[0]))
 
-	switch cmd {
-	case "SUBSCRIBE", "PSUBSCRIBE", "SSUBSCRIBE":
-		return h.pubsubSubscribe(state, cmd, args)
-	case "UNSUBSCRIBE", "PUNSUBSCRIBE", "SUNSUBSCRIBE":
-		return h.pubsubUnsubscribe(state, cmd, args)
-	case "PING":
-		return proto.NewSimpleString("PONG")
+	state.mu.Lock()
+	sub := state.subscriber
+	state.mu.Unlock()
+	subscribed := sub != nil && sub.TotalSubscriptions() > 0
 
+	// 无活跃订阅 或 RESP3：走完整分发（含传播 / MONITOR）。
+	if !subscribed || state.respVersion == 3 {
+		return h.executePubSubNormal(state, cmd, req, remoteAddr)
+	}
+
+	switch cmd {
+	case "SUBSCRIBE":
+		return h.handleSUBSCRIBE(state, args[1:], remoteAddr)
+	case "PSUBSCRIBE":
+		return h.handlePSUBSCRIBE(state, args[1:], remoteAddr)
+	case "SSUBSCRIBE":
+		return h.handleSSUBSCRIBE(state, args[1:], remoteAddr)
+	case "UNSUBSCRIBE":
+		return h.handleUNSUBSCRIBE(state, args[1:], remoteAddr)
+	case "PUNSUBSCRIBE":
+		return h.handlePUNSUBSCRIBE(state, args[1:], remoteAddr)
+	case "SUNSUBSCRIBE":
+		return h.handleSUNSUBSCRIBE(state, args[1:], remoteAddr)
+	case "PING":
+		// RESP2 受限模式下 PING 回数组 [pong, arg-or-empty]。
+		if len(args) > 2 {
+			return proto.NewError("ERR wrong number of arguments for 'ping' command")
+		}
+		msg := []byte("")
+		if len(args) == 2 {
+			msg = args[1]
+		}
+		return &proto.NestedArray{Elems: []proto.RESP{
+			proto.NewBulkString([]byte("pong")),
+			proto.NewBulkString(msg),
+		}}
 	case "QUIT":
 		return &PubSubQuitSignal{}
-
-	default:
-		return proto.NewError("ERR only (P)SUBSCRIBE / (P)UNSUBSCRIBE / PING / QUIT allowed in this context")
+	case "RESET":
+		return h.handleRESET(state, args[1:], remoteAddr)
 	}
+
+	if _, known := commandMap[cmd]; !known {
+		// 未知命令走标准 unknown command 文案（非受限模式错误）。
+		return validateQueueCommand(cmd, args[1:])
+	}
+	return proto.NewError("ERR Can't execute '" + pubsubContextCommandName(cmd, args) + "': " + pubsubContextSuffix)
+}
+
+// executePubSubNormal 在订阅循环里执行普通命令（RESP3 全量 / RESP2 退订到 0 后）：
+// 与 processRequest 一样处理写命令的 snapshot 读锁、复制传播与 MONITOR 广播。
+func (h *Handler) executePubSubNormal(state *connState, cmd string, req *proto.Array, remoteAddr string) proto.RESP {
+	args := req.Args
+	if h.Db != nil && (isWriteCommand(cmd) || cmd == "EXEC") {
+		h.Db.SnapshotMuRLock()
+		defer h.Db.SnapshotMuRUnlock()
+	}
+	resp := h.executeCommand(state, cmd, args[1:], remoteAddr)
+	h.propagateCommandResult(cmd, args, resp)
+	if cmd != "MONITOR" {
+		h.broadcastToMonitors(cmd, args[1:], remoteAddr)
+	}
+	return resp
+}
+
+// pubsubContextCommandName 生成受限模式错误里的命令名（小写；容器命令带子命令）。
+func pubsubContextCommandName(cmd string, args [][]byte) string {
+	name := strings.ToLower(cmd)
+	switch cmd {
+	case "CLIENT", "CONFIG", "PUBSUB", "CLUSTER", "COMMAND", "LATENCY",
+		"MEMORY", "XINFO", "XGROUP", "OBJECT", "SCRIPT", "ACL", "FUNCTION", "SLOWLOG":
+		if len(args) > 1 {
+			name += "|" + strings.ToLower(string(args[1]))
+		}
+	}
+	return name
 }
 
 func (h *Handler) registerMonitorClient(state *connState) {
@@ -431,174 +499,4 @@ func (h *Handler) processMonitorCommand(req *proto.Array, remoteAddr string) pro
 	default:
 		return proto.NewError("ERR only PING / QUIT allowed in this context")
 	}
-}
-
-// pubsubSubscribe handles a group of pubsub subscription commands.
-func (h *Handler) pubsubSubscribe(state *connState, cmd string, args [][]byte) proto.RESP {
-	switch cmd {
-	case "SUBSCRIBE":
-		if h.PubSub == nil {
-			return proto.NewError("ERR pubsub not enabled")
-		}
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'SUBSCRIBE' command")
-		}
-		channels := make([]string, len(args)-1)
-		for i, arg := range args[1:] {
-			channels[i] = string(arg)
-		}
-		subscribed := h.PubSub.Subscribe(state.subscriber, channels...)
-		resp := &MultiResponse{
-			Responses: make([]proto.RESP, len(subscribed)),
-		}
-		for i, ch := range subscribed {
-			resp.Responses[i] = makePushOrArray([]proto.RESP{
-				proto.NewBulkString([]byte("subscribe")),
-				proto.NewBulkString([]byte(ch)),
-				proto.NewInteger(int64(i + 1)),
-			}, state.respVersion)
-		}
-		return resp
-
-	case "PSUBSCRIBE":
-		if h.PubSub == nil {
-			return proto.NewError("ERR pubsub not enabled")
-		}
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'PSUBSCRIBE' command")
-		}
-		patterns := make([]string, len(args)-1)
-		for i, arg := range args[1:] {
-			patterns[i] = string(arg)
-		}
-		subscribed := h.PubSub.PSubscribe(state.subscriber, patterns...)
-		resp := &MultiResponse{
-			Responses: make([]proto.RESP, len(subscribed)),
-		}
-		for i, p := range subscribed {
-			resp.Responses[i] = makePushOrArray([]proto.RESP{
-				proto.NewBulkString([]byte("psubscribe")),
-				proto.NewBulkString([]byte(p)),
-				proto.NewInteger(int64(i + 1)),
-			}, state.respVersion)
-		}
-		return resp
-
-	case "SSUBSCRIBE":
-		if h.PubSub == nil {
-			return proto.NewError("ERR pubsub not enabled")
-		}
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'SSUBSCRIBE' command")
-		}
-		channels := make([]string, len(args)-1)
-		for i, arg := range args[1:] {
-			channels[i] = string(arg)
-		}
-		subscribed := h.PubSub.SSubscribe(state.subscriber, channels...)
-		resp := &MultiResponse{
-			Responses: make([]proto.RESP, len(subscribed)),
-		}
-		for i, ch := range subscribed {
-			resp.Responses[i] = makePushOrArray([]proto.RESP{
-				proto.NewBulkString([]byte("ssubscribe")),
-				proto.NewBulkString([]byte(ch)),
-				proto.NewInteger(int64(i + 1)),
-			}, state.respVersion)
-		}
-		return resp
-
-	}
-	return nil
-}
-
-// pubsubUnsubscribe handles a group of pubsub subscription commands.
-func (h *Handler) pubsubUnsubscribe(state *connState, cmd string, args [][]byte) proto.RESP {
-	switch cmd {
-	case "UNSUBSCRIBE":
-		if h.PubSub == nil {
-			return proto.NewError("ERR pubsub not enabled")
-		}
-		channels := make([]string, len(args)-1)
-		for i, arg := range args[1:] {
-			channels[i] = string(arg)
-		}
-		unsubscribed := h.PubSub.Unsubscribe(state.subscriber, channels...)
-		if len(unsubscribed) == 0 {
-			return makePushOrArray([]proto.RESP{
-				proto.NewBulkString([]byte("unsubscribe")),
-				proto.NewBulkString([]byte("")),
-				proto.NewInteger(0),
-			}, state.respVersion)
-		}
-		resp := &MultiResponse{
-			Responses: make([]proto.RESP, len(unsubscribed)),
-		}
-		for i, ch := range unsubscribed {
-			resp.Responses[i] = makePushOrArray([]proto.RESP{
-				proto.NewBulkString([]byte("unsubscribe")),
-				proto.NewBulkString([]byte(ch)),
-				proto.NewInteger(0),
-			}, state.respVersion)
-		}
-		return resp
-
-	case "PUNSUBSCRIBE":
-		if h.PubSub == nil {
-			return proto.NewError("ERR pubsub not enabled")
-		}
-		patterns := make([]string, len(args)-1)
-		for i, arg := range args[1:] {
-			patterns[i] = string(arg)
-		}
-		unsubscribed := h.PubSub.PUnsubscribe(state.subscriber, patterns...)
-		if len(unsubscribed) == 0 {
-			return makePushOrArray([]proto.RESP{
-				proto.NewBulkString([]byte("punsubscribe")),
-				proto.NewBulkString([]byte("")),
-				proto.NewInteger(0),
-			}, state.respVersion)
-		}
-		resp := &MultiResponse{
-			Responses: make([]proto.RESP, len(unsubscribed)),
-		}
-		for i, p := range unsubscribed {
-			resp.Responses[i] = makePushOrArray([]proto.RESP{
-				proto.NewBulkString([]byte("punsubscribe")),
-				proto.NewBulkString([]byte(p)),
-				proto.NewInteger(0),
-			}, state.respVersion)
-		}
-		return resp
-
-	case "SUNSUBSCRIBE":
-		if h.PubSub == nil {
-			return proto.NewError("ERR pubsub not enabled")
-		}
-		channels := make([]string, len(args)-1)
-		for i, arg := range args[1:] {
-			channels[i] = string(arg)
-		}
-		unsubscribed := h.PubSub.SUnsubscribe(state.subscriber, channels...)
-		if len(unsubscribed) == 0 {
-			return makePushOrArray([]proto.RESP{
-				proto.NewBulkString([]byte("sunsubscribe")),
-				proto.NewBulkString([]byte("")),
-				proto.NewInteger(0),
-			}, state.respVersion)
-		}
-		resp := &MultiResponse{
-			Responses: make([]proto.RESP, len(unsubscribed)),
-		}
-		for i, ch := range unsubscribed {
-			resp.Responses[i] = makePushOrArray([]proto.RESP{
-				proto.NewBulkString([]byte("sunsubscribe")),
-				proto.NewBulkString([]byte(ch)),
-				proto.NewInteger(0),
-			}, state.respVersion)
-		}
-		return resp
-
-	}
-	return nil
 }

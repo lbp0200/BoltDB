@@ -91,7 +91,8 @@ func (h *Handler) clientListRESP() proto.RESP {
 		sub := 0
 		psub := 0
 		multi := -1
-		if state.subscriber != nil {
+		// flags=P 表示处于 Pub/Sub 模式（有活跃订阅）；退订到 0 后恢复 N。
+		if state.subscriber != nil && state.subscriber.TotalSubscriptions() > 0 {
 			flags = "P"
 			sub = len(state.subscriber.Channels)
 			psub = len(state.subscriber.Patterns)

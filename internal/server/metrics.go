@@ -33,7 +33,8 @@ func (h *Handler) PubSubClientCount() int {
 	count := 0
 	for state := range h.conns {
 		state.mu.Lock()
-		if state.subscriber != nil {
+		// 只统计有活跃订阅的连接；曾经订阅但已退订到 0 的不算。
+		if state.subscriber != nil && state.subscriber.TotalSubscriptions() > 0 {
 			count++
 		}
 		state.mu.Unlock()

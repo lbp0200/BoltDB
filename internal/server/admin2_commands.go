@@ -521,11 +521,12 @@ func (h *Handler) handleRESET(state *connState, args [][]byte, remoteAddr string
 		state.watchedKeys = make(map[string]struct{})
 	}
 
+	// Redis RESET 只退订不关闭连接：清空订阅但保留 subscriber 与其 MessageCh
+	// （订阅循环据此继续收发），协议降回 RESP2。
 	if state.subscriber != nil && h.PubSub != nil {
-		h.PubSub.Unsubscribe(state.subscriber)
-		h.PubSub.PUnsubscribe(state.subscriber)
-		h.PubSub.SUnsubscribe(state.subscriber)
+		h.PubSub.ClearSubscriptions(state.subscriber)
 	}
+	state.respVersion = 2
 
 	return proto.NewSimpleString("RESET")
 }

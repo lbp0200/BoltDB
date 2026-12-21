@@ -266,8 +266,13 @@ func TestGetChannels(t *testing.T) {
 		"other",
 	)
 
-	// Get all channels
+	// 空 pattern 只匹配名为 "" 的频道（Redis PUBSUB CHANNELS "" 语义），
+	// 不是"全部频道"。
 	channels = psm.GetChannels("")
+	assert.Equal(t, 0, len(channels))
+
+	// 全部频道用 "*"（Redis 无参数默认）。
+	channels = psm.GetChannels("*")
 	assert.Equal(t, 3, len(channels))
 
 	// Get matching pattern

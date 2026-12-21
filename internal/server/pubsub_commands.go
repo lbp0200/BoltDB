@@ -2,317 +2,234 @@ package server
 
 import (
 	"fmt"
-	"github.com/lbp0200/BoltDB/internal/proto"
-	"github.com/lbp0200/BoltDB/internal/store"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/store"
 )
 
-// handlePUBLISH 实现 PUBLISH 命令
+// 订阅模式允许/拒绝的错误前缀与允许清单，与 Redis 8.2 对齐。
+const pubsubContextSuffix = "only (P|S)SUBSCRIBE / (P|S)UNSUBSCRIBE / PING / QUIT / RESET are allowed in this context"
+
+func pubsubArityErr(cmd string) proto.RESP {
+	return proto.NewError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", strings.ToLower(cmd)))
+}
+
+// ensureSubscriber 返回本连接的订阅者，没有则创建。
+func ensureSubscriber(state *connState, remoteAddr string) *store.Subscriber {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.subscriber == nil {
+		state.subscriber = store.NewSubscriber(fmt.Sprintf("%s:%d", remoteAddr, time.Now().UnixNano()))
+	}
+	return state.subscriber
+}
+
+// subConfirmFrame 构造一帧订阅/退订确认（RESP2 array / RESP3 push）。
+func subConfirmFrame(kind string, u store.SubUpdate, respVersion int) proto.RESP {
+	var name proto.RESP
+	if u.Nil {
+		// 无参数退订且该类型无订阅：channel 为 nil（RESP2 $-1 / RESP3 _）。
+		if respVersion == 3 {
+			name = proto.Null{}
+		} // 否则 name 保持 nil RESP → $-1
+	} else {
+		name = proto.NewBulkString([]byte(u.Name))
+	}
+	return makePushOrArray([]proto.RESP{
+		proto.NewBulkString([]byte(kind)),
+		name,
+		proto.NewInteger(int64(u.Count)),
+	}, respVersion)
+}
+
+func subConfirmMulti(kind string, updates []store.SubUpdate, respVersion int) proto.RESP {
+	resp := &MultiResponse{Responses: make([]proto.RESP, 0, len(updates))}
+	for _, u := range updates {
+		resp.Responses = append(resp.Responses, subConfirmFrame(kind, u, respVersion))
+	}
+	return resp
+}
+
 func (h *Handler) handlePUBLISH(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if h.PubSub == nil {
 		return proto.NewError("ERR pubsub not enabled")
 	}
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'PUBLISH' command")
+	if len(args) != 2 {
+		return pubsubArityErr("publish")
 	}
-	channel := string(args[0])
-	message := args[1]
-	count := h.PubSub.Publish(channel, message)
+	count := h.PubSub.Publish(string(args[0]), args[1])
 	// #nosec G115 - count is bounded by practical data size limits
 	return proto.NewInteger(int64(count))
 }
 
-// handleSPUBLISH 实现 SPUBLISH 命令（Redis 7+ sharded pub/sub）。
 func (h *Handler) handleSPUBLISH(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if h.PubSub == nil {
 		return proto.NewError("ERR pubsub not enabled")
 	}
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'SPUBLISH' command")
+	if len(args) != 2 {
+		return pubsubArityErr("spublish")
 	}
-	channel := string(args[0])
-	message := args[1]
-	count := h.PubSub.SPublish(channel, message)
+	count := h.PubSub.SPublish(string(args[0]), args[1])
 	// #nosec G115 - count is bounded by practical data size limits
 	return proto.NewInteger(int64(count))
 }
 
-// handleSSUBSCRIBE 实现 SSUBSCRIBE 命令（Redis 7+ sharded pub/sub）。
-func (h *Handler) handleSSUBSCRIBE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if h.PubSub == nil {
-		return proto.NewError("ERR pubsub not enabled")
-	}
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'SSUBSCRIBE' command")
-	}
-	channels := make([]string, len(args))
-	for i, arg := range args {
-		channels[i] = string(arg)
-	}
-	state.mu.Lock()
-	if state.subscriber == nil {
-		state.subscriber = store.NewSubscriber(fmt.Sprintf("%s:%d", remoteAddr, time.Now().UnixNano()))
-	}
-	state.mu.Unlock()
-	subscribed := h.PubSub.SSubscribe(state.subscriber, channels...)
-	resp := &MultiResponse{
-		Responses: make([]proto.RESP, len(subscribed)),
-	}
-	for i, ch := range subscribed {
-		resp.Responses[i] = makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("ssubscribe")),
-			proto.NewBulkString([]byte(ch)),
-			proto.NewInteger(int64(i + 1)),
-		}, state.respVersion)
-	}
-	return resp
-}
-
-// handleSUNSUBSCRIBE 实现 SUNSUBSCRIBE 命令（Redis 7+ sharded pub/sub）。
-func (h *Handler) handleSUNSUBSCRIBE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if h.PubSub == nil {
-		return proto.NewError("ERR pubsub not enabled")
-	}
-	if state.subscriber == nil {
-		channel := ""
-		if len(args) >= 1 {
-			channel = string(args[0])
-		}
-		return makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("sunsubscribe")),
-			proto.NewBulkString([]byte(channel)),
-			proto.NewInteger(0),
-		}, state.respVersion)
-	}
-	channels := make([]string, len(args))
-	for i, arg := range args {
-		channels[i] = string(arg)
-	}
-	unsubscribed := h.PubSub.SUnsubscribe(state.subscriber, channels...)
-	if len(unsubscribed) == 0 {
-		return makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("sunsubscribe")),
-			proto.NewBulkString([]byte("")),
-			proto.NewInteger(0),
-		}, state.respVersion)
-	}
-	resp := &MultiResponse{
-		Responses: make([]proto.RESP, len(unsubscribed)),
-	}
-	for i, ch := range unsubscribed {
-		resp.Responses[i] = makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("sunsubscribe")),
-			proto.NewBulkString([]byte(ch)),
-			proto.NewInteger(0),
-		}, state.respVersion)
-	}
-	return resp
-}
-
-// handleSUBSCRIBE 实现 SUBSCRIBE 命令
 func (h *Handler) handleSUBSCRIBE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if h.PubSub == nil {
 		return proto.NewError("ERR pubsub not enabled")
 	}
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'SUBSCRIBE' command")
+		return pubsubArityErr("subscribe")
 	}
-	channels := make([]string, len(args))
-	for i, arg := range args {
-		channels[i] = string(arg)
+	sub := ensureSubscriber(state, remoteAddr)
+	names := make([]string, len(args))
+	for i, a := range args {
+		names[i] = string(a)
 	}
-	state.mu.Lock()
-	if state.subscriber == nil {
-		state.subscriber = store.NewSubscriber(fmt.Sprintf("%s:%d", remoteAddr, time.Now().UnixNano()))
-	}
-	state.mu.Unlock()
-	subscribed := h.PubSub.Subscribe(state.subscriber, channels...)
-	resp := &MultiResponse{
-		Responses: make([]proto.RESP, len(subscribed)),
-	}
-	for i, ch := range subscribed {
-		resp.Responses[i] = makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("subscribe")),
-			proto.NewBulkString([]byte(ch)),
-			proto.NewInteger(int64(i + 1)),
-		}, state.respVersion)
-	}
-	return resp
+	return subConfirmMulti("subscribe", h.PubSub.SubscribeCounted(sub, names...), state.respVersion)
 }
 
-// handlePSUBSCRIBE 实现 PSUBSCRIBE 命令
 func (h *Handler) handlePSUBSCRIBE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if h.PubSub == nil {
 		return proto.NewError("ERR pubsub not enabled")
 	}
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'PSUBSCRIBE' command")
+		return pubsubArityErr("psubscribe")
 	}
-	patterns := make([]string, len(args))
-	for i, arg := range args {
-		patterns[i] = string(arg)
+	sub := ensureSubscriber(state, remoteAddr)
+	names := make([]string, len(args))
+	for i, a := range args {
+		names[i] = string(a)
 	}
-	state.mu.Lock()
-	if state.subscriber == nil {
-		state.subscriber = store.NewSubscriber(fmt.Sprintf("%s:%d", remoteAddr, time.Now().UnixNano()))
-	}
-	state.mu.Unlock()
-	subscribed := h.PubSub.PSubscribe(state.subscriber, patterns...)
-	resp := &MultiResponse{
-		Responses: make([]proto.RESP, len(subscribed)),
-	}
-	for i, p := range subscribed {
-		resp.Responses[i] = makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("psubscribe")),
-			proto.NewBulkString([]byte(p)),
-			proto.NewInteger(int64(i + 1)),
-		}, state.respVersion)
-	}
-	return resp
+	return subConfirmMulti("psubscribe", h.PubSub.PSubscribeCounted(sub, names...), state.respVersion)
 }
 
-// handleUNSUBSCRIBE 实现 UNSUBSCRIBE 命令
+func (h *Handler) handleSSUBSCRIBE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if h.PubSub == nil {
+		return proto.NewError("ERR pubsub not enabled")
+	}
+	if len(args) < 1 {
+		return pubsubArityErr("ssubscribe")
+	}
+	sub := ensureSubscriber(state, remoteAddr)
+	names := make([]string, len(args))
+	for i, a := range args {
+		names[i] = string(a)
+	}
+	return subConfirmMulti("ssubscribe", h.PubSub.SSubscribeCounted(sub, names...), state.respVersion)
+}
+
 func (h *Handler) handleUNSUBSCRIBE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if h.PubSub == nil {
-		return proto.NewError("ERR pubsub not enabled")
-	}
-	if state.subscriber == nil {
-		// Not in pubsub mode, return empty confirmation
-		channel := ""
-		if len(args) >= 1 {
-			channel = string(args[0])
-		}
-		return makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("unsubscribe")),
-			proto.NewBulkString([]byte(channel)),
-			proto.NewInteger(0),
-		}, state.respVersion)
-	}
-	channels := make([]string, len(args))
-	for i, arg := range args {
-		channels[i] = string(arg)
-	}
-	unsubscribed := h.PubSub.Unsubscribe(state.subscriber, channels...)
-	if len(unsubscribed) == 0 {
-		return makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("unsubscribe")),
-			proto.NewBulkString([]byte("")),
-			proto.NewInteger(0),
-		}, state.respVersion)
-	}
-	resp := &MultiResponse{
-		Responses: make([]proto.RESP, len(unsubscribed)),
-	}
-	for i, ch := range unsubscribed {
-		resp.Responses[i] = makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("unsubscribe")),
-			proto.NewBulkString([]byte(ch)),
-			proto.NewInteger(0),
-		}, state.respVersion)
-	}
-	return resp
+	return h.handleUnsubscribe(state, args, "unsubscribe")
 }
 
-// handlePUNSUBSCRIBE 实现 PUNSUBSCRIBE 命令
 func (h *Handler) handlePUNSUBSCRIBE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	return h.handleUnsubscribe(state, args, "punsubscribe")
+}
+
+func (h *Handler) handleSUNSUBSCRIBE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	return h.handleUnsubscribe(state, args, "sunsubscribe")
+}
+
+// handleUnsubscribe 统一处理三类退订。kind 决定调用哪个 store 方法与确认帧首字段。
+func (h *Handler) handleUnsubscribe(state *connState, args [][]byte, kind string) proto.RESP {
 	if h.PubSub == nil {
 		return proto.NewError("ERR pubsub not enabled")
 	}
-	if state.subscriber == nil {
-		// Not in pubsub mode, return empty confirmation
-		pattern := ""
-		if len(args) >= 1 {
-			pattern = string(args[0])
+	sub := state.subscriber
+	if sub == nil {
+		// 从未订阅：Redis 对每个显式参数回一帧(name,0)；无参数回一帧(nil,0)。
+		if len(args) == 0 {
+			return subConfirmFrame(kind, store.SubUpdate{Nil: true, Count: 0}, state.respVersion)
 		}
-		return makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("punsubscribe")),
-			proto.NewBulkString([]byte(pattern)),
-			proto.NewInteger(0),
-		}, state.respVersion)
+		resp := &MultiResponse{Responses: make([]proto.RESP, 0, len(args))}
+		for _, a := range args {
+			resp.Responses = append(resp.Responses,
+				subConfirmFrame(kind, store.SubUpdate{Name: string(a), Count: 0}, state.respVersion))
+		}
+		return resp
 	}
-	patterns := make([]string, len(args))
-	for i, arg := range args {
-		patterns[i] = string(arg)
+	names := make([]string, len(args))
+	for i, a := range args {
+		names[i] = string(a)
 	}
-	unsubscribed := h.PubSub.PUnsubscribe(state.subscriber, patterns...)
-	if len(unsubscribed) == 0 {
-		return makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("punsubscribe")),
-			proto.NewBulkString([]byte("")),
-			proto.NewInteger(0),
-		}, state.respVersion)
+	var updates []store.SubUpdate
+	switch kind {
+	case "unsubscribe":
+		updates = h.PubSub.UnsubscribeCounted(sub, names...)
+	case "punsubscribe":
+		updates = h.PubSub.PUnsubscribeCounted(sub, names...)
+	case "sunsubscribe":
+		updates = h.PubSub.SUnsubscribeCounted(sub, names...)
 	}
-	resp := &MultiResponse{
-		Responses: make([]proto.RESP, len(unsubscribed)),
-	}
-	for i, p := range unsubscribed {
-		resp.Responses[i] = makePushOrArray([]proto.RESP{
-			proto.NewBulkString([]byte("punsubscribe")),
-			proto.NewBulkString([]byte(p)),
-			proto.NewInteger(0),
-		}, state.respVersion)
-	}
-	return resp
+	return subConfirmMulti(kind, updates, state.respVersion)
 }
 
-// handlePUBSUB 实现 PUBSUB 命令
 func (h *Handler) handlePUBSUB(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if h.PubSub == nil {
 		return proto.NewError("ERR pubsub not enabled")
 	}
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'PUBSUB' command")
+		return pubsubArityErr("pubsub")
 	}
-	subcommand := strings.ToUpper(string(args[0]))
-	switch subcommand {
-	case "CHANNELS":
+	sub := string(args[0])
+	upper := strings.ToUpper(sub)
+	subcmdWrongArity := func() proto.RESP {
+		return proto.NewError(fmt.Sprintf(
+			"ERR unknown subcommand or wrong number of arguments for '%s'. Try PUBSUB HELP.", upper))
+	}
+	switch upper {
+	case "CHANNELS", "SHARDCHANNELS":
+		if len(args) > 2 {
+			return subcmdWrongArity()
+		}
 		pattern := "*"
-		if len(args) >= 2 {
+		if len(args) == 2 {
 			pattern = string(args[1])
 		}
-		channels := h.PubSub.GetChannels(pattern)
+		var channels []string
+		if upper == "CHANNELS" {
+			channels = h.PubSub.GetChannels(pattern)
+		} else {
+			channels = h.PubSub.GetShardChannels(pattern)
+		}
 		results := make([][]byte, len(channels))
 		for i, ch := range channels {
 			results[i] = []byte(ch)
 		}
 		return &proto.Array{Args: results}
-	case "SHARDCHANNELS":
-		pattern := "*"
-		if len(args) >= 2 {
-			pattern = string(args[1])
+	case "NUMSUB", "SHARDNUMSUB":
+		elems := make([]proto.RESP, 0, (len(args)-1)*2)
+		for _, a := range args[1:] {
+			channel := string(a)
+			var count int
+			if upper == "NUMSUB" {
+				count = h.PubSub.GetSubscriberCount(channel)
+			} else {
+				count = h.PubSub.GetShardSubscriberCount(channel)
+			}
+			elems = append(elems,
+				proto.NewBulkString([]byte(channel)),
+				proto.NewInteger(int64(count)))
 		}
-		channels := h.PubSub.GetShardChannels(pattern)
-		results := make([][]byte, len(channels))
-		for i, ch := range channels {
-			results[i] = []byte(ch)
-		}
-		return &proto.Array{Args: results}
-	case "NUMSUB":
-		if len(args) < 2 {
-			return proto.NewError("ERR wrong number of arguments for 'PUBSUB NUMSUB' command")
-		}
-		results := make([][]byte, 0)
-		for i := 1; i < len(args); i++ {
-			channel := string(args[i])
-			count := h.PubSub.GetSubscriberCount(channel)
-			results = append(results, []byte(channel), []byte(strconv.FormatInt(int64(count), 10)))
-		}
-		return &proto.Array{Args: results}
+		return &proto.NestedArray{Elems: elems}
 	case "NUMPAT":
-		count := h.PubSub.GetPatternCount()
-		return proto.NewInteger(int64(count))
+		if len(args) != 1 {
+			return proto.NewError("ERR wrong number of arguments for 'pubsub|numpat' command")
+		}
+		return proto.NewInteger(int64(h.PubSub.GetPatternCount()))
 	case "HELP":
 		return &proto.Array{Args: [][]byte{
 			[]byte("PUBSUB CHANNELS [pattern]  -- Return the list of active channels matching a pattern."),
+			[]byte("PUBSUB SHARDCHANNELS [pattern] -- Return the list of active shard channels matching a pattern."),
 			[]byte("PUBSUB NUMSUB [channel ...] -- Return the number of subscribers for the specified channels."),
+			[]byte("PUBSUB SHARDNUMSUB [channel ...] -- Return the number of subscribers for the specified shard channels."),
 			[]byte("PUBSUB NUMPAT              -- Return the number of subscriptions to patterns."),
 			[]byte("PUBSUB HELP                -- Show helpful text about this subcommand."),
 		}}
 	default:
-		return proto.NewError(fmt.Sprintf("ERR unknown subcommand '%s'", subcommand))
+		return proto.NewError(fmt.Sprintf("ERR unknown subcommand '%s'. Try PUBSUB HELP.", sub))
 	}
-
-	// Transaction commands - 事务命令
 }

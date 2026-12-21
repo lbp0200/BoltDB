@@ -27,15 +27,15 @@
 >
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
-> - **命令类型审核覆盖面**：10 个命令族已审（zset / hash / list / string 含 bitmap+LCS / set / geo / stream / 通用键命令 / 事务 / HLL），
->   其余命令族尚未审计（pubsub / 管理命令 /
+> - **命令类型审核覆盖面**：11 个命令族已审（zset / hash / list / string 含 bitmap+LCS / set / geo / stream / 通用键命令 / 事务 / HLL / PubSub），
+>   其余命令族尚未审计（管理命令 /
 >   cluster / JSON / TimeSeries）；完整清单与建议优先级见下方「命令族审核覆盖」表。
 >   set 审核顺带修复 3 项跨族发现：`SCAN ... TYPE` 过滤（此前未实现）、`RANDOMKEY` 判活、
 >   `RESTORE` 已存在键文案 `BUSYKEY Target key name already exists.`。
 
 ### 命令族审核覆盖（2026-12-20 统计）
 
-**已审：10/12 命令族**（均已出报告并落地修复）
+**已审：11/12 命令族**（均已出报告并落地修复）
 
 | 族 | 规模 | 审核报告 | 修复状态 |
 |---|---|---|---|
@@ -49,12 +49,12 @@
 | 通用键命令（DEL/EXPIRE 族/RENAME/COPY/DUMP/SORT 等 25 命令） | 25 | `docs/audits/key-code-audit-2026-12-21.md` | 33 项：`f4c459c` |
 | 事务/队列（MULTI/EXEC/DISCARD/WATCH/UNWATCH） | 5 | `docs/audits/tx-code-audit-2026-12-21.md` | 18 项：`4dc232a` |
 | HyperLogLog（PFADD/PFCOUNT/PFMERGE/PFINFO） | 4 | `docs/audits/hll-code-audit-2026-12-21.md` | 18 项：`f97635a` |
+| Pub/Sub（PUBLISH/SPUBLISH/(P|S)SUBSCRIBE/(P|S)UNSUBSCRIBE/PUBSUB） | 9 | `docs/audits/pubsub-code-audit-2026-12-21.md` | 11 项（本轮，待提交） |
 
 **未审命令族（按建议优先级）**
 
 | 优先级 | 族 | 命令数 | 代码位置 | 重点审计项（与已审 4 族同类的共性风险 + 族特性） |
 |---|---|---|---|---|
-| 中 | **Pub/Sub** | 9 | `pubsub_commands.go` + `pubsub_lifecycle.go` | RESP2/RESP3 订阅态回复形态、`SUBSCRIBE/UNSUBSCRIBE` 计数与重复订阅、`PSUBSCRIBE` glob 匹配、`SSUBSCRIBE/SUNSUBSCRIBE` 分片频道、`PUBSUB CHANNELS/NUMSUB/NUMPAT/SHARD*`、事务内 `PUBLISH`、连接关闭/模式退订清理、集群路由 |
 | 中 | **协议/RESP 形态** | — | `internal/proto` + `handler_utils.go` | RESP3 map/set/double/bignum/verbatim/push/attributes 与 RESP2 降级逐命令覆盖（补齐 `docs/resp-shape-contract.md` 未覆盖族） |
 | 中低 | **管理/服务/可观测** | ~40 | `admin_commands.go`/`admin2_commands.go`/`client_commands.go`/`config_commands.go`/`info.go`/`slowlog.go`/`command_info.go` | 子命令大小写与 arity/错误文案、`CLIENT` 子命令、`CONFIG GET/SET` 通配与参数校验、`SLOWLOG`、`MEMORY`、`DEBUG`、`INFO` 字段、`ACL` 已声明限制、`MONITOR`；以兼容文案为主，数据一致性风险低 |
 | 中低 | **扩展类型 JSON / TimeSeries** | 12 / 16 | `json.go`+`json_commands.go` / `timeseries.go`+`timeseries_commands.go` | 非 Redis 核心（对齐 RedisJSON / RedisTimeSeries 语义）：先确定目标基线（Redis 8.2 模块语义/版本），再审路径 JSONPath、数字精度、RANGE 聚合、规则/标签索引、类型/过期/DUMP/RDB |
@@ -134,6 +134,13 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | **v8.61.0 部署 118/2.16 + code style 第 2+3 轮 + modernize 第 2 轮 + govulncheck 安全修复** | 2026-12-15 | `4f84e6f`（Go 1.27.5、otel 1.48.0、无可达漏洞）部署 118/2.16；`ce540f3` + `5929fd0` + `477a423`（style 收口：非测试长函数 0、longline 0/0、4+ 实参单行、测试重排）；`02f4519`（modernize：Go 1.27.5、测试现代化、CI `go fix -diff` 门禁）——远程 `--full` 全绿 + CI/CD success |
 | **测试套件加固 P0/P1/P2（隔离/真实 bus 地址/单测/子测试/泄漏 guard/测试 lint/环境隔离/Poll+synctest）** | 2026-12-15 | cmd/boltDB fixture 化（去全局 + client→Shutdown→CloseWithTimeout）；integration 唯一临时目录 + TestConnection 迁 StartIsolatedServer；ClusterBus 回退端口经 `Node.BusAddr`/gossip `bus_addr` 广播真实地址；config/main 单测；表格命名子测试；goroutineLeakGuard；`.golangci-test.yml`（thelper，338 处 t.Helper 补齐）接入 release-check/GHA；bench `b.TempDir` + `testutil.Poll`/synctest；BOLTDB_PASSWORD/git/sentinel 隔离——本地全门禁绿 + 远程 `--full` 全绿（cmd/integration 1176s/regressions 1015s）+ govulncheck 0 漏洞 |
 | **string 审核修复（20 项全修）+ 回归守卫** | 2026-12-20 | `docs/audits/string-code-audit-2026-12-20.md` 修复状态表——P0：压缩魔数逃逸（`0x00` 前缀，ST-01）/string 写路径事务内判活+WRONGTYPE（ST-02/05）/`SET` 选项/条件/GET 语义（`ParseSetOptionsArgs`+`SetWithOptions`，ST-03）/原地修改保留 TTL（ST-04）；P1：`MGET` 逐键存在位（ST-06）/`BITFIELD` 重写 MSB 位序+只读不扩写+整数数组+OVERFLOW FAIL nil（ST-07）/`BITPOS`+`BITCOUNT` 边界（ST-08）/`SETBIT`/`GETBIT`/`BITOP` 校验与全空删 dest（ST-09）/`LCS` 缺失键+`IDX` 全部形态（ST-10）/`INCR*` string2ll 严格解析+溢出文案+`INCRBYFLOAT` big.Float 精度（ST-11）/`SETRANGE` 空值/负偏移/上限（ST-12）/`GETDEL`/`GETEX` 原子+EXAT/PXAT+`RESTORE ttl=0`（ST-13）/严格 arity（ST-14）；P2：读命令错误上抛（ST-15）/`MSET` 等存储层清扫压缩（ST-16）/nan 文案（ST-17）/SET 传播 PXAT 绝对点+DUMP 字符串明文（ST-18）/LCS 超限显式错误+快照（ST-19）/compatibility 声明（ST-20）；差分 182 探针仅剩已声明偏差；回归 `TestStringAudit_*`（store 15 + server 11） |
+> - **`TestFuzzServerConcurrentStateChaos` goroutine-leak 启发式为负载敏感 flake**（2026-12-21 Pub/Sub 审核期间观察到）：
+>   首次全量 `--full` 偶发 `goroutine leak: 87`（伴随多条 broken pipe），但隔离 `-race -count=3`、压力 `-race -count=10`（200 序列）、
+>   以及复跑整个 `cmd/integration` 全绿；复跑那次红的换成了已记录的 `TestClusterFailover`。
+>   根因：本测试在共享 server 上迭代、用固定 1s settle + 启发式 goroutine 容差，`-race` 全量负载下
+>   阻塞命令（RESP3 订阅后现按 Redis 正确执行）的 1s 阻塞窗口可能与 settle 检查点重叠，非确定性泄漏。
+
+| **Pub/Sub 审核修复（11 项）+ 回归守卫** | 2026-12-21 | `docs/audits/pubsub-code-audit-2026-12-21.md`——订阅计数改双计数器（普通=频道+模式、分片独立）逐参数确认帧含 missing（P-01/02）；无参退订空订阅回 nil bulk（P-03）；RESET 清订阅不断连（P-04）；arity 小写+PUBLISH/SPUBLISH 精确 2 参（P-05）；PUBSUB NUMSUB 整数/SHARDNUMSUB/空 NUMSUB 空数组/各子命令 arity 文案（P-06）；CHANNELS 空 pattern 不匹配（P-07）；RESP2 受限清单+原文案+未知命令路由（P-08）；退订到 0 退出受限模式、subscriber 保留单 reader（P-09）；普通 PING 形态+arity（P-10）；CLIENT LIST flags/计数按活跃订阅（P-11）；RESP3 不受限走完整分发+push；差分 RESP3 0 差异、RESP2 剩 1 声明偏差（多模式投递顺序）；回归 store 4 + server 8 |
 | **HLL 审核修复（18 项）+ 回归守卫** | 2026-12-21 | `docs/audits/hll-code-audit-2026-12-21.md`——**全量重写 HLL 为 Redis 兼容实现**（HLL 即 string，HYLL 密集 blob）：修复 PFMERGE 的 index-out-of-range panic（H-01）、独立类型改字符串存储（H-02）、补齐全部 WRONGTYPE/INVALIDOBJ 校验（H-03）；MurmurHash64A + Otmar Ertl MLE（hll-t），PFCOUNT 与 Redis 8.2.1 逐值一致 n=1..100000（H-04）；arity 小写、PFADD 空元素建键回 1、PFMERGE 单参数/缺源建 dest/保留 dest TTL/普通字符串 dest 报错/自合并（H-05~12）；旧 type-9 RDB 载荷转密集字符串（H-13）；INVALIDOBJ 加入错误前缀白名单（H-15）；已声明偏差：恒密集编码（GET/STRLEN 长度差）、PFINFO 扩展、稀疏读不支持；回归 `TestHLLAudit_*`（store 7 + server 4 + helper 3） |
 | **事务/队列审核修复（18 项全修）+ 回归守卫** | 2026-12-21 | `docs/audits/tx-code-audit-2026-12-21.md`——EXEC 废弃手写 mini-dispatcher（原仅支持约 40 命令，XADD/ZRANGE/GETDEL/SORT/COPY/FLUSHDB/SELECT/SUBSCRIBE 等全部报 `not supported in transaction`），改为逐命令经正常 `dispatchCommand*` 全量路径执行（T-01）；入队期 arity/未知命令校验 + EXECABORT 整体丢弃（T-02/09）；EXEC（成功/abort）与 DISCARD 清空 WATCH/dirty 修复乐观锁永久失效（T-03）；WATCH 在 MULTI 内一律禁止（T-04）；UNWATCH/PING/SELECT 改为入队（T-05/06）；MULTI/EXEC/DISCARD/WATCH/UNWATCH arity 小写（T-07/08）；阻塞命令（BLPOP/BRPOP/BZPOP*/BLMPOP/XREAD BLOCK/XREADGROUP BLOCK）在 EXEC 内非阻塞（blockCtx 取消 ctx，同事务前置写入可见）（T-12）；DEL/UNLINK 仅真删标脏（T-14）；EXEC 逐命令 propagateCommandResult 与单命令路径共用规范化（T-15/16）；跨族顺带修复 XREAD/XREADGROUP 无数据回 nil 数组（原误空数组，T-18）；已声明偏差：MULTI 内容器命令未知子命令不入队期校验（无统一子命令注册表，T-17）；Redis 8.2.1 差分 51 用例（RESP2+RESP3）34→3（剩 OBJECT ENCODING/SCAN 序/DUMP 格式既有偏差 + 1 项声明偏差）；回归 `TestTxAudit_*`（server 11 项） |
 | **通用键命令审核修复（33 项全修）+ 回归守卫** | 2026-12-21 | `docs/audits/key-code-audit-2026-12-21.md`——EXPIRE 族四命令统一 NX/XX/GT/LT + 溢出校验（K-01~03）；RENAME 同键/过期源/过期目标语义 + RENAMENX 单帧传播（K-04/05/22）；COPY 同键拒绝 + DB 0..15 校验（K-06）；SORT 系统性重写（zset 按成员值非 score、LIMIT 排序后应用、dontsort、BY+ALPHA 字符串权重、平手字典序+DESC 整体反转、GET #/hash->field/nil/交错、STORE 空结果删目标）（K-07~10）；RESTORE 完整参数体系 + CRC64 校验 + ABSTTL 过去即过期（K-11）；arity 小写/精确参数数 25 命令（K-12/13）；OBJECT 子命令 arity/未知子命令/FREQ/HELP（K-14~17）；SWAPDB 校验（K-18）；RESP3 SORT GET 缺失 Null（K-19）；Redis 8.2.1 差分 253 用例（RESP2+RESP3）仅剩 6 项 OBJECT ENCODING 已声明偏差；回归 `TestKeyAudit_*`（store 3 + server 9） |
