@@ -272,12 +272,13 @@ func TestBoundary_LargeStream100K(t *testing.T) {
 	for i := 0; i < n; i += insertBatchSize {
 		end := min(i+insertBatchSize, n)
 		for j := i; j < end; j++ {
-			id := fmt.Sprintf("%d-%d", j/1000, j%1000)
+			// ts 从 1 起（0-0 是非法 XADD ID——ST-01，Redis 同样拒绝）
+			id := fmt.Sprintf("%d-%d", j/1000+1, j%1000)
 			fields := map[string]string{
 				"seq":  strconv.Itoa(j),
 				"data": fmt.Sprintf("payload:%d", j),
 			}
-			if _, err := s.XAdd(
+			if _, _, err := s.XAdd(
 				"bigstream",
 				StreamXAddOptions{},
 				id,

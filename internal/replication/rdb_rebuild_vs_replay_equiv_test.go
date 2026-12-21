@@ -80,7 +80,7 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 	}
 	// XGROUP 族/XREADGROUP 确定性重放（2026-09-06 第三批修复——XGROUP 参数序
 	// 错位 + XReadGroup 传播缺失——修复后窄版常驻回归守卫——stream 消费组状态）
-	id1, err := src.XAdd(
+	id1, _, err := src.XAdd(
 		"eq:xg",
 		store.StreamXAddOptions{},
 		"*",
@@ -89,7 +89,7 @@ func TestRDBRebuild_EquivalentToFrameReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("XAdd: %v", err)
 	}
-	if err := src.XGroupCreate("eq:xg", "g1", "0"); err != nil {
+	if err := src.XGroupCreate("eq:xg", "g1", "0", false); err != nil {
 		t.Fatalf("XGroupCreate: %v", err)
 	}
 	if _, err := src.XReadGroup(t.Context(), store.XReadGroupOptions{
@@ -632,7 +632,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 
 		{"XADD/XTRIM", func(t *testing.T, s *store.BotreonStore) {
 			t.Helper()
-			if _, err := s.XAdd(
+			if _, _, err := s.XAdd(
 				"sw:x",
 				store.StreamXAddOptions{},
 				"*",
@@ -640,7 +640,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XAdd(
+			if _, _, err := s.XAdd(
 				"sw:x",
 				store.StreamXAddOptions{},
 				"*",
@@ -648,7 +648,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XTrim("sw:x", 1, ""); err != nil {
+			if _, err := s.XTrim("sw:x", 1, "", 0); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -779,7 +779,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 
 		{"XACKDEL", func(t *testing.T, s *store.BotreonStore) {
 			t.Helper()
-			id1, err := s.XAdd(
+			id1, _, err := s.XAdd(
 				"sw:xack",
 				store.StreamXAddOptions{},
 				"*",
@@ -788,7 +788,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XAdd(
+			if _, _, err = s.XAdd(
 				"sw:xack",
 				store.StreamXAddOptions{},
 				"*",
@@ -796,7 +796,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.XGroupCreate("sw:xack", "g1", "0"); err != nil {
+			if err := s.XGroupCreate("sw:xack", "g1", "0", false); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.XAck("sw:xack", "g1", id1); err != nil {
@@ -847,7 +847,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 
 		{"XGROUP/XGROUP SETID/CREATECONSUMER/DESTROY", func(t *testing.T, s *store.BotreonStore) {
 			t.Helper()
-			if _, err := s.XAdd(
+			if _, _, err := s.XAdd(
 				"sw:xg",
 				store.StreamXAddOptions{},
 				"*",
@@ -855,7 +855,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.XGroupCreate("sw:xg", "g1", "0"); err != nil {
+			if err := s.XGroupCreate("sw:xg", "g1", "0", false); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.XGroupCreateConsumer("sw:xg", "g1", "c1"); err != nil {
@@ -864,7 +864,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if err := s.XGroupSetID("sw:xg", "g1", "0-0"); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.XGroupDestroy("sw:xg", "g1"); err != nil {
+			if _, err := s.XGroupDestroy("sw:xg", "g1"); err != nil {
 				t.Fatal(err)
 			}
 		}, func(s *store.BotreonStore) string {
@@ -880,7 +880,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 
 		{"XREADGROUP/XNACK", func(t *testing.T, s *store.BotreonStore) {
 			t.Helper()
-			id1, err := s.XAdd(
+			id1, _, err := s.XAdd(
 				"sw:xn",
 				store.StreamXAddOptions{},
 				"*",
@@ -889,7 +889,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.XAdd(
+			if _, _, err = s.XAdd(
 				"sw:xn",
 				store.StreamXAddOptions{},
 				"*",
@@ -897,7 +897,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.XGroupCreate("sw:xn", "g1", "0"); err != nil {
+			if err := s.XGroupCreate("sw:xn", "g1", "0", false); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.XReadGroup(t.Context(), store.XReadGroupOptions{
@@ -928,7 +928,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 
 		{"XCLAIM", func(t *testing.T, s *store.BotreonStore) {
 			t.Helper()
-			id1, err := s.XAdd(
+			id1, _, err := s.XAdd(
 				"sw:xc",
 				store.StreamXAddOptions{},
 				"*",
@@ -937,7 +937,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := s.XGroupCreate("sw:xc", "g1", "0"); err != nil {
+			if err := s.XGroupCreate("sw:xc", "g1", "0", false); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.XReadGroup(t.Context(), store.XReadGroupOptions{
@@ -972,7 +972,7 @@ func TestRDBRebuild_EquivSweepAcrossCommandFamilies(t *testing.T) {
 
 		{"XSETID", func(t *testing.T, s *store.BotreonStore) {
 			t.Helper()
-			if _, err := s.XAdd(
+			if _, _, err := s.XAdd(
 				"sw:xsi",
 				store.StreamXAddOptions{},
 				"*",

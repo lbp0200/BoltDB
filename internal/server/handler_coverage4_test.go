@@ -640,10 +640,10 @@ func TestExecuteCommand_XGROUP_HELP_Coverage(t *testing.T) {
 		[][]byte{[]byte("HELP")},
 		"127.0.0.1:12345",
 	)
-	// XGROUP HELP is not a valid subcommand — returns syntax error
-	err, ok := resp.(*proto.Error)
+	// XGROUP HELP 是合法子命令（Redis 8.2），返回帮助文本数组
+	help, ok := resp.(*proto.Array)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*err), "syntax error"))
+	assert.True(t, len(help.Args) > 0)
 }
 
 func TestExecuteCommand_LATENCY_HISTORY_Coverage(t *testing.T) {

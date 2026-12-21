@@ -1347,7 +1347,7 @@ func TestExecuteCommand_XREAD_BLOCK_Coverage(t *testing.T) {
 	assert.Equal(t, 2, len(entry.Elems))
 	entryID, ok := entry.Elems[0].(*proto.BulkString)
 	assert.True(t, ok)
-	assert.Equal(t, "1", string(*entryID))
+	assert.Equal(t, "1-0", string(*entryID))
 	fields, ok := entry.Elems[1].(*proto.NestedArray)
 	assert.True(t, ok)
 	assert.Equal(t, 2, len(fields.Elems))

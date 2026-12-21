@@ -1243,10 +1243,16 @@ func (s *BotreonStore) writeCmdStreamAdd(ctx context.Context, cmd string, args [
 			for i < len(args)-2 {
 				switch strings.ToUpper(string(args[i])) {
 				case "MAXLEN":
-					if v, parseErr := strconv.ParseInt(string(args[i+1]), 10, 64); parseErr == nil {
-						opts.MaxLen = v
+					j := i + 1
+					if string(args[j]) == "~" {
+						j++
+						opts.MaxLenApprox = 1
 					}
-					i += 2
+					if v, parseErr := strconv.ParseInt(string(args[j]), 10, 64); parseErr == nil {
+						opts.MaxLen = v
+						opts.MaxLenSet = true
+					}
+					i = j + 1
 				case "MINID":
 					opts.MinID = string(args[i+1])
 					i += 2
@@ -1260,10 +1266,17 @@ func (s *BotreonStore) writeCmdStreamAdd(ctx context.Context, cmd string, args [
 			id := string(args[i])
 			i++
 			fields := make(map[string]string)
+			order := make([]string, 0, (len(args)-i)/2)
+			values := make([]string, 0, (len(args)-i)/2)
 			for ; i+1 < len(args); i += 2 {
-				fields[string(args[i])] = string(args[i+1])
+				f, v := string(args[i]), string(args[i+1])
+				fields[f] = v
+				order = append(order, f)
+				values = append(values, v)
 			}
-			_, err := s.XAdd(
+			opts.FieldOrder = order
+			opts.FieldValues = values
+			_, _, err := s.XAdd(
 				key,
 				opts,
 				id,
@@ -1286,7 +1299,7 @@ func (s *BotreonStore) writeCmdStreamAdd(ctx context.Context, cmd string, args [
 	case "XTRIM":
 		if len(args) >= 3 {
 			key := string(args[1])
-			var maxLen int64
+			var maxLen int64 = -1
 			var minID string
 			i := 2
 			for i < len(args) {
@@ -1326,7 +1339,16 @@ func (s *BotreonStore) writeCmdStreamAdd(ctx context.Context, cmd string, args [
 					i++
 				}
 			}
-			_, err := s.XTrim(key, maxLen, minID)
+			var limit int64
+			for i := 2; i < len(args); i++ {
+				if strings.EqualFold(string(args[i]), "LIMIT") && i+1 < len(args) {
+					if v, lErr := strconv.ParseInt(string(args[i+1]), 10, 64); lErr == nil {
+						limit = v
+					}
+					i++
+				}
+			}
+			_, err := s.XTrim(key, maxLen, minID, limit)
 			return err
 		}
 
@@ -1639,14 +1661,16 @@ func (s *BotreonStore) writeCmdStreamGroup(ctx context.Context, cmd string, args
 					key := string(args[2])
 					group := string(args[3])
 					startID := string(args[4])
-					err := s.XGroupCreate(key, group, startID)
+					// 重放语义：master 已应用（可能含 MKSTREAM）——从侧无条件允许建流
+					mkStream := true
+					err := s.XGroupCreate(key, group, startID, mkStream)
 					return err
 				}
 			case "DESTROY":
 				if len(args) >= 4 {
 					key := string(args[2])
 					group := string(args[3])
-					err := s.XGroupDestroy(key, group)
+					_, err := s.XGroupDestroy(key, group)
 					return err
 				}
 			case "SETID":
@@ -1913,7 +1937,7 @@ func (s *BotreonStore) copyComplexKeyByType(srcKey, dstKey, srcType string) erro
 			srcKey,
 			"-",
 			"+",
-			0,
+			-1,
 		)
 		if xErr != nil {
 			return xErr
@@ -1929,7 +1953,7 @@ func (s *BotreonStore) copyComplexKeyByType(srcKey, dstKey, srcType string) erro
 			for k, v := range e.Fields {
 				f[k] = string(v)
 			}
-			if _, err := s.XAdd(
+			if _, _, err := s.XAdd(
 				dstKey,
 				StreamXAddOptions{},
 				e.ID,
@@ -2801,8 +2825,6 @@ func (s *BotreonStore) writeCmdXAutoClaim(ctx context.Context, cmd string, args 
 						}
 						i++
 					}
-				case "FORCE":
-					opts.Force = true
 				}
 			}
 			_, err := s.XAutoClaim(

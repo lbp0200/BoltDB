@@ -407,9 +407,9 @@ func TestXAddMaxLenTrimming(t *testing.T) {
 
 	// Add 10 entries with MAXLEN 3
 	for i := range 10 {
-		_, err := s.XAdd(
+		_, _, err := s.XAdd(
 			"xadd_ml",
-			StreamXAddOptions{MaxLen: 3},
+			StreamXAddOptions{MaxLen: 3, MaxLenSet: true},
 			"*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)},
 		)
@@ -428,9 +428,9 @@ func TestXAddMaxLenExact(t *testing.T) {
 
 	// Add exactly MAXLEN entries
 	for i := range 5 {
-		_, err := s.XAdd(
+		_, _, err := s.XAdd(
 			"xadd_me",
-			StreamXAddOptions{MaxLen: 5},
+			StreamXAddOptions{MaxLen: 5, MaxLenSet: true},
 			"*",
 			map[string]string{"f": fmt.Sprintf("v%d", i)},
 		)
@@ -449,7 +449,7 @@ func TestXAddMaxLenTrimMultiple(t *testing.T) {
 
 	// Start with 5 entries, then add 5 more with MAXLEN 3
 	for i := range 5 {
-		_, _ = s.XAdd(
+		_, _, _ = s.XAdd(
 			"xadd_mt",
 			StreamXAddOptions{},
 			"*",
@@ -457,9 +457,9 @@ func TestXAddMaxLenTrimMultiple(t *testing.T) {
 		)
 	}
 	for i := range 5 {
-		_, _ = s.XAdd(
+		_, _, _ = s.XAdd(
 			"xadd_mt",
-			StreamXAddOptions{MaxLen: 3},
+			StreamXAddOptions{MaxLen: 3, MaxLenSet: true},
 			"*",
 			map[string]string{"f": fmt.Sprintf("v%d", i+5)},
 		)
@@ -478,7 +478,7 @@ func TestXReadDollarID(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add some entries
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"xread_dollar",
 		StreamXAddOptions{},
 		"*",
@@ -503,7 +503,7 @@ func TestXReadDollarIDAfterNewEntry(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Add first entry
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"xread_dollar2",
 		StreamXAddOptions{},
 		"*",
@@ -521,7 +521,7 @@ func TestXReadDollarIDAfterNewEntry(t *testing.T) {
 	assert.Equal(t, 0, len(results))
 
 	// Add second entry
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"xread_dollar2",
 		StreamXAddOptions{},
 		"*",
@@ -558,7 +558,7 @@ func TestXReadCountLimit(t *testing.T) {
 
 	// Add 5 entries
 	for i := range 5 {
-		_, _ = s.XAdd(
+		_, _, _ = s.XAdd(
 			"xread_cnt",
 			StreamXAddOptions{},
 			"*",

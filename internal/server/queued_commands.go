@@ -545,7 +545,7 @@ func (h *Handler) copyStream(srcKey, dstKey string) bool {
 		srcKey,
 		"-",
 		"+",
-		0,
+		-1,
 	)
 	if err != nil {
 		return false
@@ -568,9 +568,19 @@ func (h *Handler) copyStream(srcKey, dstKey string) bool {
 		for k, v := range e.Fields {
 			fields[k] = string(v)
 		}
-		if _, err := h.Db.XAdd(
+		opts := store.StreamXAddOptions{}
+		pairs := e.OrderedFields()
+		order := make([]string, 0, len(pairs))
+		values := make([]string, 0, len(pairs))
+		for _, fv := range pairs {
+			order = append(order, fv[0])
+			values = append(values, fv[1])
+		}
+		opts.FieldOrder = order
+		opts.FieldValues = values
+		if _, _, err := h.Db.XAdd(
 			dstKey,
-			store.StreamXAddOptions{},
+			opts,
 			e.ID,
 			fields,
 		); err != nil {

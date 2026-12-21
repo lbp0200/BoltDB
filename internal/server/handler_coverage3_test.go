@@ -692,14 +692,16 @@ func TestXINFO_CONSUMERS_IdleField(t *testing.T) {
 
 	consumerArr, ok := arr.Elems[0].(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, 4, len(consumerArr.Elems)) // name, <value>, idle, <value>
+	// ST-65：name/pending/idle/inactive 四对（8 元素）
+	assert.Equal(t, 8, len(consumerArr.Elems))
 	assert.Equal(t, "name", string(*consumerArr.Elems[0].(*proto.BulkString)))
 	assert.Equal(t, "xinf_cons", string(*consumerArr.Elems[1].(*proto.BulkString)))
-	assert.Equal(t, "idle", string(*consumerArr.Elems[2].(*proto.BulkString)))
-	idleStr := string(*consumerArr.Elems[3].(*proto.BulkString))
-	idleVal, err := strconv.ParseInt(idleStr, 10, 64)
-	assert.NoError(t, err)
-	assert.True(t, idleVal >= 0)
+	assert.Equal(t, "pending", string(*consumerArr.Elems[2].(*proto.BulkString)))
+	assert.Equal(t, "idle", string(*consumerArr.Elems[4].(*proto.BulkString)))
+	// idle 现为 Integer（ST-65）
+	idleInt, ok := consumerArr.Elems[5].(proto.Integer)
+	assert.True(t, ok)
+	assert.True(t, int64(idleInt) >= 0)
 }
 
 // TestXINFO_GROUPS_LastDeliveredID verifies commit 3423103: XINFO GROUPS
@@ -739,18 +741,28 @@ func TestXINFO_GROUPS_LastDeliveredID(t *testing.T) {
 
 	groupArr, ok := arr.Elems[0].(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, 8, len(groupArr.Elems)) // 4 field/value pairs
+	// ST-64：name/consumers/pending/last-delivered-id/entries-read/lag 六对（12 元素）
+	assert.Equal(t, 12, len(groupArr.Elems))
 
 	fields := make(map[string]string)
 	for i := 0; i < len(groupArr.Elems); i += 2 {
 		key := string(*groupArr.Elems[i].(*proto.BulkString))
-		val := string(*groupArr.Elems[i+1].(*proto.BulkString))
+		var val string
+		switch v := groupArr.Elems[i+1].(type) {
+		case *proto.BulkString:
+			val = string(*v)
+		case proto.Integer:
+			val = strconv.FormatInt(int64(v), 10)
+		}
 		fields[key] = val
 	}
 	assert.Equal(t, "xinfg_grp", fields["name"])
 	assert.Equal(t, "0", fields["consumers"])
 	assert.Equal(t, "0", fields["pending"])
-	assert.Equal(t, "5", fields["last-delivered-id"])
+	// ST-21：部分 startID 规范化为 "5-0"
+	assert.Equal(t, "5-0", fields["last-delivered-id"])
+	_, hasLag := fields["lag"]
+	assert.True(t, hasLag)
 }
 
 // =====================================================================

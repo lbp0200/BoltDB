@@ -696,14 +696,14 @@ func TestLoadRDB_WithStreamData(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, err := testStore.XAdd(
+	_, _, err := testStore.XAdd(
 		"mystream",
 		store.StreamXAddOptions{},
 		"1000000000000-0",
 		map[string]string{"field1": "value1", "field2": "value2"},
 	)
 	assert.NoError(t, err)
-	_, err = testStore.XAdd(
+	_, _, err = testStore.XAdd(
 		"mystream",
 		store.StreamXAddOptions{},
 		"1000000000001-0",
@@ -724,7 +724,7 @@ func TestLoadRDB_WithStreamData(t *testing.T) {
 		"mystream",
 		"-",
 		"+",
-		0,
+		-1,
 	)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(entries))
@@ -737,14 +737,14 @@ func TestLoadRDB_StreamWithConsumerGroups(t *testing.T) {
 	testStore := setupTestStore(t)
 	defer testStore.Close()
 
-	_, err := testStore.XAdd(
+	_, _, err := testStore.XAdd(
 		"sgstream",
 		store.StreamXAddOptions{},
 		"2000000000000-0",
 		map[string]string{"f": "v"},
 	)
 	assert.NoError(t, err)
-	assert.NoError(t, testStore.XGroupCreate("sgstream", "g1", "0"))
+	assert.NoError(t, testStore.XGroupCreate("sgstream", "g1", "0", false))
 
 	// Deliver to create PEL (stream key only; ">" is RESP-level stream ID, not a store key)
 	_, err = testStore.XReadGroup(nil, store.XReadGroupOptions{
@@ -786,7 +786,7 @@ func TestLoadRDB_StreamWithConsumerGroups(t *testing.T) {
 		"sgstream",
 		"-",
 		"+",
-		0,
+		-1,
 	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(entries))

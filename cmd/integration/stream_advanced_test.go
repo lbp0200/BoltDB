@@ -109,7 +109,7 @@ func TestXAck(t *testing.T) {
 	).Err()
 	assert.NoError(t, err)
 
-	// 读取消息
+	// 读取消息（">" 投递建立 PEL；具体 ID 的 PEL 读不建立——ST-26 语义）
 	_, err = sharedClient.Do(
 		ctx,
 		"XREADGROUP",
@@ -120,7 +120,7 @@ func TestXAck(t *testing.T) {
 		"1",
 		"STREAMS",
 		"ackstream",
-		"0",
+		">",
 	).Result()
 	assert.NoError(t, err)
 
@@ -584,11 +584,12 @@ func TestXTrim(t *testing.T) {
 		assert.NoError(t, err)
 	}
 
-	// XTRIM - 修剪流，只保留最后5条
+	// XTRIM - 修剪流，只保留最后5条（MAXLEN ~ 形式；裸 "~" 非 Redis 语法——ST-57）
 	result, err := sharedClient.Do(
 		ctx,
 		"XTRIM",
 		"trimstream",
+		"MAXLEN",
 		"~",
 		"5",
 	).Result()

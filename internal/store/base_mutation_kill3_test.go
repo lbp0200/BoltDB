@@ -176,7 +176,7 @@ func TestDelStreamKeyWithMultipleEntries(t *testing.T) {
 	s := setupTestStore(t)
 
 	for i := range 5 {
-		_, _ = s.XAdd(
+		_, _, _ = s.XAdd(
 			"del_stream_multi",
 			StreamXAddOptions{},
 			"*",

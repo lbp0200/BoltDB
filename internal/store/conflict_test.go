@@ -1654,7 +1654,7 @@ func TestDeterministicConflict_XDelConcurrent(t *testing.T) {
 	ids := make([]string, entries)
 	for i := range entries {
 		id := fmt.Sprintf("100000000000%d-0", i)
-		got, err := s.XAdd(
+		got, _, err := s.XAdd(
 			stream,
 			StreamXAddOptions{},
 			id,

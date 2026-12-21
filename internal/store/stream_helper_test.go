@@ -20,7 +20,7 @@ func TestParseStreamID(t *testing.T) {
 		wantSeq int64
 		wantErr bool
 	}{
-		{"auto star", "*", 0, 0, false}, // Will be time-based
+		{"auto star", "*", 0, 0, true}, // ST-01：统一 invalid stream ID（XADD 的 * 由 handler 处理）
 		{"timestamp only", "1234567890000", 1234567890000, 0, false},
 		{"timestamp-sequence", "1234567890000-5", 1234567890000, 5, false},
 		{"invalid plus", "+", 0, 0, true},
@@ -43,12 +43,7 @@ func TestParseStreamID(t *testing.T) {
 				)
 				return
 			}
-			if tt.id == "*" {
-				// For "*", just check that ts is non-zero (current time)
-				if ts == 0 {
-					t.Errorf("parseStreamID(%q) ts = 0, want non-zero", tt.id)
-				}
-			} else if !tt.wantErr {
+			if !tt.wantErr {
 				if ts != tt.wantTs || seq != tt.wantSeq {
 					t.Errorf(
 						"parseStreamID(%q) = (%d, %d), want (%d, %d)",
@@ -84,7 +79,9 @@ func TestCompareStreamID(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := compareStreamID(tt.id1, tt.id2)
+			t1, s1, _ := parseStreamID(tt.id1)
+			t2, s2, _ := parseStreamID(tt.id2)
+			result := compareStreamIDParts(t1, s1, t2, s2)
 			if result != tt.expected {
 				t.Errorf(
 					"compareStreamID(%q, %q) = %d, want %d",
@@ -113,19 +110,14 @@ func TestStreamKey(t *testing.T) {
 	}
 }
 
-// TestStreamDataKey tests streamDataKey
+// TestStreamDataKey tests streamDataKey（ST-02a：16 字节大端二进制尾缀）
 func TestStreamDataKey(t *testing.T) {
 	t.Parallel()
-	key := streamDataKey("mystream", "123-0")
-	expected := "stream:mystream:data:123-0"
+	key := streamDataKey("mystream", 123, 0)
+	// 16 字节大端尾缀：uint64(123) = 7 个 0x00 + '{'，uint64(0) = 8 个 0x00
+	expected := "stream:mystream:data:" + "\x00\x00\x00\x00\x00\x00\x00{" + "\x00\x00\x00\x00\x00\x00\x00\x00"
 	if string(key) != expected {
-		t.Errorf(
-			"streamDataKey(%q, %q) = %q, want %q",
-			"mystream",
-			"123-0",
-			string(key),
-			expected,
-		)
+		t.Errorf("streamDataKey(mystream, 123, 0) = %q, want %q", string(key), expected)
 	}
 }
 

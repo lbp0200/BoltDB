@@ -475,7 +475,7 @@ func loadRDBStreamValue(dec *RDBDecoder, s *store.BotreonStore, typeByte byte, k
 				}
 				fields[fieldName] = fieldValue
 			}
-			if _, err := s.XAdd(
+			if _, _, err := s.XAdd(
 				key,
 				store.StreamXAddOptions{},
 				entryID,

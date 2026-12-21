@@ -915,21 +915,28 @@ func readStreamInTxn(txn *badger.Txn, key string) ([]store.StreamEntry, error) {
 	entries := []store.StreamEntry{}
 	for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 		item := it.Item()
-		id := string(bytes.TrimPrefix(item.Key(), prefix))
+		// ST-02a：数据键尾缀为 16 字节大端 (ts, seq)
+		ts, seq, ok := store.StreamIDFromDataKeyOf(item.Key(), prefix)
+		if !ok {
+			continue // 旧格式残留：跳过
+		}
+		id := store.FormatStreamIDOf(ts, seq)
 		raw, err := item.ValueCopy(nil)
 		if err != nil {
 			return nil, err
 		}
 
-		fields := map[string]string{}
-		if err := json.Unmarshal(raw, &fields); err != nil {
-			logger.Logger.Warn().Str("key", key).Str("id", id).Err(err).Msg("解码stream条目失败，跳过")
+		fields, order, values, derr := store.DecodeStreamFieldsOf(raw)
+		if derr != nil {
+			logger.Logger.Warn().Str("key", key).Str("id", id).Err(derr).Msg("解码stream条目失败，跳过")
 			continue
 		}
 
 		entries = append(entries, store.StreamEntry{
-			ID:     id,
-			Fields: fields,
+			ID:          id,
+			Fields:      fields,
+			FieldOrder:  order,
+			FieldValues: values,
 		})
 	}
 	return entries, nil

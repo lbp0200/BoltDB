@@ -230,7 +230,7 @@ func TestExtractRawKeyStreamData(t *testing.T) {
 
 	s := setupTestStore(t)
 
-	_, err := s.XAdd(
+	_, _, err := s.XAdd(
 		"mystream",
 		StreamXAddOptions{},
 		"*",

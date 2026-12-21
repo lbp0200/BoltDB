@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-	"time"
 
 	"github.com/dgraph-io/badger/v4"
 )
@@ -33,8 +32,14 @@ func (s *BotreonStore) XAck(key, group string, ids ...string) (int64, error) {
 		}
 
 		for _, id := range ids {
-			if _, exists := groupData.Pending[id]; exists {
-				delete(groupData.Pending, id)
+			// ID 规范化（部分 ID "1" → "1-0"，Redis 语义）
+			ts, seq, perr := parseStreamID(id)
+			if perr != nil {
+				continue
+			}
+			norm := formatStreamID(ts, seq)
+			if _, exists := groupData.Pending[norm]; exists {
+				delete(groupData.Pending, norm)
 				acknowledged++
 			}
 		}
@@ -98,8 +103,12 @@ func (s *BotreonStore) XAckDelRemoveRefs(key, id string) error {
 func (s *BotreonStore) XIsAckedByAllGroups(key, id string) (bool, error) {
 	var allAcked bool
 	err := s.db.View(func(txn *badger.Txn) error {
-		dataKey := streamDataKey(key, id)
-		_, err := txn.Get(dataKey)
+		ts, seq, perr := parseStreamID(id)
+		if perr != nil {
+			allAcked = true
+			return nil
+		}
+		_, err := txn.Get(streamDataKey(key, ts, seq))
 		if errors.Is(err, badger.ErrKeyNotFound) {
 			allAcked = true
 			return nil
@@ -182,7 +191,9 @@ func (s *BotreonStore) XNack(key, group, consumer string, ids ...string) (int64,
 	return released, err
 }
 
-// XPending returns pending information for a group
+// XPending returns pending information for a group.
+// ST-33：按 ID 升序返回（Redis PEL 遍历序）；
+// ST-32：组不存在 → ErrNOGroup。
 func (s *BotreonStore) XPending(key, group string) ([]StreamPendingEntry, error) {
 	pending := []StreamPendingEntry{}
 
@@ -193,7 +204,7 @@ func (s *BotreonStore) XPending(key, group string) ([]StreamPendingEntry, error)
 		groupKey := streamGroupDataKey(key, group)
 		item, err := txn.Get(groupKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
-			return nil
+			return &ErrNOGroup{Key: key, Group: group}
 		}
 		if err != nil {
 			return err
@@ -206,8 +217,13 @@ func (s *BotreonStore) XPending(key, group string) ([]StreamPendingEntry, error)
 			return err
 		}
 
-		for _, p := range groupData.Pending {
-			pending = append(pending, *p)
+		ids := make([]string, 0, len(groupData.Pending))
+		for id := range groupData.Pending {
+			ids = append(ids, id)
+		}
+		sortStreamIDs(ids)
+		for _, id := range ids {
+			pending = append(pending, *groupData.Pending[id])
 		}
 		return nil
 	})
@@ -239,6 +255,9 @@ func (s *BotreonStore) XClaim(key, group, consumer string, opts XClaimOptions, i
 	claimed := []string{}
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
+		if err := checkKeyType(txn, key, KeyTypeStream); err != nil {
+			return err
+		}
 		groupKey := streamGroupDataKey(key, group)
 		item, err := txn.Get(groupKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
@@ -255,7 +274,7 @@ func (s *BotreonStore) XClaim(key, group, consumer string, opts XClaimOptions, i
 			return err
 		}
 
-		now := time.Now().UnixNano() / int64(time.Millisecond)
+		now := nowMS()
 		lastDelivery := now
 		if opts.IdleMS > 0 {
 			lastDelivery = now - opts.IdleMS
@@ -265,6 +284,15 @@ func (s *BotreonStore) XClaim(key, group, consumer string, opts XClaimOptions, i
 		}
 
 		for _, id := range ids {
+			its, iseq, perr := parseStreamID(id)
+			if perr != nil {
+				return perr
+			}
+			// FORCE 也只对流中实际存在的条目生效（Redis 实测：不存在的 ID 被忽略）
+			inStream := false
+			if _, gerr := txn.Get(streamDataKey(key, its, iseq)); gerr == nil {
+				inStream = true
+			}
 			if p, exists := groupData.Pending[id]; exists {
 				if opts.MinIdleTime > 0 {
 					idleTime := now - p.LastDelivery
@@ -280,8 +308,8 @@ func (s *BotreonStore) XClaim(key, group, consumer string, opts XClaimOptions, i
 					p.DeliveryCount++
 				}
 				claimed = append(claimed, id)
-			} else if opts.Force {
-				// FORCE: claim even if not in PEL — create the entry
+			} else if opts.Force && inStream {
+				// FORCE: 流内存在但不在 PEL —— 直接认领（不存在的 ID 忽略）
 				groupData.Pending[id] = &StreamPendingEntry{
 					ID:            id,
 					Consumer:      consumer,

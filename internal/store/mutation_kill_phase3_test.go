@@ -168,7 +168,7 @@ func TestXReadImmediateCount(t *testing.T) {
 
 	// Add 5 entries
 	for i := range 5 {
-		_, _ = s.XAdd(
+		_, _, _ = s.XAdd(
 			"xri_cnt",
 			StreamXAddOptions{},
 			"*",
@@ -200,7 +200,7 @@ func TestXReadImmediateDollarID(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"xri_dollar",
 		StreamXAddOptions{},
 		"*",
@@ -226,7 +226,7 @@ func TestXRangeWithCount(t *testing.T) {
 	s := setupTestStore(t)
 
 	for i := range 10 {
-		_, _ = s.XAdd(
+		_, _, _ = s.XAdd(
 			"xr_cnt",
 			StreamXAddOptions{},
 			"*",
@@ -253,7 +253,7 @@ func TestXRangeEmpty(t *testing.T) {
 		"xr_empty",
 		"-",
 		"+",
-		0,
+		-1,
 	)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(entries))
@@ -266,7 +266,7 @@ func TestXRevRange(t *testing.T) {
 	s := setupTestStore(t)
 
 	for i := range 5 {
-		_, _ = s.XAdd(
+		_, _, _ = s.XAdd(
 			"xrr_ok",
 			StreamXAddOptions{},
 			"*",
@@ -290,14 +290,14 @@ func TestXAck(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"xack_ok",
 		StreamXAddOptions{},
 		"*",
 		map[string]string{"f": "v1"},
 	)
 
-	err := s.XGroupCreate("xack_ok", "mygroup", "0")
+	err := s.XGroupCreate("xack_ok", "mygroup", "0", false)
 	assert.NoError(t, err)
 
 	// Read from group
@@ -333,14 +333,14 @@ func TestXPending(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"xpend_ok",
 		StreamXAddOptions{},
 		"*",
 		map[string]string{"f": "v1"},
 	)
 
-	err := s.XGroupCreate("xpend_ok", "mygroup", "0")
+	err := s.XGroupCreate("xpend_ok", "mygroup", "0", false)
 	assert.NoError(t, err)
 
 	entries, err := s.XPending("xpend_ok", "mygroup")
@@ -354,7 +354,7 @@ func TestXInfo(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"xinfo_ok",
 		StreamXAddOptions{},
 		"*",
@@ -370,14 +370,14 @@ func TestXInfoGroups(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"xinfo_grp",
 		StreamXAddOptions{},
 		"*",
 		map[string]string{"f": "v1"},
 	)
 
-	s.XGroupCreate("xinfo_grp", "g1", "0")
+	s.XGroupCreate("xinfo_grp", "g1", "0", false)
 
 	groups, err := s.XInfoGroups("xinfo_grp")
 	assert.NoError(t, err)

@@ -1580,7 +1580,8 @@ func TestExecuteCommand_XREAD_Coverage(t *testing.T) {
 
 	entryID, ok := entry.Elems[0].(*proto.BulkString)
 	assert.True(t, ok)
-	assert.Equal(t, "1", string(*entryID))
+	// ST-02：部分 ID 规范化为 "1-0"
+	assert.Equal(t, "1-0", string(*entryID))
 
 	fields, ok := entry.Elems[1].(*proto.NestedArray)
 	assert.True(t, ok)
@@ -1656,16 +1657,16 @@ func TestExecuteCommand_XGROUP_CREATE_Options(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	// MKSTREAM on a fresh stream is accepted (store auto-creates the stream)
+	// MKSTREAM on a fresh stream is accepted（ST-19：仅 MKSTREAM 自动建流）
 	resp := handler.executeCommand(
 		state,
 		"XGROUP",
-		[][]byte{[]byte("CREATE"), []byte("newstream"), []byte("grp"), []byte("$"), []byte("MKSTREAM")},
+		[][]byte{[]byte("CREATE"), []byte("esstream"), []byte("grp"), []byte("$"), []byte("MKSTREAM")},
 		"127.0.0.1:12345",
 	)
 	assert.Equal(t, proto.OK, resp)
 
-	// ENTRIESREAD with a value is accepted
+	// ENTRIESREAD with a value is accepted（esstream 已由 MKSTREAM 创建）
 	resp = handler.executeCommand(
 		state,
 		"XGROUP",
@@ -1673,6 +1674,7 @@ func TestExecuteCommand_XGROUP_CREATE_Options(t *testing.T) {
 		"127.0.0.1:12345",
 	)
 	assert.Equal(t, proto.OK, resp)
+	_ = resp
 
 	// Unknown option must be rejected
 	resp = handler.executeCommand(

@@ -526,7 +526,7 @@ func (s *BotreonStore) dumpComplexKeyValue(txn *badger.Txn, key, keyType string,
 			key,
 			"-",
 			"+",
-			0,
+			-1,
 		)
 		if err != nil {
 			return err
@@ -544,11 +544,12 @@ func (s *BotreonStore) dumpComplexKeyValue(txn *badger.Txn, key, keyType string,
 		}
 		writeRDBLength(buf, uint64(len(entries)))
 		for _, e := range entries {
+			pairs := e.OrderedFields()
 			writeRDBString(buf, e.ID)
-			writeRDBLength(buf, uint64(len(e.Fields)))
-			for fk, fv := range e.Fields {
-				writeRDBString(buf, fk)
-				writeRDBString(buf, fv)
+			writeRDBLength(buf, uint64(len(pairs)))
+			for _, fv := range pairs {
+				writeRDBString(buf, fv[0])
+				writeRDBString(buf, fv[1])
 			}
 		}
 		writeRDBLength(buf, 0) // groups = 0（DUMP 单键不携带 consumer groups，避免跨节点重建歧义）
@@ -834,7 +835,7 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 				}
 				fields[fk] = fv
 			}
-			if _, err := s.XAdd(
+			if _, _, err := s.XAdd(
 				key,
 				StreamXAddOptions{},
 				entryID,

@@ -21,7 +21,7 @@ func TestDelStreamKey(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create a stream via XAdd
-	_, err := s.XAdd(
+	_, _, err := s.XAdd(
 		"del_stream_key",
 		StreamXAddOptions{},
 		"*",
@@ -61,7 +61,7 @@ func TestDelStreamWithConsumerGroup(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create a stream
-	_, err := s.XAdd(
+	_, _, err := s.XAdd(
 		"del_stream_cg",
 		StreamXAddOptions{},
 		"*",
@@ -70,7 +70,7 @@ func TestDelStreamWithConsumerGroup(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Create a consumer group
-	err = s.XGroupCreate("del_stream_cg", "testgroup", "0")
+	err = s.XGroupCreate("del_stream_cg", "testgroup", "0", false)
 	assert.NoError(t, err)
 
 	// Read from group
@@ -184,7 +184,7 @@ func TestNextStartupCleanupOrphanedStreamData(t *testing.T) {
 	s := setupTestStore(t)
 
 	// Create a stream
-	_, err := s.XAdd(
+	_, _, err := s.XAdd(
 		"startup_stream",
 		StreamXAddOptions{},
 		"*",
@@ -193,7 +193,7 @@ func TestNextStartupCleanupOrphanedStreamData(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Create a consumer group
-	err = s.XGroupCreate("startup_stream", "grp1", "0")
+	err = s.XGroupCreate("startup_stream", "grp1", "0", false)
 	assert.NoError(t, err)
 
 	// Verify stream exists
@@ -328,7 +328,7 @@ func TestDelMultipleKeyTypes(t *testing.T) {
 		"del_zset",
 		[]ZSetMember{{Member: "a", Score: 1}},
 	)
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"del_stream",
 		StreamXAddOptions{},
 		"*",
@@ -362,7 +362,7 @@ func TestDelStreamWithMultipleGroupsAndEntries(t *testing.T) {
 
 	// Add multiple entries
 	for i := range 10 {
-		_, err := s.XAdd(
+		_, _, err := s.XAdd(
 			"del_stream_multi",
 			StreamXAddOptions{},
 			"*",
@@ -372,9 +372,9 @@ func TestDelStreamWithMultipleGroupsAndEntries(t *testing.T) {
 	}
 
 	// Create two consumer groups
-	err := s.XGroupCreate("del_stream_multi", "grp1", "0")
+	err := s.XGroupCreate("del_stream_multi", "grp1", "0", false)
 	assert.NoError(t, err)
-	err = s.XGroupCreate("del_stream_multi", "grp2", "0")
+	err = s.XGroupCreate("del_stream_multi", "grp2", "0", false)
 	assert.NoError(t, err)
 
 	// Read some entries in grp1
@@ -426,7 +426,7 @@ func TestFlushDBWithAllKeyTypes(t *testing.T) {
 		"flush_zset",
 		[]ZSetMember{{Member: "a", Score: 1}},
 	)
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"flush_stream",
 		StreamXAddOptions{},
 		"*",

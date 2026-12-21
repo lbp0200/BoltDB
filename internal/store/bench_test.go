@@ -371,7 +371,7 @@ func BenchmarkXRange_Sized(b *testing.B) {
 		b.Run(fmt.Sprintf("entries=%d", size), func(b *testing.B) {
 			store := setupTestStoreBenchmark(b)
 			for range size {
-				if _, err := store.XAdd(
+				if _, _, err := store.XAdd(
 					"stream-bench",
 					StreamXAddOptions{},
 					"*",

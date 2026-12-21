@@ -94,7 +94,7 @@ func TestXADD_MaxlenInvalid(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
 }
 
 func TestXADD_UnknownOption(t *testing.T) {
@@ -110,7 +110,8 @@ func TestXADD_UnknownOption(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	// ST-03：Redis 对字段不足报 arity（FOOBAR 被当 ID 时字段数为奇）
+	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
 }
 
 func TestXADD_OddFields(t *testing.T) {
@@ -126,7 +127,8 @@ func TestXADD_OddFields(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	// ST-03：奇数字段 → arity（Redis 语义）
+	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
 }
 
 // ---------- XLEN ----------
@@ -222,7 +224,8 @@ func TestXREAD_NoArgs(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	// ST-18：无 STREAMS 关键字 → arity（Redis 8）
+	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
 }
 
 func TestXREAD_InvalidCount(t *testing.T) {
@@ -270,7 +273,8 @@ func TestXREAD_MissingStreamsKeyword(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	// ST-18：无 STREAMS 关键字 → arity（Redis 8）
+	assert.True(t, strings.Contains(string(*errResp), "wrong number of arguments"))
 }
 
 func TestXREAD_EmptyStream(t *testing.T) {
@@ -284,10 +288,10 @@ func TestXREAD_EmptyStream(t *testing.T) {
 		[][]byte{[]byte("STREAMS"), []byte("xread_empty"), []byte("0")},
 		"127.0.0.1:12345",
 	)
-	// Empty stream returns nil
-	_, isNil := resp.(*proto.BulkString)
-	_, isNull := resp.(*proto.Null)
-	assert.True(t, isNil || isNull)
+	// ST-17：RESP2 空结果回空数组（Redis），非 nil bulk
+	arr, isArray := resp.(*proto.Array)
+	assert.True(t, isArray)
+	assert.Equal(t, 0, len(arr.Args))
 }
 
 // ---------- XDEL ----------
@@ -382,7 +386,8 @@ func TestXGROUP_InvalidSubcommand(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	// ST-23：未知子命令 → unknown subcommand
+	assert.True(t, strings.Contains(string(*errResp), "unknown subcommand"))
 }
 
 func TestXGROUP_CREATE_Success(t *testing.T) {
@@ -678,7 +683,8 @@ func TestXINFO_InvalidSubcommand(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	// ST-66：未知子命令 → unknown subcommand
+	assert.True(t, strings.Contains(string(*errResp), "unknown subcommand"))
 }
 
 func TestXINFO_STREAM_Success(t *testing.T) {

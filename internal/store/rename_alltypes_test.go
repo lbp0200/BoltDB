@@ -58,7 +58,7 @@ func TestRenameAllTypes(t *testing.T) {
 		{
 			name: "Stream",
 			setup: func(s *BotreonStore) error {
-				_, err := s.XAdd(
+				_, _, err := s.XAdd(
 					"rn_stream_src",
 					StreamXAddOptions{},
 					"*",
@@ -71,7 +71,7 @@ func TestRenameAllTypes(t *testing.T) {
 					dst,
 					"-",
 					"+",
-					0,
+					-1,
 				)
 				if err != nil {
 					return err

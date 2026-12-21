@@ -3,9 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
-	"maps"
 	"strconv"
-	"time"
 
 	"github.com/dgraph-io/badger/v4"
 )
@@ -17,18 +15,22 @@ type XAutoClaimOptions struct {
 	IdleMS     int64 // 认领后 LastDelivery = now-IdleMS（XAUTOCLAIM IDLE）
 	TimeMS     int64 // 认领后 LastDelivery = TimeMS（XAUTOCLAIM TIME）
 	RetryCount int64 // 认领后 DeliveryCount = RetryCount（XAUTOCLAIM RETRYCOUNT）
-	Force      bool  // FORCE：即使条目不在 PEL 也认领（XAUTOCLAIM FORCE）
 }
 
 // XAutoClaimResult contains the result of XAUTOCLAIM
 type XAutoClaimResult struct {
+	// NextID：下一次扫描起点（Redis 语义：耗尽时 "0-0"；COUNT 截断时
+	// 为已返回的最后一条的下一个候选——即最后一个被处理的条目 ID）
 	NextID     string
 	ClaimedIDs []string
 	Messages   []StreamEntry
+	// DeletedIDs：PEL 中对应条目已被 XDEL 的 ID（第三元素，Redis 7.0+）
+	DeletedIDs []string
 }
 
 // XAutoClaim automatically claims pending messages.
-// 参数超过 4 个但可选参数已归入 XAutoClaimOptions。
+// ST-43/44/45/46/47：有序扫描（ID 升序）、start 包含（>=）、3 元素回复、
+// deleted 条目清单、游标语义。FORCE 选项不属于 Redis XAUTOCLAIM（ST-48 移除）。
 func (s *BotreonStore) XAutoClaim(
 	key, group, consumer string,
 	minIdleTime int64,
@@ -40,6 +42,9 @@ func (s *BotreonStore) XAutoClaim(
 	var result XAutoClaimResult
 
 	err := s.retryUpdate(func(txn *badger.Txn) error {
+		if err := checkKeyType(txn, key, KeyTypeStream); err != nil {
+			return err
+		}
 		groupKey := streamGroupDataKey(key, group)
 		item, err := txn.Get(groupKey)
 		if errors.Is(err, badger.ErrKeyNotFound) {
@@ -56,7 +61,7 @@ func (s *BotreonStore) XAutoClaim(
 			return err
 		}
 
-		now := time.Now().UnixNano() / int64(time.Millisecond)
+		now := nowMS()
 		lastDelivery := now
 		if opts.IdleMS > 0 {
 			lastDelivery = now - opts.IdleMS
@@ -65,91 +70,91 @@ func (s *BotreonStore) XAutoClaim(
 			lastDelivery = opts.TimeMS
 		}
 
-		startTS, startSeq, _ := parseStreamID(start)
-
-		// FORCE：收集流中 start 之后的所有条目 ID（即使不在 PEL 也认领），
-		// 与 PEL 中的候选合并；非 FORCE 仅认领 PEL 内的条目。
-		candidates := make(map[string]*StreamPendingEntry)
-		maps.Copy(candidates, groupData.Pending)
-		if opts.Force {
-			prefix := streamDataPrefix(key)
-			it := txn.NewIterator(badger.DefaultIteratorOptions)
-			defer it.Close()
-			for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
-				item := it.Item()
-				keyBytes := item.KeyCopy(nil)
-				idStr := string(keyBytes[len(prefix):])
-				if _, exists := candidates[idStr]; !exists {
-					candidates[idStr] = nil // 标记为需要认领
-				}
-			}
+		startTS, startSeq, err := parseStreamID(start)
+		if err != nil {
+			return err
 		}
 
-		for id, pending := range candidates {
-			idTS, idSeq, _ := parseStreamID(id)
+		// 有序扫描 PEL（ID 升序，ST-44）
+		pelIDs := make([]string, 0, len(groupData.Pending))
+		for id := range groupData.Pending {
+			pelIDs = append(pelIDs, id)
+		}
+		sortStreamIDs(pelIDs)
 
-			if idTS < startTS || (idTS == startTS && idSeq <= startSeq) {
+		limit := opts.Count
+		if limit <= 0 {
+			limit = 100 // Redis 默认 COUNT 100
+		}
+
+		result.ClaimedIDs = []string{}
+		result.Messages = []StreamEntry{}
+		result.DeletedIDs = []string{}
+
+		claimedCount := int64(0)
+		for _, id := range pelIDs {
+			ts, seq, _ := parseStreamID(id)
+			if ts < startTS || (ts == startTS && seq < startSeq) {
 				continue
 			}
+			p := groupData.Pending[id]
 
-			if pending != nil {
-				idleTime := now - pending.LastDelivery
-				if idleTime < minIdleTime {
+			// 条目已被 XDEL：从 PEL 移除并记入 deleted 清单（ST-46）
+			entryItem, gerr := txn.Get(streamDataKey(key, ts, seq))
+			if gerr != nil {
+				if errors.Is(gerr, badger.ErrKeyNotFound) {
+					delete(groupData.Pending, id)
+					result.DeletedIDs = append(result.DeletedIDs, id)
+					continue
+				}
+				return gerr
+			}
+
+			if minIdleTime > 0 {
+				idle := now - p.LastDelivery
+				if idle < minIdleTime {
 					continue
 				}
 			}
 
-			if pending == nil {
-				// FORCE 认领不在 PEL 中的条目：创建 Pending 条目。
-				// RETRYCOUNT 覆盖初始 DeliveryCount（与已存在条目一致）。
-				deliveryCount := int64(1)
-				if opts.RetryCount > 0 {
-					deliveryCount = opts.RetryCount
-				}
-				pending = &StreamPendingEntry{
-					ID:            id,
-					Consumer:      consumer,
-					LastDelivery:  lastDelivery,
-					DeliveryCount: deliveryCount,
-				}
-				groupData.Pending[id] = pending
+			// 认领
+			p.Consumer = consumer
+			p.LastDelivery = lastDelivery
+			if opts.RetryCount > 0 {
+				p.DeliveryCount = opts.RetryCount
 			} else {
-				pending.Consumer = consumer
-				pending.LastDelivery = lastDelivery
-				if opts.RetryCount > 0 {
-					pending.DeliveryCount = opts.RetryCount
-				} else {
-					pending.DeliveryCount++
-				}
+				p.DeliveryCount++
 			}
-
 			result.ClaimedIDs = append(result.ClaimedIDs, id)
 
-			dataKey := streamDataKey(key, id)
-			msgItem, err := txn.Get(dataKey)
-			if err == nil {
-				fields := map[string]string{}
-				if err := msgItem.Value(func(val []byte) error {
-					return json.Unmarshal(val, &fields)
-				}); err == nil {
-					result.Messages = append(result.Messages, StreamEntry{
-						ID:     id,
-						Fields: fields,
-					})
-				}
+			fields, order, values, ferr := readStreamEntryFields(entryItem)
+			if ferr != nil {
+				return ferr
 			}
+			result.Messages = append(result.Messages, StreamEntry{
+				ID:          id,
+				Fields:      fields,
+				FieldOrder:  order,
+				FieldValues: values,
+				Timestamp:   ts,
+				Sequence:    seq,
+			})
 
-			if opts.Count > 0 && int64(len(result.ClaimedIDs)) >= opts.Count {
+			claimedCount++
+			if claimedCount >= limit {
+				// 游标 = 下一个未处理的候选（Redis 语义）
+				result.NextID = "0-0"
+				for idx, nid := range pelIDs {
+					if nid == id && idx+1 < len(pelIDs) {
+						result.NextID = pelIDs[idx+1]
+					}
+				}
 				break
 			}
 		}
 
-		if len(result.ClaimedIDs) > 0 {
-			lastID := result.ClaimedIDs[len(result.ClaimedIDs)-1]
-			lastTS, lastSeq, _ := parseStreamID(lastID)
-			result.NextID = formatStreamID(lastTS, lastSeq)
-		} else {
-			result.NextID = start
+		if result.NextID == "" {
+			result.NextID = "0-0"
 		}
 
 		data, err := json.Marshal(groupData)
@@ -202,9 +207,6 @@ func xautoclaimPropagateArgs(
 	}
 	if opts.RetryCount > 0 {
 		args = append(args, []byte("RETRYCOUNT"), []byte(strconv.FormatInt(opts.RetryCount, 10)))
-	}
-	if opts.Force {
-		args = append(args, []byte("FORCE"))
 	}
 	return encodePropagateCommand(args...)
 }

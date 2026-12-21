@@ -528,7 +528,7 @@ func TestDumpRestoreFullTypes_Coverage(t *testing.T) {
 	// HLL
 	_, _ = s.PFAdd("dump_hll", "x", "y")
 	// STREAM
-	_, _ = s.XAdd(
+	_, _, _ = s.XAdd(
 		"dump_stream",
 		StreamXAddOptions{},
 		"*",
