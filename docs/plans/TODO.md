@@ -20,7 +20,7 @@
 
 ## 待办
 
-> **待办现状（2026-12-21，v8.62.0 之后；HEAD `221629f` + geo 审核修复在途）**：§2 + §3 + §8 + §9 均已收口/通过（收口结果见下方「已收口」索引），
+> **待办现状（2026-12-21，v8.62.0 之后；HEAD `21074d2`）**：§2 + §3 + §8 + §9 均已收口/通过（收口结果见下方「已收口」索引），
 > §6 lost=1 已从跟踪列表移除（19 次串行零复现、无定向手段，守卫 `concurrent_feed_slave_test.go` 保留）。
 >
 > **当前未完成项**：
@@ -44,7 +44,7 @@
 | list（含阻塞/LMPOP/LPOS/LCS 联动） | 22 | `docs/audits/list-code-audit-2026-12-20.md` | 22 项：`4d99102` |
 | string + bitmap/LCS（BIT* / BITFIELD / LCS） | 21 + 12 + LCS | `docs/audits/string-code-audit-2026-12-20.md` | 20 项：`ee73ba1` |
 | set（S* 17 命令） | 17 | `docs/audits/set-code-audit-2026-12-21.md` | 27 项：`221629f` |
-| geo（GEO* 10 命令，含 _RO 变体） | 10 | `docs/audits/geo-code-audit-2026-12-21.md` | 17 项（本轮，待提交） |
+| geo（GEO* 10 命令，含 _RO 变体） | 10 | `docs/audits/geo-code-audit-2026-12-21.md` | 17 项：`21074d2` |
 
 **未审命令族（按建议优先级）**
 
