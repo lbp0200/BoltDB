@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"math"
 	"testing"
 
 	"github.com/zeebo/assert"
@@ -80,16 +81,21 @@ func TestGeoPos(t *testing.T) {
 	assert.Equal(t, 2, len(arr))
 
 	// Validate nested [lon, lat] structure for each coordinate
+	// （RESP3 下坐标为 Double，go-redis 解析为 float64；RESP2 为 bulk string）
 	for _, elem := range arr {
 		coord, ok := elem.([]any)
 		assert.True(t, ok)
 		assert.Equal(t, 2, len(coord))
-		lon, ok := coord[0].(string)
-		assert.True(t, ok)
-		lat, ok := coord[1].(string)
-		assert.True(t, ok)
-		assert.True(t, len(lon) > 0)
-		assert.True(t, len(lat) > 0)
+		for _, v := range coord {
+			switch cv := v.(type) {
+			case string:
+				assert.True(t, len(cv) > 0)
+			case float64:
+				assert.True(t, !math.IsNaN(cv))
+			default:
+				t.Fatalf("unexpected coord element type %T", v)
+			}
+		}
 	}
 
 	// Verify non-existent member returns nil
@@ -103,7 +109,12 @@ func TestGeoPos(t *testing.T) {
 	nilArr, ok := result.([]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(nilArr))
-	assert.Nil(t, nilArr[0])
+	// GEO-07：缺失成员 RESP2 回空数组元素、RESP3 回 Null（go-redis 解析为 nil）
+	if nilArr[0] != nil {
+		emptyCoord, ok := nilArr[0].([]any)
+		assert.True(t, ok)
+		assert.Equal(t, 0, len(emptyCoord))
+	}
 }
 
 // TestGeoHash 测试 GEOHASH 命令

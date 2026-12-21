@@ -25,7 +25,7 @@ func TestGeoMutationKill_ArgCountErrors(t *testing.T) {
 	handler, state := setupTestHandler(t)
 	defer handler.Db.Close()
 
-	// GEOHASH: len(args) < 2
+	// GEOHASH key / GEOPOS key（无成员）：Redis 允许，回空数组（GEO-12）
 	resp := handler.executeCommand(
 		state,
 		"GEOHASH",
@@ -34,11 +34,10 @@ func TestGeoMutationKill_ArgCountErrors(t *testing.T) {
 		},
 		"127.0.0.1:12345",
 	)
-	errResp, ok := resp.(*proto.Error)
+	ghArr, ok := resp.(*proto.Array)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "wrong number"))
+	assert.Equal(t, 0, len(ghArr.Args))
 
-	// GEOPOS: len(args) < 2
 	resp = handler.executeCommand(
 		state,
 		"GEOPOS",
@@ -47,9 +46,9 @@ func TestGeoMutationKill_ArgCountErrors(t *testing.T) {
 		},
 		"127.0.0.1:12345",
 	)
-	errResp, ok = resp.(*proto.Error)
+	gpArr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "wrong number"))
+	assert.Equal(t, 0, len(gpArr.Elems))
 
 	// GEODIST: len(args) < 3
 	resp = handler.executeCommand(
@@ -60,6 +59,7 @@ func TestGeoMutationKill_ArgCountErrors(t *testing.T) {
 		},
 		"127.0.0.1:12345",
 	)
+	var errResp *proto.Error
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
 	assert.True(t, strings.Contains(string(*errResp), "wrong number"))

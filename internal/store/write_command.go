@@ -1147,6 +1147,10 @@ func (s *BotreonStore) writeCmdGeoBit(ctx context.Context, cmd string, args [][]
 			if gOpts.NX && gOpts.XX {
 				return errors.New("ERR XX and NX options at the same time are not compatible")
 			}
+			// 主侧已拒绝尾随非整三元组；重放侧同样防御（GEO-09）
+			if (len(args)-i)%3 != 0 || len(args)-i < 3 {
+				return errors.New("invalid GEOADD: trailing arguments are not member triples")
+			}
 			members := make([]GeoMember, 0, (len(args)-i)/3)
 			for ; i+2 < len(args); i += 3 {
 				lon, _ := strconv.ParseFloat(string(args[i]), 64)
@@ -1990,6 +1994,7 @@ func (s *BotreonStore) writeCmdGeoSearchStore(ctx context.Context, cmd string, a
 			var radius, boxHeight float64
 			var unit string
 			var count int
+			var anyOpt, descOpt bool
 			var storeDist bool
 			searchByBox := false
 			i := 3
@@ -2071,7 +2076,10 @@ func (s *BotreonStore) writeCmdGeoSearchStore(ctx context.Context, cmd string, a
 			for i < len(args) {
 				opt := strings.ToUpper(string(args[i]))
 				switch opt {
-				case "ASC", "DESC":
+				case "ASC":
+					i++
+				case "DESC":
+					descOpt = true
 					i++
 				case "COUNT":
 					if i+1 >= len(args) {
@@ -2083,6 +2091,9 @@ func (s *BotreonStore) writeCmdGeoSearchStore(ctx context.Context, cmd string, a
 						return fmt.Errorf("invalid GEO COUNT %q: %w", args[i+1], parseErr)
 					}
 					i += 2
+				case "ANY":
+					anyOpt = true
+					i++
 				case "STOREDIST":
 					storeDist = true
 					i++
@@ -2102,6 +2113,8 @@ func (s *BotreonStore) writeCmdGeoSearchStore(ctx context.Context, cmd string, a
 				Radius:    radius,
 				Unit:      unit,
 				Count:     count,
+				Any:       anyOpt,
+				Desc:      descOpt,
 				StoreDist: storeDist,
 				Shape:     shape,
 				BoxHeight: boxHeight,

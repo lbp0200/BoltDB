@@ -133,13 +133,14 @@ func TestGeoDist(t *testing.T) {
 	})
 
 	// Get distance
-	dist, err := store.GeoDist(
+	dist, found, err := store.GeoDist(
 		"mygeo",
 		"Paris",
 		"London",
 		"km",
 	)
 	assert.NoError(t, err)
+	assert.True(t, found)
 	assert.True(t, dist > 0)
 }
 

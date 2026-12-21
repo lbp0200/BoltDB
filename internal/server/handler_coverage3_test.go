@@ -863,7 +863,7 @@ func TestGEORADIUSBYMEMBER(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "could not decode query zset member"))
+	assert.True(t, strings.Contains(string(*errResp), "could not decode requested zset member"))
 }
 
 // TestGeoReadOnlyVariants verifies GEORADIUS_RO / GEORADIUSBYMEMBER_RO /

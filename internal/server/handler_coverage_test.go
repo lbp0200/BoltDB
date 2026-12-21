@@ -1912,7 +1912,8 @@ func TestExecuteCommand_GEOADD_Options_Coverage(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "not compatible"))
+	// GEO-10：NX+XX 与 Redis 对齐报 syntax error
+	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
 }
 
 // TestExecuteCommand_GEODIST tests GEODIST command

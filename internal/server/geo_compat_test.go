@@ -87,7 +87,10 @@ func TestGEO_InvalidCoords(t *testing.T) {
 		)
 		errResp, ok := resp.(*proto.Error)
 		assert.True(t, ok)
-		assert.True(t, strings.Contains(string(*errResp), "invalid longitude,latitude"))
+		msg := string(*errResp)
+		// 非数值坐标 → value is not a valid float；越界 → invalid longitude,latitude（GEO-11）
+		assert.True(t, strings.Contains(msg, "value is not a valid float") ||
+			strings.Contains(msg, "invalid longitude,latitude"))
 	}
 }
 
@@ -154,7 +157,11 @@ func TestGEO_InvalidRadius(t *testing.T) {
 			)
 			errResp, ok := resp.(*proto.Error)
 			assert.True(t, ok)
-			assert.True(t, strings.Contains(string(*errResp), "radius"))
+			msg := string(*errResp)
+			// BYRADIUS 负值 → radius cannot be negative；BYBOX 负宽高 →
+			// height or width cannot be negative（GEO-15）
+			assert.True(t, strings.Contains(msg, "radius") ||
+				strings.Contains(msg, "height or width"))
 		})
 	}
 }

@@ -173,9 +173,10 @@ func TestServerGeoCommands(t *testing.T) {
 			args: [][]byte{[]byte("cities"), []byte("San Francisco"), []byte("Los Angeles")},
 			check: func(t *testing.T, resp proto.RESP) {
 				t.Helper()
-				// Los Angeles not added — returns Error
-				_, ok := resp.(*proto.Error)
+				// Los Angeles not added — returns nil bulk (GEO-06)
+				bs, ok := resp.(*proto.BulkString)
 				assert.True(t, ok)
+				assert.True(t, bs == nil || *bs == nil)
 			},
 		},
 		// GEOHASH

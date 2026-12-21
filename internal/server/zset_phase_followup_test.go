@@ -49,9 +49,10 @@ func TestGeoZSetCrossCommands(t *testing.T) {
 	geoPos := zsetExec(t, h, state, "GEOPOS", "g", "Palermo")
 	geoPosArr, ok := geoPos.(*proto.NestedArray)
 	assert.True(t, ok)
-	bulk, isBulk := geoPosArr.Elems[0].(*proto.BulkString)
-	assert.True(t, isBulk)
-	assert.True(t, *bulk == nil)
+	// GEO-07：缺失成员 RESP2 回空数组（Redis 语义）
+	empty, isEmpty := geoPosArr.Elems[0].(*proto.NestedArray)
+	assert.True(t, isEmpty)
+	assert.Equal(t, 0, len(empty.Elems))
 }
 
 func TestGeoCopyCommand(t *testing.T) {
@@ -120,9 +121,10 @@ func TestGeoZSetExpiryCommands(t *testing.T) {
 	geoCard := zsetExec(t, h, state, "GEOPOS", "gx", "Palermo")
 	posArr, ok := geoCard.(*proto.NestedArray)
 	assert.True(t, ok)
-	bulk, isBulk := posArr.Elems[0].(*proto.BulkString)
-	assert.True(t, isBulk)
-	assert.True(t, *bulk == nil)
+	// GEO-07：缺失成员 RESP2 回空数组
+	empty, isEmpty := posArr.Elems[0].(*proto.NestedArray)
+	assert.True(t, isEmpty)
+	assert.Equal(t, 0, len(empty.Elems))
 
 	// ZADD after expiry must not resurrect the old member.
 	zsetExec(t, h, state, "ZADD", "gx", "1", "fresh")
@@ -131,7 +133,8 @@ func TestGeoZSetExpiryCommands(t *testing.T) {
 	pos := zsetExec(t, h, state, "GEOPOS", "gx", "Palermo")
 	posArr, ok = pos.(*proto.NestedArray)
 	assert.True(t, ok)
-	bulk, isBulk = posArr.Elems[0].(*proto.BulkString)
-	assert.True(t, isBulk)
-	assert.True(t, *bulk == nil)
+	// GEO-07：缺失成员 RESP2 回空数组
+	emptyPos, isPosEmpty := posArr.Elems[0].(*proto.NestedArray)
+	assert.True(t, isPosEmpty)
+	assert.Equal(t, 0, len(emptyPos.Elems))
 }

@@ -18,16 +18,38 @@ const (
 )
 
 // parseGeoCoord validates a longitude/latitude pair like Redis'
-// extractLongLatOrReply (range check + NaN rejection).
+// extractLongLatOrReply：非数值 → value is not a valid float；
+// 越界 → invalid longitude,latitude pair <lon>,<lat>（%.6f 格式）。
 func parseGeoCoord(lonArg, latArg string) (float64, float64, string) {
 	lon, err1 := strconv.ParseFloat(lonArg, 64)
+	if err1 != nil || math.IsNaN(lon) {
+		return 0, 0, "ERR value is not a valid float"
+	}
 	lat, err2 := strconv.ParseFloat(latArg, 64)
-	validLon := err1 == nil && !math.IsNaN(lon) && lon >= -180 && lon <= 180
-	validLat := err2 == nil && !math.IsNaN(lat) && lat >= geoLatMin && lat <= geoLatMax
-	if !validLon || !validLat {
-		return 0, 0, fmt.Sprintf("ERR invalid longitude,latitude pair %s,%s", lonArg, latArg)
+	if err2 != nil || math.IsNaN(lat) {
+		return 0, 0, "ERR value is not a valid float"
+	}
+	if lon < -180 || lon > 180 || lat < geoLatMin || lat > geoLatMax {
+		return 0, 0, fmt.Sprintf(
+			"ERR invalid longitude,latitude pair %.6f,%.6f",
+			lon,
+			lat,
+		)
 	}
 	return lon, lat, ""
+}
+
+// parseGeoBoxDimension validates a BYBOX width/height (GEO-15：负值使用
+// Redis 的 height or width cannot be negative 文案)。
+func parseGeoBoxDimension(arg string) (float64, string) {
+	v, err := strconv.ParseFloat(arg, 64)
+	if err != nil || math.IsNaN(v) {
+		return 0, "ERR need numeric radius"
+	}
+	if v < 0 {
+		return 0, "ERR height or width cannot be negative"
+	}
+	return v, ""
 }
 
 // parseGeoDistance validates a non-negative distance/width/height value
@@ -52,10 +74,15 @@ func normalizeGeoUnit(unit string) (string, bool) {
 	return "", false
 }
 
+// geoArityError 返回 Redis 8 风格的小写命令名 arity 错误文案。
+func geoArityError(cmd string) proto.RESP {
+	return proto.NewError("ERR wrong number of arguments for '" + cmd + "' command")
+}
+
 // handleGEOADD 实现 GEOADD 命令
 func (h *Handler) handleGEOADD(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 4 {
-		return proto.NewError("ERR wrong number of arguments for 'GEOADD' command")
+		return geoArityError("geoadd")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -83,7 +110,11 @@ parseOpts:
 		}
 	}
 	if opts.NX && opts.XX {
-		return proto.NewError("ERR XX and NX options at the same time are not compatible")
+		return proto.NewError("ERR syntax error")
+	}
+	// 尾随参数必须是 3 的倍数（GEO-09：Redis 对剩余非整三元组报 syntax error）
+	if (len(args)-i)%3 != 0 || len(args)-i < 3 {
+		return proto.NewError("ERR syntax error")
 	}
 
 	for ; i+2 < len(args); i += 3 {
@@ -112,8 +143,8 @@ parseOpts:
 
 // handleGEOPOS 实现 GEOPOS 命令
 func (h *Handler) handleGEOPOS(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'GEOPOS' command")
+	if len(args) < 1 {
+		return geoArityError("geopos")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -140,10 +171,19 @@ func (h *Handler) handleGEOPOS(state *connState, args [][]byte, remoteAddr strin
 	results := make([]proto.RESP, len(positions))
 	for i, pos := range positions {
 		if pos[0] == 0 && pos[1] == 0 {
+			// Redis：缺失成员 RESP2 回空数组（GEO-07），RESP3 回 Null
 			if state.respVersion == 3 {
 				results[i] = &proto.Null{}
 			} else {
-				results[i] = proto.NewBulkString(nil)
+				results[i] = &proto.NestedArray{Elems: []proto.RESP{}}
+			}
+		} else if state.respVersion == 3 {
+			// RESP3 坐标为 Double 类型（GEO-08）
+			results[i] = &proto.NestedArray{
+				Elems: []proto.RESP{
+					&proto.Double{Value: pos[1]},
+					&proto.Double{Value: pos[0]},
+				},
 			}
 		} else {
 			results[i] = &proto.NestedArray{
@@ -159,8 +199,8 @@ func (h *Handler) handleGEOPOS(state *connState, args [][]byte, remoteAddr strin
 
 // handleGEOHASH 实现 GEOHASH 命令
 func (h *Handler) handleGEOHASH(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'GEOHASH' command")
+	if len(args) < 1 {
+		return geoArityError("geohash")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -209,8 +249,8 @@ func (h *Handler) handleGEOHASH(state *connState, args [][]byte, remoteAddr stri
 
 // handleGEODIST 实现 GEODIST 命令
 func (h *Handler) handleGEODIST(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'GEODIST' command")
+	if len(args) < 3 || len(args) > 4 {
+		return geoArityError("geodist")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -226,7 +266,7 @@ func (h *Handler) handleGEODIST(state *connState, args [][]byte, remoteAddr stri
 			return proto.NewError("ERR unsupported unit provided. please use M, KM, FT, MI")
 		}
 	}
-	dist, err := h.Db.GeoDist(
+	dist, found, err := h.Db.GeoDist(
 		key,
 		member1,
 		member2,
@@ -236,14 +276,12 @@ func (h *Handler) handleGEODIST(state *connState, args [][]byte, remoteAddr stri
 		if errors.Is(err, store.ErrWrongType) {
 			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
 		}
-		if errors.Is(err, store.ErrKeyNotFound) {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
-		}
 		return wrapLogError(err)
+	}
+	if !found {
+		// 缺失键/成员 → nil（Redis 语义，GEO-06）
+		h.recordKeyspaceMiss()
+		return nilBulkString(state.respVersion)
 	}
 	h.recordKeyspaceHit()
 	return proto.NewBulkString([]byte(fmt.Sprintf("%.4f", dist)))
@@ -252,7 +290,7 @@ func (h *Handler) handleGEODIST(state *connState, args [][]byte, remoteAddr stri
 // handleGEORADIUS 实现 GEORADIUS 命令
 func (h *Handler) handleGEORADIUS(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 5 {
-		return proto.NewError("ERR wrong number of arguments for 'GEORADIUS' command")
+		return geoArityError("georadius")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -284,7 +322,7 @@ func (h *Handler) handleGEORADIUS(state *connState, args [][]byte, remoteAddr st
 // handleGEORADIUSBYMEMBER 实现 GEORADIUSBYMEMBER 命令：以成员坐标为圆心搜索。
 func (h *Handler) handleGEORADIUSBYMEMBER(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 4 {
-		return proto.NewError("ERR wrong number of arguments for 'GEORADIUSBYMEMBER' command")
+		return geoArityError("georadiusbymember")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -298,7 +336,7 @@ func (h *Handler) handleGEORADIUSBYMEMBER(state *connState, args [][]byte, remot
 		return wrapLogError(err)
 	}
 	if len(positions) == 0 || (positions[0][0] == 0 && positions[0][1] == 0) {
-		return proto.NewError("ERR could not decode query zset member")
+		return proto.NewError("ERR could not decode requested zset member")
 	}
 	radius, distErr := parseGeoDistance(string(args[2]))
 	if distErr != "" {
@@ -364,6 +402,9 @@ type geoRadiusOptions struct {
 	withCoord bool
 	storeKey  string
 	storeDist bool
+	asc       bool
+	desc      bool
+	any       bool
 }
 
 // parseGeoRadiusOptions parses GEORADIUS/GEORADIUSBYMEMBER trailing options.
@@ -389,7 +430,7 @@ func parseGeoRadiusOptions(opts [][]byte) (geoRadiusOptions, proto.RESP) {
 			}
 			c, err := strconv.Atoi(string(opts[i+1]))
 			if err != nil {
-				return out, proto.NewError("ERR value is not an integer")
+				return out, proto.NewError("ERR value is not an integer or out of range")
 			}
 			if c < 1 {
 				return out, proto.NewError("ERR COUNT must be > 0")
@@ -401,8 +442,13 @@ func parseGeoRadiusOptions(opts [][]byte) (geoRadiusOptions, proto.RESP) {
 			if !countGiven {
 				return out, proto.NewError("ERR syntax error")
 			}
+			out.any = true
 			i++
-		case "ASC", "DESC":
+		case "ASC":
+			out.asc = true
+			i++
+		case "DESC":
+			out.desc = true
 			i++
 		case "STORE":
 			if i+1 >= len(opts) {
@@ -419,7 +465,7 @@ func parseGeoRadiusOptions(opts [][]byte) (geoRadiusOptions, proto.RESP) {
 			out.storeDist = true
 			i += 2
 		default:
-			return out, proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+			return out, proto.NewError("ERR syntax error")
 		}
 	}
 	return out, nil
@@ -445,6 +491,9 @@ func (h *Handler) geoRadiusStoreSearch(
 		Radius:    radius,
 		Unit:      unit,
 		Count:     parsed.count,
+		Any:       parsed.any,
+		Asc:       parsed.asc,
+		Desc:      parsed.desc,
 		StoreDist: parsed.storeDist,
 		Shape:     "RADIUS",
 		BoxHeight: 0,
@@ -509,6 +558,9 @@ func (h *Handler) geoRadiusSearch(
 		Radius:    radius,
 		Unit:      unit,
 		Count:     parsed.count,
+		Any:       parsed.any,
+		Asc:       parsed.asc,
+		Desc:      parsed.desc,
 		WithDist:  parsed.withDist,
 		WithHash:  parsed.withHash,
 		WithCoord: parsed.withCoord,
@@ -545,16 +597,30 @@ func (h *Handler) geoRadiusSearch(
 			elems = append(elems, proto.NewInteger(int64(r.HashBits)))
 		}
 		if parsed.withCoord {
-			elems = append(elems, &proto.NestedArray{
-				Elems: []proto.RESP{
-					proto.NewBulkString([]byte(proto.FormatRedisDouble(r.Lon))),
-					proto.NewBulkString([]byte(proto.FormatRedisDouble(r.Lat))),
-				},
-			})
+			elems = append(elems, geoCoordPair(state, r.Lon, r.Lat))
 		}
 		resp[i] = &proto.NestedArray{Elems: elems}
 	}
 	return &proto.NestedArray{Elems: resp}
+}
+
+// geoCoordPair 返回 [lon, lat] 坐标对：RESP3 用 Double（Redis 语义），
+// RESP2 用 bulk string。
+func geoCoordPair(state *connState, lon, lat float64) *proto.NestedArray {
+	if state.respVersion == 3 {
+		return &proto.NestedArray{
+			Elems: []proto.RESP{
+				&proto.Double{Value: lon},
+				&proto.Double{Value: lat},
+			},
+		}
+	}
+	return &proto.NestedArray{
+		Elems: []proto.RESP{
+			proto.NewBulkString([]byte(proto.FormatRedisDouble(lon))),
+			proto.NewBulkString([]byte(proto.FormatRedisDouble(lat))),
+		},
+	}
 }
 
 func (h *Handler) geoRadiusCommon(options geoRadiusCommonOptions) proto.RESP {
@@ -594,11 +660,13 @@ func (h *Handler) geoRadiusCommon(options geoRadiusCommonOptions) proto.RESP {
 }
 
 type geoSearchArgs struct {
-	key                                                 string
-	centerLon, centerLat, radius, boxHeight             float64
-	unit                                                string
-	count                                               int
-	withDist, withHash, withCoord, searchByBox, zeroBox bool
+	key                                     string
+	centerLon, centerLat, radius, boxHeight float64
+	unit                                    string
+	count                                   int
+	withDist, withHash, withCoord           bool
+	searchByBox, zeroBox                    bool
+	asc, desc, any                          bool
 }
 
 // parseGeoSearchArgs parses GEOSEARCH query and options.
@@ -613,7 +681,7 @@ func (h *Handler) parseGeoSearchArgs(args [][]byte) (geoSearchArgs, proto.RESP) 
 		member := string(args[i+1])
 		positions, err := h.Db.GeoPos(out.key, member)
 		if err != nil || len(positions) == 0 || (positions[0][0] == 0 && positions[0][1] == 0) {
-			return out, proto.NewError("ERR could not decode query zset member")
+			return out, proto.NewError("ERR could not decode requested zset member")
 		}
 		out.centerLon = positions[0][1]
 		out.centerLat = positions[0][0]
@@ -654,11 +722,11 @@ func (h *Handler) parseGeoSearchArgs(args [][]byte) (geoSearchArgs, proto.RESP) 
 		if i+3 >= len(args) {
 			return out, proto.NewError("ERR syntax error")
 		}
-		width, wErr := parseGeoDistance(string(args[i+1]))
+		width, wErr := parseGeoBoxDimension(string(args[i+1]))
 		if wErr != "" {
 			return out, proto.NewError(wErr)
 		}
-		height, hErr := parseGeoDistance(string(args[i+2]))
+		height, hErr := parseGeoBoxDimension(string(args[i+2]))
 		if hErr != "" {
 			return out, proto.NewError(hErr)
 		}
@@ -683,7 +751,11 @@ func (h *Handler) parseGeoSearchArgs(args [][]byte) (geoSearchArgs, proto.RESP) 
 	for i < len(args) {
 		opt := strings.ToUpper(string(args[i]))
 		switch opt {
-		case "ASC", "DESC":
+		case "ASC":
+			out.asc = true
+			i++
+		case "DESC":
+			out.desc = true
 			i++
 		case "COUNT":
 			if i+1 >= len(args) {
@@ -691,7 +763,7 @@ func (h *Handler) parseGeoSearchArgs(args [][]byte) (geoSearchArgs, proto.RESP) 
 			}
 			c, err := strconv.Atoi(string(args[i+1]))
 			if err != nil {
-				return out, proto.NewError("ERR value is not an integer")
+				return out, proto.NewError("ERR value is not an integer or out of range")
 			}
 			if c < 1 {
 				return out, proto.NewError("ERR COUNT must be > 0")
@@ -703,6 +775,7 @@ func (h *Handler) parseGeoSearchArgs(args [][]byte) (geoSearchArgs, proto.RESP) 
 			if !countGiven {
 				return out, proto.NewError("ERR syntax error")
 			}
+			out.any = true
 			i++
 		case "WITHCOORD":
 			out.withCoord = true
@@ -714,7 +787,7 @@ func (h *Handler) parseGeoSearchArgs(args [][]byte) (geoSearchArgs, proto.RESP) 
 			out.withHash = true
 			i++
 		default:
-			return out, proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+			return out, proto.NewError("ERR syntax error")
 		}
 	}
 	return out, nil
@@ -733,6 +806,9 @@ func (h *Handler) execGeoSearch(state *connState, query geoSearchArgs) proto.RES
 			Height:    query.boxHeight,
 			Unit:      query.unit,
 			Count:     query.count,
+			Any:       query.any,
+			Asc:       query.asc,
+			Desc:      query.desc,
 			WithDist:  query.withDist,
 			WithHash:  query.withHash,
 			WithCoord: query.withCoord,
@@ -745,6 +821,9 @@ func (h *Handler) execGeoSearch(state *connState, query geoSearchArgs) proto.RES
 			Radius:    query.radius,
 			Unit:      query.unit,
 			Count:     query.count,
+			Any:       query.any,
+			Asc:       query.asc,
+			Desc:      query.desc,
 			WithDist:  query.withDist,
 			WithHash:  query.withHash,
 			WithCoord: query.withCoord,
@@ -782,12 +861,7 @@ func (h *Handler) execGeoSearch(state *connState, query geoSearchArgs) proto.RES
 			elems = append(elems, proto.NewInteger(int64(r.HashBits)))
 		}
 		if query.withCoord {
-			elems = append(elems, &proto.NestedArray{
-				Elems: []proto.RESP{
-					proto.NewBulkString([]byte(proto.FormatRedisDouble(r.Lon))),
-					proto.NewBulkString([]byte(proto.FormatRedisDouble(r.Lat))),
-				},
-			})
+			elems = append(elems, geoCoordPair(state, r.Lon, r.Lat))
 		}
 		resp[i] = &proto.NestedArray{Elems: elems}
 	}
@@ -796,8 +870,9 @@ func (h *Handler) execGeoSearch(state *connState, query geoSearchArgs) proto.RES
 
 // handleGEOSEARCH 实现 GEOSEARCH 命令
 func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 4 {
-		return proto.NewError("ERR wrong number of arguments for 'GEOSEARCH' command")
+	// Redis 最小形态：key FROMMEMBER m BYRADIUS r unit（args >= 6）
+	if len(args) < 6 {
+		return geoArityError("geosearch")
 	}
 	if resp := h.checkAndHandleRedirect(state, string(args[0])); resp != nil {
 		return resp
@@ -814,8 +889,9 @@ func (h *Handler) handleGEOSEARCH(state *connState, args [][]byte, remoteAddr st
 
 // handleGEOSEARCHSTORE 实现 GEOSEARCHSTORE 命令
 func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 4 {
-		return proto.NewError("ERR wrong number of arguments for 'GEOSEARCHSTORE' command")
+	// Redis 最小形态：dst src FROMMEMBER m BYRADIUS r unit（args >= 7）
+	if len(args) < 7 {
+		return geoArityError("geosearchstore")
 	}
 	dstKey := string(args[0])
 	srcKey := string(args[1])
@@ -829,6 +905,7 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 	var count int
 	var countGiven bool
 	var storeDist bool
+	var asc, desc, any bool
 	searchByBox := false
 
 	i := 2
@@ -839,7 +916,7 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 		member := string(args[i+1])
 		positions, err := h.Db.GeoPos(srcKey, member)
 		if err != nil || len(positions) == 0 || (positions[0][0] == 0 && positions[0][1] == 0) {
-			return proto.NewError("ERR could not decode query zset member")
+			return proto.NewError("ERR could not decode requested zset member")
 		}
 		centerLon = positions[0][1]
 		centerLat = positions[0][0]
@@ -878,11 +955,11 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 		if i+3 >= len(args) {
 			return proto.NewError("ERR syntax error")
 		}
-		width, wErr := parseGeoDistance(string(args[i+1]))
+		width, wErr := parseGeoBoxDimension(string(args[i+1]))
 		if wErr != "" {
 			return proto.NewError(wErr)
 		}
-		height, hErr := parseGeoDistance(string(args[i+2]))
+		height, hErr := parseGeoBoxDimension(string(args[i+2]))
 		if hErr != "" {
 			return proto.NewError(hErr)
 		}
@@ -906,7 +983,13 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 	for i < len(args) {
 		opt := strings.ToUpper(string(args[i]))
 		switch opt {
-		case "ASC", "DESC":
+		case "ASC":
+			asc = true
+			desc = false
+			i++
+		case "DESC":
+			desc = true
+			asc = false
 			i++
 		case "COUNT":
 			if i+1 >= len(args) {
@@ -914,7 +997,7 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 			}
 			c, err := strconv.Atoi(string(args[i+1]))
 			if err != nil {
-				return proto.NewError("ERR value is not an integer")
+				return proto.NewError("ERR value is not an integer or out of range")
 			}
 			if c < 1 {
 				return proto.NewError("ERR COUNT must be > 0")
@@ -926,12 +1009,17 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 			if !countGiven {
 				return proto.NewError("ERR syntax error")
 			}
+			any = true
 			i++
+		case "WITHCOORD", "WITHDIST", "WITHHASH":
+			// GEO-17：Redis 专用文案
+			return proto.NewError(
+				"ERR GEOSEARCHSTORE is not compatible with WITHDIST, WITHHASH and WITHCOORD options")
 		case "STOREDIST":
 			storeDist = true
 			i++
 		default:
-			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+			return proto.NewError("ERR syntax error")
 		}
 	}
 
@@ -948,6 +1036,9 @@ func (h *Handler) handleGEOSEARCHSTORE(state *connState, args [][]byte, remoteAd
 		Radius:    radius,
 		Unit:      unit,
 		Count:     count,
+		Any:       any,
+		Asc:       asc,
+		Desc:      desc,
 		StoreDist: storeDist,
 		Shape:     shape,
 		BoxHeight: boxHeight,

@@ -219,7 +219,7 @@ func TestGeoDistKM(t *testing.T) {
 		{Member: "b", Lon: 13.368500, Lat: 38.111111},
 	})
 
-	dist, err := s.GeoDist(
+	dist, _, err := s.GeoDist(
 		"gd_km",
 		"a",
 		"b",
@@ -238,7 +238,7 @@ func TestGeoDistMI(t *testing.T) {
 		{Member: "b", Lon: 13.368500, Lat: 38.111111},
 	})
 
-	dist, err := s.GeoDist(
+	dist, _, err := s.GeoDist(
 		"gd_mi",
 		"a",
 		"b",
@@ -257,7 +257,7 @@ func TestGeoDistFT(t *testing.T) {
 		{Member: "b", Lon: 13.368500, Lat: 38.111111},
 	})
 
-	dist, err := s.GeoDist(
+	dist, _, err := s.GeoDist(
 		"gd_ft",
 		"a",
 		"b",
@@ -276,7 +276,7 @@ func TestGeoDistUnsupportedUnit(t *testing.T) {
 		{Member: "b", Lon: 13.368500, Lat: 38.111111},
 	})
 
-	_, err := s.GeoDist(
+	_, _, err := s.GeoDist(
 		"gd_un",
 		"a",
 		"b",
