@@ -52,7 +52,7 @@
 | 管理/可观测（CLIENT/CONFIG/COMMAND/ACL/SLOWLOG/MEMORY/LATENCY/DEBUG/INFO 等约 40 命令） | ~40 | `docs/audits/admin-code-audit-2026-12-21.md` | `5ccbd91` |
 | Cluster 命令面（CLUSTER 约 28 子命令 + KEYSLOT/哈希） | ~28 | `docs/audits/cluster-code-audit-2026-12-22.md` | `8d23be7` |
 | 复制协议（REPLICAOF/SLAVEOF/ROLE/WAIT/REPLCONF/PSYNC/SYNC/FAILOVER） | 8 | `docs/audits/replication-code-audit-2026-12-22.md` | `57b0e19` |
-| 协议/RESP 形态（共享序列化 + RESP2/RESP3 嵌套、Null、Map/Set/Double/Verbatim/Push） | 311 场景 | `docs/audits/resp-code-audit-2026-12-22.md` | 15 项：待提交 |
+| 协议/RESP 形态（共享序列化 + RESP2/RESP3 嵌套、Null、Map/Set/Double/Verbatim/Push） | 311 场景 | `docs/audits/resp-code-audit-2026-12-22.md` | 15 项：`fe55b73` |
 
 **未审命令族（按建议优先级）**
 
