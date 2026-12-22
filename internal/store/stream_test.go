@@ -3543,6 +3543,8 @@ func TestWriteCommandTSCreateRule(t *testing.T) {
 	)
 	assert.NoError(t, err)
 
+	assert.NoError(t, store.TSCreate("dst", TSCreateOptions{}))
+
 	// Replay: TS.CREATERULE src dst AGGREGATION sum 1000
 	err = WriteCommand(
 		t.Context(),
@@ -3553,10 +3555,10 @@ func TestWriteCommandTSCreateRule(t *testing.T) {
 	)
 	assert.NoError(t, err)
 
-	// Rule must be registered (queryable via TSQueryIndex)
-	keys, err := store.TSQueryIndex([]string{"src"})
+	// Rule must be registered and readable.
+	_, _, found, err := store.TSGetRule("src", "dst")
 	assert.NoError(t, err)
-	assert.Equal(t, 1, len(keys))
+	assert.True(t, found)
 }
 
 // TestWriteCommandTSDeleteRule verifies the replication replay path applies
@@ -3564,6 +3566,7 @@ func TestWriteCommandTSCreateRule(t *testing.T) {
 func TestWriteCommandTSDeleteRule(t *testing.T) {
 	t.Parallel()
 	store := setupTestStore(t)
+	assert.NoError(t, store.TSCreate("dst", TSCreateOptions{}))
 
 	_, err := store.TSAdd(
 		"src",
@@ -3585,7 +3588,7 @@ func TestWriteCommandTSDeleteRule(t *testing.T) {
 		t.Context(),
 		store,
 		[][]byte{
-			[]byte("TS.DELETERULE"), []byte("src"), []byte("dst"), []byte("AGGREGATION"), []byte("sum"), []byte("1000"),
+			[]byte("TS.DELETERULE"), []byte("src"), []byte("dst"),
 		},
 	)
 	assert.NoError(t, err)

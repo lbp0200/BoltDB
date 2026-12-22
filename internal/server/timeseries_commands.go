@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -11,238 +12,395 @@ import (
 	"github.com/lbp0200/BoltDB/internal/store"
 )
 
-// handleTS_CREATE 实现 TS.CREATE 命令
+func tsArity(command string) proto.RESP {
+	return proto.NewError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", strings.ToLower(command)))
+}
+
+func tsMissingKey() proto.RESP { return proto.NewError("ERR TSDB: the key does not exist") }
+
+func tsWrongType() proto.RESP {
+	return proto.NewError("ERR WRONGTYPE Operation against a key holding the wrong kind of value")
+}
+
+func tsCommandError(err error) proto.RESP {
+	if errors.Is(err, store.ErrWrongType) {
+		return tsWrongType()
+	}
+	if errors.Is(err, store.ErrKeyNotFound) {
+		return tsMissingKey()
+	}
+	return wrapLogError(err)
+}
+
+func tsPoint(point store.TimeSeriesDataPoint, resp3 bool) proto.RESP {
+	if resp3 {
+		return &proto.NestedArray{Elems: []proto.RESP{proto.NewInteger(point.Timestamp), &proto.Double{Value: point.Value}}}
+	}
+	return &proto.NestedArray{Elems: []proto.RESP{
+		proto.NewInteger(point.Timestamp),
+		proto.NewSimpleString(strconv.FormatFloat(point.Value, 'f', -1, 64)),
+	}}
+}
+
+func tsPoints(points []store.TimeSeriesDataPoint, resp3 bool) proto.RESP {
+	elems := make([]proto.RESP, len(points))
+	for i, point := range points {
+		elems[i] = tsPoint(point, resp3)
+	}
+	return &proto.NestedArray{Elems: elems}
+}
+
+func tsLabels(labels map[string]string, selected []string, resp3 bool, order ...[]string) proto.RESP {
+	if resp3 {
+		elems := []proto.RESP{}
+		if selected == nil {
+			if len(order) > 0 {
+				selected = order[0]
+			} else {
+				keys := make([]string, 0, len(labels))
+				for key := range labels {
+					keys = append(keys, key)
+				}
+				sort.Strings(keys)
+				selected = keys
+			}
+		}
+		for _, key := range selected {
+			value, exists := labels[key]
+			elems = append(elems, proto.NewBulkString([]byte(key)))
+			if exists {
+				elems = append(elems, proto.NewBulkString([]byte(value)))
+			} else {
+				elems = append(elems, &proto.Null{})
+			}
+		}
+		return &proto.Map{Elems: elems}
+	}
+	elems := []proto.RESP{}
+	if selected == nil {
+		if len(order) > 0 {
+			selected = order[0]
+		} else {
+			keys := make([]string, 0, len(labels))
+			for key := range labels {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			selected = keys
+		}
+	}
+	for _, key := range selected {
+		value, exists := labels[key]
+		var valueRESP proto.RESP = &proto.Null{}
+		if exists {
+			valueRESP = proto.NewBulkString([]byte(value))
+		}
+		elems = append(elems, &proto.NestedArray{Elems: []proto.RESP{
+			proto.NewBulkString([]byte(key)), valueRESP,
+		}})
+	}
+	return &proto.NestedArray{Elems: elems}
+}
+
+func tsSeriesResult(key string, labels map[string]string, selected []string, data proto.RESP, resp3 bool,
+	multiRange bool, aggregator string, order []string) proto.RESP {
+	labelRESP := tsLabels(labels, selected, resp3, order)
+	if resp3 {
+		valueElems := []proto.RESP{labelRESP}
+		if multiRange {
+			aggregators := []proto.RESP{}
+			if aggregator != "" {
+				aggregators = append(aggregators, proto.NewBulkString([]byte(aggregator)))
+			}
+			valueElems = append(valueElems, &proto.Map{Elems: []proto.RESP{
+				proto.NewBulkString([]byte("aggregators")), &proto.NestedArray{Elems: aggregators},
+			}})
+		}
+		valueElems = append(valueElems, data)
+		return &proto.Map{Elems: []proto.RESP{
+			proto.NewBulkString([]byte(key)), &proto.NestedArray{Elems: valueElems},
+		}}
+	}
+	return &proto.NestedArray{Elems: []proto.RESP{proto.NewBulkString([]byte(key)), labelRESP, data}}
+}
+
+func tsParseLabels(args [][]byte, start int, labels map[string]string, order ...*[]string) int {
+	i := start
+	for i+1 < len(args) {
+		name := string(args[i])
+		labels[name] = string(args[i+1])
+		if len(order) > 0 {
+			*order[0] = append(*order[0], name)
+		}
+		i += 2
+	}
+	return i
+}
+
 func (h *Handler) handleTS_CREATE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.CREATE' command")
+		return tsArity("TS.CREATE")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
 	opts := store.TSCreateOptions{}
-	i := 1
-	for i < len(args) {
-		opt := strings.ToUpper(string(args[i]))
-		switch opt {
+	for i := 1; i < len(args); i++ {
+		switch strings.ToUpper(string(args[i])) {
 		case "RETENTION":
-			i++
-			if i >= len(args) {
+			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
-			retention, err := strconv.ParseInt(string(args[i]), 10, 64)
-			if err != nil {
+			value, err := strconv.ParseInt(string(args[i+1]), 10, 64)
+			if err != nil || value < 0 {
 				return proto.NewError("ERR invalid RETENTION value")
 			}
-			opts.Retention = retention
+			opts.Retention = value
+			i++
 		case "ENCODING":
-			i++
-			if i >= len(args) {
+			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
-			opts.Encoding = string(args[i])
+			opts.Encoding = string(args[i+1])
+			i++
 		case "DUPLICATE_POLICY":
-			i++
-			if i >= len(args) {
+			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
-			opts.DuplicatePolicy = string(args[i])
+			opts.DuplicatePolicy = string(args[i+1])
+			i++
+		case "LABELS":
+			opts.Labels = map[string]string{}
+			i = tsParseLabels(args, i+1, opts.Labels, &opts.LabelOrder) - 1
 		default:
-			return proto.NewError(fmt.Sprintf("ERR syntax error, unknown option '%s'", opt))
+			// RedisTimeSeries 1.12 ignores unknown CREATE options.
 		}
-		i++
+	}
+	if err := h.Db.TSCreate(key, opts); err != nil {
+		return tsCommandError(err)
 	}
 	h.markDirtyKeys(state, key)
-	if err := h.Db.TSCreate(key, opts); err != nil {
-		return wrapStoreError(err)
-	}
 	return proto.OK
 }
 
-// handleTS_ADD 实现 TS.ADD 命令
 func (h *Handler) handleTS_ADD(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.ADD' command")
+		return tsArity("TS.ADD")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	var timestamp int64
-	if string(args[1]) == "*" {
-		timestamp = time.Now().UnixNano() / int64(time.Millisecond)
-	} else {
-		var err error
-		timestamp, err = strconv.ParseInt(string(args[1]), 10, 64)
-		if err != nil {
-			return proto.NewError("ERR invalid timestamp")
-		}
+	timestamp, err := tsParseTimestampArg(args[1])
+	if err != nil {
+		return proto.NewError("ERR TSDB: invalid timestamp")
 	}
 	value, err := strconv.ParseFloat(string(args[2]), 64)
 	if err != nil {
-		return proto.NewError("ERR invalid value")
+		return proto.NewError("ERR TSDB: invalid value")
 	}
 	opts := store.TSAddOptions{}
-	i := 3
-	for i < len(args) {
-		opt := strings.ToUpper(string(args[i]))
-		switch opt {
-		case "ON_DUPLICATE":
+	for i := 3; i < len(args); i++ {
+		switch strings.ToUpper(string(args[i])) {
+		case "ON_DUPLICATE", "DUPLICATE_POLICY":
 			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
-			opts.OnDuplicate = string(args[i+1])
-			i += 2
+			if strings.ToUpper(string(args[i])) == "ON_DUPLICATE" {
+				opts.OnDuplicate = string(args[i+1])
+			} else {
+				opts.DuplicatePolicy = string(args[i+1])
+			}
+			i++
 		case "RETENTION":
 			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
-			r, err := strconv.ParseInt(string(args[i+1]), 10, 64)
-			if err != nil || r < 0 {
+			retention, err := strconv.ParseInt(string(args[i+1]), 10, 64)
+			if err != nil || retention < 0 {
 				return proto.NewError("ERR invalid RETENTION value")
 			}
-			opts.Retention = r
-			i += 2
+			opts.Retention = retention
+			i++
+		case "ENCODING":
+			if i+1 >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
+			opts.Encoding = string(args[i+1])
+			i++
+		case "LABELS":
+			opts.Labels = map[string]string{}
+			i = tsParseLabels(args, i+1, opts.Labels, &opts.LabelOrder) - 1
 		default:
 			return proto.NewError(fmt.Sprintf("ERR unsupported option '%s'", string(args[i])))
 		}
 	}
-	h.markDirtyKeys(state, key)
-	ts, err := h.Db.TSAdd(
-		key,
-		timestamp,
-		value,
-		opts,
-	)
-	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+	ts, err := h.Db.TSAdd(key, timestamp, value, opts)
+	if errors.Is(err, store.ErrWrongType) {
+		return proto.NewError("ERR TSDB: the key is not a TSDB key")
 	}
+	if err != nil {
+		return tsCommandError(err)
+	}
+	h.markDirtyKeys(state, key)
 	return proto.NewInteger(ts)
 }
 
-// handleTS_GET 实现 TS.GET 命令
+func tsParseTimestampArg(arg []byte) (int64, error) {
+	if string(arg) == "*" {
+		return time.Now().UnixMilli(), nil
+	}
+	return strconv.ParseInt(string(arg), 10, 64)
+}
+
 func (h *Handler) handleTS_GET(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.GET' command")
+	if len(args) != 1 {
+		return tsArity("TS.GET")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	dp, err := h.Db.TSGet(key)
+	point, err := h.Db.TSGet(key)
+	if errors.Is(err, store.ErrKeyNotFound) {
+		if _, infoErr := h.Db.TSInfo(key); infoErr == nil {
+			return &proto.NestedArray{Elems: []proto.RESP{}}
+		}
+		return tsMissingKey()
+	}
 	if err != nil {
-		if errors.Is(err, store.ErrKeyNotFound) {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
-		}
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return tsCommandError(err)
 	}
-	h.recordKeyspaceHit()
-	// Return as array: [timestamp, value]
-	return &proto.Array{
-		Args: [][]byte{
-			[]byte(strconv.FormatInt(dp.Timestamp, 10)),
-			[]byte(strconv.FormatFloat(
-				dp.Value,
-				'f',
-				-1,
-				64,
-			)),
-		},
-	}
+	return tsPoint(*point, state.respVersion == 3)
 }
 
-// handleTS_RANGE 实现 TS.RANGE 命令
 func (h *Handler) handleTS_RANGE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.RANGE' command")
-	}
-	key := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
-	start := string(args[1])
-	stop := string(args[2])
-	count := int64(-1)
-	if len(args) > 3 {
-		opt := strings.ToUpper(string(args[3]))
-		if opt == "COUNT" && len(args) > 4 {
-			c, err := strconv.ParseInt(string(args[4]), 10, 64)
-			if err != nil {
-				return proto.NewError("ERR invalid COUNT value")
-			}
-			count = c
-		}
-	}
-	results, err := h.Db.TSRange(
-		key,
-		start,
-		stop,
-		count,
-	)
-	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
-	}
-	if len(results) == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
-			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
-			h.recordKeyspaceHit()
-		}
-	} else {
-		h.recordKeyspaceHit()
-	}
-	arr := make([][]byte, 0, len(results)*2)
-	for _, dp := range results {
-		arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-		arr = append(arr, []byte(strconv.FormatFloat(
-			dp.Value,
-			'f',
-			-1,
-			64,
-		)))
-	}
-	return &proto.Array{Args: arr}
+	return h.handleTSRange(state, args, remoteAddr, false)
 }
 
-// handleTS_DEL 实现 TS.DEL 命令
-func (h *Handler) handleTS_DEL(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+func (h *Handler) handleTS_REVRANGE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	return h.handleTSRange(state, args, remoteAddr, true)
+}
+
+func (h *Handler) handleTSRange(state *connState, args [][]byte, remoteAddr string, reverse bool) proto.RESP {
 	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.DEL' command")
+		if reverse {
+			return tsArity("TS.REVRANGE")
+		}
+		return tsArity("TS.RANGE")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	start := string(args[1])
-	stop := string(args[2])
-	h.markDirtyKeys(state, key)
-	deleted, err := h.Db.TSDel(key, start, stop)
+	opts, err := tsParseRangeOptions(args[1:])
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+		return proto.NewError(err.Error())
+	}
+	var points []store.TimeSeriesDataPoint
+	if reverse {
+		points, err = h.Db.TSRevRangeWithOptions(key, opts)
+	} else {
+		points, err = h.Db.TSRangeWithOptions(key, opts)
+	}
+	if err != nil {
+		return tsCommandError(err)
+	}
+	return tsPoints(points, state.respVersion == 3)
+}
+
+func tsIsRangeOption(arg []byte) bool {
+	switch strings.ToUpper(string(arg)) {
+	case "COUNT", "AGGREGATION", "FILTER_BY_TS", "FILTER_BY_VALUE", "WITHLABELS", "SELECTED_LABELS":
+		return true
+	default:
+		return false
+	}
+}
+
+func tsParseRangeOptions(args [][]byte) (store.TSRangeOptions, error) {
+	opts := store.TSRangeOptions{Start: string(args[0]), Stop: string(args[1]), Count: -1}
+	for i := 2; i < len(args); i++ {
+		switch strings.ToUpper(string(args[i])) {
+		case "COUNT":
+			if i+1 >= len(args) {
+				return opts, errors.New("ERR syntax error")
+			}
+			count, err := strconv.ParseInt(string(args[i+1]), 10, 64)
+			if err != nil || count <= 0 {
+				return opts, errors.New("ERR TSDB: Invalid COUNT value")
+			}
+			opts.Count = count
+			i++
+		case "AGGREGATION":
+			if i+2 >= len(args) {
+				return opts, errors.New("ERR syntax error")
+			}
+			opts.Aggregator = string(args[i+1])
+			duration, err := strconv.ParseInt(string(args[i+2]), 10, 64)
+			if err != nil || duration <= 0 {
+				return opts, errors.New("ERR invalid bucket duration")
+			}
+			opts.BucketDuration = duration
+			i += 2
+		case "FILTER_BY_TS":
+			for i+1 < len(args) {
+				timestamp, err := strconv.ParseInt(string(args[i+1]), 10, 64)
+				if err != nil {
+					return opts, errors.New("ERR invalid timestamp")
+				}
+				opts.FilterTS = append(opts.FilterTS, timestamp)
+				i++
+			}
+		case "WITHLABELS":
+			// 由多 series 外层处理。
+		case "SELECTED_LABELS":
+			for i+1 < len(args) && !tsIsRangeOption(args[i+1]) {
+				i++
+			}
+		case "FILTER_BY_VALUE":
+			if i+2 >= len(args) {
+				return opts, errors.New("ERR syntax error")
+			}
+			minimum, err := strconv.ParseFloat(string(args[i+1]), 64)
+			if err != nil {
+				return opts, errors.New("ERR invalid value")
+			}
+			maximum, err := strconv.ParseFloat(string(args[i+2]), 64)
+			if err != nil {
+				return opts, errors.New("ERR invalid value")
+			}
+			opts.FilterValueMin, opts.FilterValueMax = &minimum, &maximum
+			i += 2
+		default:
+			return opts, errors.New("ERR syntax error")
 		}
-		return wrapLogError(err)
+	}
+	return opts, nil
+}
+
+func (h *Handler) handleTS_DEL(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) != 3 {
+		return tsArity("TS.DEL")
+	}
+	key := string(args[0])
+	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
+		return resp
+	}
+	deleted, err := h.Db.TSDel(key, string(args[1]), string(args[2]))
+	if err != nil {
+		return tsCommandError(err)
+	}
+	if deleted > 0 {
+		h.markDirtyKeys(state, key)
 	}
 	return proto.NewInteger(deleted)
 }
 
-// handleTS_INFO 实现 TS.INFO 命令
 func (h *Handler) handleTS_INFO(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.INFO' command")
+	if len(args) != 1 {
+		return tsArity("TS.INFO")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -250,37 +408,69 @@ func (h *Handler) handleTS_INFO(state *connState, args [][]byte, remoteAddr stri
 	}
 	info, err := h.Db.TSInfo(key)
 	if err != nil {
-		if errors.Is(err, store.ErrKeyNotFound) {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
-		}
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return tsCommandError(err)
 	}
-	h.recordKeyspaceHit()
-	// Return as array of key-value pairs
-	return &proto.Array{
-		Args: [][]byte{
-			[]byte("totalSamples"), []byte(strconv.FormatInt(info.TotalSamples, 10)),
-			[]byte("memoryUsage"), []byte(strconv.FormatInt(info.MemoryUsage, 10)),
-			[]byte("firstTimestamp"), []byte(strconv.FormatInt(info.FirstTimestamp, 10)),
-			[]byte("lastTimestamp"), []byte(strconv.FormatInt(info.LastTimestamp, 10)),
-			[]byte("retentionTime"), []byte(strconv.FormatInt(info.RetentionTime, 10)),
-			[]byte("encoding"), []byte(info.Encoding),
-			[]byte("chunkCount"), []byte(strconv.FormatInt(info.ChunkCount, 10)),
-		},
-	}
+	return tsInfoRESP(info, state.respVersion == 3)
 }
 
-// handleTS_LEN 实现 TS.LEN 命令
+func tsInfoRESP(info *store.TimeSeriesInfo, resp3 bool) proto.RESP {
+	elems := []proto.RESP{}
+	add := func(key string, value proto.RESP) {
+		elems = append(elems, proto.NewSimpleString(key), value)
+	}
+	add("totalSamples", proto.NewInteger(info.TotalSamples))
+	add("memoryUsage", proto.NewInteger(info.MemoryUsage))
+	add("firstTimestamp", proto.NewInteger(info.FirstTimestamp))
+	add("lastTimestamp", proto.NewInteger(info.LastTimestamp))
+	add("retentionTime", proto.NewInteger(info.RetentionTime))
+	add("chunkCount", proto.NewInteger(info.ChunkCount))
+	add("chunkSize", proto.NewInteger(4096))
+	add("chunkType", proto.NewSimpleString(info.Encoding))
+	if info.DuplicatePolicy == "" {
+		add("duplicatePolicy", &proto.Null{})
+	} else {
+		add("duplicatePolicy", proto.NewSimpleString(info.DuplicatePolicy))
+	}
+	if resp3 {
+		add("labels", tsLabels(info.Labels, nil, true, info.LabelOrder))
+	} else {
+		add("labels", tsLabels(info.Labels, nil, false, info.LabelOrder))
+	}
+	if info.SourceKey == "" {
+		add("sourceKey", &proto.Null{})
+	} else {
+		add("sourceKey", proto.NewBulkString([]byte(info.SourceKey)))
+	}
+	rules := []proto.RESP{}
+	for _, rule := range info.Rules {
+		if resp3 {
+			rules = append(rules, proto.NewBulkString([]byte(rule.DestKey)), &proto.NestedArray{Elems: []proto.RESP{
+				proto.NewInteger(rule.BucketDuration), proto.NewSimpleString(rule.Aggregator), proto.NewInteger(0),
+			}})
+		} else {
+			rules = append(rules, &proto.NestedArray{Elems: []proto.RESP{
+				proto.NewBulkString([]byte(rule.DestKey)), proto.NewInteger(rule.BucketDuration),
+				proto.NewSimpleString(rule.Aggregator), proto.NewInteger(0),
+			}})
+		}
+	}
+	if resp3 {
+		add("rules", &proto.Map{Elems: rules})
+	} else {
+		add("rules", &proto.NestedArray{Elems: rules})
+	}
+	add("ignoreMaxTimeDiff", proto.NewInteger(0))
+	if resp3 {
+		add("ignoreMaxValDiff", &proto.Double{Value: 0})
+		return &proto.Map{Elems: elems}
+	}
+	add("ignoreMaxValDiff", proto.NewBulkString([]byte("0")))
+	return &proto.NestedArray{Elems: elems}
+}
+
 func (h *Handler) handleTS_LEN(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.LEN' command")
+	if len(args) != 1 {
+		return tsArity("TS.LEN")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -288,307 +478,167 @@ func (h *Handler) handleTS_LEN(state *connState, args [][]byte, remoteAddr strin
 	}
 	length, err := h.Db.TSLen(key)
 	if err != nil {
-		if errors.Is(err, store.ErrKeyNotFound) {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
-		}
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
-	}
-	if length == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
-			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
-			h.recordKeyspaceHit()
-		}
-	} else {
-		h.recordKeyspaceHit()
+		return tsCommandError(err)
 	}
 	return proto.NewInteger(length)
 }
 
-// handleTS_MGET 实现 TS.MGET 命令
 func (h *Handler) handleTS_MGET(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.MGET' command")
-	}
-	filter := string(args[0])
-	keys := make([]string, len(args)-1)
-	for i := 1; i < len(args); i++ {
-		keys[i-1] = string(args[i])
-	}
-	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
-		return resp
-	}
-	results, err := h.Db.TSMGet(filter, keys...)
+	filters, selected, err := tsParseMultiFilter(args)
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
-	}
-	for _, dp := range results {
-		if dp == nil {
-			h.recordKeyspaceMiss()
-		} else {
-			h.recordKeyspaceHit()
-		}
-	}
-	arr := make([][]byte, 0, len(results)*2)
-	for _, dp := range results {
-		if dp == nil {
-			arr = append(arr, []byte{})
-			arr = append(arr, []byte{})
-		} else {
-			arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-			arr = append(arr, []byte(strconv.FormatFloat(
-				dp.Value,
-				'f',
-				-1,
-				64,
-			)))
-		}
-	}
-	return &proto.Array{Args: arr}
-}
-
-// handleTS_REVRANGE 实现 TS.REVRANGE 命令
-func (h *Handler) handleTS_REVRANGE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.REVRANGE' command")
-	}
-	key := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
-	start := string(args[1])
-	stop := string(args[2])
-	count := int64(-1)
-	if len(args) > 3 {
-		opt := strings.ToUpper(string(args[3]))
-		if opt == "COUNT" && len(args) > 4 {
-			c, err := strconv.ParseInt(string(args[4]), 10, 64)
-			if err != nil {
-				return proto.NewError("ERR invalid COUNT value")
-			}
-			count = c
-		}
-	}
-	results, err := h.Db.TSRevRange(
-		key,
-		start,
-		stop,
-		count,
-	)
-	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
-	}
-	if len(results) == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
-			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
-			h.recordKeyspaceHit()
-		}
-	} else {
-		h.recordKeyspaceHit()
-	}
-	arr := make([][]byte, 0, len(results)*2)
-	for _, dp := range results {
-		arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-		arr = append(arr, []byte(strconv.FormatFloat(
-			dp.Value,
-			'f',
-			-1,
-			64,
-		)))
-	}
-	return &proto.Array{Args: arr}
-}
-
-// handleTS_MRANGE 实现 TS.MRANGE 命令
-func (h *Handler) handleTS_MRANGE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 4 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.MRANGE' command")
-	}
-	start := string(args[0])
-	stop := string(args[1])
-	filterArg := strings.ToUpper(string(args[2]))
-	if filterArg != "FILTER" {
-		return proto.NewError("ERR syntax error")
-	}
-	filters := []string{}
-	count := int64(-1)
-	i := 3
-	for i < len(args) {
-		opt := strings.ToUpper(string(args[i]))
-		if opt == "COUNT" && i+1 < len(args) {
-			c, err := strconv.ParseInt(string(args[i+1]), 10, 64)
-			if err != nil {
-				return proto.NewError("ERR invalid COUNT value")
-			}
-			count = c
-			i += 2
-		} else {
-			filters = append(filters, string(args[i]))
-			i++
-		}
+		return tsArity("TS.MGET")
 	}
 	keys, err := h.Db.TSQueryIndex(filters)
 	if err != nil {
-		return wrapLogError(err)
+		return tsCommandError(err)
 	}
-	results, err := h.Db.TSMRange(store.TSMRangeOptions{
-		Filter: strings.Join(filters, ","),
-		Keys:   keys,
-		Start:  start,
-		Stop:   stop,
-		Count:  count,
-	})
-	if err != nil {
-		return wrapLogError(err)
-	}
-	if len(results) == 0 {
-		for _, k := range keys {
-			if exists, err := h.Db.Exists(k); err == nil && !exists {
-				h.recordKeyspaceMiss()
-			} else if err == nil && exists {
-				h.recordKeyspaceHit()
-			}
-		}
-		if len(keys) == 0 {
-			h.recordKeyspaceMiss()
-		}
-	} else {
-		for range results {
-			h.recordKeyspaceHit()
-		}
-	}
-	respElems := make([]proto.RESP, len(results))
-	for i, r := range results {
-		keyName := r[0].(string)
-		dps := r[1].([]store.TimeSeriesDataPoint)
-		arr := make([][]byte, 0, len(dps)*2)
-		for _, dp := range dps {
-			arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-			arr = append(arr, []byte(strconv.FormatFloat(
-				dp.Value,
-				'f',
-				-1,
-				64,
-			)))
-		}
-		respElems[i] = &proto.NestedArray{
-			Elems: []proto.RESP{
-				proto.NewBulkString([]byte(keyName)),
-				&proto.Array{Args: arr},
-			},
-		}
-	}
-	return &proto.NestedArray{Elems: respElems}
-}
-
-// handleTS_MREVRANGE 实现 TS.MREVRANGE 命令
-func (h *Handler) handleTS_MREVRANGE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 4 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.MREVRANGE' command")
-	}
-	start := string(args[0])
-	stop := string(args[1])
-	filterArg := strings.ToUpper(string(args[2]))
-	if filterArg != "FILTER" {
-		return proto.NewError("ERR syntax error")
-	}
-	filters := []string{}
-	count := int64(-1)
-	i := 3
-	for i < len(args) {
-		opt := strings.ToUpper(string(args[i]))
-		if opt == "COUNT" && i+1 < len(args) {
-			c, err := strconv.ParseInt(string(args[i+1]), 10, 64)
-			if err != nil {
-				return proto.NewError("ERR invalid COUNT value")
-			}
-			count = c
-			i += 2
-		} else {
-			filters = append(filters, string(args[i]))
-			i++
-		}
-	}
-	keys, err := h.Db.TSQueryIndex(filters)
-	if err != nil {
-		return wrapLogError(err)
-	}
-	results := [][]any{}
+	elems := []proto.RESP{}
 	for _, key := range keys {
-		dps, err := h.Db.TSRevRange(
-			key,
-			start,
-			stop,
-			count,
-		)
+		labels, labelOrder, err := h.Db.TSLabelsWithOrder(key)
 		if err != nil {
-			if errors.Is(err, store.ErrKeyNotFound) || errors.Is(err, store.ErrWrongType) {
-				continue
-			}
-			return wrapLogError(err)
+			return tsCommandError(err)
 		}
-		if len(dps) > 0 {
-			results = append(results, []any{key, dps})
+		point, err := h.Db.TSGet(key)
+		data := proto.RESP(&proto.NestedArray{Elems: []proto.RESP{}})
+		if err == nil {
+			data = tsPoint(*point, state.respVersion == 3)
+		} else if !errors.Is(err, store.ErrKeyNotFound) {
+			return tsCommandError(err)
 		}
-	}
-	if len(results) == 0 {
-		for _, k := range keys {
-			if exists, err := h.Db.Exists(k); err == nil && !exists {
-				h.recordKeyspaceMiss()
-			} else if err == nil && exists {
-				h.recordKeyspaceHit()
-			}
-		}
-		if len(keys) == 0 {
-			h.recordKeyspaceMiss()
-		}
-	} else {
-		for range results {
-			h.recordKeyspaceHit()
+		result := tsSeriesResult(key, labels, selected, data, state.respVersion == 3, false, "", labelOrder)
+		if state.respVersion == 3 {
+			elems = append(elems, result.(*proto.Map).Elems...)
+		} else {
+			elems = append(elems, result)
 		}
 	}
-	respElems := make([]proto.RESP, len(results))
-	for i, r := range results {
-		keyName := r[0].(string)
-		dps := r[1].([]store.TimeSeriesDataPoint)
-		arr := make([][]byte, 0, len(dps)*2)
-		for _, dp := range dps {
-			arr = append(arr, []byte(strconv.FormatInt(dp.Timestamp, 10)))
-			arr = append(arr, []byte(strconv.FormatFloat(
-				dp.Value,
-				'f',
-				-1,
-				64,
-			)))
-		}
-		respElems[i] = &proto.NestedArray{
-			Elems: []proto.RESP{
-				proto.NewBulkString([]byte(keyName)),
-				&proto.Array{Args: arr},
-			},
-		}
+	if state.respVersion == 3 {
+		return &proto.Map{Elems: elems}
 	}
-	return &proto.NestedArray{Elems: respElems}
+	return &proto.NestedArray{Elems: elems}
 }
 
-// handleTS_QUERYINDEX 实现 TS.QUERYINDEX 命令
+func tsParseMultiFilter(args [][]byte) ([]string, []string, error) {
+	selected := []string{}
+	for i := 0; i < len(args); i++ {
+		switch strings.ToUpper(string(args[i])) {
+		case "WITHLABELS":
+			selected = nil
+		case "SELECTED_LABELS":
+			selected = []string{}
+			for i+1 < len(args) && !strings.EqualFold(string(args[i+1]), "FILTER") {
+				selected = append(selected, string(args[i+1]))
+				i++
+			}
+		case "FILTER":
+			if i+1 >= len(args) {
+				return nil, nil, errors.New("missing filter")
+			}
+			filters := make([]string, len(args)-i-1)
+			for j, arg := range args[i+1:] {
+				filters[j] = string(arg)
+			}
+			return filters, selected, nil
+		case "LATEST":
+		default:
+			return nil, nil, errors.New("syntax error")
+		}
+	}
+	return nil, nil, errors.New("missing filter")
+}
+
+func (h *Handler) handleTS_MRANGE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	return h.handleTSMultiRange(state, args, remoteAddr, false)
+}
+
+func (h *Handler) handleTS_MREVRANGE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	return h.handleTSMultiRange(state, args, remoteAddr, true)
+}
+
+func (h *Handler) handleTSMultiRange(state *connState, args [][]byte, remoteAddr string, reverse bool) proto.RESP {
+	if len(args) < 3 {
+		if reverse {
+			return tsArity("TS.MREVRANGE")
+		}
+		return tsArity("TS.MRANGE")
+	}
+	filterIndex := -1
+	for i, arg := range args {
+		if strings.EqualFold(string(arg), "FILTER") {
+			filterIndex = i
+			break
+		}
+	}
+	if filterIndex < 0 || filterIndex+1 >= len(args) {
+		return tsArity("TS.MRANGE")
+	}
+	rangeArgs := append([][]byte{args[0], args[1]}, args[2:filterIndex]...)
+	opts, err := tsParseRangeOptions(rangeArgs)
+	if err != nil {
+		return proto.NewError(err.Error())
+	}
+	selected := []string(nil)
+	withLabels := false
+	for i := 2; i < filterIndex; i++ {
+		switch strings.ToUpper(string(args[i])) {
+		case "WITHLABELS":
+			withLabels = true
+		case "SELECTED_LABELS":
+			selected = []string{}
+			for i+1 < filterIndex && !tsIsRangeOption(args[i+1]) {
+				selected = append(selected, string(args[i+1]))
+				i++
+			}
+		case "COUNT", "FILTER_BY_VALUE":
+			i++
+		case "AGGREGATION":
+			i += 2
+		}
+	}
+	filters := make([]string, len(args)-filterIndex-1)
+	for i, arg := range args[filterIndex+1:] {
+		filters[i] = string(arg)
+	}
+	keys, err := h.Db.TSQueryIndex(filters)
+	if err != nil {
+		return tsCommandError(err)
+	}
+	elems := []proto.RESP{}
+	for _, key := range keys {
+		labels, labelOrder, err := h.Db.TSLabelsWithOrder(key)
+		if err != nil {
+			return tsCommandError(err)
+		}
+		var points []store.TimeSeriesDataPoint
+		if reverse {
+			points, err = h.Db.TSRevRangeWithOptions(key, opts)
+		} else {
+			points, err = h.Db.TSRangeWithOptions(key, opts)
+		}
+		if err != nil {
+			return tsCommandError(err)
+		}
+		labelSelection := selected
+		if !withLabels && selected == nil {
+			labelSelection = []string{}
+		}
+		result := tsSeriesResult(key, labels, labelSelection, tsPoints(points, state.respVersion == 3),
+			state.respVersion == 3, true, opts.Aggregator, labelOrder)
+		if state.respVersion == 3 {
+			elems = append(elems, result.(*proto.Map).Elems...)
+		} else {
+			elems = append(elems, result)
+		}
+	}
+	if state.respVersion == 3 {
+		return &proto.Map{Elems: elems}
+	}
+	return &proto.NestedArray{Elems: elems}
+}
+
 func (h *Handler) handleTS_QUERYINDEX(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.QUERYINDEX' command")
+		return tsArity("TS.QUERYINDEX")
 	}
 	filters := make([]string, len(args))
 	for i, arg := range args {
@@ -596,14 +646,14 @@ func (h *Handler) handleTS_QUERYINDEX(state *connState, args [][]byte, remoteAdd
 	}
 	keys, err := h.Db.TSQueryIndex(filters)
 	if err != nil {
-		return wrapLogError(err)
+		return tsCommandError(err)
 	}
-	if len(keys) == 0 {
-		h.recordKeyspaceMiss()
-	} else {
-		for range keys {
-			h.recordKeyspaceHit()
+	if state.respVersion == 3 {
+		elems := make([]proto.RESP, len(keys))
+		for i, key := range keys {
+			elems[i] = proto.NewBulkString([]byte(key))
 		}
+		return &proto.Set{Elems: elems}
 	}
 	arr := make([][]byte, len(keys))
 	for i, key := range keys {
@@ -612,60 +662,45 @@ func (h *Handler) handleTS_QUERYINDEX(state *connState, args [][]byte, remoteAdd
 	return &proto.Array{Args: arr}
 }
 
-// handleTS_MADD 实现 TS.MADD 命令
 func (h *Handler) handleTS_MADD(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 3 || len(args)%3 != 0 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.MADD' command")
+		return tsArity("TS.MADD")
 	}
 	results := make([]proto.RESP, len(args)/3)
-	// Collect all keys for cluster routing
-	maddKeys := make([]string, 0, len(args)/3)
-	for i := 0; i < len(args); i += 3 {
-		maddKeys = append(maddKeys, string(args[i]))
-	}
-	if resp := h.checkAndHandleMultiKeyRedirect(maddKeys); resp != nil {
-		return resp
-	}
 	for i := 0; i < len(args); i += 3 {
 		key := string(args[i])
-		var timestamp int64
-		if string(args[i+1]) == "*" {
-			timestamp = time.Now().UnixNano() / int64(time.Millisecond)
-			// Canonicalize * for replication (same pattern as XADD).
-			args[i+1] = []byte(strconv.FormatInt(timestamp, 10))
-		} else {
-			var err error
-			timestamp, err = strconv.ParseInt(string(args[i+1]), 10, 64)
-			if err != nil {
-				return proto.NewError("ERR invalid timestamp")
-			}
+		timestamp, err := tsParseTimestampArg(args[i+1])
+		if err != nil {
+			results[i/3] = proto.NewError("ERR TSDB: invalid timestamp")
+			continue
 		}
 		value, err := strconv.ParseFloat(string(args[i+2]), 64)
 		if err != nil {
-			return proto.NewError("ERR invalid value")
+			results[i/3] = proto.NewError("ERR TSDB: invalid value")
+			continue
 		}
-		h.markDirtyKeys(state, key)
-		ts, err := h.Db.TSAdd(
-			key,
-			timestamp,
-			value,
-			store.TSAddOptions{},
-		)
+		if _, err := h.Db.TSInfo(key); err != nil {
+			results[i/3] = proto.NewError("ERR TSDB: the key is not a TSDB key")
+			continue
+		}
+		ts, err := h.Db.TSAdd(key, timestamp, value, store.TSAddOptions{})
 		if err != nil {
 			if errors.Is(err, store.ErrWrongType) {
-				return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
+				results[i/3] = proto.NewError("ERR TSDB: the key is not a TSDB key")
+			} else {
+				results[i/3] = proto.NewError(err.Error())
 			}
-			return wrapLogError(err)
+			continue
 		}
+		h.markDirtyKeys(state, key)
 		results[i/3] = proto.NewInteger(ts)
 	}
 	return &proto.NestedArray{Elems: results}
 }
 
-// handleTS_INCRBY 实现 TS.INCRBY 命令
 func (h *Handler) handleTS_INCRBY(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.INCRBY' command")
+		return tsArity("TS.INCRBY")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
@@ -673,120 +708,78 @@ func (h *Handler) handleTS_INCRBY(state *connState, args [][]byte, remoteAddr st
 	}
 	value, err := strconv.ParseFloat(string(args[1]), 64)
 	if err != nil {
-		return proto.NewError("ERR invalid value")
+		return proto.NewError("ERR TSDB: invalid value")
 	}
-	var timestamp int64
+	timestamp := time.Now().UnixMilli()
 	opts := store.TSAddOptions{}
-	i := 2
-	for i < len(args) {
-		opt := strings.ToUpper(string(args[i]))
-		switch opt {
+	for i := 2; i < len(args); i++ {
+		switch strings.ToUpper(string(args[i])) {
 		case "TIMESTAMP":
 			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
-			timestamp, err = strconv.ParseInt(string(args[i+1]), 10, 64)
+			timestamp, err = tsParseTimestampArg(args[i+1])
 			if err != nil {
-				return proto.NewError("ERR invalid timestamp")
+				return proto.NewError("ERR TSDB: invalid timestamp")
 			}
-			i += 2
-		case "ON_DUPLICATE":
-			if i+1 >= len(args) {
-				return proto.NewError("ERR syntax error")
-			}
-			opts.OnDuplicate = string(args[i+1])
-			i += 2
+			i++
 		case "RETENTION":
 			if i+1 >= len(args) {
 				return proto.NewError("ERR syntax error")
 			}
-			r, rErr := strconv.ParseInt(string(args[i+1]), 10, 64)
-			if rErr != nil || r < 0 {
+			opts.Retention, err = strconv.ParseInt(string(args[i+1]), 10, 64)
+			if err != nil || opts.Retention < 0 {
 				return proto.NewError("ERR invalid RETENTION value")
 			}
-			opts.Retention = r
-			i += 2
+			i++
+		case "DUPLICATE_POLICY":
+			if i+1 >= len(args) {
+				return proto.NewError("ERR syntax error")
+			}
+			opts.DuplicatePolicy = string(args[i+1])
+			i++
+		case "LABELS":
+			opts.Labels = map[string]string{}
+			i = tsParseLabels(args, i+1, opts.Labels, &opts.LabelOrder) - 1
 		default:
 			return proto.NewError(fmt.Sprintf("ERR unsupported option '%s'", string(args[i])))
 		}
 	}
-	h.markDirtyKeys(state, key)
-	ts, err := h.Db.TSIncrBy(
-		key,
-		timestamp,
-		value,
-		opts,
-	)
+	ts, err := h.Db.TSIncrBy(key, timestamp, value, opts)
 	if err != nil {
-		if errors.Is(err, store.ErrKeyNotFound) {
-			return proto.NewError("ERR the key does not exist")
-		}
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return tsCommandError(err)
 	}
+	h.markDirtyKeys(state, key)
 	return proto.NewInteger(ts)
 }
 
-// handleTS_CREATERULE 实现 TS.CREATERULE 命令
 func (h *Handler) handleTS_CREATERULE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 5 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.CREATERULE' command")
+	if len(args) != 5 {
+		return tsArity("TS.CREATERULE")
 	}
-	sourceKey := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, sourceKey); resp != nil {
-		return resp
-	}
-	destKey := string(args[1])
-	aggArg := strings.ToUpper(string(args[2]))
-	if aggArg != "AGGREGATION" {
+	sourceKey, destKey := string(args[0]), string(args[1])
+	if !strings.EqualFold(string(args[2]), "AGGREGATION") {
 		return proto.NewError("ERR syntax error")
 	}
-	aggregator := string(args[3])
-	bucketDuration, err := strconv.ParseInt(string(args[4]), 10, 64)
+	duration, err := strconv.ParseInt(string(args[4]), 10, 64)
 	if err != nil {
 		return proto.NewError("ERR invalid bucket duration")
 	}
-	h.markDirtyKeys(state, sourceKey, destKey)
-	if err := h.Db.TSAddRule(
-		sourceKey,
-		destKey,
-		aggregator,
-		bucketDuration,
-	); err != nil {
-		return wrapStoreError(err)
+	if err := h.Db.TSAddRule(sourceKey, destKey, string(args[3]), duration); err != nil {
+		return tsCommandError(err)
 	}
-	return proto.NewSimpleString("OK")
+	h.markDirtyKeys(state, sourceKey, destKey)
+	return proto.OK
 }
 
-// handleTS_DELETERULE 实现 TS.DELETERULE 命令
 func (h *Handler) handleTS_DELETERULE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 5 {
-		return proto.NewError("ERR wrong number of arguments for 'TS.DELETERULE' command")
+	if len(args) != 2 {
+		return tsArity("TS.DELETERULE")
 	}
-	sourceKey := string(args[0])
-	if resp := h.checkAndHandleRedirect(state, sourceKey); resp != nil {
-		return resp
-	}
-	destKey := string(args[1])
-	aggArg := strings.ToUpper(string(args[2]))
-	if aggArg != "AGGREGATION" {
-		return proto.NewError("ERR syntax error")
-	}
-	aggregator := string(args[3])
-	bucketDuration, err := strconv.ParseInt(string(args[4]), 10, 64)
-	if err != nil {
-		return proto.NewError("ERR invalid bucket duration")
+	sourceKey, destKey := string(args[0]), string(args[1])
+	if err := h.Db.TSDelRule(sourceKey, destKey, "", 0); err != nil {
+		return tsCommandError(err)
 	}
 	h.markDirtyKeys(state, sourceKey, destKey)
-	if err := h.Db.TSDelRule(
-		sourceKey,
-		destKey,
-		aggregator,
-		bucketDuration,
-	); err != nil {
-		return wrapStoreError(err)
-	}
-	return proto.NewSimpleString("OK")
+	return proto.OK
 }

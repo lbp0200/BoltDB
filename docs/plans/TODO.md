@@ -27,9 +27,8 @@
 >
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
-> - **P3：扩展命令族 JSON / TimeSeries 审核**：15 个核心命令/协议族已审，剩余 JSON 12 条、TimeSeries 16 条。
->   先确定 Redis Stack 模块基线版本并启动参考实例，再按 RESP2/RESP3 差分审核 JSONPath、数字精度、RANGE 聚合、
->   规则/标签索引、类型/过期/DUMP/RDB；完整清单见下方「命令族审核覆盖」表。
+> - **P3：扩展命令族 JSON / TimeSeries 审核已收口**：JSON 12 条、TimeSeries 16 条均完成 Redis Stack 基线审核与修复，
+>   双协议差分各 0 非声明差异；审核报告与回归守卫见下方「已收口」索引。
 > - **可选技术债**：ClusterBus 连接重试 / mesh 补发 MEET、Fuzz goroutine-leak 负载敏感判据等，见下方「可选技术债」。
 >   这些项目不阻塞发版，不与真实兼容缺陷混为一谈。
 >   set 审核顺带修复 3 项跨族发现：`SCAN ... TYPE` 过滤（此前未实现）、`RANDOMKEY` 判活、
@@ -57,11 +56,18 @@
 | 复制协议（REPLICAOF/SLAVEOF/ROLE/WAIT/REPLCONF/PSYNC/SYNC/FAILOVER） | 8 | `docs/audits/replication-code-audit-2026-12-22.md` | `57b0e19` |
 | 协议/RESP 形态（共享序列化 + RESP2/RESP3 嵌套、Null、Map/Set/Double/Verbatim/Push） | 311 场景 | `docs/audits/resp-code-audit-2026-12-22.md` | 15 项：`fe55b73` |
 
-**未审命令族（按建议优先级）**
+**扩展命令族（已审）**
+
+| 族 | 命令数 | 审核报告 | 修复状态 |
+|---|---|---|---|
+| JSON（RedisJSON 2.8.9） | 12 | `docs/audits/json-code-audit-2026-12-22.md` | 204 场景/446 命令双协议 0 非声明差异 |
+| TimeSeries（RedisTimeSeries 1.12.6） | 16 | `docs/audits/timeseries-code-audit-2026-12-22.md` | 174 场景/454 命令双协议 0 非声明差异 |
+
+**其他边界（不审/不做）**
 
 | 优先级 | 族 | 命令数 | 代码位置 | 重点审计项（与已审 4 族同类的共性风险 + 族特性） |
 |---|---|---|---|---|
-| 中低 | **扩展类型 JSON / TimeSeries** | 12 / 16 | `json.go`+`json_commands.go` / `timeseries.go`+`timeseries_commands.go` | 非 Redis 核心（对齐 RedisJSON / RedisTimeSeries 语义）：先确定目标基线（Redis 8.2 模块语义/版本），再审路径 JSONPath、数字精度、RANGE 聚合、规则/标签索引、类型/过期/DUMP/RDB |
+
 | 不做 | Lua/EVAL/FUNCTION、Vector Set、PFDEBUG/PFSELFTEST | — | — | 已列入上方「架构边界（已决策：不做）」 |
 
 > 审核方法沿用：全量静态阅读 + Redis 8.2.1 差分探针（本机 `16379` 对照）→ 报告落
@@ -167,4 +173,6 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | **hash 审核修复（25 项全修，含字段级 TTL 家族落地）** | 2026-12-20 | `docs/audits/hash-code-audit-2026-12-20.md` 修复状态表——P0：写路径判活清扫（HA-01 幽灵复活）/HSetNX+HMSet 类型检查/RDB+DUMP 死键过滤/长度定界键空间 `HASH\|<len>\|<key>\|f\|<field>`（HA-05 嵌套隔离+冒号字段+`__count__` HA-25，不做历史迁移）/解压统一（HA-06 含 HIncrBy 新路径与 HSCAN 值）；P1：HSetMulti 原子+新增数返回/HDEL 归零删键/HSCAN bookmark Seek 全等（连带通用 SCAN）/HINCRBYFLOAT 以 `big.Float(prec=64)` 复刻 x87 long double（0.1+0.2=0.3、1e308+1e308 长定点串逐位对齐）；P2：HRANDFIELD count 语义/HINCRBY 溢出+inf/nan 文案/HSET 奇参 arity/错误上抛/HRANDMEMBER 移除/HSCAN invalid cursor+NOVALUES/cleanupOrphanedHashData 删除；**HA-15 字段级 TTL 家族新增**（HEXPIRE/HPEXPIRE/HEXPIREAT/HPEXPIREAT/HTTL/HPTTL/HEXPIRETIME/HPEXPIRETIME/HPERSIST/HGETDEL/HSETEX/HGETEX，秒级粒度，badger TTL 挂字段键，Exists/Type 按存活字段判活+惰性清空键，重放 HEXPIREAT/HPERSIST/HGETDEL/HSETEX）；附带修 `readRDBLength` 14 位长度误判（RESTORE 64..16383 字节回环）；Redis 8.2.1 差分 81+50 用例全对齐；回归 `TestHashAudit_*`（store 17 + server 13） |
 | **list 审核修复（22 项全修）+ 回归守卫** | 2026-12-20 | `docs/audits/list-code-audit-2026-12-20.md` 修复状态表——P0：环形不变量（LS-01/02，`listUpdateMeta` 统一 `linkNodes(end,start)`）/三态弹出索引 API（LS-03，空串元素不再丢）/阻塞唤醒重弹（LS-04，BLPOP/BRPOP/BLMPOP COUNT）/RDB 不再猜解压（LS-05）/长度定界键空间 `LIST\|<len(key)>\|<key>\|...`（LS-06，启动回收旧前缀、不做历史迁移）/弹空即删键（LS-07a）/写路径判活清扫 `listWriteCheckInTxn` + Scan/Keys/DBSize `keyScanAliveInTxn`（LS-07b，连带修 hash/SET 过期拒写与 string/zset 过期泄漏）/事务内类型检查（LS-08/22）；P1：LPOP/RPOP count（LS-09）/LPOS 全语义（LS-10，负 RANK 按匹配计数、MAXLEN 扫描方向、COUNT 整数数组）/LMPOP+BLMPOP 文案与尾随校验（LS-12）/DUMP 单趟 O(n)（LS-13）/SET 无条件覆盖（LS-14）；P2：LSET 文案（LS-15）/读命令错误上抛（LS-16）/空串空 bulk（LS-17）/通道方向（LS-18）/空弹出 NOOP（LS-19）/RPush 注入 + 删死代码非阻塞 BLPOP/BRPOP/BRPOPLPUSH（LS-20）；附带修 `lockListKeysOrdered` 分片锁死锁、SET 覆盖清扫旧容器+zset rank cache；Redis 8.2.1 差分 97 用例全对齐 + SAVE/重启验证；回归 `TestListAudit_*`（store 15 + server 9） |
 | **sorted set 审核（27 项，24 修复）+ 回归守卫** | 2026-12-19 | `docs/audits/zset-code-audit-2026-12-19.md`——`96c3e5c`（P0×6：zSetDelInTxn 前缀/ZINCRBY 类型/写保留 TTL/过期不可见+不复活/ZADD 重复成员与幽灵键/RDB-DUMP 精度；P1×16：ZRANGESTORE 原子化、LIMIT 语义、-0、ZMSCORE 形状、ZPOP 参数/RESP3、ZMPOP 形状、ZRANK WITHSCORE、ZSCAN 游标/分页、FormatRedisDouble、ZINCRBY 唤醒、NaN 聚合、lex 校验、错误文案；新增 store/server/proto/rdb 回归；保留 ZS-23/26/27 记入上方观察项）；远程 `-race` store/server/proto/replication/cmd/boltDB 全绿（remote-rc=0）；lint/govulncheck 0 issues |
+| **JSON 扩展命令族审核修复 + 回归守卫** | 2026-12-22 | `docs/audits/json-code-audit-2026-12-22.md`——RedisJSON 2.8.9 基线，204 场景/446 命令双协议 0 非声明差异；路径引擎、NX/XX Null、JSONPath/RESP3 返回形态、数组删除、数值精度、TTL/COPY/重放/DUMP 全修；回归 `TestJSONAudit_*` |
+| **TimeSeries 扩展命令族审核修复 + 回归守卫** | 2026-12-22 | `docs/audits/timeseries-code-audit-2026-12-22.md`——RedisTimeSeries 1.12.6 基线，174 场景/454 命令双协议 0 非声明差异；重复策略、标签索引、RANGE/MRANGE、INCRBY、闭合桶、INFO/RESP3、扩展 RDB 类型 16 元数据全修；回归 `TestTimeSeriesAudit_*` + `TestTimeSeriesRDBAudit_*` |
 | **v8.62.0 发版 + 部署 118/2.16（测试套件加固 + otel 可达漏洞修复 + 现代化/风格收口）** | 2026-12-16 | `CHANGELOG.md` v8.62.0——`68bce3b`（测试加固 P0/P1/P2）+ `9aca1c7` tag v8.62.0（附注 tag）——发版门禁全绿（本地 lint/thelper/`go fix -diff` 0 issues + 远程 `--full` 全绿 + govulncheck 0 漏洞）；GHA CI/CD + Docker Build 绿（release 资产在 GitHub）；部署 118 `/usr/local/bin/bolt`、2.16 `/usr/local/bin/boltDB`（Go 1.27.5 交叉编译，`boltdb-8.62.0 / 9aca1c7 / go1.27.5`，PING/DBSIZE 57/657/SET-GET-DEL 验证通过，`.prev` 保留为回滚点） |

@@ -173,39 +173,20 @@ func (h *Handler) copyHLL(srcKey, dstKey string) bool {
 	return true
 }
 
-// copyTimeSeries 复制 TimeSeries（全量 TSRange + TSAdd 保留原始时间戳）
+// copyTimeSeries 复制 TimeSeries 样本、标签、策略与 compaction rules。
 func (h *Handler) copyTimeSeries(srcKey, dstKey string) bool {
-	dps, err := h.Db.TSRange(
-		srcKey,
-		"-",
-		"+",
-		0,
-	)
+	points, err := h.Db.TSRange(srcKey, "-", "+", -1)
 	if err != nil {
 		return false
 	}
-	if len(dps) == 0 {
-		if _, err := h.Db.Del(dstKey); err != nil {
-			return false
-		}
-		return true
+	info, err := h.Db.TSInfo(srcKey)
+	if err != nil {
+		return false
 	}
 	if _, err := h.Db.Del(dstKey); err != nil {
 		return false
 	}
-	// 尝试保留原始时间戳：用 TSAdd 带显式 timestamp（若不可则回退为当前时间）
-	for _, dp := range dps {
-		if _, err := h.Db.TSAdd(
-			dstKey,
-			dp.Timestamp,
-			dp.Value,
-			store.TSAddOptions{},
-		); err != nil {
-			// 若 TSAdd 对已存在 timestamp 报错或类型冲突，则中断
-			return false
-		}
-	}
-	return true
+	return h.Db.RestoreTimeSeries(dstKey, points, info) == nil
 }
 
 // setKeyWithOptsOptions holds parameters for setKeyWithOpts.

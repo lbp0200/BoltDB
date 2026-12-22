@@ -946,8 +946,8 @@ func extractRawKey(k string) string {
 		if strings.HasPrefix(rest, "rule:") {
 			return "" // 跳过规则键，不参与一致性检查
 		}
-		// 匹配 :meta 和 :data: 前缀
-		for _, suffix := range []string{":meta", ":data:"} {
+		// 匹配 meta/data 与 labels/policy 后缀，统一归属到逻辑 series key。
+		for _, suffix := range []string{":meta", ":data:", ":labels", ":policy", ":label-order"} {
 			if before, _, ok := strings.Cut(rest, suffix); ok {
 				return before
 			}

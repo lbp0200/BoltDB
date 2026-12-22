@@ -341,7 +341,7 @@ func TestTSRangeEmptyKeyP7(t *testing.T) {
 		"100",
 		0,
 	)
-	assert.NoError(t, err) // returns empty on non-existent key
+	assert.Error(t, err) // RedisTimeSeries：缺失 key 返回错误
 }
 
 func TestTSRevRangeEmptyKeyP7(t *testing.T) {
@@ -354,7 +354,7 @@ func TestTSRevRangeEmptyKeyP7(t *testing.T) {
 		"100",
 		0,
 	)
-	assert.NoError(t, err) // returns empty on non-existent key
+	assert.Error(t, err) // RedisTimeSeries：缺失 key 返回错误
 }
 
 func TestTSDelNonexistent(t *testing.T) {
@@ -388,8 +388,8 @@ func TestTSQueryIndex(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
 
-	s.TSCreate("tsqi_a", TSCreateOptions{})
-	s.TSCreate("tsqi_b", TSCreateOptions{})
+	s.TSCreate("tsqi_a", TSCreateOptions{Labels: map[string]string{"test": "value"}})
+	s.TSCreate("tsqi_b", TSCreateOptions{Labels: map[string]string{"test": "other"}})
 
 	keys, err := s.TSQueryIndex([]string{"test=value"})
 	assert.NoError(t, err)

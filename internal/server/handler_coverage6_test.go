@@ -380,9 +380,9 @@ func TestExecuteCommand_TS_GET_Coverage(t *testing.T) {
 		[][]byte{[]byte("tsget")},
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
+	arr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, 2, len(arr.Args))
+	assert.Equal(t, 2, len(arr.Elems))
 }
 
 func TestExecuteCommand_TS_GET_NotFound_Coverage(t *testing.T) {
@@ -397,9 +397,9 @@ func TestExecuteCommand_TS_GET_NotFound_Coverage(t *testing.T) {
 		[][]byte{[]byte("noexist")},
 		"127.0.0.1:12345",
 	)
-	bs, ok := resp.(*proto.BulkString)
+	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.Equal(t, "", string(*bs))
+	assert.Equal(t, "ERR TSDB: the key does not exist", string(*errResp))
 }
 
 func TestExecuteCommand_TS_LEN_Coverage(t *testing.T) {

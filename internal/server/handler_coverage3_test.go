@@ -472,12 +472,12 @@ func TestExecuteCommand_TS_REVRANGE_Coverage(t *testing.T) {
 		[][]byte{[]byte("tsrev"), []byte("-"), []byte("+")},
 		"127.0.0.1:12345",
 	)
-	arr, ok := resp.(*proto.Array)
+	arr, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, 6, len(arr.Args)) // 3 points × (timestamp, value)
-	assert.Equal(t, "300", string(arr.Args[0]))
-	assert.Equal(t, "200", string(arr.Args[2]))
-	assert.Equal(t, "100", string(arr.Args[4]))
+	assert.Equal(t, 3, len(arr.Elems))
+	assert.Equal(t, int64(300), int64(*arr.Elems[0].(*proto.NestedArray).Elems[0].(*proto.Integer)))
+	assert.Equal(t, int64(200), int64(*arr.Elems[1].(*proto.NestedArray).Elems[0].(*proto.Integer)))
+	assert.Equal(t, int64(100), int64(*arr.Elems[2].(*proto.NestedArray).Elems[0].(*proto.Integer)))
 
 	// COUNT 1 caps the result to one point
 	resp = handler.executeCommand(
@@ -486,10 +486,10 @@ func TestExecuteCommand_TS_REVRANGE_Coverage(t *testing.T) {
 		[][]byte{[]byte("tsrev"), []byte("-"), []byte("+"), []byte("COUNT"), []byte("1")},
 		"127.0.0.1:12345",
 	)
-	arr, ok = resp.(*proto.Array)
+	arr, ok = resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, 2, len(arr.Args))
-	assert.Equal(t, "300", string(arr.Args[0]))
+	assert.Equal(t, 1, len(arr.Elems))
+	assert.Equal(t, int64(300), int64(*arr.Elems[0].(*proto.NestedArray).Elems[0].(*proto.Integer)))
 }
 
 // =====================================================================

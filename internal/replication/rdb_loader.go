@@ -3,6 +3,7 @@ package replication
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/crc64"
@@ -625,6 +626,40 @@ func loadRDBComplexValue(dec *RDBDecoder, s *store.BotreonStore, typeByte byte, 
 		if ttl > 0 {
 			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
 				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置HLL TTL失败")
+			}
+		}
+
+	case 16: // TIMESERIES with metadata
+		raw, err := dec.readString()
+		if err != nil {
+			return fmt.Errorf("读取time series元数据失败 key=%s: %w", key, err)
+		}
+		var info store.TimeSeriesInfo
+		if err := json.Unmarshal([]byte(raw), &info); err != nil {
+			return fmt.Errorf("解析time series元数据失败 key=%s: %w", key, err)
+		}
+		length, err := dec.readLength()
+		if err != nil {
+			return fmt.Errorf("读取time series长度失败 key=%s: %w", key, err)
+		}
+		points := make([]store.TimeSeriesDataPoint, 0, length)
+		for range length {
+			var timestamp int64
+			var value float64
+			if err := binary.Read(dec.buf, binary.LittleEndian, &timestamp); err != nil {
+				return fmt.Errorf("读取time series时间戳失败 key=%s: %w", key, err)
+			}
+			if err := binary.Read(dec.buf, binary.LittleEndian, &value); err != nil {
+				return fmt.Errorf("读取time series值失败 key=%s: %w", key, err)
+			}
+			points = append(points, store.TimeSeriesDataPoint{Timestamp: timestamp, Value: value})
+		}
+		if err := s.RestoreTimeSeries(key, points, &info); err != nil {
+			return fmt.Errorf("恢复time series失败 key=%s: %w", key, err)
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				return fmt.Errorf("设置time series TTL失败 key=%s: %w", key, err)
 			}
 		}
 

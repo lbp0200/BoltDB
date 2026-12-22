@@ -2,6 +2,7 @@ package store
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,7 +127,7 @@ func TestTSAddBlockDuplicate(t *testing.T) {
 		TSAddOptions{OnDuplicate: "block"},
 	)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "duplicate")
+	assert.Contains(t, strings.ToLower(err.Error()), "duplicate")
 }
 
 func TestTSAddSkipDuplicate(t *testing.T) {
@@ -194,18 +195,25 @@ func TestTSAddDefaultDuplicate(t *testing.T) {
 	)
 	assert.NoError(t, err)
 
-	// Default behavior should update
+	// RedisTimeSeries 默认 BLOCK；显式 LAST 才覆盖。
 	_, err = s.TSAdd(
 		"ts_def",
 		1000,
 		3.0,
 		TSAddOptions{},
 	)
+	assert.Error(t, err)
+	_, err = s.TSAdd(
+		"ts_def",
+		1000,
+		3.0,
+		TSAddOptions{OnDuplicate: "LAST"},
+	)
 	assert.NoError(t, err)
 
 	dp, err := s.TSGet("ts_def")
 	assert.NoError(t, err)
-	assert.Equal(t, 3.0, dp.Value) // default updates
+	assert.Equal(t, 3.0, dp.Value)
 }
 
 // ---------- TSRange count limit ----------
@@ -572,7 +580,7 @@ func TestTSIncrByNewTimestamp(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, int64(2000), ts)
 
-	// Check value at 2000 should be 5.0 (new timestamp, no existing value)
+	// INCRBY 以最新样本值 10 为基数，在新时间戳写 15。
 	result, err := s.TSRange(
 		"tsi_nt",
 		"2000",
@@ -581,7 +589,7 @@ func TestTSIncrByNewTimestamp(t *testing.T) {
 	)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(result))
-	assert.Equal(t, 5.0, result[0].Value)
+	assert.Equal(t, 15.0, result[0].Value)
 }
 
 func TestTSIncrByExistingTimestamp(t *testing.T) {
@@ -629,7 +637,7 @@ func TestTSIncrByZeroTimestamp(t *testing.T) {
 		TSAddOptions{},
 	)
 
-	// timestamp=0 should use last timestamp
+	// timestamp=0 由 server 规范化为当前时间；store 保持同样语义。
 	ts, err := s.TSIncrBy(
 		"tsi_zt",
 		0,
@@ -637,7 +645,7 @@ func TestTSIncrByZeroTimestamp(t *testing.T) {
 		TSAddOptions{},
 	)
 	assert.NoError(t, err)
-	assert.Equal(t, int64(5000), ts)
+	assert.True(t, ts > 5000)
 }
 
 func TestTSIncrByMinusOneTimestamp(t *testing.T) {
@@ -652,7 +660,7 @@ func TestTSIncrByMinusOneTimestamp(t *testing.T) {
 		TSAddOptions{},
 	)
 
-	// timestamp=-1 should use last timestamp
+	// timestamp=-1 同样生成新的当前时间戳样本。
 	ts, err := s.TSIncrBy(
 		"tsi_mt",
 		-1,
@@ -660,7 +668,7 @@ func TestTSIncrByMinusOneTimestamp(t *testing.T) {
 		TSAddOptions{},
 	)
 	assert.NoError(t, err)
-	assert.Equal(t, int64(5000), ts)
+	assert.True(t, ts > 5000)
 }
 
 func TestTSIncrByNoExistingValAtTimestamp(t *testing.T) {
@@ -880,6 +888,8 @@ func TestTSRangeInvalidTimestamp(t *testing.T) {
 func TestTSAddRuleStub(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
+	assert.NoError(t, s.TSCreate("src", TSCreateOptions{}))
+	assert.NoError(t, s.TSCreate("dst", TSCreateOptions{}))
 	err := s.TSAddRule(
 		"src",
 		"dst",

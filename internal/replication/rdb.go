@@ -265,6 +265,33 @@ func (enc *RDBEncoder) WriteTimeSeriesKeyValueWithTTL(
 	return nil
 }
 
+// WriteTimeSeriesExtendedKeyValueWithTTL writes samples plus labels/policies/rules as type 16.
+func (enc *RDBEncoder) WriteTimeSeriesExtendedKeyValueWithTTL(
+	key string,
+	points []store.TimeSeriesDataPoint,
+	info *store.TimeSeriesInfo,
+	expireTimeUnix int64,
+) error {
+	metadata, err := json.Marshal(info)
+	if err != nil {
+		return err
+	}
+	if expireTimeUnix > 0 {
+		enc.buf.WriteByte(0xFD)
+		// #nosec G115
+		enc.writeUint32(uint32(expireTimeUnix))
+	}
+	enc.buf.WriteByte(16)
+	enc.writeString(key)
+	enc.writeString(string(metadata))
+	enc.writeLength(uint64(len(points)))
+	for _, point := range points {
+		enc.writeInt64(point.Timestamp)
+		enc.writeFloat64(point.Value)
+	}
+	return nil
+}
+
 // WriteGeoKeyValue 写入 geo 键值对（expireTimeUnix = 0 表示无过期）
 func (enc *RDBEncoder) WriteGeoKeyValue(key string, members []store.GeoMember, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
@@ -604,7 +631,11 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 				if err != nil {
 					return fmt.Errorf("获取time series值失败 key=%s: %w", key, err)
 				}
-				if err := enc.WriteTimeSeriesKeyValueWithTTL(key, points, ttl); err != nil {
+				info, err := store.ReadTimeSeriesInfoInTxn(txn, key)
+				if err != nil {
+					return fmt.Errorf("获取time series元数据失败 key=%s: %w", key, err)
+				}
+				if err := enc.WriteTimeSeriesExtendedKeyValueWithTTL(key, points, info, ttl); err != nil {
 					return fmt.Errorf("写入time series值到RDB失败 key=%s: %w", key, err)
 				}
 

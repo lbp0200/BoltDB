@@ -1038,18 +1038,25 @@ func TestTimeSeriesError_WrongTypeIntegration(t *testing.T) {
 		{"TS.LEN", func() error {
 			return sharedClient.Do(ctx, "TS.LEN", "wrongtype_key").Err()
 		}},
-		{"TS.MGET", func() error {
+		{"TS.CREATERULE", func() error {
 			return sharedClient.Do(
 				ctx,
-				"TS.MGET",
-				"filter=test",
+				"TS.CREATERULE",
 				"wrongtype_key",
+				"tsrule_dst",
+				"AGGREGATION",
+				"avg",
+				"1000",
 			).Err()
 		}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.name == "TS.ADD" {
+				assert.Equal(t, "ERR TSDB: the key is not a TSDB key", tt.do().Error())
+				return
+			}
 			assertWrongType(t, tt.name, tt.do())
 		})
 	}

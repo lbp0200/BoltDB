@@ -188,15 +188,14 @@ func TestTSRange(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(results))
 
-	// Get non-existent key returns empty array
-	results, err = s.TSRange(
+	// 缺失 key 按 RedisTimeSeries 返回错误。
+	_, err = s.TSRange(
 		"nonexistent",
 		"-",
 		"+",
 		-1,
 	)
-	assert.NoError(t, err)
-	assert.Equal(t, 0, len(results))
+	assert.Error(t, err)
 }
 
 func TestTSDel(t *testing.T) {
@@ -590,6 +589,8 @@ func TestTSAddWrongType(t *testing.T) {
 func TestTSAddRule_Persisted(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
+	assert.NoError(t, s.TSCreate("ts_src", TSCreateOptions{}))
+	assert.NoError(t, s.TSCreate("ts_dst", TSCreateOptions{}))
 
 	// Lowercase aggregator is normalized to uppercase on store
 	err := s.TSAddRule(
@@ -657,6 +658,8 @@ func TestTSAddRule_InvalidArgs(t *testing.T) {
 func TestTSDelRule_Removes(t *testing.T) {
 	t.Parallel()
 	s := setupTestStore(t)
+	assert.NoError(t, s.TSCreate("src", TSCreateOptions{}))
+	assert.NoError(t, s.TSCreate("dst", TSCreateOptions{}))
 
 	assert.NoError(t, s.TSAddRule(
 		"src",
@@ -740,14 +743,14 @@ func TestTSIncrByOnDuplicate(t *testing.T) {
 	)
 	assert.NoError(t, err)
 
-	// Increment at the same timestamp with ON_DUPLICATE block → error
+	// RedisTimeSeries 实测：INCRBY 即使用 BLOCK 也在同时间戳累加。
 	_, err = store.TSIncrBy(
 		"inc_dup",
 		now,
 		5.0,
 		TSAddOptions{OnDuplicate: "block"},
 	)
-	assert.Error(t, err)
+	assert.NoError(t, err)
 
 	// Increment at the same timestamp without block → works (default update)
 	_, err = store.TSIncrBy(

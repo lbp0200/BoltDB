@@ -1044,9 +1044,9 @@ func TestTS_GET_Success(t *testing.T) {
 		[][]byte{[]byte("ts_get_ok")},
 		"127.0.0.1:12345",
 	)
-	arrResp, ok := resp.(*proto.Array)
+	arrResp, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, 2, len(arrResp.Args))
+	assert.Equal(t, 2, len(arrResp.Elems))
 }
 
 func TestTS_RANGE_NoArgs(t *testing.T) {
@@ -1089,9 +1089,9 @@ func TestTS_RANGE_Success(t *testing.T) {
 		[][]byte{[]byte("ts_range_ok"), []byte("0"), []byte("3000")},
 		"127.0.0.1:12345",
 	)
-	arrResp, ok := resp.(*proto.Array)
+	arrResp, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.True(t, len(arrResp.Args) >= 2) // at least 2 data points
+	assert.True(t, len(arrResp.Elems) >= 2) // at least 2 data points
 }
 
 func TestTS_DEL_NoArgs(t *testing.T) {
@@ -1144,7 +1144,7 @@ func TestTS_INFO_Success(t *testing.T) {
 		[][]byte{[]byte("ts_info_ok")},
 		"127.0.0.1:12345",
 	)
-	_, ok := resp.(*proto.Array)
+	_, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
 }
 
@@ -1211,25 +1211,25 @@ func TestTS_MGET_Success(t *testing.T) {
 	handler.executeCommand(
 		state,
 		"TS.ADD",
-		[][]byte{[]byte("ts_mget_a"), []byte("1000"), []byte("1.0")},
+		[][]byte{[]byte("ts_mget_a"), []byte("1000"), []byte("1.0"), []byte("LABELS"), []byte("sensor"), []byte("1")},
 		"127.0.0.1:12345",
 	)
 	handler.executeCommand(
 		state,
 		"TS.ADD",
-		[][]byte{[]byte("ts_mget_b"), []byte("1000"), []byte("2.0")},
+		[][]byte{[]byte("ts_mget_b"), []byte("1000"), []byte("2.0"), []byte("LABELS"), []byte("sensor"), []byte("1")},
 		"127.0.0.1:12345",
 	)
 
 	resp := handler.executeCommand(
 		state,
 		"TS.MGET",
-		[][]byte{[]byte("FILTER"), []byte("ts_mget_*")},
+		[][]byte{[]byte("FILTER"), []byte("sensor=1")},
 		"127.0.0.1:12345",
 	)
-	arrResp, ok := resp.(*proto.Array)
+	arrResp, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.True(t, len(arrResp.Args) > 0)
+	assert.True(t, len(arrResp.Elems) > 0)
 }
 
 func TestTS_MRANGE_NoArgs(t *testing.T) {

@@ -64,7 +64,7 @@ Compatibility is verified by three independent test suites:
 
 | Suite | Tests | Language | Coverage |
 |-------|-------|----------|----------|
-| `redis_py_compat.py` | 248 | Python (redis-py) | String, Hash, List, Set, SortedSet, PubSub, Transactions, Streams |
+| `redis_py_compat.py` | 247 | Python (redis-py) | String, Hash, List, Set, SortedSet, PubSub, Transactions, Streams |
 | `redis_node_compat.mjs` | 122 | Node.js (node-redis) | Same scope, client-specific edge cases |
 | `redis_cli_compat.sh` | 93 | redis-cli | RESP wire format, pipeline, inline commands |
 

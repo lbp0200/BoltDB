@@ -25,26 +25,38 @@ type TimeSeriesDataPoint struct {
 
 // TimeSeriesInfo contains metadata about a time series
 type TimeSeriesInfo struct {
-	TotalSamples   int64  // Total number of data points
-	MemoryUsage    int64  // Estimated memory usage
-	LastTimestamp  int64  // Last timestamp
-	FirstTimestamp int64  // First timestamp
-	RetentionTime  int64  // Retention time in milliseconds (0 = unlimited)
-	Encoding       string // Encoding type
-	ChunkCount     int64  // Number of chunks
+	TotalSamples    int64
+	MemoryUsage     int64
+	LastTimestamp   int64
+	FirstTimestamp  int64
+	RetentionTime   int64
+	Encoding        string
+	ChunkCount      int64
+	ChunkSize       int64
+	Labels          map[string]string
+	DuplicatePolicy string
+	Rules           []TimeSeriesRuleInfo
+	SourceKey       string
+	LabelOrder      []string
 }
 
 // TSCreateOptions contains options for TS.CREATE
 type TSCreateOptions struct {
-	Retention       int64  // Retention time in milliseconds
-	Encoding        string // Encoding type (compressed, uncompressed)
-	DuplicatePolicy string // Policy for duplicate samples (block, first, last, min, max, sum)
+	Retention       int64
+	Encoding        string
+	DuplicatePolicy string
+	Labels          map[string]string
+	LabelOrder      []string
 }
 
 // TSAddOptions contains options for TS.ADD
 type TSAddOptions struct {
-	OnDuplicate string // Policy for duplicate samples (block, skip, update)
-	Retention   int64  // Retention time in milliseconds (0 = keep current)
+	OnDuplicate     string
+	DuplicatePolicy string
+	Retention       int64
+	Encoding        string
+	Labels          map[string]string
+	LabelOrder      []string
 }
 
 // parseTimestamp parses a timestamp string to int64 milliseconds
@@ -110,7 +122,9 @@ func decodeTSMeta(b []byte) (*tsMetaData, error) {
 
 // TSCreate implements TS.CREATE command
 // TS.CREATE key [RETENTION retention] [ENCODING encoding] [DUPLICATE_POLICY policy]
-func (s *BotreonStore) TSCreate(key string, opts TSCreateOptions) error {
+//
+//nolint:unused // superseded by the audited implementation in timeseries_features.go.
+func (s *BotreonStore) tsCreateLegacy(key string, opts TSCreateOptions) error {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	// Check if key already exists
@@ -163,7 +177,9 @@ func (s *BotreonStore) TSCreate(key string, opts TSCreateOptions) error {
 
 // TSAdd implements TS.ADD command
 // TS.ADD key timestamp value [ON_DUPLICATE policy]
-func (s *BotreonStore) TSAdd(key string, timestamp int64, value float64, opts TSAddOptions) (int64, error) {
+//
+//nolint:unused // superseded by the audited implementation in timeseries_features.go.
+func (s *BotreonStore) tsAddLegacy(key string, timestamp int64, value float64, opts TSAddOptions) (int64, error) {
 	s.keyLockMgr.Lock(key)
 	defer s.keyLockMgr.Unlock(key)
 	var addedTimestamp int64
@@ -343,7 +359,9 @@ func (s *BotreonStore) TSGet(key string) (*TimeSeriesDataPoint, error) {
 }
 
 // TSRange implements TS.RANGE command - get data points in a range
-func (s *BotreonStore) TSRange(key string, start, stop string, count int64) ([]TimeSeriesDataPoint, error) {
+//
+//nolint:unused // superseded by the audited implementation in timeseries_features.go.
+func (s *BotreonStore) tsRangeLegacy(key string, start, stop string, count int64) ([]TimeSeriesDataPoint, error) {
 	result := []TimeSeriesDataPoint{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
@@ -477,19 +495,14 @@ func (s *BotreonStore) TSDel(key string, start, stop string) (int64, error) {
 		}
 
 		meta.TotalSamples -= deleted
-		if meta.TotalSamples > 0 && len(toDelete) > 0 {
-			// Find new first timestamp
-			for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
-				keyBytes := it.Item().KeyCopy(nil)
-				tsStr := string(keyBytes[len(prefix):])
-				ts, err := strconv.ParseInt(tsStr, 10, 64)
-				if err != nil {
-					continue
-				}
-				meta.FirstTimestamp = ts
-				break
+		if meta.TotalSamples > 0 {
+			points, err := tsReadPoints(txn, key)
+			if err != nil {
+				return err
 			}
-		} else if meta.TotalSamples == 0 {
+			meta.FirstTimestamp = points[0].Timestamp
+			meta.LastTimestamp = points[len(points)-1].Timestamp
+		} else {
 			meta.FirstTimestamp = 0
 			meta.LastTimestamp = 0
 		}
@@ -525,7 +538,9 @@ func (s *BotreonStore) TSMGet(filter string, keys ...string) ([]*TimeSeriesDataP
 }
 
 // TSInfo implements TS.INFO command
-func (s *BotreonStore) TSInfo(key string) (*TimeSeriesInfo, error) {
+//
+//nolint:unused // superseded by the audited implementation in timeseries_features.go.
+func (s *BotreonStore) tsInfoLegacy(key string) (*TimeSeriesInfo, error) {
 	var info *TimeSeriesInfo
 
 	err := s.db.View(func(txn *badger.Txn) error {
@@ -615,7 +630,9 @@ func (s *BotreonStore) TimeSeriesType(key string) (bool, error) {
 }
 
 // TSRevRange implements reverse range query for a single time series key
-func (s *BotreonStore) TSRevRange(key string, start, stop string, count int64) ([]TimeSeriesDataPoint, error) {
+//
+//nolint:unused // superseded by the audited implementation in timeseries_features.go.
+func (s *BotreonStore) tsRevRangeLegacy(key string, start, stop string, count int64) ([]TimeSeriesDataPoint, error) {
 	result := []TimeSeriesDataPoint{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
@@ -724,7 +741,9 @@ func (s *BotreonStore) TSMRange(opts TSMRangeOptions) ([][]any, error) {
 
 // TSQueryIndex returns all time series keys matching a filter expression
 // Simple filter: key=value (matches labels stored in meta)
-func (s *BotreonStore) TSQueryIndex(filters []string) ([]string, error) {
+//
+//nolint:unused // superseded by the audited implementation in timeseries_features.go.
+func (s *BotreonStore) tsQueryIndexLegacy(filters []string) ([]string, error) {
 	keys := []string{}
 
 	err := s.db.View(func(txn *badger.Txn) error {
@@ -765,7 +784,9 @@ func (s *BotreonStore) TSQueryIndex(filters []string) ([]string, error) {
 }
 
 // TSIncrBy increments the value of the sample with the maximum existing timestamp
-func (s *BotreonStore) TSIncrBy(key string, timestamp int64, value float64, opts TSAddOptions) (int64, error) {
+//
+//nolint:unused // superseded by the audited implementation in timeseries_features.go.
+func (s *BotreonStore) tsIncrByLegacy(key string, timestamp int64, value float64, opts TSAddOptions) (int64, error) {
 	// 注意：不在此处取 key 锁——本方法末尾委托 s.TSAdd（其内部已取同 key 锁）——
 	// 此处再加锁会与委托的 TSAdd 自死锁（RWMutex 不可重入——2026-09-03 远程挂起
 	// 实证——同 RenameNX 修复）。读段竞态由过渡期 badger 乐观冲突检测覆盖。
@@ -856,7 +877,9 @@ var validAggregators = map[string]bool{
 // TSAddRule creates a compaction rule (source → dest, AGGREGATION aggregator
 // bucketDuration). The rule is persisted so TS.CREATERULE is not a no-op;
 // creating a second rule on the same destKey fails like Redis does.
-func (s *BotreonStore) TSAddRule(sourceKey, destKey, aggregator string, bucketDuration int64) error {
+//
+//nolint:unused // superseded by the audited implementation in timeseries_features.go.
+func (s *BotreonStore) tsAddRuleLegacy(sourceKey, destKey, aggregator string, bucketDuration int64) error {
 	unlock := s.keyLockMgr.LockMulti([]string{sourceKey, destKey})
 	defer unlock()
 	agg := strings.ToUpper(strings.TrimSpace(aggregator))
@@ -905,12 +928,9 @@ func (s *BotreonStore) TSDelRule(sourceKey, destKey, aggregator string, bucketDu
 		}
 		return txn.Delete(key)
 	}, 30, encodePropagateCommand(
-		[]byte("TS.DELRULE"),
+		[]byte("TS.DELETERULE"),
 		[]byte(sourceKey),
 		[]byte(destKey),
-		[]byte("AGGREGATION"),
-		[]byte(aggregator),
-		[]byte(strconv.FormatInt(bucketDuration, 10)),
 	))
 }
 
@@ -965,6 +985,18 @@ func tsAddPropagateArgs(key string, timestamp int64, value float64, opts TSAddOp
 	}
 	if opts.OnDuplicate != "" {
 		args = append(args, []byte("ON_DUPLICATE"), []byte(opts.OnDuplicate))
+	}
+	if opts.DuplicatePolicy != "" {
+		args = append(args, []byte("DUPLICATE_POLICY"), []byte(opts.DuplicatePolicy))
+	}
+	if opts.Encoding != "" {
+		args = append(args, []byte("ENCODING"), []byte(opts.Encoding))
+	}
+	if len(opts.Labels) > 0 {
+		args = append(args, []byte("LABELS"))
+		for _, label := range tsOrderedLabelNames(opts.Labels, opts.LabelOrder) {
+			args = append(args, []byte(label), []byte(opts.Labels[label]))
+		}
 	}
 	return encodePropagateCommand(args...)
 }

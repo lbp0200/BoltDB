@@ -1978,32 +1978,18 @@ func (s *BotreonStore) copyComplexKeyByType(srcKey, dstKey, srcType string) erro
 			false,
 		)
 	case "TIMESERIES", "TSDB-TYPE", "TSDB":
-		dps, tsErr := s.TSRange(
-			srcKey,
-			"-",
-			"+",
-			0,
-		)
-		if tsErr != nil {
-			return tsErr
+		points, err := s.TSRange(srcKey, "-", "+", -1)
+		if err != nil {
+			return err
 		}
-		if _, dErr := s.Del(dstKey); dErr != nil {
-			return dErr
+		info, err := s.TSInfo(srcKey)
+		if err != nil {
+			return err
 		}
-		if len(dps) == 0 {
-			return nil
+		if _, err := s.Del(dstKey); err != nil {
+			return err
 		}
-		for _, dp := range dps {
-			if _, err := s.TSAdd(
-				dstKey,
-				dp.Timestamp,
-				dp.Value,
-				TSAddOptions{},
-			); err != nil {
-				return err
-			}
-		}
-		return nil
+		return s.RestoreTimeSeries(dstKey, points, info)
 	}
 	return nil
 }
@@ -2341,6 +2327,13 @@ func (s *BotreonStore) writeCmdTSMeta(ctx context.Context, cmd string, args [][]
 					if i < len(args) {
 						opts.DuplicatePolicy = string(args[i])
 					}
+				case "LABELS":
+					opts.Labels = map[string]string{}
+					for i+2 < len(args) {
+						opts.Labels[string(args[i+1])] = string(args[i+2])
+						opts.LabelOrder = append(opts.LabelOrder, string(args[i+1]))
+						i += 2
+					}
 				}
 				i++
 			}
@@ -2384,6 +2377,27 @@ func (s *BotreonStore) writeCmdTSMeta(ctx context.Context, cmd string, args [][]
 						i += 2
 					} else {
 						i++
+					}
+				case "ENCODING":
+					if i+1 < len(args) {
+						opts.Encoding = string(args[i+1])
+						i += 2
+					} else {
+						i++
+					}
+				case "DUPLICATE_POLICY":
+					if i+1 < len(args) {
+						opts.DuplicatePolicy = string(args[i+1])
+						i += 2
+					} else {
+						i++
+					}
+				case "LABELS":
+					opts.Labels = map[string]string{}
+					for i+2 < len(args) {
+						opts.Labels[string(args[i+1])] = string(args[i+2])
+						opts.LabelOrder = append(opts.LabelOrder, string(args[i+1]))
+						i += 2
 					}
 				default:
 					i++
@@ -2517,20 +2531,8 @@ func (s *BotreonStore) writeCmdTSIncr(ctx context.Context, cmd string, args [][]
 		}
 
 	case "TS.DELETERULE":
-		if len(args) >= 6 && strings.EqualFold(string(args[3]), "AGGREGATION") {
-			sourceKey := string(args[1])
-			destKey := string(args[2])
-			aggregator := string(args[4])
-			bucketDuration, parseErr := strconv.ParseInt(string(args[5]), 10, 64)
-			if parseErr != nil {
-				return fmt.Errorf("invalid TS.DELETERULE bucket: %w", parseErr)
-			}
-			return s.TSDelRule(
-				sourceKey,
-				destKey,
-				aggregator,
-				bucketDuration,
-			)
+		if len(args) == 3 {
+			return s.TSDelRule(string(args[1]), string(args[2]), "", 0)
 		}
 
 	}

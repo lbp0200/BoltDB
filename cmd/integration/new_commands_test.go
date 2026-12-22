@@ -827,9 +827,6 @@ func TestTsDeleteRule(t *testing.T) {
 		"TS.DELETERULE",
 		"tsdelrule_src",
 		"tsdelrule_dst",
-		"AGGREGATION",
-		"sum",
-		"60000",
 	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", result)
@@ -1736,9 +1733,6 @@ func TestClusterNewDataCommands(t *testing.T) {
 		"TS.DELETERULE",
 		"c_ts",
 		"c_ts_rule_dst",
-		"AGGREGATION",
-		"avg",
-		"60000",
 	).Result()
 	assert.NoError(t, err)
 	assert.Equal(t, "OK", delRuleResult)

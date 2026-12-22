@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/crc64"
@@ -593,17 +594,21 @@ func (s *BotreonStore) dumpComplexKeyValue(txn *badger.Txn, key, keyType string,
 		writeRDBString(buf, string(dec))
 
 	case KeyTypeTimeSeries:
-		points, err := s.TSRange(
-			key,
-			"-",
-			"+",
-			0,
-		)
+		points, err := s.TSRange(key, "-", "+", -1)
 		if err != nil {
 			return err
 		}
-		buf.WriteByte(8) // TIMESERIES
+		info, err := tsInfoInTxn(txn, key)
+		if err != nil {
+			return err
+		}
+		metadata, err := json.Marshal(info)
+		if err != nil {
+			return err
+		}
+		buf.WriteByte(16) // TIMESERIES with metadata
 		writeRDBString(buf, key)
+		writeRDBString(buf, string(metadata))
 		writeRDBLength(buf, uint64(len(points)))
 		for _, p := range points {
 			_ = binary.Write(buf, binary.LittleEndian, p.Timestamp)
@@ -632,7 +637,7 @@ func (s *BotreonStore) restoreValueByType(typeByte byte, key string, finalTTL ti
 			finalTTL,
 			buf,
 		)
-	case 6, 7, 9, 8:
+	case 6, 7, 9, 8, 16:
 		return s.restoreOtherValue(
 			typeByte,
 			key,
@@ -997,6 +1002,45 @@ func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL tim
 			return errDumpPayload
 		}
 		if err := s.RestoreHLL(key, data); err != nil {
+			return err
+		}
+		if finalTTL > 0 {
+			if _, err := s.PExpire(key, int64(finalTTL.Milliseconds())); err != nil {
+				return err
+			}
+		}
+		return nil
+
+	case 16: // TIMESERIES with metadata
+		_, err := readRDBString(buf)
+		if err != nil {
+			return errDumpPayload
+		}
+		raw, err := readRDBString(buf)
+		if err != nil {
+			return errDumpPayload
+		}
+		var info TimeSeriesInfo
+		if err := json.Unmarshal([]byte(raw), &info); err != nil {
+			return errDumpPayload
+		}
+		length, err := readRDBLength(buf)
+		if err != nil {
+			return errDumpPayload
+		}
+		points := make([]TimeSeriesDataPoint, 0, length)
+		for range length {
+			var ts int64
+			var value float64
+			if err := binary.Read(buf, binary.LittleEndian, &ts); err != nil {
+				return errDumpPayload
+			}
+			if err := binary.Read(buf, binary.LittleEndian, &value); err != nil {
+				return errDumpPayload
+			}
+			points = append(points, TimeSeriesDataPoint{Timestamp: ts, Value: value})
+		}
+		if err := s.RestoreTimeSeries(key, points, &info); err != nil {
 			return err
 		}
 		if finalTTL > 0 {

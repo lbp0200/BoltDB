@@ -97,8 +97,8 @@ func TestTimeSeries(t *testing.T) {
 	assert.NoError(t, err)
 	rangeArr, ok := rangeResult.([]any)
 	assert.True(t, ok)
-	// Each data point is 2 elements (timestamp, value), so 3 data points = 6 elements
-	assert.Equal(t, 6, len(rangeArr))
+	// 每个数据点是独立的 [timestamp, value] 嵌套数组。
+	assert.Equal(t, 3, len(rangeArr))
 
 	// Test TS.RANGE with count
 	rangeResult, err = sharedClient.Do(
@@ -113,7 +113,7 @@ func TestTimeSeries(t *testing.T) {
 	assert.NoError(t, err)
 	rangeArr, ok = rangeResult.([]any)
 	assert.True(t, ok)
-	assert.Equal(t, 4, len(rangeArr)) // 2 data points * 2 elements
+	assert.Equal(t, 2, len(rangeArr))
 
 	// Test TS.RANGE with specific range
 	rangeResult, err = sharedClient.Do(
@@ -126,14 +126,21 @@ func TestTimeSeries(t *testing.T) {
 	assert.NoError(t, err)
 	rangeArr, ok = rangeResult.([]any)
 	assert.True(t, ok)
-	assert.Equal(t, 4, len(rangeArr)) // 2 data points * 2 elements
+	assert.Equal(t, 2, len(rangeArr))
 
 	// Test TS.INFO
 	infoResult, err := sharedClient.Do(ctx, "TS.INFO", "temperature").Result()
 	assert.NoError(t, err)
-	infoArr, ok := infoResult.([]any)
-	assert.True(t, ok)
-	assert.True(t, len(infoArr) >= 2)
+	switch info := infoResult.(type) {
+	case []any:
+		assert.True(t, len(info) >= 2)
+	case map[string]any:
+		assert.True(t, len(info) >= 2)
+	case map[any]any:
+		assert.True(t, len(info) >= 2)
+	default:
+		t.Fatalf("unexpected TS.INFO response type %T", infoResult)
+	}
 
 	// Test TS.LEN
 	length, err := sharedClient.Do(ctx, "TS.LEN", "temperature").Result()
@@ -164,6 +171,9 @@ func TestTimeSeries(t *testing.T) {
 		"humidity",
 		timestamp1,
 		60.0,
+		"LABELS",
+		"sensor",
+		"1",
 	)
 	sharedClient.Do(
 		ctx,
@@ -176,16 +186,21 @@ func TestTimeSeries(t *testing.T) {
 	mgetResult, err := sharedClient.Do(
 		ctx,
 		"TS.MGET",
-		"*",
-		"temperature",
-		"humidity",
+		"FILTER",
+		"sensor=1",
 	).Result()
 	assert.NoError(t, err)
-	mgetArr, ok := mgetResult.([]any)
-	assert.True(t, ok)
-	// TSMGET returns array of [timestamp, value] for each key
-	// 2 keys = 2 pairs = 4 elements total
-	assert.Equal(t, 4, len(mgetArr))
+	// 仅 humidity 命中标签；RESP2 为数组，RESP3 为 Map。
+	switch values := mgetResult.(type) {
+	case []any:
+		assert.Equal(t, 1, len(values))
+	case map[string]any:
+		assert.Equal(t, 1, len(values))
+	case map[any]any:
+		assert.Equal(t, 1, len(values))
+	default:
+		t.Fatalf("unexpected TS.MGET response type %T", mgetResult)
+	}
 
 	// Test TS.ADD with ON_DUPLICATE
 	timestamp4 := timestamp1 + 3000
