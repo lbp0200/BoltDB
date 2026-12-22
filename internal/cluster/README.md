@@ -16,7 +16,7 @@ BoltDB 实现了完整的 Redis Cluster 核心功能：槽位分片、真实 TCP
 | **MIGRATING / IMPORTING** | ✅ | 槽位迁移状态支持 |
 | **ASK 重定向** | ✅ | IMPORTING 槽位临时放行 + ASK |
 | **ASKING 命令** | ✅ | 客户端声明 ASKING 后允许访问迁移中的键 |
-| **MIGRATE 命令** | ✅ | `MIGRATE host port key db timeout [COPY] [REPLACE]` |
+| **MIGRATE 命令** | ✅ | TTL 保留、多键、`COPY/REPLACE`、`AUTH/AUTH2`；源键原子删除并即时复制 DEL 效果 |
 | **CLUSTER MEET** | ✅ | 内部 MEET + 用户 MEET 都触发 `Bus.Connect()` |
 | **Cluster 持久化** | ✅ | 节点/槽位/epoch 每次变更即 `SaveConfig` 写入 BadgerDB，重启自动恢复 |
 | **集成测试** | ✅ | `internal/cluster` 单元测试 118 个 + `cmd/integration` 集群链路测试 |
@@ -78,7 +78,8 @@ CLUSTER SETSLOT 10000 IMPORTING <source-node-id>
 CLUSTER SETSLOT 10000 NODE <target-node-id>
 
 # 数据迁移
-MIGRATE 127.0.0.1 6380 key 0 5000 [COPY] [REPLACE]
+MIGRATE 127.0.0.1 6380 key 0 5000 [COPY] [REPLACE] [AUTH password]
+MIGRATE 127.0.0.1 6380 "" 0 5000 [COPY] [REPLACE] [AUTH2 user password] KEYS key1 key2
 ```
 
 ## 架构设计

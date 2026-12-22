@@ -18,7 +18,7 @@ All items below have been verified via automated compatibility test suites
 |---------|----------------|----------------|--------|
 | `EVAL` / `EVALSHA` | Not implemented | Full Lua scripting | Lua sandbox escape risk + maintenance cost |
 | `FUNCTION` | Not implemented | Full Lua function system | P2, added on demand |
-| `MIGRATE` | Not implemented | Key migration between instances | Not applicable (embedded DB) |
+| `MIGRATE` | Implemented for BoltDB targets: TTL, multi-key, COPY/REPLACE, AUTH/AUTH2 | Cross-instance key migration | DUMP payload is BoltDB-specific; multi-DB is accepted but data remains single-DB |
 | `WAIT` | Bounded poll on replica ACK-ts watermark | Blocks until replicas acknowledge | BoltDB uses its ts-domain replication watermark |
 | `LATENCY` | Returns empty | Hardware-level latency tracking | Not applicable |
 | `OBJECT` | Partial | Full internal encoding info | Low priority |

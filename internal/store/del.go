@@ -9,11 +9,17 @@ import (
 
 // Del 删除键，返回删除的数量
 func (s *BotreonStore) Del(key string) (int64, error) {
+	s.keyLockMgr.Lock(key)
+	defer s.keyLockMgr.Unlock(key)
+	return s.delLocked(key)
+}
+
+// delLocked 实现持锁删除；调用方必须持有 key 对应的写锁。
+// MIGRATE 需要跨越 DUMP→RESTORE→DEL 保持同一把锁，不能重入 Del。
+func (s *BotreonStore) delLocked(key string) (int64, error) {
 	if err := s.checkErrorInjector("Del"); err != nil {
 		return 0, err
 	}
-	s.keyLockMgr.Lock(key)
-	defer s.keyLockMgr.Unlock(key)
 	typeKey := TypeOfKeyGet(key)
 	var deleted int64
 	var delKeyType string

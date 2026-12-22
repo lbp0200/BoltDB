@@ -484,22 +484,21 @@ func (h *Handler) handleMEMORY(state *connState, args [][]byte, remoteAddr strin
 	// ==================== MODULE ====================
 }
 
-// handleAUTH 实现 AUTH 命令
+// handleAUTH 实现 AUTH password 与 AUTH username password。
 func (h *Handler) handleAUTH(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	// 简化实现：检查密码（使用 Handler 缓存的 authPassword，避免每 AUTH os.Getenv）
+	if len(args) < 1 || len(args) > 2 {
+		return arityError("auth")
+	}
+	// 简化单 default 用户模型：两参数形式仍必须校验密码，不能误把 username 当密码。
 	password := h.authPassword
 	if password == "" {
-		// 没有配置密码，任何密码都接受
 		state.authenticated = true
 		return proto.NewSimpleString("OK")
 	}
-
-	// 格式: AUTH password 或 AUTH username password
-	var inputPassword string
-	if len(args) >= 1 {
-		inputPassword = string(args[0])
+	if len(args) == 2 && string(args[0]) != "default" {
+		return proto.NewError("WRONGPASS invalid username-password pair or user is disabled.")
 	}
-
+	inputPassword := string(args[len(args)-1])
 	if subtle.ConstantTimeCompare([]byte(inputPassword), []byte(password)) == 1 {
 		state.authenticated = true
 		return proto.NewSimpleString("OK")

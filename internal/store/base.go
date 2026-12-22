@@ -38,6 +38,8 @@ func (s *BotreonStore) getKeyValueKey(key string, keyType string) ([]byte, error
 		return tsMetaKey(key), nil
 	case KeyTypeStream:
 		return streamKey(key), nil
+	case KeyTypeHyperLogLog:
+		return []byte("hll:" + key), nil
 	default:
 		return nil, fmt.Errorf("unknown key type: %s", keyType)
 	}
