@@ -88,11 +88,13 @@ func main() {
 	slotOwners, err := fetchSlotOwners(ctx, nodes[0])
 	if err != nil {
 		_ = rdb.Close()
-		log.Fatalf("failed to fetch CLUSTER SLOTS: %v", err) //nolint:gocritic // CLI: 进程即将退出，defer 无需执行
+		//nolint:gocritic // CLI: 进程即将退出，defer 无需执行
+		log.Fatalf("failed to fetch CLUSTER SLOTS: %v", err)
 	}
 	if len(slotOwners) == 0 {
 		_ = rdb.Close()
-		log.Fatal("CLUSTER SLOTS returned no ranges — are slots assigned?") //nolint:gocritic // CLI: 进程即将退出，defer 无需执行
+		//nolint:gocritic // CLI: 进程即将退出，defer 无需执行
+		log.Fatal("CLUSTER SLOTS returned no ranges — are slots assigned?")
 	}
 	log.Printf("Cluster slots: %d ranges across %d nodes", len(slotOwners), countOwnerAddrs(slotOwners))
 
