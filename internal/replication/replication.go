@@ -31,6 +31,8 @@ type ReplicationManager struct {
 	stopped          bool                        // 是否已停止
 	slaveReconnector *SlaveReconnector           // 从节点自动重连器
 	tlsConfig        *tls.Config                 // TLS 配置（nil = 不使用 TLS）
+	masterUser       string                      // 主节点认证用户名（可选，空表示仅密码/旧 AUTH）
+	masterAuth       string                      // 主节点认证密码（空表示不发送 AUTH）
 
 	// Drop-path counters for diagnosing silent replica divergence
 	// (docs/plans/TODO.md §1c). Live SendCommand failures are counted;
@@ -67,6 +69,21 @@ func (rm *ReplicationManager) SetTLSConfig(cfg *tls.Config) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	rm.tlsConfig = cfg
+}
+
+// SetMasterAuth 设置从节点向主节点认证的用户名/口令。
+func (rm *ReplicationManager) SetMasterAuth(user, password string) {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	rm.masterUser = user
+	rm.masterAuth = password
+}
+
+// GetMasterAuth 返回从节点向主节点认证的用户名/口令。
+func (rm *ReplicationManager) GetMasterAuth() (string, string) {
+	rm.mu.RLock()
+	defer rm.mu.RUnlock()
+	return rm.masterUser, rm.masterAuth
 }
 
 // GetTLSConfig 获取 TLS 配置

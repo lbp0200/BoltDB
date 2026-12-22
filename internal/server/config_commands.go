@@ -125,8 +125,13 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 		// 无独立可重置计数器，按 Redis 形式返回 OK。
 		return proto.OK
 	case "REWRITE":
-		// BoltDB 不使用配置文件启动。
-		return proto.NewError("ERR The server is running without a config file")
+		if h.ConfigPath == "" {
+			return proto.NewError("ERR The server is running without a config file")
+		}
+		if err := h.rewriteConfig(); err != nil {
+			return proto.NewError("ERR " + err.Error())
+		}
+		return proto.OK
 	case "HELP":
 		return &proto.Array{Args: [][]byte{
 			[]byte("CONFIG <subcommand> [<arg> [value] [opt] ...]. Subcommands are:"),

@@ -340,6 +340,42 @@ func (h *Handler) handleClientKill(subcommand string, state *connState, args [][
 			}
 			return proto.OK
 		}
+		// CLIENT KILL USER <username>
+		if len(args) >= 3 && strings.EqualFold(string(args[1]), "USER") {
+			if len(args) != 3 {
+				return proto.NewError("ERR syntax error")
+			}
+			username := string(args[2])
+			type killTarget struct {
+				state  *connState
+				cancel func()
+				conn   net.Conn
+			}
+			targets := []killTarget{}
+			h.connsMu.RLock()
+			for s, m := range h.conns {
+				if s == state {
+					continue
+				}
+				s.mu.Lock()
+				principal := s.principal
+				cancelFn := s.cancel
+				s.mu.Unlock()
+				if principal == username {
+					targets = append(targets, killTarget{state: s, cancel: cancelFn, conn: m.conn})
+				}
+			}
+			h.connsMu.RUnlock()
+			for _, t := range targets {
+				if t.cancel != nil {
+					t.cancel()
+				}
+				if t.conn != nil {
+					_ = t.conn.Close()
+				}
+			}
+			return proto.NewInteger(int64(len(targets)))
+		}
 		// CLIENT KILL LADDR <ip:port> / TYPE <type>
 		if len(args) >= 3 && strings.EqualFold(string(args[1]), "TYPE") {
 			if len(args) != 3 {
@@ -485,13 +521,17 @@ func (h *Handler) handleClientInfo(subcommand string, state *connState, args [][
 		keys := "0"
 		libName := ""
 		libVer := ""
+		clientUsername := state.principal
+		if clientUsername == "" {
+			clientUsername = h.ensureACL().AutoLoginUser()
+		}
 		if ci != nil {
 			libName = ci.LibName
 			libVer = ci.LibVer
 		}
 		info := fmt.Sprintf(
 			"id=%d addr=%s fd=%d name=%s age=%s idle=%s flags=%s db=%s sub=%s "+
-				"psub=%s multi=%s cmd=client events=r oFlags= keys=%s lib-name=%s lib-ver=%s",
+				"psub=%s multi=%s cmd=client user=%s events=r oFlags= keys=%s lib-name=%s lib-ver=%s",
 			clientID,
 			addr,
 			fd,
@@ -503,6 +543,7 @@ func (h *Handler) handleClientInfo(subcommand string, state *connState, args [][
 			sub,
 			psub,
 			multi,
+			clientUsername,
 			keys,
 			libName,
 			libVer,

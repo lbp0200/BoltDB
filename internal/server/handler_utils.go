@@ -86,11 +86,13 @@ func (h *Handler) clientListRESP(state *connState) proto.RESP {
 			idle = int(now.Sub(meta.lastRead).Seconds())
 		}
 
+		clientUsername := ""
 		state.mu.Lock()
 		flags := "N"
 		sub := 0
 		psub := 0
 		multi := -1
+		clientUsername = state.principal
 		// flags=P 表示处于 Pub/Sub 模式（有活跃订阅）；退订到 0 后恢复 N。
 		if state.subscriber != nil && state.subscriber.TotalSubscriptions() > 0 {
 			flags = "P"
@@ -114,6 +116,9 @@ func (h *Handler) clientListRESP(state *connState) proto.RESP {
 			multi = len(state.commands)
 		}
 		state.mu.Unlock()
+		if clientUsername == "" {
+			clientUsername = h.ensureACL().AutoLoginUser()
+		}
 
 		oFlags := ""
 		if h.OutputBufferLimit > 0 && meta.outputBytes > h.OutputBufferLimit/2 {
@@ -121,7 +126,7 @@ func (h *Handler) clientListRESP(state *connState) proto.RESP {
 		}
 		line := fmt.Sprintf(
 			"id=%d addr=%s fd=0 name=%s age=%d idle=%d flags=%s db=0 sub=%d "+
-				"psub=%d multi=%d cmd=client events=r obl=0 oll=0 omem=%d oFlags=%s keys=0",
+				"psub=%d multi=%d cmd=client user=%s events=r obl=0 oll=0 omem=%d oFlags=%s keys=0",
 			id,
 			addr,
 			name,
@@ -131,6 +136,7 @@ func (h *Handler) clientListRESP(state *connState) proto.RESP {
 			sub,
 			psub,
 			multi,
+			clientUsername,
 			meta.outputBytes,
 			oFlags,
 		)

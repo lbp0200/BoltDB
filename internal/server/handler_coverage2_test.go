@@ -3433,7 +3433,9 @@ func TestExecuteCommand_AUTH_Coverage(t *testing.T) {
 		[][]byte{[]byte("password")},
 		"127.0.0.1:12345",
 	)
-	assert.Equal(t, proto.OK, resp)
+	// 默认 default 用户为 nopass；Redis 对单参 AUTH 返回专用错误。
+	_, ok := resp.(*proto.Error)
+	assert.True(t, ok)
 }
 
 // TestExecuteCommand_MULTI_Coverage tests MULTI command

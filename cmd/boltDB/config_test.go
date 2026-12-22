@@ -174,3 +174,35 @@ func TestDeployBoltDBTomlLoads(t *testing.T) {
 	assert.Equal(t, ":6337", cfg.Server.Addr)
 	assert.Equal(t, "1GB", cfg.Memory.MaxInputBytes)
 }
+
+func TestLoadConfigFile_ACLAndReplicationAuth(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "boltdb.toml")
+	content := `[acl]
+users = [
+  "user default on nopass ~* &* +@all",
+  "user app on >secret ~app:* +get",
+]
+
+[replication]
+replicaof = "127.0.0.1:6337"
+masteruser = "replica-user"
+masterauth = "replica-pass"
+`
+	assert.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	cfg, err := loadConfigFile(path)
+	assert.NoError(t, err)
+	assert.Equal(t, 2, len(cfg.ACL.Users))
+	assert.Equal(t, "replica-user", cfg.Replication.MasterUser)
+	assert.Equal(t, "replica-pass", cfg.Replication.MasterAuth)
+}
+
+func TestLoadConfigFile_RejectsACLFileAndUsersTogether(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "boltdb.toml")
+	content := "[acl]\nfile = \"/tmp/users.acl\"\nusers = [\"user default on nopass ~* &* +@all\"]\n"
+	assert.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	_, err := loadConfigFile(path)
+	assert.Error(t, err)
+	assert.True(t, strings.Contains(err.Error(), "mutually exclusive"))
+}

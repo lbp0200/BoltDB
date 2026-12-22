@@ -3,82 +3,116 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"slices"
+	"errors"
+	"fmt"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/lbp0200/BoltDB/internal/acl"
 	"github.com/lbp0200/BoltDB/internal/proto"
 )
 
-// aclCategories 是 Redis ACL 的标准类别名（ACL CAT 无参时返回）。
-var aclCategories = []string{
-	"keyspace", "read", "write", "set", "sortedset", "list", "hash", "string",
-	"bitmap", "hyperloglog", "geo", "stream", "pubsub", "admin", "fast", "slow",
-	"blocking", "dangerous", "connection", "transaction", "scripting",
-}
-
 // aclNoACLFileErr 与 Redis 在未配置 aclfile 时对 ACL SAVE/LOAD 的报错一致。
-const aclNoACLFileErr = "ERR This Redis instance is not configured to use an ACL file. You may want to specify users via the ACL SETUSER command and then issue a CONFIG REWRITE (assuming you have a Redis configuration file set) in order to store users in the Redis configuration."
+const aclNoACLFileErr = "ERR This Redis instance is not configured to use an ACL file. " +
+	"You may want to specify users via the ACL SETUSER command and then issue a CONFIG REWRITE " +
+	"(assuming you have a Redis configuration file set) in order to store users in the Redis configuration."
 
-// handleACL 实现 ACL 命令的基本子命令。
-//
-// BoltDB 为单隐式 default 用户、密码认证模型，无完整 ACL 子系统：
-//   - 只读/自省子命令（WHOAMI/LIST/USERS/CAT/GENPASS/LOG/GETUSER）按 Redis 语义返回；
-//   - 变更子命令（SETUSER/DELUSER/DRYRUN）返回形状一致的 no-op 响应（声明偏差）；
-//   - SAVE/LOAD 返回与 Redis 未配置 aclfile 相同的错误。
-func handleACL(state *connState, args [][]byte) proto.RESP {
+// handleACL 实现 ACL 命令族。
+func (h *Handler) handleACL(state *connState, args [][]byte) proto.RESP {
 	if len(args) < 1 {
 		return arityError("acl")
 	}
-
 	subcommand := strings.ToUpper(string(args[0]))
 	switch subcommand {
 	case "WHOAMI":
 		if len(args) != 1 {
 			return arityError("acl|whoami")
 		}
-		return proto.NewBulkString([]byte("default"))
+		name := h.currentUsername(state)
+		return proto.NewBulkString([]byte(name))
 	case "LIST":
-		return &proto.Array{Args: [][]byte{
-			[]byte("user default on nopass ~* &* +@all"),
-		}}
+		if len(args) != 1 {
+			return arityError("acl|list")
+		}
+		users := h.ensureACL().Users()
+		out := make([][]byte, 0, len(users))
+		for _, u := range users {
+			out = append(out, []byte(u.ListLine()))
+		}
+		return &proto.Array{Args: out}
 	case "USERS":
-		return &proto.Array{Args: [][]byte{
-			[]byte("default"),
-		}}
+		if len(args) != 1 {
+			return arityError("acl|users")
+		}
+		users := h.ensureACL().Users()
+		out := make([][]byte, 0, len(users))
+		for _, u := range users {
+			out = append(out, []byte(u.Name))
+		}
+		return &proto.Array{Args: out}
 	case "CAT":
-		return aclCat(args)
+		return h.aclCat(args)
 	case "GENPASS":
 		return aclGenpass(args)
 	case "LOG":
-		return aclLog(args)
+		return h.aclLog(args)
 	case "GETUSER":
 		if len(args) != 2 {
 			return arityError("acl|getuser")
 		}
-		return aclGetUser(string(args[1]), state != nil && state.respVersion == 3)
+		return aclGetUserRESP(h.ensureACL().GetUser(string(args[1])), state != nil && state.respVersion == 3)
 	case "SETUSER":
 		if len(args) < 2 {
 			return arityError("acl|setuser")
 		}
-		// 接受的 no-op（无 ACL 子系统）。
+		rules := make([]string, len(args)-2)
+		for i := 2; i < len(args); i++ {
+			rules[i-2] = string(args[i])
+		}
+		if err := h.ensureACL().SetUser(string(args[1]), rules); err != nil {
+			return proto.NewError("ERR " + err.Error())
+		}
+		h.reconcileUserSessions(string(args[1]), rules)
 		return proto.OK
 	case "DELUSER":
 		if len(args) < 2 {
 			return arityError("acl|deluser")
 		}
-		// 无持久用户表，恒返回 0（未删除任何用户）。
-		return proto.NewInteger(0)
+		for _, arg := range args[1:] {
+			if string(arg) == "default" {
+				return proto.NewError("ERR The 'default' user cannot be removed")
+			}
+		}
+		names := make([]string, 0, len(args)-1)
+		for _, arg := range args[1:] {
+			names = append(names, string(arg))
+		}
+		deleted := h.ensureACL().DeleteUsers(names)
+		h.disconnectUserSessions(deleted)
+		return proto.NewInteger(int64(len(deleted)))
 	case "DRYRUN":
-		if len(args) < 3 {
-			return arityError("acl|dryrun")
+		return h.aclDryRun(args)
+	case "SAVE":
+		if len(args) != 1 {
+			return arityError("acl|save")
+		}
+		if err := h.ensureACL().Save(); err != nil {
+			return aclFileError(err)
 		}
 		return proto.OK
-	case "SAVE", "LOAD":
-		return proto.NewError(aclNoACLFileErr)
+	case "LOAD":
+		if len(args) != 1 {
+			return arityError("acl|load")
+		}
+		if err := h.ensureACL().Load(); err != nil {
+			return aclFileError(err)
+		}
+		return proto.OK
 	case "HELP":
 		return &proto.Array{Args: [][]byte{
-			[]byte("ACL <subcommand> [<arg> ...]. Subcommands are:"),
+			[]byte("ACL <subcommand> [<arg> [value] [opt] ...]. Subcommands are:"),
 			[]byte("CAT [<category>]"),
 			[]byte("DELUSER <username> [<username> ...]"),
 			[]byte("DRYRUN <username> <command> [<arg> ...]"),
@@ -98,50 +132,38 @@ func handleACL(state *connState, args [][]byte) proto.RESP {
 	}
 }
 
-// aclCat 实现 ACL CAT [category]。
-func aclCat(args [][]byte) proto.RESP {
+func aclFileError(err error) proto.RESP {
+	if errors.Is(err, acl.ErrNoACLFile) {
+		return proto.NewError(aclNoACLFileErr)
+	}
+	return proto.NewError("ERR " + err.Error())
+}
+
+func (h *Handler) aclCat(args [][]byte) proto.RESP {
+	catalog := getACLCatalog()
 	if len(args) == 1 {
-		out := make([][]byte, len(aclCategories))
-		for i, c := range aclCategories {
-			out[i] = []byte(c)
+		cats := catalog.Categories()
+		out := make([][]byte, 0, len(cats))
+		for _, c := range cats {
+			out = append(out, []byte(c))
 		}
 		return &proto.Array{Args: out}
 	}
 	if len(args) != 2 {
 		return arityError("acl|cat")
 	}
-	category := strings.ToLower(strings.TrimPrefix(string(args[1]), "@"))
-	valid := slices.Contains(aclCategories, category)
-	if !valid {
-		return proto.NewError("ERR Unknown category '" + string(args[1]) + "'")
+	raw := string(args[1])
+	category := normalizeACLCategory(raw)
+	if !catalog.CategoryExists(category) {
+		return proto.NewError("ERR Unknown category '" + raw + "'")
 	}
-	// 仅可按现有 flags 推导的类别返回真实成员；其余类别返回空数组（声明偏差）。
-	var members [][]byte
-	for _, c := range commandRegistry {
-		if aclCategoryHas(c, category) {
-			members = append(members, []byte(strings.ToLower(c.name)))
-		}
+	members := catalog.CategoryCommands(category)
+	sort.Strings(members)
+	out := make([][]byte, 0, len(members))
+	for _, m := range members {
+		out = append(out, []byte(m))
 	}
-	return &proto.Array{Args: members}
-}
-
-// aclCategoryHas 按 cmdInfo flags 推导部分 ACL 类别成员。
-func aclCategoryHas(c cmdInfo, category string) bool {
-	has := func(f commandFlag) bool {
-		return slices.Contains(c.flags, f)
-	}
-	switch category {
-	case "write":
-		return has(flagWrite)
-	case "read":
-		return has(flagReadonly)
-	case "admin":
-		return has(flagAdmin)
-	case "pubsub":
-		return has(flagPubSub)
-	default:
-		return false
-	}
+	return &proto.Array{Args: out}
 }
 
 // aclGenpass 实现 ACL GENPASS [bits]：返回 bits/4 个十六进制字符（默认 256 位）。
@@ -160,7 +182,6 @@ func aclGenpass(args [][]byte) proto.RESP {
 	if bits < 1 || bits > 1024 {
 		return proto.NewError("ERR ACL GENPASS argument must be the number of bits, between 1 and 1024")
 	}
-	// 4 位一个 hex 字符
 	nchars := bits / 4
 	buf := make([]byte, (nchars+1)/2)
 	if _, err := rand.Read(buf); err != nil {
@@ -169,58 +190,144 @@ func aclGenpass(args [][]byte) proto.RESP {
 	return proto.NewBulkString([]byte(hex.EncodeToString(buf)[:nchars]))
 }
 
-// aclLog 实现 ACL LOG [<count>|RESET]：BoltDB 无 ACL 拒绝日志，恒为空。
-func aclLog(args [][]byte) proto.RESP {
+func (h *Handler) aclLog(args [][]byte) proto.RESP {
+	reg := h.ensureACL()
 	if len(args) == 1 {
-		return &proto.Array{Args: [][]byte{}}
+		return aclLogEntriesRESP(reg.Log(), 10)
 	}
 	if len(args) != 2 {
 		return arityError("acl|log")
 	}
 	if strings.EqualFold(string(args[1]), "RESET") {
+		reg.Log().Reset()
 		return proto.OK
 	}
-	if _, err := strconv.Atoi(string(args[1])); err != nil {
+	count, err := strconv.Atoi(string(args[1]))
+	if err != nil || count < 0 {
 		return proto.NewError("ERR value is not an integer or out of range")
 	}
-	return &proto.Array{Args: [][]byte{}}
+	return aclLogEntriesRESP(reg.Log(), count)
 }
 
-// aclGetUser 实现 ACL GETUSER <username>。
-func aclGetUser(name string, resp3 bool) proto.RESP {
-	if name != "default" {
+func aclLogEntriesRESP(log *acl.Log, count int) proto.RESP {
+	entries := log.List(count)
+	if len(entries) == 0 {
+		return &proto.Array{Args: [][]byte{}}
+	}
+	out := make([]proto.RESP, 0, len(entries))
+	now := time.Now().UnixMilli()
+	for _, e := range entries {
+		age := float64(now-e.UpdatedMS) / 1000.0
+		if age < 0 {
+			age = 0
+		}
+		out = append(out, &proto.NestedArray{Elems: []proto.RESP{
+			proto.NewBulkString([]byte("count")),
+			proto.NewInteger(e.Count),
+			proto.NewBulkString([]byte("reason")),
+			proto.NewBulkString([]byte(e.Reason)),
+			proto.NewBulkString([]byte("context")),
+			proto.NewBulkString([]byte(e.Context)),
+			proto.NewBulkString([]byte("object")),
+			proto.NewBulkString([]byte(e.Object)),
+			proto.NewBulkString([]byte("username")),
+			proto.NewBulkString([]byte(e.Username)),
+			proto.NewBulkString([]byte("age-seconds")),
+			proto.NewBulkString([]byte(fmt.Sprintf("%.3f", age))),
+			proto.NewBulkString([]byte("client-info")),
+			proto.NewBulkString([]byte(e.ClientInfo)),
+			proto.NewBulkString([]byte("entry-id")),
+			proto.NewInteger(e.EntryID),
+			proto.NewBulkString([]byte("timestamp-created")),
+			proto.NewInteger(e.CreatedMS),
+			proto.NewBulkString([]byte("timestamp-last-updated")),
+			proto.NewInteger(e.UpdatedMS),
+		}})
+	}
+	return &proto.NestedArray{Elems: out}
+}
+
+func aclGetUserRESP(user *acl.User, resp3 bool) proto.RESP {
+	if user == nil {
 		if resp3 {
 			return &proto.Null{}
 		}
 		return proto.NewBulkString(nil)
 	}
-	flagElems := []proto.RESP{
-		proto.NewBulkString([]byte("on")),
-		proto.NewBulkString([]byte("nopass")),
-		proto.NewBulkString([]byte("sanitize-payload")),
+	flagElems := make([]proto.RESP, 0, 3)
+	for _, f := range user.Flags() {
+		flagElems = append(flagElems, proto.NewBulkString([]byte(f)))
 	}
 	var flags proto.RESP = &proto.NestedArray{Elems: flagElems}
 	if resp3 {
 		flags = &proto.Set{Elems: flagElems}
 	}
+	passwords := make([][]byte, 0)
+	for _, h := range user.PasswordHexes() {
+		passwords = append(passwords, []byte(h))
+	}
+	var selectors proto.RESP
+	views := user.SelectorsView()
+	if len(views) == 0 {
+		selectors = &proto.Array{Args: [][]byte{}}
+	} else {
+		selElems := make([]proto.RESP, 0, len(views))
+		for _, sel := range views {
+			fields := []proto.RESP{
+				proto.NewBulkString([]byte("commands")),
+				proto.NewBulkString([]byte(sel.Commands)),
+				proto.NewBulkString([]byte("keys")),
+				proto.NewBulkString([]byte(sel.Keys)),
+				proto.NewBulkString([]byte("channels")),
+				proto.NewBulkString([]byte(sel.Channels)),
+			}
+			if resp3 {
+				selElems = append(selElems, &proto.Map{Elems: fields})
+			} else {
+				selElems = append(selElems, &proto.NestedArray{Elems: fields})
+			}
+		}
+		selectors = &proto.NestedArray{Elems: selElems}
+	}
 	elems := []proto.RESP{
 		proto.NewBulkString([]byte("flags")),
 		flags,
 		proto.NewBulkString([]byte("passwords")),
-		&proto.Array{Args: [][]byte{}},
+		&proto.Array{Args: passwords},
 		proto.NewBulkString([]byte("commands")),
-		proto.NewBulkString([]byte("+@all")),
+		proto.NewBulkString([]byte(user.RootDescription())),
 		proto.NewBulkString([]byte("keys")),
-		proto.NewBulkString([]byte("~*")),
+		proto.NewBulkString([]byte(user.KeysDescription())),
 		proto.NewBulkString([]byte("channels")),
-		proto.NewBulkString([]byte("&*")),
+		proto.NewBulkString([]byte(user.ChannelsDescription())),
 		proto.NewBulkString([]byte("selectors")),
-		&proto.Array{Args: [][]byte{}},
+		selectors,
 	}
 	if resp3 {
 		return &proto.Map{Elems: elems}
 	}
 	return &proto.NestedArray{Elems: elems}
+}
+
+func (h *Handler) aclDryRun(args [][]byte) proto.RESP {
+	if len(args) < 3 {
+		return arityError("acl|dryrun")
+	}
+	user := h.ensureACL().GetUser(string(args[1]))
+	if user == nil {
+		return proto.NewError("ERR User '" + string(args[1]) + "' not found")
+	}
+	cmd := strings.ToUpper(string(args[2]))
+	cmdArgs := args[3:]
+	leaf, recognized, unknownSub := getACLCatalog().resolveACLLeaf(cmd, cmdArgs)
+	if !recognized || unknownSub {
+		return proto.NewError("ERR Invalid command specified")
+	}
+	msg := h.dryRunMessage(user, leaf, cmdArgs)
+	if msg == "OK" {
+		return proto.NewSimpleString("OK")
+	}
+	return proto.NewBulkString([]byte(msg))
 }
 
 // handleExpireTime 实现 EXPIRETIME 命令

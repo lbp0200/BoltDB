@@ -84,6 +84,9 @@ var (
 	dumpConfigFlag = flag.Bool("dump-config", false, "print default config template and exit")
 	// queryBudgetMaxScan=0 means unlimited (compat default). Large deployments should set e.g. 1_000_000.
 	queryBudgetMaxScanFlag = flag.Int64("query-budget-max-scan", 0, "max iterations per scan (GEO/Z* etc); 0 = unlimited")
+
+	loadedConfig     *Config
+	loadedConfigPath string
 )
 
 // getEnv returns the value of the environment variable named by key, or
@@ -201,6 +204,9 @@ func main() {
 		}
 		replMgr.SetTLSConfig(tlsGoCfg)
 	}
+	if loadedConfig != nil {
+		replMgr.SetMasterAuth(loadedConfig.Replication.MasterUser, loadedConfig.Replication.MasterAuth)
+	}
 
 	// 如果指定了 -replicaof 参数，启动从复制
 	if *replicaofFlag != "" {
@@ -230,6 +236,14 @@ func main() {
 		MaxClients:        *maxClientsFlag,
 		MaxInputBytes:     *maxInputBytesFlag,
 		Timeout:           time.Duration(*idleTimeoutFlag) * time.Second,
+	}
+	if loadedConfig != nil {
+		handler.ACLFile = loadedConfig.ACL.File
+		handler.ACLInlineUsers = append([]string(nil), loadedConfig.ACL.Users...)
+		handler.ConfigPath = loadedConfigPath
+	}
+	if err := handler.InitACL(); err != nil {
+		logger.Logger.Fatal().Err(err).Msg("Failed to initialize ACL")
 	}
 	handler.SetAuthPassword(os.Getenv("BOLTDB_PASSWORD"))
 	handler.EnsureSlowlog()
@@ -320,6 +334,8 @@ func configureStartupFlags() {
 		if err != nil {
 			logger.Logger.Fatal().Err(err).Str("config", *configFileFlag).Msg("Failed to load config file")
 		}
+		loadedConfig = cfg
+		loadedConfigPath = *configFileFlag
 		cfgSet = applyConfigOverlay(cfg, seenFlags)
 		logger.Logger.Info().Str("file", *configFileFlag).Msg("Config file loaded")
 	}

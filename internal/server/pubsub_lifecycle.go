@@ -225,6 +225,10 @@ func (h *Handler) processPubSubCommand(state *connState, req *proto.Array, remot
 		return h.executePubSubNormal(state, cmd, req, remoteAddr)
 	}
 
+	if resp := h.authorizePubSubRestricted(state, cmd, args); resp != nil {
+		return resp
+	}
+
 	switch cmd {
 	case "SUBSCRIBE":
 		return h.handleSUBSCRIBE(state, args[1:], remoteAddr)
@@ -262,6 +266,19 @@ func (h *Handler) processPubSubCommand(state *connState, req *proto.Array, remot
 		return validateQueueCommand(cmd, args[1:])
 	}
 	return proto.NewError("ERR Can't execute '" + pubsubContextCommandName(cmd, args) + "': " + pubsubContextSuffix)
+}
+
+// authorizePubSubRestricted 对 RESP2 受限 Pub/Sub 模式中的命令执行认证/ACL；
+// 退订/QUIT/RESET 为清理路径不拦，其余命令（含 PUBLISH）先于上下文错误鉴权。
+func (h *Handler) authorizePubSubRestricted(state *connState, cmd string, args [][]byte) proto.RESP {
+	switch cmd {
+	case "QUIT", "RESET", "UNSUBSCRIBE", "PUNSUBSCRIBE", "SUNSUBSCRIBE":
+		return nil
+	}
+	if resp := h.checkAuthentication(state, cmd); resp != nil {
+		return resp
+	}
+	return h.authorizeCommand(state, cmd, args[1:])
 }
 
 // executePubSubNormal 在订阅循环里执行普通命令（RESP3 全量 / RESP2 退订到 0 后）：
@@ -339,6 +356,7 @@ func formatMonitorMessage(cmd string, args [][]byte, remoteAddr string) []byte {
 	sec := now.Unix()
 	usec := now.Nanosecond() / 1000
 	timestamp := fmt.Sprintf("%d.%06d", sec, usec)
+	redacted := redactArgs(cmd, args)
 
 	var b strings.Builder
 	b.WriteString("+")
@@ -349,7 +367,7 @@ func formatMonitorMessage(cmd string, args [][]byte, remoteAddr string) []byte {
 	b.WriteString(" \"")
 	b.WriteString(cmd)
 	b.WriteString("\"")
-	for _, arg := range args {
+	for _, arg := range redacted {
 		b.WriteString(" \"")
 		escaped := strings.ReplaceAll(string(arg), "\\", "\\\\")
 		escaped = strings.ReplaceAll(escaped, "\"", "\\\"")

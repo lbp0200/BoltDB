@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net"
@@ -84,7 +83,7 @@ func roleMasterReplicas(slaves []*replication.SlaveConnection) *proto.NestedArra
 	return rows
 }
 
-// handleHELLO 实现 HELLO 命令
+// handleHELLO 实现 HELLO 命令（含 AUTH / SETNAME 选项）。
 func (h *Handler) handleHELLO(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	protoLevel := 2
 	if len(args) >= 1 {
@@ -94,7 +93,67 @@ func (h *Handler) handleHELLO(state *connState, args [][]byte, remoteAddr string
 		}
 		protoLevel = level
 	}
+	hasAuth := false
+	authUser := ""
+	authPass := ""
+	setName := ""
+	hasSetName := false
+	for i := 1; i < len(args); {
+		opt := strings.ToUpper(string(args[i]))
+		switch opt {
+		case "AUTH":
+			if i+2 >= len(args) {
+				return proto.NewError("ERR Syntax error in HELLO option 'AUTH'")
+			}
+			hasAuth = true
+			authUser = string(args[i+1])
+			authPass = string(args[i+2])
+			i += 3
+		case "SETNAME":
+			if i+1 >= len(args) {
+				return proto.NewError("ERR Syntax error in HELLO option 'SETNAME'")
+			}
+			name := string(args[i+1])
+			for _, r := range name {
+				if r <= ' ' || r == 0x7f {
+					return proto.NewError("ERR Client names cannot contain spaces, newlines or special characters.")
+				}
+			}
+			setName = name
+			hasSetName = true
+			i += 2
+		default:
+			return proto.NewError("ERR Syntax error in HELLO option '" + string(args[i]) + "'")
+		}
+	}
+	if hasAuth {
+		outcome := h.ensureACL().Authenticate(authUser, authPass)
+		if !outcome.OK {
+			h.logFailedAuth(state, authUser)
+			return proto.NewError("WRONGPASS invalid username-password pair or user is disabled.")
+		}
+	}
+	if h.currentUser(state) == nil {
+		return proto.NewError("NOAUTH HELLO must be called with the client already authenticated, " +
+			"otherwise the HELLO <proto> AUTH <user> <pass> option can be used to authenticate the client " +
+			"and select the RESP protocol version at the same time")
+	}
+	state.mu.Lock()
+	if hasAuth {
+		state.principal = authUser
+	}
 	state.respVersion = protoLevel
+	if hasSetName {
+		if state.clientInfo == nil {
+			state.clientInfo = &ClientInfo{}
+		}
+		state.clientInfo.Name = setName
+	}
+	id := int64(0)
+	if state.clientInfo != nil {
+		id = state.clientInfo.ID
+	}
+	state.mu.Unlock()
 	role := "master"
 	if h.Replication != nil {
 		role = h.Replication.GetRole()
@@ -102,10 +161,6 @@ func (h *Handler) handleHELLO(state *connState, args [][]byte, remoteAddr string
 	mode := "standalone"
 	if h.Cluster != nil {
 		mode = "cluster"
-	}
-	id := int64(0)
-	if state.clientInfo != nil {
-		id = state.clientInfo.ID
 	}
 	elements := []proto.RESP{
 		proto.NewBulkString([]byte("server")),
@@ -487,25 +542,26 @@ func (h *Handler) handleMEMORY(state *connState, args [][]byte, remoteAddr strin
 // handleAUTH 实现 AUTH password 与 AUTH username password。
 func (h *Handler) handleAUTH(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 || len(args) > 2 {
-		return arityError("auth")
+		return proto.NewError("ERR syntax error")
 	}
-	// 简化单 default 用户模型：两参数形式仍必须校验密码，不能误把 username 当密码。
-	password := h.authPassword
-	if password == "" {
-		state.authenticated = true
-		return proto.NewSimpleString("OK")
+	username := "default"
+	if len(args) == 2 {
+		username = string(args[0])
 	}
-	if len(args) == 2 && string(args[0]) != "default" {
+	password := string(args[len(args)-1])
+	outcome := h.ensureACL().Authenticate(username, password)
+	if len(args) == 1 && outcome.UserExists && outcome.DefaultUser && outcome.NoPass {
+		return proto.NewError("ERR AUTH <password> called without any password configured for the default user. " +
+			"Are you sure your configuration is correct?")
+	}
+	if !outcome.OK {
+		h.logFailedAuth(state, username)
 		return proto.NewError("WRONGPASS invalid username-password pair or user is disabled.")
 	}
-	inputPassword := string(args[len(args)-1])
-	if subtle.ConstantTimeCompare([]byte(inputPassword), []byte(password)) == 1 {
-		state.authenticated = true
-		return proto.NewSimpleString("OK")
-	}
-	return proto.NewError("ERR invalid password")
-
-	// ==================== JSON ====================
+	state.mu.Lock()
+	state.principal = username
+	state.mu.Unlock()
+	return proto.NewSimpleString("OK")
 }
 
 // handleDEBUG 实现 DEBUG 命令
@@ -589,9 +645,21 @@ func (h *Handler) handleDEBUG(state *connState, args [][]byte, remoteAddr string
 // 丢弃 MULTI 并清空 WATCH、退订所有 channel/pattern/shard 订阅。
 // BoltDB 为单 DB 实现，SELECT 0 无操作。返回 "RESET"。
 func (h *Handler) handleRESET(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	state.mu.Lock()
 	state.inTransaction = false
 	state.commands = nil
 	state.transaction = nil
+	state.txError = false
+	state.principal = ""
+	state.respVersion = 2
+	state.replyOff = false
+	state.replySkip = false
+	state.clusterAsking = false
+	if state.clientInfo != nil {
+		state.clientInfo.Name = ""
+	}
+	resetClientTracking(state)
+	state.mu.Unlock()
 
 	if state.watchedKeys != nil {
 		h.watchMu.Lock()
@@ -612,7 +680,6 @@ func (h *Handler) handleRESET(state *connState, args [][]byte, remoteAddr string
 	if state.subscriber != nil && h.PubSub != nil {
 		h.PubSub.ClearSubscriptions(state.subscriber)
 	}
-	state.respVersion = 2
 
 	return proto.NewSimpleString("RESET")
 }

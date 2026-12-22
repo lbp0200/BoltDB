@@ -323,6 +323,29 @@ func (sr *SlaveReconnector) tryReplicate() error {
 }
 
 func (sr *SlaveReconnector) sendHandshake(mc *MasterConnection) error {
+	var user, pass string
+	if sr.rm != nil {
+		user, pass = sr.rm.GetMasterAuth()
+	}
+	if pass != "" {
+		authCmd := [][]byte{[]byte("AUTH"), []byte(pass)}
+		if user != "" {
+			authCmd = [][]byte{[]byte("AUTH"), []byte(user), []byte(pass)}
+		}
+		if err := mc.SendCommand(authCmd); err != nil {
+			return fmt.Errorf("master AUTH send failed: %w", err)
+		}
+		resp, err := mc.ReadResponse()
+		if err != nil {
+			return fmt.Errorf("master AUTH response failed: %w", err)
+		}
+		switch r := resp.(type) {
+		case *proto.Error:
+			return fmt.Errorf("master AUTH failed: %s", string(*r))
+		case proto.Error:
+			return fmt.Errorf("master AUTH failed: %s", string(r))
+		}
+	}
 	handshake := [][][]byte{
 		{[]byte("PING")},
 		{[]byte("REPLCONF"), []byte("listening-port"), []byte("6380")},

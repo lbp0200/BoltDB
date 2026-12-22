@@ -125,6 +125,10 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 	state.inExec = true
 	results := make([]proto.RESP, len(state.commands))
 	for i, tc := range state.commands {
+		if denied := h.transactionACLChangedDenial(state, tc); denied != nil {
+			results[i] = denied
+			continue
+		}
 		results[i] = h.executeCommand(state, tc.Command, tc.Args, remoteAddr)
 	}
 	state.inExec = false
@@ -141,6 +145,42 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 
 	h.resetTransaction(state)
 	return &proto.NestedArray{Elems: results}
+}
+
+func (h *Handler) transactionACLChangedDenial(state *connState, tc TransactionCommand) proto.RESP {
+	if tc.ACLVersion == 0 {
+		return nil
+	}
+	reg := h.ensureACL()
+	if reg.Generation() == tc.ACLVersion {
+		return nil
+	}
+	catalog := getACLCatalog()
+	leaf, recognized, unknownSub := catalog.resolveACLLeaf(tc.Command, tc.Args)
+	if !recognized || unknownSub {
+		return nil
+	}
+	user := h.currentUser(state)
+	if user == nil {
+		return proto.NewError(noAuthMessage)
+	}
+	if reg.IsUnrestricted(user) {
+		return nil
+	}
+	decision := reg.Evaluate(user, buildACLRequest(leaf, tc.Args))
+	if decision.Allowed {
+		return nil
+	}
+	h.logACLEvent(state, decision.Reason, decision.Object, user.Name)
+	reason := "no permission to execute the command or subcommand"
+	switch decision.Reason {
+	case "key":
+		reason = "no permission to touch the specified keys"
+	case "channel":
+		reason = "no permission to access one of the channels"
+	}
+	return proto.NewError("NOPERM ACLs rules changed between the moment the transaction was accumulated " +
+		"and the EXEC call. This command is no longer allowed for the following reason: " + reason)
 }
 
 // resetTransaction 退出事务态并清理队列、错误标志与 WATCH 集合。

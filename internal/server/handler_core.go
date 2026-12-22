@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/lbp0200/BoltDB/internal/acl"
 	"github.com/lbp0200/BoltDB/internal/backup"
 	"github.com/lbp0200/BoltDB/internal/cluster"
 	"github.com/lbp0200/BoltDB/internal/logger"
@@ -37,7 +38,7 @@ type connState struct {
 	txError       bool
 	clientInfo    *ClientInfo
 	clusterAsking bool
-	authenticated bool
+	principal     string
 	watchedKeys   map[string]struct{}
 	dirtyKeys     map[string]struct{}
 	subscriber    *store.Subscriber
@@ -115,6 +116,10 @@ type Handler struct {
 	connsMu sync.RWMutex
 	conns   map[*connState]*connMeta
 
+	// ConfigPath 为 -config 启动时的 TOML 配置文件路径（CONFIG REWRITE 用）。
+	ConfigPath string
+	configMu   sync.Mutex
+
 	nextConnID atomic.Int64
 
 	// 用于 MONITOR 命令的客户端注册表
@@ -166,9 +171,15 @@ type Handler struct {
 	// nil 表示未接线（单元测试环境），SHUTDOWN 仅返回 OK。
 	OnShutdown func()
 
-	// authPassword 缓存 BOLTDB_PASSWORD（启动时一次性读取，避免每命令 os.Getenv）。
-	// 空串表示无认证；main.go 与 setupTestHandler 在创建 Handler 后从环境变量初始化。
+	// authPassword 保留为旧 API 缓存（BOLTDB_PASSWORD）；实际认证由 aclReg 管理。
+	// 非空时映射为 default 用户口令哈希（不再保存明文用于认证）。
 	authPassword string
+	// ACLFile / ACLInlineUsers 为启动 ACL 配置（TOML [acl] users/file）。
+	ACLFile        string
+	ACLInlineUsers []string
+	aclOnce        sync.Once
+	aclReg         *acl.Registry
+	aclErr         error
 
 	slowlog       *slowlogState
 	slowlogOnce   sync.Once
@@ -192,9 +203,17 @@ type Handler struct {
 	evictedKeys    atomic.Int64
 }
 
-// SetAuthPassword 设置缓存的认证密码（供 main.go 在 Handler 创建后初始化）。
+// SetAuthPassword 设置 legacy default 口令（BOLTDB_PASSWORD 兼容）。
+// 非空时写入 ACL default 用户哈希并清 nopass；空串保持 ACL 配置不变。
 func (h *Handler) SetAuthPassword(pw string) {
 	h.authPassword = pw
+	reg := h.ensureACL()
+	if pw == "" || reg == nil {
+		return
+	}
+	if err := reg.SetDefaultPassword(pw); err != nil {
+		logger.Logger.Error().Err(err).Msg("设置 default ACL 口令失败")
+	}
 }
 
 // GetAuthPassword 返回当前缓存的认证密码（测试用）。
@@ -248,8 +267,10 @@ type TransactionState struct {
 
 // TransactionCommand 事务中的命令
 type TransactionCommand struct {
-	Command string
-	Args    [][]byte
+	Command    string
+	Args       [][]byte
+	ACLUser    string
+	ACLVersion uint64
 }
 
 // checkAndHandleRedirect 检查键是否需要重定向到其他节点
@@ -569,7 +590,7 @@ func (h *Handler) initConnection(
 		parentCtx = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parentCtx)
-	state := &connState{ctx: ctx, cancel: cancel}
+	state := &connState{ctx: ctx, cancel: cancel, principal: h.ensureACL().AutoLoginUser()}
 
 	// maxclients 检查：超限立即拒绝
 	if maxClients := h.GetMaxClients(); maxClients > 0 && h.ActiveClientCount() >= maxClients {
@@ -863,6 +884,12 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 
 	// PSYNC/SYNC 特殊处理：SYNC 是旧式全量同步入口，等价于 PSYNC ? -1。
 	if (cmd == "PSYNC" || cmd == "SYNC") && h.Replication != nil && h.Replication.IsMaster() {
+		if resp := h.checkAuthentication(state, cmd); resp != nil {
+			return resp
+		}
+		if resp := h.authorizeCommand(state, cmd, args[1:]); resp != nil {
+			return resp
+		}
 		psyncArgs := args[1:]
 		if cmd == "SYNC" {
 			if len(args) != 1 {

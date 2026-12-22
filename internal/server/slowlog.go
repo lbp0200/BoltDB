@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -296,6 +297,16 @@ func (s *slowlogState) add(opts addOptions) {
 	maxLen := int(s.maxLen.Load())
 	if th < 0 || maxLen == 0 || us < th {
 		return
+	}
+	// 截断参数前先做敏感参数脱敏（AUTH/HELLO AUTH/MIGRATE AUTH/ACL SETUSER 等）。
+	if cmd != "" {
+		args = redactArgs(cmd, args)
+	} else if len(args) > 0 {
+		cmdName := strings.ToUpper(string(args[0]))
+		merged := make([][]byte, 0, len(args))
+		merged = append(merged, args[0])
+		merged = append(merged, redactArgs(cmdName, args[1:])...)
+		args = merged
 	}
 	// 截断参数，避免大 bulk 撑爆内存。
 	n := len(args)

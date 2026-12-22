@@ -134,7 +134,7 @@ func (h *Handler) dispatchConnection(state *connState, cmd string, args [][]byte
 		return proto.NewBulkString(args[0])
 
 	case "ACL":
-		return handleACL(state, args)
+		return h.handleACL(state, args)
 
 	case "CLIENT":
 		return h.handleCLIENT(state, args, remoteAddr)
@@ -1208,16 +1208,21 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 	if !h.pauseExempt(cmd) {
 		h.waitPauseWindow(state)
 	}
-	state.mu.Lock()
-	if password := h.authPassword; password != "" && !state.authenticated {
-		switch cmd {
-		case "AUTH", "PING", "QUIT", "COMMAND", "HELLO":
-			// 这些命令可以绕过认证
-		default:
-			state.mu.Unlock()
-			return proto.NewError("NOAUTH Authentication required."), func() {}, true
-		}
+	if resp := h.checkAuthentication(state, cmd); resp != nil {
+		return resp, func() {}, true
 	}
+	authzResp := h.authorizeCommand(state, cmd, args)
+	if authzResp != nil {
+		state.mu.Lock()
+		if state.inTransaction && !state.inExec && !isTransactionControlCommand(cmd) {
+			state.txError = true
+		}
+		state.mu.Unlock()
+		return authzResp, func() {}, true
+	}
+	principal := h.currentUsername(state)
+	version := h.ensureACL().Generation()
+	state.mu.Lock()
 	if state.inTransaction && !state.inExec {
 		switch cmd {
 		case "MULTI", "EXEC", "DISCARD", "WATCH", "RESET", "QUIT":
@@ -1232,8 +1237,10 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 				return errResp, func() {}, true
 			}
 			state.commands = append(state.commands, TransactionCommand{
-				Command: cmd,
-				Args:    args,
+				Command:    cmd,
+				Args:       args,
+				ACLUser:    principal,
+				ACLVersion: version,
 			})
 			state.mu.Unlock()
 			return proto.NewSimpleString("QUEUED"), func() {}, true
@@ -1246,6 +1253,15 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 		state.currentCmd = ""
 		state.mu.Unlock()
 	}, false
+}
+
+func isTransactionControlCommand(cmd string) bool {
+	switch cmd {
+	case "MULTI", "EXEC", "DISCARD", "WATCH", "RESET", "QUIT":
+		return true
+	default:
+		return false
+	}
 }
 
 func (h *Handler) handleUnknownCommand(state *connState, cmd string, args [][]byte) proto.RESP {

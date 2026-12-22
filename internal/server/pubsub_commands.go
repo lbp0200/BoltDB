@@ -195,6 +195,7 @@ func (h *Handler) handlePUBSUB(state *connState, args [][]byte, remoteAddr strin
 		} else {
 			channels = h.PubSub.GetShardChannels(pattern)
 		}
+		channels = h.filterACLChannels(state, channels)
 		results := make([][]byte, len(channels))
 		for i, ch := range channels {
 			results[i] = []byte(ch)
@@ -209,6 +210,9 @@ func (h *Handler) handlePUBSUB(state *connState, args [][]byte, remoteAddr strin
 				count = h.PubSub.GetSubscriberCount(channel)
 			} else {
 				count = h.PubSub.GetShardSubscriberCount(channel)
+			}
+			if count > 0 && !h.channelAllowedForState(state, channel) {
+				count = 0
 			}
 			elems = append(elems,
 				proto.NewBulkString([]byte(channel)),

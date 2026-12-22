@@ -18,6 +18,13 @@ type Config struct {
 	Memory      MemoryConfig      `toml:"memory"`
 	Replication ReplicationConfig `toml:"replication"`
 	TLS         TLSConfig         `toml:"tls"`
+	ACL         ACLConfig         `toml:"acl"`
+}
+
+// ACLConfig 为 ACL 用户启动配置。
+type ACLConfig struct {
+	File  string   `toml:"file"`
+	Users []string `toml:"users"`
 }
 
 type ServerConfig struct {
@@ -36,7 +43,9 @@ type MemoryConfig struct {
 }
 
 type ReplicationConfig struct {
-	ReplicaOf string `toml:"replicaof"`
+	ReplicaOf  string `toml:"replicaof"`
+	MasterUser string `toml:"masteruser"`
+	MasterAuth string `toml:"masterauth"`
 }
 
 type TLSConfig struct {
@@ -126,6 +135,9 @@ func loadConfigFile(path string) (*Config, error) {
 	}
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
 		return nil, fmt.Errorf("config file %s contains unknown keys: %v", path, undecoded)
+	}
+	if cfg.ACL.File != "" && len(cfg.ACL.Users) > 0 {
+		return nil, fmt.Errorf("config file %s: [acl] file and users are mutually exclusive", path)
 	}
 	return &cfg, nil
 }

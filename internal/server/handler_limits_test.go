@@ -109,21 +109,21 @@ func TestAUTH_TimingAttackResistance(t *testing.T) {
 	resp1 := handler.handleAUTH(state1, [][]byte{[]byte("correct-password-12345")}, "127.0.0.1:1")
 	_, ok1 := resp1.(*proto.SimpleString)
 	assert.True(t, ok1) // +OK
-	assert.True(t, state1.authenticated)
+	assert.True(t, state1.principal == "default")
 
 	// 错误密码（长度相同）
 	state2 := &connState{}
 	resp2 := handler.handleAUTH(state2, [][]byte{[]byte("wrong--password-12345")}, "127.0.0.1:1")
 	_, ok2 := resp2.(*proto.Error)
 	assert.True(t, ok2) // -ERR
-	assert.False(t, state2.authenticated)
+	assert.False(t, state2.principal != "")
 
 	// 错误密码（长度不同）
 	state3 := &connState{}
 	resp3 := handler.handleAUTH(state3, [][]byte{[]byte("short")}, "127.0.0.1:1")
 	_, ok3 := resp3.(*proto.Error)
 	assert.True(t, ok3) // -ERR
-	assert.False(t, state3.authenticated)
+	assert.False(t, state3.principal != "")
 
 	// 关键验证：constant-time compare 不依赖密码长度
 	// 如果使用 != 比较，不同长度的密码会提前返回

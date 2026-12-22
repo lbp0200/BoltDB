@@ -73,8 +73,25 @@
 
 ### 后续功能候选（按需求立项，非阻塞）
 
-- **完整 ACL（P2）**：当前单隐式 default 用户模型保持不变；有真实多用户需求时，再实施用户/密码、
-  key/channel pattern、命令/category 权限、AUTH/HELLO 绑定、统一 dispatch 鉴权与持久化。
+- **完整 ACL（实施中——核心可落地部分已实现）**：设计见 [acl-design.md](acl-design.md)。
+  已实现可验证部分：`internal/acl` 用户/规则/selectors/SHA-256/ACL LOG/aclfile、`AUTH/HELLO/RESET`、
+  统一请求鉴权（key 读写/channel/事务/受限 PubSub/PSYNC）、ACL 管理命令、`[acl] users/file`、
+  `CONFIG REWRITE` inline ACL 回写、`MONITOR/SLOWLOG` 脱敏、`CLIENT user=`/`KILL USER`、
+  启动配置 `masteruser/masterauth` 握手 AUTH。
+  **暂缓/困难项（先记 TODO，不在本期硬做）**：
+  - 全量运行态 `CONFIG REWRITE` 字段回写：`slowlog-*`/`maxmemory`/运行时 `REPLICAOF` 等无
+    TOML 字段映射与 effective-config 快照层；当前仅保证 inline `[acl].users` 回写 + 保留
+    其余配置/注释（aclfile 模式不碰 aclfile）。
+  - `sanitize-payload` 真实清理语义：当前仅作为兼容 flag 输出，BoltDB 无 Lua/module payload
+    场景。
+  - ACL 元数据完整差分审计：命令目录由 Redis 8.2.1 `COMMAND INFO` 生成 + Bolt 扩展手工补全；
+    `SORT BY/GET` 内容派生 key、部分 `variable_flags` 命令细节、Redis 有而 BoltDB 未实现
+    子命令在 `ACL CAT` 中的取舍、与 Redis 逐命令完整差分待补。
+  - 运行时 `CONFIG SET masterauth/masteruser`（当前仅启动配置 `[replication] masteruser/
+    masterauth` + 握手 `AUTH`）与复制 ACL 全矩阵。
+  - channel 规则变更后的订阅撤销目前对受影响用户的活跃订阅连接整连接断开（比 Redis 逐订阅
+    判定更严格）；逐订阅复核可优化。
+  - 完整集成/fuzz/热路径基准与 2.16/118 正式发布验证待 M4 收口。
 - **Vector Set（P2 预研/原型）**：官方最新文档已有完整 12 命令、客户端、量化与 FILTER 语义，旧的
   「实验性 API」否决理由作废。先做精确检索功能原型并明确 O(N) 边界；持久化 HNSW、量化与召回率/
   延迟兼容作为独立后续阶段，未立项前不宣称支持。
@@ -106,7 +123,7 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | FUNCTION / FCALL / FCALL_RO | 随 Lua 排除（FUNCTION 是 Lua 引擎的容器命令） |
 | PFDEBUG / PFSELFTEST | HyperLogLog 内部调试命令（Redis 标记内部），不做 |
 | Lock Sharding / Lock-Free | 复杂度指数级，有明确瓶颈时再碰 |
-| ACL (partial) / FUNCTION | FUNCTION 随 Lua 排除；完整 ACL 已移为按需求候选，当前保持单隐式 default 用户模型 |
+| ACL (partial) / FUNCTION | FUNCTION 随 Lua 排除；ACL 核心已实现（边界/暂缓项见「后续功能候选」）；单隐式 default 模型作为历史边界记录 |
 | 1TB+ 规模化验证 | 无硬件条件（仅有 256GB HDD 测试环境） |
 
 <a id="closed-index"></a>
