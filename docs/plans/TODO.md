@@ -27,8 +27,11 @@
 >
 > - **`scripts/remote-nightly-soak.sh` 尚未在 2.16 实跑验证**：只在 1.251（aarch64）验证通过
 >   （rsync + 后台启动 + 日志越过 banner 进入 BUILDING）；2.16 恢复后跑一次即可（纯手动，不配 cron）。
-> - **命令类型审核覆盖面**：15 个核心命令/协议族已审（zset / hash / list / string 含 bitmap+LCS / set / geo / stream / 通用键命令 / 事务 / HLL / PubSub / 管理可观测 / Cluster / 复制协议 / RESP 形态），
->   其余命令族尚未审计（JSON / TimeSeries）；完整清单与建议优先级见下方「命令族审核覆盖」表。
+> - **P3：扩展命令族 JSON / TimeSeries 审核**：15 个核心命令/协议族已审，剩余 JSON 12 条、TimeSeries 16 条。
+>   先确定 Redis Stack 模块基线版本并启动参考实例，再按 RESP2/RESP3 差分审核 JSONPath、数字精度、RANGE 聚合、
+>   规则/标签索引、类型/过期/DUMP/RDB；完整清单见下方「命令族审核覆盖」表。
+> - **可选技术债**：ClusterBus 连接重试 / mesh 补发 MEET、Fuzz goroutine-leak 负载敏感判据等，见下方「可选技术债」。
+>   这些项目不阻塞发版，不与真实兼容缺陷混为一谈。
 >   set 审核顺带修复 3 项跨族发现：`SCAN ... TYPE` 过滤（此前未实现）、`RANDOMKEY` 判活、
 >   `RESTORE` 已存在键文案 `BUSYKEY Target key name already exists.`。
 
@@ -79,6 +82,17 @@
 > - **测试行长/多参调用的视觉列宽**：`cmd/scale-data-filler/main.go:95`、`internal/store/set.go:259,320`
 >   按 CJK 宽度 2 折算 124–127 列（字符/字节数 ≤120），可选再断行。
 >
+### 可选技术债（非阻塞）
+
+- **ClusterBus 连接失败重试**：`TestClusterFailover -count=10` 时，上轮节点 bus 端口复用可能让一次性 `CLUSTER MEET`
+  连接失败后不再重试；可为 `ClusterBus.Connect` 增加有界重试，或在 mesh 等待阶段补发 MEET，并用连续压测验证。
+- **ClusterSoak 迁移窗口 MOVED**：全量 `--full` 负载下偶发 `GET after SET: MOVED`，隔离复跑通过；先增加可诊断记录，
+  区分测试客户端未跟随重定向与服务端迁移状态问题，不为消除偶发而盲目改迁移逻辑。
+- **Fuzz goroutine-leak 判据**：`TestFuzzServerConcurrentStateChaos` 的固定 1s settle + 数量容差在全量 `-race` 负载下
+  可能误报；改为明确的取消/退出同步与 `testutil.Poll`，避免用放宽容差掩盖真实泄漏。
+- **Restore TTL 边界断言**：复核 `TestKeyAudit_RestoreArgs` 等 PTTL 断言是否覆盖秒级向上取整，消除时间片边界 flake，
+  保持服务端已声明的 TTL 精度契约不变。
+
 ## 方法论（守卫写作——lost 调查产出——保留）
 
 **通用判据教训**：凡"零丢失/零多余/全绿"的守卫，先问一句——**它的判据维度覆不覆盖目标缺陷

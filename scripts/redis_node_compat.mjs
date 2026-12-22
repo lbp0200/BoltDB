@@ -411,12 +411,12 @@ async function test_server(r) {
   const mods = await r.sendCommand(["MODULE", "LIST"]);
   check("MODULE LIST empty", 0, mods.length);
 
-  // FAILOVER without TO errors
+  // FAILOVER checks connected replicas before interpreting TO options.
   try {
     await r.sendCommand(["FAILOVER"]);
     check("FAILOVER errors", false, true);
   } catch (e) {
-    check("FAILOVER errors", true, String(e.message).includes("FAILOVER without TO"));
+    check("FAILOVER errors", true, String(e.message).includes("FAILOVER requires connected replicas"));
   }
 }
 

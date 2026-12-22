@@ -538,9 +538,9 @@ check "RESET returns RESET" "RESET" "$result"
 result=$($RCLI MODULE LIST 2>&1 || true)
 check "MODULE LIST empty" "(nil)" "$result"
 
-# FAILOVER without TO errors clearly
+# FAILOVER checks connected replicas before interpreting TO options
 result=$($RCLI FAILOVER 2>&1 || true)
-check_contains "FAILOVER without TO errors" "FAILOVER without TO" "$result"
+check_contains "FAILOVER without replicas errors" "FAILOVER requires connected replicas" "$result"
 
 # CLIENT TRACKINGINFO shows flags/redirect/prefixes
 result=$($RCLI CLIENT TRACKINGINFO 2>&1 || true)
