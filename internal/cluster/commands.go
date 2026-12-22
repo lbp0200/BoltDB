@@ -512,10 +512,11 @@ func (cc *ClusterCommands) handleForget(args []string) (string, error) {
 	}
 
 	delete(cc.cluster.Nodes, nodeID)
+	cc.cluster.Epoch++
+	cc.cluster.Myself.SetEpoch(cc.cluster.Epoch)
 	for i := range uint32(SlotCount) {
 		if cc.cluster.Slots[i] != nil && cc.cluster.Slots[i].ID == nodeID {
-			cc.cluster.Slots[i] = cc.cluster.Myself
-			cc.cluster.Myself.AddSlotRange(i, i)
+			cc.cluster.setSlotOwnerLocked(i, cc.cluster.Myself, cc.cluster.Epoch)
 		}
 	}
 
@@ -540,10 +541,11 @@ func (cc *ClusterCommands) handleReplicate(args []string) (string, error) {
 
 	cc.cluster.Myself.SetRoleAsSlave(masterID)
 
+	cc.cluster.Epoch++
+	master.SetEpoch(cc.cluster.Epoch)
 	for i := range uint32(SlotCount) {
 		if cc.cluster.Slots[i] == cc.cluster.Myself {
-			cc.cluster.Slots[i] = master
-			master.AddSlotRange(i, i)
+			cc.cluster.setSlotOwnerLocked(i, master, cc.cluster.Epoch)
 		}
 	}
 	cc.cluster.Myself.ClearSlots()
@@ -644,7 +646,7 @@ func (cc *ClusterCommands) handleFlushSlots(args []string) (string, error) {
 
 	for i := range uint32(SlotCount) {
 		if cc.cluster.Slots[i] == cc.cluster.Myself {
-			cc.cluster.Slots[i] = nil
+			cc.cluster.setSlotOwnerLocked(i, nil, 0)
 		}
 	}
 	cc.cluster.Myself.ClearSlots()
@@ -746,14 +748,14 @@ func (cc *ClusterCommands) handleReset(args []string) (string, error) {
 	if hard {
 		// HARD: 清除所有槽位
 		for i := range uint32(SlotCount) {
-			cc.cluster.Slots[i] = nil
+			cc.cluster.setSlotOwnerLocked(i, nil, 0)
 		}
 		cc.cluster.Myself.ClearSlots()
 	} else {
 		// SOFT: 保留当前节点的槽位
 		for i := range uint32(SlotCount) {
 			if cc.cluster.Slots[i] != cc.cluster.Myself {
-				cc.cluster.Slots[i] = nil
+				cc.cluster.setSlotOwnerLocked(i, nil, 0)
 			}
 		}
 		// 重新计算自己的槽位范围

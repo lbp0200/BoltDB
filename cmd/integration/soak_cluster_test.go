@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
@@ -25,6 +26,7 @@ const (
 	clusterSoakMaxDuration     = 48 * time.Hour
 	clusterSoakDefaultNodes    = 3
 	clusterSoakDefaultWriters  = 10
+	clusterSoakMaxAttempts     = 3
 )
 
 func getClusterSoakDuration() time.Duration {
@@ -387,60 +389,52 @@ func runClusterSoakWriter(ctx context.Context, env *clusterSoakEnv, id int, errC
 	slotMap := refreshSlotMap(ctx, env)
 
 	for ctx.Err() == nil {
-		slot := uint32(rng.IntN(cluster.SlotCount))
-		key := fmt.Sprintf(
-			"{%d}:soak:%d:%d",
-			slot,
-			id,
-			rng.Int64(),
-		)
+		tag := uint32(rng.IntN(cluster.SlotCount))
+		key, slot := newClusterSoakKey(tag, id, rng.Int64())
 		value := fmt.Sprintf("val-%d-%d", id, rng.Int64())
 
-		// Find the node that currently owns this slot
-		nodeIdx := slotMap[slot]
-		if nodeIdx < 0 || nodeIdx >= len(env.nodes) {
-			nodeIdx = 0
-		}
-		cli := env.nodes[nodeIdx].client
-		_, err := cli.Set(
+		var err error
+		_, slotMap, err = runClusterSoakCommand(
 			ctx,
+			env,
+			id,
+			slot,
 			key,
-			value,
-			0,
-		).Result()
+			"SET",
+			slotMap,
+			func(cli *redis.Client) (string, error) {
+				return "", cli.Set(ctx, key, value, 0).Err()
+			},
+		)
 		if err != nil {
-			if strings.Contains(err.Error(), "MOVED") {
-				slotMap = refreshSlotMap(ctx, env)
-				if ctx.Err() != nil {
-					return
-				}
-			} else if ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return
-			} else {
-				errCh <- fmt.Errorf("SET: %v", err)
 			}
+			errCh <- fmt.Errorf("SET: %w", err)
 			continue
 		}
 
 		if ctx.Err() != nil {
 			return
 		}
-		got, err := cli.Get(ctx, key).Result()
-		if err != nil && strings.Contains(err.Error(), "MOVED") {
-			// 槽迁移窗口：GET 与 SET 之间槽可能已迁移；刷新槽映射后重试（同 Redis 集群客户端语义）。
-			slotMap = refreshSlotMap(ctx, env)
-			if ctx.Err() != nil {
-				return
-			}
-			if idx := slotMap[slot]; idx >= 0 && idx < len(env.nodes) {
-				got, err = env.nodes[idx].client.Get(ctx, key).Result()
-			}
-		}
+		var got string
+		got, slotMap, err = runClusterSoakCommand(
+			ctx,
+			env,
+			id,
+			slot,
+			key,
+			"GET after SET",
+			slotMap,
+			func(cli *redis.Client) (string, error) {
+				return cli.Get(ctx, key).Result()
+			},
+		)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
-			errCh <- fmt.Errorf("GET after SET: %v", err)
+			errCh <- fmt.Errorf("GET after SET: %w", err)
 		} else if got != value {
 			errCh <- fmt.Errorf("value mismatch: got %q, want %q", got, value)
 		}
@@ -454,6 +448,262 @@ func runClusterSoakWriter(ctx context.Context, env *clusterSoakEnv, id int, errC
 			time.Sleep(time.Duration(rng.IntN(20)) * time.Millisecond)
 		}
 	}
+}
+
+func newClusterSoakKey(tag uint32, writerID int, nonce int64) (string, uint32) {
+	key := fmt.Sprintf("{%d}:soak:%d:%d", tag, writerID, nonce)
+	return key, cluster.Slot(key)
+}
+
+func TestClusterSoakKeyUsesActualHashSlot(t *testing.T) {
+	t.Parallel()
+	key, slot := newClusterSoakKey(8707, 0, 1)
+	assert.Equal(t, "{8707}:soak:0:1", key)
+	assert.Equal(t, uint32(10814), slot)
+	assert.Equal(t, cluster.Slot(key), slot)
+	assert.NotEqual(t, uint32(8707), slot)
+}
+
+func runClusterSoakCommand(
+	ctx context.Context,
+	env *clusterSoakEnv,
+	writerID int,
+	slot uint32,
+	key string,
+	op string,
+	slotMap []int,
+	command func(*redis.Client) (string, error),
+) (string, []int, error) {
+	initialNode := slotMap[slot]
+	trace := []string{}
+	var lastErr error
+	for attempt := 1; attempt <= clusterSoakMaxAttempts; attempt++ {
+		nodeIdx := slotMap[slot]
+		if nodeIdx < 0 || nodeIdx >= len(env.nodes) {
+			nodeIdx = 0
+			slotMap[slot] = nodeIdx
+		}
+		value, err := command(env.nodes[nodeIdx].client)
+		if err == nil {
+			return value, slotMap, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return "", slotMap, err
+		}
+
+		event := fmt.Sprintf("attempt=%d node=%d err=%v", attempt, nodeIdx, err)
+		movedAddr, moved := clusterSoakMovedAddr(err)
+		if !moved {
+			trace = append(trace, event)
+			break
+		}
+		targetIdx := clusterSoakNodeByAddr(env, movedAddr)
+		refreshed := refreshSlotMap(ctx, env)
+		if targetIdx >= 0 {
+			// The MOVED target is newer than a potentially stale CLUSTER SLOTS view.
+			refreshed[slot] = targetIdx
+		}
+		slotMap = refreshed
+		event += fmt.Sprintf(" moved=%s next-node=%d", movedAddr, slotMap[slot])
+		trace = append(trace, event)
+	}
+
+	finalNode := -1
+	if int(slot) < len(slotMap) {
+		finalNode = slotMap[slot]
+	}
+	return "", slotMap, fmt.Errorf(
+		"%s key=%q slot=%d writer=%d initial-node=%d final-node=%d attempts=%d trace=[%s] cluster-slots=%s: %w",
+		op,
+		key,
+		slot,
+		writerID,
+		initialNode,
+		finalNode,
+		len(trace),
+		strings.Join(trace, "; "),
+		clusterSoakSlotSnapshot(ctx, env, slot),
+		lastErr,
+	)
+}
+
+func clusterSoakMovedAddr(err error) (string, bool) {
+	if err == nil {
+		return "", false
+	}
+	fields := strings.Fields(err.Error())
+	if len(fields) < 3 || fields[0] != "MOVED" {
+		return "", false
+	}
+	return fields[2], true
+}
+
+func TestClusterSoakMovedAddr(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		err  error
+		addr string
+		ok   bool
+	}{
+		{name: "nil", err: nil, addr: "", ok: false},
+		{name: "moved", err: errors.New("MOVED 42 127.0.0.1:7001"), addr: "127.0.0.1:7001", ok: true},
+		{name: "ask is not moved", err: errors.New("ASK 42 127.0.0.1:7001"), addr: "", ok: false},
+		{name: "other error", err: errors.New("ERR no such key"), addr: "", ok: false},
+		{name: "truncated", err: errors.New("MOVED 42"), addr: "", ok: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			addr, ok := clusterSoakMovedAddr(tt.err)
+			assert.Equal(t, tt.addr, addr)
+			assert.Equal(t, tt.ok, ok)
+		})
+	}
+}
+
+type clusterSoakSlotsHook struct {
+	response any
+}
+
+func (h clusterSoakSlotsHook) DialHook(next redis.DialHook) redis.DialHook {
+	return next
+}
+
+func (h clusterSoakSlotsHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "cluster" {
+			if resp, ok := cmd.(*redis.Cmd); ok {
+				resp.SetVal(h.response)
+				return nil
+			}
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func (h clusterSoakSlotsHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func newClusterSoakCommandTestEnv(t *testing.T) *clusterSoakEnv {
+	t.Helper()
+	env := &clusterSoakEnv{nodes: make([]*clusterSoakNode, 2)}
+	ports := make([]int64, 2)
+	for i := range env.nodes {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		assert.NoError(t, err)
+		ports[i] = int64(listener.Addr().(*net.TCPAddr).Port)
+		client := redis.NewClient(&redis.Options{Addr: listener.Addr().String()})
+		env.nodes[i] = &clusterSoakNode{listener: listener, client: client}
+	}
+	response := []any{[]any{
+		int64(0),
+		int64(cluster.SlotCount - 1),
+		[]any{"127.0.0.1", ports[1], "node-1"},
+	}}
+	for _, node := range env.nodes {
+		node.client.AddHook(clusterSoakSlotsHook{response: response})
+	}
+	t.Cleanup(func() {
+		for _, node := range env.nodes {
+			_ = node.client.Close()
+			_ = node.listener.Close()
+		}
+	})
+	return env
+}
+
+func TestClusterSoakCommandMovedRetry(t *testing.T) {
+	t.Run("success after redirect", func(t *testing.T) {
+		env := newClusterSoakCommandTestEnv(t)
+		slotMap := make([]int, cluster.SlotCount)
+		attempts := 0
+		usedNode := -1
+		value, updated, err := runClusterSoakCommand(
+			t.Context(),
+			env,
+			7,
+			42,
+			"{42}:key",
+			"GET",
+			slotMap,
+			func(cli *redis.Client) (string, error) {
+				attempts++
+				if cli == env.nodes[1].client {
+					usedNode = 1
+					return "value", nil
+				}
+				return "", errors.New("MOVED 42 " + env.nodes[1].listener.Addr().String())
+			},
+		)
+		assert.NoError(t, err)
+		assert.Equal(t, "value", value)
+		assert.Equal(t, 2, attempts)
+		assert.Equal(t, 1, usedNode)
+		assert.Equal(t, 1, updated[42])
+	})
+
+	t.Run("continuous redirect is bounded and diagnostic", func(t *testing.T) {
+		env := newClusterSoakCommandTestEnv(t)
+		slotMap := make([]int, cluster.SlotCount)
+		attempts := 0
+		_, _, err := runClusterSoakCommand(
+			t.Context(),
+			env,
+			8,
+			42,
+			"{42}:key",
+			"GET after SET",
+			slotMap,
+			func(cli *redis.Client) (string, error) {
+				attempts++
+				return "", errors.New("MOVED 42 " + env.nodes[1].listener.Addr().String())
+			},
+		)
+		assert.Error(t, err)
+		assert.Equal(t, clusterSoakMaxAttempts, attempts)
+		assert.True(t, strings.Contains(err.Error(), "attempts=3"))
+		assert.True(t, strings.Contains(err.Error(), "slot=42"))
+		assert.True(t, strings.Contains(err.Error(), "cluster-slots="))
+	})
+}
+
+func clusterSoakNodeByAddr(env *clusterSoakEnv, addr string) int {
+	for i, node := range env.nodes {
+		if node.listener.Addr().String() == addr {
+			return i
+		}
+	}
+	return -1
+}
+
+func clusterSoakSlotSnapshot(ctx context.Context, env *clusterSoakEnv, slot uint32) string {
+	slots, err := env.nodes[0].client.Do(ctx, "CLUSTER", "SLOTS").Result()
+	if err != nil {
+		return fmt.Sprintf("query failed: %v", err)
+	}
+	entries, ok := slots.([]any)
+	if !ok {
+		return fmt.Sprintf("unexpected response %T", slots)
+	}
+	matched := []string{}
+	for _, raw := range entries {
+		entry, ok := raw.([]any)
+		if !ok || len(entry) < 3 {
+			continue
+		}
+		start, startOK := entry[0].(int64)
+		end, endOK := entry[1].(int64)
+		if startOK && endOK && start >= 0 && end >= start &&
+			slot >= uint32(start) && slot <= uint32(end) {
+			matched = append(matched, fmt.Sprintf("%v", entry))
+		}
+	}
+	if len(matched) == 0 {
+		return "no owner entry"
+	}
+	return strings.Join(matched, "; ")
 }
 
 func refreshSlotMap(ctx context.Context, env *clusterSoakEnv) []int {

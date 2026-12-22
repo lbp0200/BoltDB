@@ -32,6 +32,30 @@ func TestClearSlots_NilSlice(t *testing.T) {
 	assert.Nil(t, slots)
 }
 
+func TestClusterSlotEpochPersistence(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	peer := NewNode("slot-epoch-persistence-peer", "127.0.0.1:7003")
+	peer.EnsureMasterFlag()
+	cluster.AddNode(peer)
+
+	const slot = uint32(42)
+	assert.NoError(t, cluster.AssignSlot(slot, peer.ID))
+	wantEpoch := cluster.slotEpochs[slot]
+	reloaded, err := NewCluster(
+		t.Context(),
+		cluster.Store,
+		cluster.Myself.ID,
+		cluster.Myself.Addr,
+	)
+	assert.NoError(t, err)
+	assert.Equal(t, peer.ID, reloaded.GetSlotOwner(slot).ID)
+	assert.Equal(t, wantEpoch, reloaded.slotEpochs[slot])
+	assert.False(t, reloaded.Myself.HasSlot(slot))
+	assert.True(t, reloaded.Nodes[peer.ID].HasSlot(slot))
+}
+
 func TestLoadState(t *testing.T) {
 	cluster := &Cluster{
 		Myself: NewNode("self-id", "127.0.0.1:6379"),

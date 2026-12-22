@@ -20,14 +20,15 @@ import (
 
 // Cluster 表示Redis集群
 type Cluster struct {
-	Myself *Node               // 当前节点
-	Nodes  map[string]*Node    // 所有节点，key为节点ID
-	Slots  [SlotCount]*Node    // 槽位到节点的映射
-	Store  *store.BotreonStore // 数据存储
-	Epoch  int64               // 当前配置纪元
-	mu     sync.RWMutex        // 保护集群状态的锁
-	Gossip *Gossiper           // 节点间 gossip 协议
-	Bus    *ClusterBus         // 集群总线（节点间持久 TCP 连接）
+	Myself     *Node               // 当前节点
+	Nodes      map[string]*Node    // 所有节点，key为节点ID
+	Slots      [SlotCount]*Node    // 槽位到节点的映射
+	slotEpochs [SlotCount]int64    // 每个槽位独立仲裁的配置纪元
+	Store      *store.BotreonStore // 数据存储
+	Epoch      int64               // 当前配置纪元
+	mu         sync.RWMutex        // 保护集群状态的锁
+	Gossip     *Gossiper           // 节点间 gossip 协议
+	Bus        *ClusterBus         // 集群总线（节点间持久 TCP 连接）
 
 	pfailReports map[string]map[string]struct{} // nodeID → set of reporters
 	// usurpedSlots: FAIL 晋升时从失败节点接管的槽位（nodeID → 槽位范围）。
@@ -138,11 +139,12 @@ func (c *Cluster) AddNode(node *Node) {
 func (c *Cluster) RemoveNode(nodeID string) {
 	c.mu.Lock()
 	delete(c.Nodes, nodeID)
+	c.Epoch++
+	c.Myself.SetEpoch(c.Epoch)
 	// 将该节点负责的槽位重新分配给当前节点
 	for i := range uint32(SlotCount) {
 		if c.Slots[i] != nil && c.Slots[i].ID == nodeID {
-			c.Slots[i] = c.Myself
-			c.Myself.AddSlotRange(i, i)
+			c.setSlotOwnerLocked(i, c.Myself, c.Epoch)
 		}
 	}
 	c.mu.Unlock()
@@ -156,14 +158,16 @@ func (c *Cluster) RemoveNode(nodeID string) {
 // 调用者必须持有 c.mu 写锁。
 func (c *Cluster) usurpFailedNodeSlots(failedNodeID string) {
 	taken := []uint32{}
+	nextEpoch := c.Epoch + 1
 	for i := range uint32(SlotCount) {
 		if c.Slots[i] != nil && c.Slots[i].ID == failedNodeID {
-			c.Slots[i] = c.Myself
-			c.Myself.AddSlotRange(i, i)
+			c.setSlotOwnerLocked(i, c.Myself, nextEpoch)
 			taken = append(taken, i)
 		}
 	}
 	if len(taken) > 0 {
+		c.Epoch = nextEpoch
+		c.Myself.SetEpoch(nextEpoch)
 		c.usurpedSlots[failedNodeID] = mergeConsecutiveSlots(taken)
 	}
 }
@@ -202,22 +206,20 @@ func (c *Cluster) recoverFailedNode(nodeID string) bool {
 	}
 	delete(c.usurpedSlots, nodeID)
 
+	nextEpoch := c.Epoch + 1
 	for _, r := range ranges {
 		for i := r.Start; i <= r.End; i++ {
 			// 仅归还仍由本节点持有的槽位；已被迁移/改指其他节点的槽位不动
 			if c.Slots[i] != nil && c.Slots[i].ID == c.Myself.ID {
-				c.Slots[i] = node
-				node.AddSlotRange(i, i)
+				c.setSlotOwnerLocked(i, node, nextEpoch)
 				dirty = true
 			}
 		}
 	}
 	if dirty {
-		// 归还后重建本节点的槽位范围（AddSlotRange 是增量式的，需去掉已归还槽位）
-		c.rebuildMyselfSlotRanges()
 		// 提升恢复节点的 epoch，使归还通过 gossip 的 epoch 仲裁传播到所有节点
-		c.Epoch++
-		node.SetEpoch(c.Epoch)
+		c.Epoch = nextEpoch
+		node.SetEpoch(nextEpoch)
 		logger.Logger.Info().
 			Str("node", nodeID).
 			Str("addr", node.Addr).
@@ -227,16 +229,32 @@ func (c *Cluster) recoverFailedNode(nodeID string) bool {
 	return dirty
 }
 
-// rebuildMyselfSlotRanges 根据 Slots 映射重建本节点的槽位范围。
-// 调用者必须持有 c.mu 写锁。
-func (c *Cluster) rebuildMyselfSlotRanges() {
-	mine := []uint32{}
-	for i := range uint32(SlotCount) {
-		if c.Slots[i] != nil && c.Slots[i].ID == c.Myself.ID {
-			mine = append(mine, i)
-		}
+// setSlotOwnerLocked updates the owner map, per-slot epoch and both nodes'
+// advertised ranges as one invariant. Callers must hold c.mu for writing.
+func (c *Cluster) setSlotOwnerLocked(slot uint32, owner *Node, epoch int64) bool {
+	previous := c.Slots[slot]
+	changed := previous != owner || c.slotEpochs[slot] != epoch
+	if previous != nil && previous != owner {
+		previous.RemoveSlot(slot)
 	}
-	c.Myself.SetSlots(mergeConsecutiveSlots(mine))
+	c.Slots[slot] = owner
+	c.slotEpochs[slot] = epoch
+	if owner != nil && previous != owner {
+		owner.AddSlotRange(slot, slot)
+	}
+	return changed
+}
+
+// slotEpochLocked returns the per-slot epoch, falling back to the legacy
+// node-wide epoch for configs written before per-slot epochs were persisted.
+func (c *Cluster) slotEpochLocked(slot uint32) int64 {
+	if epoch := c.slotEpochs[slot]; epoch > 0 {
+		return epoch
+	}
+	if owner := c.Slots[slot]; owner != nil {
+		return owner.GetEpoch()
+	}
+	return 0
 }
 
 // AssignSlot 将槽位分配给指定节点
@@ -254,10 +272,9 @@ func (c *Cluster) AssignSlot(slot uint32, nodeID string) error {
 		return fmt.Errorf("node %s not found", nodeID)
 	}
 
-	c.Slots[slot] = node
-	node.AddSlotRange(slot, slot)
 	c.Epoch++
 	node.SetEpoch(c.Epoch)
+	c.setSlotOwnerLocked(slot, node, c.Epoch)
 
 	// 清除当前节点的迁移状态（如果这个 slot 正在被迁移或导入）
 	c.Myself.ClearSlotMigration(slot)
@@ -282,12 +299,11 @@ func (c *Cluster) AssignSlotRange(start, end uint32, nodeID string) error {
 		return fmt.Errorf("node %s not found", nodeID)
 	}
 
-	for i := start; i <= end; i++ {
-		c.Slots[i] = node
-	}
 	c.Epoch++
 	node.SetEpoch(c.Epoch)
-	node.AddSlotRange(start, end)
+	for i := start; i <= end; i++ {
+		c.setSlotOwnerLocked(i, node, c.Epoch)
+	}
 	c.mu.Unlock()
 
 	return c.SaveConfig()
@@ -302,34 +318,10 @@ func (c *Cluster) RemoveSlot(slot uint32) error {
 		return fmt.Errorf("slot %d out of range", slot)
 	}
 
-	owner := c.Slots[slot]
-	if owner == nil {
+	if c.Slots[slot] == nil {
 		return nil
 	}
-
-	c.Slots[slot] = nil
-
-	if owner.ID == c.Myself.ID {
-		updated := []SlotRange{}
-		for _, r := range c.Myself.GetSlotRanges() {
-			// 各分支交错 append/continue，保留 else-if 链表达区间拆分语义
-			if slot < r.Start || slot > r.End {
-				updated = append(updated, r)
-			} else if r.Start == r.End {
-				// 单槽区间，直接移除
-				continue
-			} else if slot == r.Start {
-				updated = append(updated, SlotRange{Start: slot + 1, End: r.End})
-			} else if slot == r.End {
-				updated = append(updated, SlotRange{Start: r.Start, End: slot - 1})
-			} else {
-				updated = append(updated, SlotRange{Start: r.Start, End: slot - 1})
-				updated = append(updated, SlotRange{Start: slot + 1, End: r.End})
-			}
-		}
-		c.Myself.SetSlots(updated)
-	}
-
+	c.setSlotOwnerLocked(slot, nil, 0)
 	return c.saveConfigLocked()
 }
 

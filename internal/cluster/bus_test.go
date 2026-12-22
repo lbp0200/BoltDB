@@ -247,6 +247,48 @@ func TestClusterBusReconnectStopCancelsPending(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestClusterBusSlotOwnerUsesPerSlotEpoch(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	bus := NewClusterBus(t.Context(), cluster)
+	defer bus.Stop()
+	peer := NewNode("per-slot-epoch-peer", "127.0.0.1:7002")
+	peer.EnsureMasterFlag()
+	cluster.AddNode(peer)
+
+	const slot = uint32(500)
+	cluster.Myself.SetEpoch(100)
+	cluster.slotEpochs[slot] = 1
+	peer.SetEpoch(2)
+	dirty := bus.ApplyGossipPayloadFrom(peer.ID, &GossipPayload{
+		Epoch: 2,
+		SlotOwners: []SlotOwnerEntry{{
+			NodeID: peer.ID,
+			Epoch:  2,
+			Ranges: []SlotOwnerRange{{Start: slot, End: slot}},
+		}},
+	})
+	assert.True(t, dirty)
+	assert.Equal(t, peer, cluster.GetSlotOwner(slot))
+	assert.Equal(t, int64(2), cluster.slotEpochs[slot])
+	assert.False(t, cluster.Myself.HasSlot(slot))
+	assert.True(t, peer.HasSlot(slot))
+
+	// A stale claim must not move the slot back, even when the claiming
+	// node has a much larger node-wide epoch from unrelated assignments.
+	dirty = bus.ApplyGossipPayloadFrom(cluster.Myself.ID, &GossipPayload{
+		Epoch: 100,
+		SlotOwners: []SlotOwnerEntry{{
+			NodeID: cluster.Myself.ID,
+			Epoch:  1,
+			Ranges: []SlotOwnerRange{{Start: slot, End: slot}},
+		}},
+	})
+	assert.False(t, dirty)
+	assert.Equal(t, peer, cluster.GetSlotOwner(slot))
+}
+
 func TestNodeBusAddrPrefersAdvertisedAddr(t *testing.T) {
 	t.Parallel()
 	node := NewNode("node1", "127.0.0.1:6380")

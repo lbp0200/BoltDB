@@ -75,6 +75,26 @@ func TestMergeConsecutiveSlotsUnsorted(t *testing.T) {
 	assert.Nil(t, mergeConsecutiveSlots([]uint32{}))
 }
 
+func TestClusterAssignSlotRemovesPreviousOwnerRange(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	peer := NewNode("previous-owner-range-peer", "127.0.0.1:7001")
+	peer.EnsureMasterFlag()
+	cluster.AddNode(peer)
+
+	const slot = uint32(42)
+	assert.NoError(t, cluster.AssignSlot(slot, peer.ID))
+	assert.Equal(t, peer, cluster.GetSlotOwner(slot))
+	assert.False(t, cluster.Myself.HasSlot(slot))
+	assert.True(t, peer.HasSlot(slot))
+
+	assert.NoError(t, cluster.AssignSlot(slot, cluster.Myself.ID))
+	assert.Equal(t, cluster.Myself, cluster.GetSlotOwner(slot))
+	assert.False(t, peer.HasSlot(slot))
+	assert.True(t, cluster.Myself.HasSlot(slot))
+}
+
 func TestClusterCreation(t *testing.T) {
 	t.Parallel()
 	cluster, cleanup := setupTestCluster(t)

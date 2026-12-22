@@ -16,6 +16,7 @@ type persistedClusterState struct {
 	Nodes          map[string]*persistedNode `json:"nodes"`
 	Epoch          int64                     `json:"epoch"`
 	Slots          []persistedSlotOwner      `json:"slots"`
+	SlotEpochs     []int64                   `json:"slot_epochs,omitempty"`
 	NodeID         string                    `json:"node_id"`
 	Addr           string                    `json:"addr"`
 	MigratingSlots []persistedSlotMigration  `json:"migrating_slots,omitempty"`
@@ -48,11 +49,13 @@ type persistedSlotOwner struct {
 // 调用者必须保证至少持有 c.mu 的读锁（RLock）。
 func (c *Cluster) saveConfigLocked() error {
 	state := persistedClusterState{
-		NodeID: c.Myself.ID,
-		Addr:   c.Myself.Addr,
-		Epoch:  c.Epoch,
-		Nodes:  make(map[string]*persistedNode),
+		NodeID:     c.Myself.ID,
+		Addr:       c.Myself.Addr,
+		Epoch:      c.Epoch,
+		Nodes:      make(map[string]*persistedNode),
+		SlotEpochs: make([]int64, SlotCount),
 	}
+	copy(state.SlotEpochs, c.slotEpochs[:])
 
 	for id, node := range c.Nodes {
 		flags, masterID, epoch := node.PersistSnapshot()
@@ -224,15 +227,22 @@ func (c *Cluster) loadState(state persistedClusterState) {
 	}
 
 	clearSlots(c.Slots[:])
+	clear(c.slotEpochs[:])
+	for _, node := range c.Nodes {
+		node.SetSlots(nil)
+	}
 	for _, so := range state.Slots {
 		node, exists := c.Nodes[so.NodeID]
 		if !exists {
 			node = c.Myself
 		}
 		for i := so.Start; i <= so.End; i++ {
-			c.Slots[i] = node
+			epoch := node.GetEpoch()
+			if len(state.SlotEpochs) == SlotCount && state.SlotEpochs[i] > 0 {
+				epoch = state.SlotEpochs[i]
+			}
+			c.setSlotOwnerLocked(i, node, epoch)
 		}
-		node.AddSlotRange(so.Start, so.End)
 	}
 
 	// 恢复迁移状态（中断恢复）

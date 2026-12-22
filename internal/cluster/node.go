@@ -78,6 +78,29 @@ func (n *Node) AddSlotRange(start, end uint32) {
 	n.Slots = append(n.Slots, SlotRange{Start: start, End: end})
 }
 
+// RemoveSlot removes one slot from the node's advertised ownership ranges.
+func (n *Node) RemoveSlot(slot uint32) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	updated := make([]SlotRange, 0, len(n.Slots))
+	for _, r := range n.Slots {
+		if slot < r.Start || slot > r.End {
+			updated = append(updated, r)
+			continue
+		}
+		if r.Start == r.End {
+			continue
+		}
+		if slot > r.Start {
+			updated = append(updated, SlotRange{Start: r.Start, End: slot - 1})
+		}
+		if slot < r.End {
+			updated = append(updated, SlotRange{Start: slot + 1, End: r.End})
+		}
+	}
+	n.Slots = updated
+}
+
 // HasSlot 检查节点是否负责指定的槽位
 func (n *Node) HasSlot(slot uint32) bool {
 	n.mu.RLock()

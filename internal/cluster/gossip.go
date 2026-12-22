@@ -229,10 +229,11 @@ func (g *Gossiper) checkFailures() {
 			Dur("age", time.Duration(age)*time.Millisecond).
 			Msg("cluster gossip: removing stale node")
 		delete(g.cluster.Nodes, id)
+		g.cluster.Epoch++
+		g.cluster.Myself.SetEpoch(g.cluster.Epoch)
 		for i := range uint32(SlotCount) {
 			if g.cluster.Slots[i] != nil && g.cluster.Slots[i].ID == id {
-				g.cluster.Slots[i] = g.cluster.Myself
-				g.cluster.Myself.AddSlotRange(i, i)
+				g.cluster.setSlotOwnerLocked(i, g.cluster.Myself, g.cluster.Epoch)
 			}
 		}
 	}
