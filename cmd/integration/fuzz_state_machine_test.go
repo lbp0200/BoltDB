@@ -2,12 +2,14 @@ package integration
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"math/rand/v2"
 	"net"
 	"os"
 	"runtime"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lbp0200/BoltDB/internal/store"
+	"github.com/lbp0200/BoltDB/internal/testutil"
 )
 
 // opcodes for state-machine chaos fuzzing
@@ -733,6 +736,7 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 
 	var wg sync.WaitGroup
 	clients := rng.IntN(6) + 3
+	connReports := make(chan concurrentStateChaosClientReport, clients)
 
 	for i := range clients {
 		wg.Go(func() {
@@ -743,7 +747,11 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 			if err != nil {
 				return
 			}
-			defer conn.Close()
+			report := concurrentStateChaosClientReport{addr: conn.LocalAddr().String()}
+			defer func() {
+				_ = conn.Close()
+				connReports <- report
+			}()
 			creader := bufio.NewReaderSize(conn, 512)
 
 			ops := crng.IntN(8) + 2
@@ -763,6 +771,9 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 				if !executed {
 					continue
 				}
+				if concurrentStateChaosBlockingOp(op) {
+					report.blockingCommands++
+				}
 
 				if op == fsmQUIT || op == fsmCLIENTKILL {
 					break
@@ -777,12 +788,31 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 
 	wg.Wait()
 	cancel()
+	close(connReports)
+	reports := []concurrentStateChaosClientReport{}
+	maxBlockingCommands := 0
+	for report := range connReports {
+		reports = append(reports, report)
+		maxBlockingCommands = max(maxBlockingCommands, report.blockingCommands)
+	}
+	drainTimeout := concurrentStateChaosDrainTimeout(maxBlockingCommands)
+	if !waitForConcurrentStateChaosConnections(t.Context(), reports, drainTimeout) {
+		t.Errorf(
+			"seq %d: connections still registered after clients exited (timeout=%s): %v",
+			seq,
+			drainTimeout,
+			reports,
+		)
+		logConcurrentStateChaosStacks(t)
+	}
 
-	time.Sleep(goroutineSettleTime)
-
-	// goroutine leak
-	final := runtime.NumGoroutine()
-	if leak := final - baseline; leak > goroutineTolerance*2 {
+	final, settled := waitForConcurrentStateChaosGoroutines(
+		t.Context(),
+		baseline,
+		goroutineTolerance*2,
+	)
+	if !settled {
+		leak, _ := concurrentStateChaosLeak(baseline, final, goroutineTolerance*2)
 		t.Errorf(
 			"seq %d (%d clients): goroutine leak: %d (baseline=%d, final=%d)",
 			seq,
@@ -791,6 +821,7 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 			baseline,
 			final,
 		)
+		logConcurrentStateChaosStacks(t)
 	}
 
 	// server responsive
@@ -805,6 +836,128 @@ func testConcurrentStateChaos(t *testing.T, rng *rand.Rand, seq int) {
 		if err := sharedDB.Check(); err != nil {
 			t.Logf("seq %d: store consistency (soft): %v", seq, err)
 		}
+	}
+}
+
+type concurrentStateChaosClientReport struct {
+	addr             string
+	blockingCommands int
+}
+
+func concurrentStateChaosBlockingOp(op byte) bool {
+	switch op {
+	case fsmBLPOP, fsmBRPOP, fsmBLMOVE, fsmBZPOPMAX, fsmXREADBLOCK:
+		return true
+	default:
+		return false
+	}
+}
+
+// concurrentStateChaosDrainTimeout derives the drain bound from commands
+// actually sent on one connection. Each queued blocking op has a 1s timeout;
+// client close cannot retroactively remove already buffered commands.
+func concurrentStateChaosDrainTimeout(maxBlockingCommands int) time.Duration {
+	return 5*time.Second + time.Duration(maxBlockingCommands)*1100*time.Millisecond
+}
+
+func waitForConcurrentStateChaosConnections(
+	ctx context.Context,
+	reports []concurrentStateChaosClientReport,
+	timeout time.Duration,
+) bool {
+	return testutil.Poll(ctx, timeout, func() bool {
+		listing, err := sharedClient.Do(ctx, "CLIENT", "LIST").Text()
+		if err != nil {
+			return false
+		}
+		for _, report := range reports {
+			if strings.Contains(listing, "addr="+report.addr+" ") {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func waitForConcurrentStateChaosGoroutines(ctx context.Context, baseline, tolerance int) (int, bool) {
+	stableSamples := 0
+	final := runtime.NumGoroutine()
+	settled := testutil.Poll(ctx, 5*time.Second, func() bool {
+		final = runtime.NumGoroutine()
+		if _, leaking := concurrentStateChaosLeak(baseline, final, tolerance); leaking {
+			stableSamples = 0
+			return false
+		}
+		stableSamples++
+		return stableSamples >= 3
+	})
+	return final, settled
+}
+
+func concurrentStateChaosLeak(baseline, final, tolerance int) (int, bool) {
+	delta := final - baseline
+	return delta, delta > tolerance
+}
+
+func logConcurrentStateChaosStacks(t *testing.T) {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := pprof.Lookup("goroutine").WriteTo(&buf, 2); err != nil {
+		t.Logf("goroutine profile: %v", err)
+		return
+	}
+	t.Logf("goroutine profile after concurrent-state-chaos:\n%s", buf.String())
+}
+
+func TestConcurrentStateChaosDrainTimeout(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name             string
+		blockingCommands int
+		want             time.Duration
+	}{
+		{name: "no blocking commands", blockingCommands: 0, want: 5 * time.Second},
+		{name: "three queued blocking commands", blockingCommands: 3, want: 8300 * time.Millisecond},
+		{name: "maximum queued blocking commands", blockingCommands: 9, want: 14900 * time.Millisecond},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := concurrentStateChaosDrainTimeout(tt.blockingCommands); got != tt.want {
+				t.Fatalf("drain timeout=%v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestConcurrentStateChaosLeakDetector proves the predicate still detects real
+// retained goroutines instead of merely tolerating a larger process-wide count.
+func TestConcurrentStateChaosLeakDetector(t *testing.T) {
+	const extra = goroutineTolerance*2 + 1
+	baseline := runtime.NumGoroutine()
+	started := make(chan struct{}, extra)
+	release := make(chan struct{})
+	done := make(chan struct{}, extra)
+	for range extra {
+		go func() {
+			started <- struct{}{}
+			<-release
+			done <- struct{}{}
+		}()
+	}
+	for range extra {
+		<-started
+	}
+	_, detected := concurrentStateChaosLeak(
+		baseline,
+		runtime.NumGoroutine(),
+		goroutineTolerance*2,
+	)
+	close(release)
+	for range extra {
+		<-done
+	}
+	if !detected {
+		t.Fatal("retained goroutines were not detected")
 	}
 }
 
