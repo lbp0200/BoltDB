@@ -287,11 +287,12 @@ func TestKeyAudit_RestoreArgs(t *testing.T) {
 	assert.Equal(t, "BUSYKEY Target key name already exists.",
 		keyAuditErr(t, keyAuditExec(t, handler, state, "RESTORE", "dst", "0", payload)))
 	assert.Equal(t, proto.OK, keyAuditExec(t, handler, state, "RESTORE", "dst", "0", payload, "REPLACE"))
+	beforeRestore := time.Now().UnixMilli()
 	assert.Equal(t, proto.OK, keyAuditExec(t, handler, state, "RESTORE", "dst2", "100", payload, "IDLETIME", "5", "FREQ", "3"))
+	afterRestore := time.Now().UnixMilli()
 	pttl := shapeInteger(t, keyAuditExec(t, handler, state, "PTTL", "dst2"))
-	// BoltDB 秒级精度（声明偏差）：100ms 向上取整到 1 秒 → PTTL=1000
-	assert.True(t, pttl > 0 && pttl <= 1000)
-	assert.Equal(t, int64(1000), pttl)
+	afterPTTL := time.Now().UnixMilli()
+	assertRestorePTTLInWindow(t, beforeRestore, afterRestore, afterPTTL, 100, pttl)
 
 	// 篡改 payload → CRC 错误
 	corrupt := []byte(payload)
@@ -307,6 +308,39 @@ func TestKeyAudit_RestoreArgs(t *testing.T) {
 	assert.Equal(t, proto.OK, keyAuditExec(t, handler, state, "RESTORE", "dst5",
 		strconv.FormatInt(future, 10), payload, "ABSTTL"))
 	assert.Equal(t, int64(1), shapeInteger(t, keyAuditExec(t, handler, state, "EXISTS", "dst5")))
+}
+
+// assertRestorePTTLInWindow 用 RESTORE 与 PTTL 的实际调用时间窗口计算合法结果。
+// 例如 RESTORE 100ms 发生在当前秒的最后 100ms 内时，秒级向上取整会产生
+// 2000ms，而不是固定 1000ms；读取跨过整秒后还可能合法减少 1000ms。
+func assertRestorePTTLInWindow(
+	t *testing.T,
+	beforeRestore int64,
+	afterRestore int64,
+	afterPTTL int64,
+	ttlMS int64,
+	got int64,
+) {
+	t.Helper()
+	minExpireSec := (beforeRestore + ttlMS + 999) / 1000
+	maxExpireSec := (afterRestore + ttlMS + 999) / 1000
+	minReadSec := beforeRestore / 1000
+	maxReadSec := afterPTTL / 1000
+	for readSec := minReadSec; readSec <= maxReadSec; readSec++ {
+		for expireSec := minExpireSec; expireSec <= maxExpireSec; expireSec++ {
+			if got == (expireSec-readSec)*1000 {
+				return
+			}
+		}
+	}
+	t.Fatalf(
+		"PTTL=%d outside RESTORE window: restore=[%d,%d] read<=%d ttl=%dms",
+		got,
+		beforeRestore,
+		afterRestore,
+		afterPTTL,
+		ttlMS,
+	)
 }
 
 // TestKeyAudit_SortSemantics 守卫 K-10：类型/数值校验/LIMIT/GET/dontsort/STORE。

@@ -199,6 +199,29 @@ func TestStringAudit_SetOptionsConditions(t *testing.T) {
 	assert.Equal(t, int64(-1), ttl)
 }
 
+func TestStringAudit_CeilDiv1000Boundaries(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   int64
+		want int64
+	}{
+		{name: "zero", in: 0, want: 0},
+		{name: "first millisecond", in: 1, want: 1},
+		{name: "before second", in: 999, want: 1},
+		{name: "exact second", in: 1000, want: 1},
+		{name: "after second", in: 1001, want: 2},
+		{name: "relative 100ms near next second", in: 1950, want: 2},
+		{name: "last millisecond", in: 1999, want: 2},
+		{name: "second exact again", in: 2000, want: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, ceilDiv1000(tt.in))
+		})
+	}
+}
+
 func toArgs(ss ...string) [][]byte {
 	out := make([][]byte, len(ss))
 	for i, s := range ss {
