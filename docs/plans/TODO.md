@@ -19,11 +19,11 @@
 
 ## 待办
 
-> **待办现状（2026-12-22；HEAD `5ccbadb`）**：15 个核心命令/协议族及 JSON、TimeSeries 扩展族均已审核收口。
-> TD-1～TD-5 与 nightly-soak 均已收口，118 全量 `-race` 和 10m+5m+5m nightly baseline 全绿。
+> **待办现状（2026-12-22；HEAD `bc7535a`）**：15 个核心命令/协议族及 JSON、TimeSeries 扩展族均已审核收口。
+> TD-1～TD-5、nightly-soak 与 MIGRATE 正确性均已收口，118 全量 `-race` 和 nightly baseline 全绿。
 > **今后所有测试固定到 118 编译容器，2.16 只用于部署、不运行任何测试。**
 >
-> **当前未完成项**：无阻塞性待办。仅剩 TD-6 PGO 暂缓评估，需要生产代表性 profile 与同机基准数据后再决策。
+> **当前未完成项**：无阻塞性待办。TD-6 PGO 暂缓；完整 ACL 与 Vector Set 从「不做」移为按需求立项的候选。
 
 ### 命令族审核覆盖（2026-12-22 统计）
 
@@ -58,7 +58,7 @@
 
 | 优先级 | 族 | 范围 | 决策 |
 |---|---|---|---|
-| 不做 | Lua/EVAL/FUNCTION、Vector Set、PFDEBUG/PFSELFTEST | — | 已列入下方「架构边界（已决策：不做）」 |
+| 不做 | Lua/EVAL/FUNCTION、PFDEBUG/PFSELFTEST | — | 已列入下方「架构边界（已决策：不做）」；Vector Set 移为按需求候选 |
 
 > 审核方法沿用：全量静态阅读 + 差分探针（核心族以 Redis 8.2.1 为基线，扩展族以对应 Redis Stack 模块版本为基线）
 > → 报告落 `docs/audits/<type>-code-audit-YYYY-MM-DD.md` → 按 P0/P1/P2 修复 → 回归守卫
@@ -70,6 +70,16 @@
   修复提交、pre/post 证据及验证结果见下方「已收口」索引。
 - **TD-6（PGO）暂缓**：取得生产代表性 profile 后，在同一机器、同一二进制参数下比较 CPU、p50/p99、
   内存与核心 benchmark；收益不稳定或样本不具代表性就不引入 `default.pgo`，继续记录于 `.modernize`。
+
+### 后续功能候选（按需求立项，非阻塞）
+
+- **完整 ACL（P2）**：当前单隐式 default 用户模型保持不变；有真实多用户需求时，再实施用户/密码、
+  key/channel pattern、命令/category 权限、AUTH/HELLO 绑定、统一 dispatch 鉴权与持久化。
+- **Vector Set（P2 预研/原型）**：官方最新文档已有完整 12 命令、客户端、量化与 FILTER 语义，旧的
+  「实验性 API」否决理由作废。先做精确检索功能原型并明确 O(N) 边界；持久化 HNSW、量化与召回率/
+  延迟兼容作为独立后续阶段，未立项前不宣称支持。
+- **Lua / FUNCTION**：仍不主动实施；只有明确脚本需求时才评估纯 Go 沙箱。完整 EVAL 的原子执行、
+  effects replication、SCRIPT KILL、类型转换与 Cluster 约束必须先设计，不能以「能运行 Lua」冒充兼容。
 
 > 后续技术债仍按“先判别证据、再最小修复、最后压力验证”推进。所有 Go 测试在 118 执行，
 > 全量门禁为 `go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...`；
@@ -92,12 +102,11 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | 边界 | 原因 |
 |------|------|
 | commit-seq ↔ repl-offset 映射（Issue #3 草案） | 已由 `processRequest` 读锁跨越 commit→Append 实现线性绑定，无需映射表；详见 `docs/failures/snapshot-inconsistency.md` §4 |
-| EVAL / SCRIPT (Lua) | Lua 沙箱逃逸风险 + 维护成本，非定位 |
+| EVAL / SCRIPT (Lua) | 完整原子执行与 effects replication 成本高；无明确需求，不主动实施 |
 | FUNCTION / FCALL / FCALL_RO | 随 Lua 排除（FUNCTION 是 Lua 引擎的容器命令） |
-| Vector Set（12 个） | Redis 8 实验性特性，API 不稳定，不做 |
 | PFDEBUG / PFSELFTEST | HyperLogLog 内部调试命令（Redis 标记内部），不做 |
 | Lock Sharding / Lock-Free | 复杂度指数级，有明确瓶颈时再碰 |
-| ACL (partial) / FUNCTION / MIGRATE | FUNCTION 随 Lua 排除；MIGRATE 不适用（嵌入式）；ACL 仅实现 CAT/LIST/USERS/WHOAMI/HELP |
+| ACL (partial) / FUNCTION | FUNCTION 随 Lua 排除；完整 ACL 已移为按需求候选，当前保持单隐式 default 用户模型 |
 | 1TB+ 规模化验证 | 无硬件条件（仅有 256GB HDD 测试环境） |
 
 <a id="closed-index"></a>
@@ -142,6 +151,7 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | **hash 审核修复（25 项全修，含字段级 TTL 家族落地）** | 2026-12-20 | `docs/audits/hash-code-audit-2026-12-20.md` 修复状态表——P0：写路径判活清扫（HA-01 幽灵复活）/HSetNX+HMSet 类型检查/RDB+DUMP 死键过滤/长度定界键空间 `HASH\|<len>\|<key>\|f\|<field>`（HA-05 嵌套隔离+冒号字段+`__count__` HA-25，不做历史迁移）/解压统一（HA-06 含 HIncrBy 新路径与 HSCAN 值）；P1：HSetMulti 原子+新增数返回/HDEL 归零删键/HSCAN bookmark Seek 全等（连带通用 SCAN）/HINCRBYFLOAT 以 `big.Float(prec=64)` 复刻 x87 long double（0.1+0.2=0.3、1e308+1e308 长定点串逐位对齐）；P2：HRANDFIELD count 语义/HINCRBY 溢出+inf/nan 文案/HSET 奇参 arity/错误上抛/HRANDMEMBER 移除/HSCAN invalid cursor+NOVALUES/cleanupOrphanedHashData 删除；**HA-15 字段级 TTL 家族新增**（HEXPIRE/HPEXPIRE/HEXPIREAT/HPEXPIREAT/HTTL/HPTTL/HEXPIRETIME/HPEXPIRETIME/HPERSIST/HGETDEL/HSETEX/HGETEX，秒级粒度，badger TTL 挂字段键，Exists/Type 按存活字段判活+惰性清空键，重放 HEXPIREAT/HPERSIST/HGETDEL/HSETEX）；附带修 `readRDBLength` 14 位长度误判（RESTORE 64..16383 字节回环）；Redis 8.2.1 差分 81+50 用例全对齐；回归 `TestHashAudit_*`（store 17 + server 13） |
 | **list 审核修复（22 项全修）+ 回归守卫** | 2026-12-20 | `docs/audits/list-code-audit-2026-12-20.md` 修复状态表——P0：环形不变量（LS-01/02，`listUpdateMeta` 统一 `linkNodes(end,start)`）/三态弹出索引 API（LS-03，空串元素不再丢）/阻塞唤醒重弹（LS-04，BLPOP/BRPOP/BLMPOP COUNT）/RDB 不再猜解压（LS-05）/长度定界键空间 `LIST\|<len(key)>\|<key>\|...`（LS-06，启动回收旧前缀、不做历史迁移）/弹空即删键（LS-07a）/写路径判活清扫 `listWriteCheckInTxn` + Scan/Keys/DBSize `keyScanAliveInTxn`（LS-07b，连带修 hash/SET 过期拒写与 string/zset 过期泄漏）/事务内类型检查（LS-08/22）；P1：LPOP/RPOP count（LS-09）/LPOS 全语义（LS-10，负 RANK 按匹配计数、MAXLEN 扫描方向、COUNT 整数数组）/LMPOP+BLMPOP 文案与尾随校验（LS-12）/DUMP 单趟 O(n)（LS-13）/SET 无条件覆盖（LS-14）；P2：LSET 文案（LS-15）/读命令错误上抛（LS-16）/空串空 bulk（LS-17）/通道方向（LS-18）/空弹出 NOOP（LS-19）/RPush 注入 + 删死代码非阻塞 BLPOP/BRPOP/BRPOPLPUSH（LS-20）；附带修 `lockListKeysOrdered` 分片锁死锁、SET 覆盖清扫旧容器+zset rank cache；Redis 8.2.1 差分 97 用例全对齐 + SAVE/重启验证；回归 `TestListAudit_*`（store 15 + server 9） |
 | **sorted set 审核（27 项，24 修复）+ 回归守卫** | 2026-12-19 | `docs/audits/zset-code-audit-2026-12-19.md`——`96c3e5c`（P0×6：zSetDelInTxn 前缀/ZINCRBY 类型/写保留 TTL/过期不可见+不复活/ZADD 重复成员与幽灵键/RDB-DUMP 精度；P1×16：ZRANGESTORE 原子化、LIMIT 语义、-0、ZMSCORE 形状、ZPOP 参数/RESP3、ZMPOP 形状、ZRANK WITHSCORE、ZSCAN 游标/分页、FormatRedisDouble、ZINCRBY 唤醒、NaN 聚合、lex 校验、错误文案；新增 store/server/proto/rdb 回归；保留 ZS-23/26/27 记入上方观察项）；远程 `-race` store/server/proto/replication/cmd/boltDB 全绿（remote-rc=0）；lint/govulncheck 0 issues |
+| **MIGRATE 正确性与兼容收口** | 2026-12-22 | `bc7535a`——key 锁内 DUMP/PTTL→RESTORE→DEL；TTL/NOKEY/KEYS/COPY/REPLACE/AUTH/AUTH2/SELECT；实际 DEL 复用 REPLLOG 即时排水；修正 AUTH 两参数与 arity 越界、补 HLL TTL 主键。pre-fix TTL/NOKEY/AUTH/原子性/复制五项全红；post-fix 定向 2.696s、Cluster 6.534s、store/server 全绿；118 全量 `-race -p=1` 全绿（integration 1602.454s、regressions 1050.010s） |
 | **TD-1 Restore TTL 边界断言** | 2026-12-22 | `ab2e2ea`——按 RESTORE/PTTL 实际时间窗口计算合法值，增加 `ceilDiv1000` 边界表；118 `-race -count=20` server/store 全绿 |
 | **TD-2 Fuzz goroutine-leak 判据** | 2026-12-22 | `4e7fcdb`——按本轮连接地址等待 CLIENT LIST 注销，按实际 1s 阻塞队列推导上界，连续稳定采样+失败栈+真实滞留判别；118 `-race -count=10` 全绿 |
 | **TD-3 ClusterBus 首连失败恢复** | 2026-12-22 | `3c8af03`——异步有界退避重连、peer/地址去重、Disconnect/Stop 取消并等待、DialContext 覆盖 TLS/非 TLS；延迟监听 pre-fix 红/post-fix 绿，118 重连与 `TestClusterFailover -count=10` 全绿 |
