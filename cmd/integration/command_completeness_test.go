@@ -3905,7 +3905,10 @@ func TestCommandCompleteness_JSON(t *testing.T) {
 			p+"js7",
 			"$",
 		)
-		assert.Equal(t, int64(3), r)
+		values, ok := r.([]any)
+		assert.True(t, ok)
+		assert.Equal(t, 1, len(values))
+		assert.Equal(t, int64(3), values[0])
 	})
 
 	// --- JSON.OBJKEYS ---

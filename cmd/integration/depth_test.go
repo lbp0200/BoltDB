@@ -987,7 +987,7 @@ func TestJsonError_WrongTypeIntegration(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertWrongType(t, tt.name, tt.do())
+			assert.Equal(t, "Existing key has wrong Redis type", tt.do().Error())
 		})
 	}
 }

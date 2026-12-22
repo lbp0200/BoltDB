@@ -85,7 +85,7 @@ func (h *Handler) copySortedSet(srcKey, dstKey string) bool {
 
 // copyJSON 复制 JSON（直接复制序列化后的 JSON 字符串，避免类型不匹配）
 func (h *Handler) copyJSON(srcKey, dstKey string) bool {
-	vals, err := h.Db.JSONGet(srcKey, "$")
+	vals, err := h.Db.JSONGet(srcKey)
 	if err != nil || len(vals) == 0 {
 		return false
 	}

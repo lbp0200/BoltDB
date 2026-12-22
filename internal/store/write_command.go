@@ -1906,7 +1906,7 @@ func (s *BotreonStore) copyKeyValueByType(srcKey, dstKey, srcType string) error 
 		}
 		return s.ZAdd(dstKey, zAdd)
 	case "json":
-		vals, jErr := s.JSONGet(srcKey, "$")
+		vals, jErr := s.JSONGet(srcKey)
 		if jErr != nil {
 			return jErr
 		}
@@ -2275,7 +2275,7 @@ func (s *BotreonStore) writeCmdJSON(ctx context.Context, cmd string, args [][]by
 			for i := 3; i < len(args); i++ {
 				values = append(values, string(args[i]))
 			}
-			_, jErr := s.JSONArrAppend(key, path, values...)
+			_, jErr := s.JSONArrAppendResults(key, path, values...)
 			return jErr
 		}
 
@@ -2283,8 +2283,7 @@ func (s *BotreonStore) writeCmdJSON(ctx context.Context, cmd string, args [][]by
 		if len(args) >= 4 {
 			key := string(args[1])
 			path := string(args[2])
-			increment, _ := strconv.ParseFloat(string(args[3]), 64)
-			_, jErr := s.JSONNumIncrBy(key, path, increment)
+			_, jErr := s.JSONNumOperate(key, path, string(args[3]), false)
 			return jErr
 		}
 
@@ -2292,8 +2291,7 @@ func (s *BotreonStore) writeCmdJSON(ctx context.Context, cmd string, args [][]by
 		if len(args) >= 4 {
 			key := string(args[1])
 			path := string(args[2])
-			multiplier, _ := strconv.ParseFloat(string(args[3]), 64)
-			_, jErr := s.JSONNumMultBy(key, path, multiplier)
+			_, jErr := s.JSONNumOperate(key, path, string(args[3]), true)
 			return jErr
 		}
 

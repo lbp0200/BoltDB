@@ -32,7 +32,7 @@ func TestRenameAllTypes(t *testing.T) {
 				if err != nil || len(vals) == 0 {
 					return fmt.Errorf("json get: %v vals=%v", err, vals)
 				}
-				if vals[0] != `{"a":1}` {
+				if vals[0] != `[{"a":1}]` {
 					return fmt.Errorf("json val %q", vals[0])
 				}
 				return nil

@@ -51,5 +51,5 @@ func TestJSONSet_InvalidJSON_SingleERR(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.Equal(t, "ERR invalid JSON", string(*errResp))
+	assert.Equal(t, "expected value at line 1 column 1", string(*errResp))
 }

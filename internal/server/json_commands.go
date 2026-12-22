@@ -1,112 +1,148 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
-	"strconv"
+	"fmt"
 	"strings"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
 	"github.com/lbp0200/BoltDB/internal/store"
 )
 
-// handleJSON_SET 实现 JSON.SET 命令
-func (h *Handler) handleJSON_SET(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.SET' command")
+func jsonArity(command string) proto.RESP {
+	return proto.NewError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", strings.ToLower(command)))
+}
+
+func jsonCommandError(err error) proto.RESP {
+	if strings.HasPrefix(err.Error(), "Error occurred on position") {
+		return proto.NewError(err.Error())
 	}
-	key, path := string(args[0]), string(args[1])
+	if errors.Is(err, store.ErrWrongType) {
+		return proto.NewError("Existing key has wrong Redis type")
+	}
+	return wrapLogError(err)
+}
+
+func jsonMissingKeyError() proto.RESP {
+	return proto.NewError("ERR could not perform this operation on a key that doesn't exist")
+}
+
+func jsonIntResults(results store.JSONIntResults) proto.RESP {
+	if !results.JSONPath {
+		if len(results.Values) == 0 || results.Values[0] == nil {
+			return &proto.Null{}
+		}
+		return proto.NewInteger(*results.Values[0])
+	}
+	elems := make([]proto.RESP, len(results.Values))
+	for i, value := range results.Values {
+		if value == nil {
+			elems[i] = &proto.Null{}
+		} else {
+			elems[i] = proto.NewInteger(*value)
+		}
+	}
+	return &proto.NestedArray{Elems: elems}
+}
+
+func (h *Handler) handleJSON_SET(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) == 5 && ((strings.EqualFold(string(args[3]), "NX") && strings.EqualFold(string(args[4]), "XX")) ||
+		(strings.EqualFold(string(args[3]), "XX") && strings.EqualFold(string(args[4]), "NX"))) {
+		return proto.NewError("ERR syntax error")
+	}
+	if len(args) < 3 || len(args) > 4 {
+		return jsonArity("JSON.SET")
+	}
+	key, path, value := string(args[0]), string(args[1]), string(args[2])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	value := string(args[2])
+	if !json.Valid([]byte(value)) {
+		if strings.HasPrefix(strings.TrimSpace(value), "{") {
+			return proto.NewError("key must be a string at line 1 column 2")
+		}
+		return proto.NewError("expected value at line 1 column 1")
+	}
 	nx, xx := false, false
-	// Parse optional NX/XX arguments
-	for i := 3; i < len(args); i++ {
-		opt := strings.ToUpper(string(args[i]))
-		switch opt {
+	if len(args) == 4 {
+		switch strings.ToUpper(string(args[3])) {
 		case "NX":
 			nx = true
 		case "XX":
 			xx = true
+		default:
+			return proto.NewError("ERR syntax error")
 		}
 	}
-	result, wrote, err := h.Db.JSONSet(store.JSONSetOptions{
-		Key:   key,
-		Path:  path,
-		Value: value,
-		NX:    nx,
-		XX:    xx,
-	})
+	result, wrote, err := h.Db.JSONSet(store.JSONSetOptions{Key: key, Path: path, Value: value, NX: nx, XX: xx})
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
 	}
-	if wrote {
-		h.markDirtyKeys(state, key)
+	if !wrote {
+		return h.nilBulkOrNull(state)
 	}
+	h.markDirtyKeys(state, key)
 	return proto.NewSimpleString(result)
 }
 
-// handleJSON_GET 实现 JSON.GET 命令
 func (h *Handler) handleJSON_GET(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.GET' command")
+		return jsonArity("JSON.GET")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	paths := make([]string, 0)
-	for i := 1; i < len(args); i++ {
-		paths = append(paths, string(args[i]))
+	paths := make([]string, 0, len(args)-1)
+	for _, arg := range args[1:] {
+		paths = append(paths, string(arg))
 	}
-	result, err := h.Db.JSONGet(key, paths...)
+	results, err := h.Db.JSONGet(key, paths...)
+	if errors.Is(err, store.ErrKeyNotFound) {
+		h.recordKeyspaceMiss()
+		return h.nilBulkOrNull(state)
+	}
 	if err != nil {
-		if errors.Is(err, store.ErrKeyNotFound) {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
-		}
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
 	}
 	h.recordKeyspaceHit()
-	if len(result) == 1 {
-		return proto.NewBulkString([]byte(result[0]))
+	if len(paths) == 0 {
+		return proto.NewBulkString([]byte(results[0]))
 	}
-	// Multiple paths
-	arr := make([][]byte, len(result))
-	for i, v := range result {
-		arr[i] = []byte(v)
+	if len(results) == 1 {
+		return proto.NewBulkString([]byte(results[0]))
 	}
-	return &proto.Array{Args: arr}
+	var builder strings.Builder
+	builder.WriteByte('{')
+	for i := 0; i < len(paths); i++ {
+		if i > 0 {
+			builder.WriteByte(',')
+		}
+		pathJSON, _ := json.Marshal(paths[i])
+		builder.Write(pathJSON)
+		builder.WriteByte(':')
+		builder.WriteString(results[i])
+	}
+	builder.WriteByte('}')
+	return proto.NewBulkString([]byte(builder.String()))
 }
 
-// handleJSON_DEL 实现 JSON.DEL 命令
 func (h *Handler) handleJSON_DEL(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.DEL' command")
+		return jsonArity("JSON.DEL")
 	}
 	key := string(args[0])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	paths := make([]string, 0)
-	for i := 1; i < len(args); i++ {
-		paths = append(paths, string(args[i]))
+	paths := make([]string, 0, len(args)-1)
+	for _, arg := range args[1:] {
+		paths = append(paths, string(arg))
 	}
 	count, err := h.Db.JSONDel(key, paths...)
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
 	}
 	if count > 0 {
 		h.markDirtyKeys(state, key)
@@ -114,299 +150,281 @@ func (h *Handler) handleJSON_DEL(state *connState, args [][]byte, remoteAddr str
 	return proto.NewInteger(count)
 }
 
-// handleJSON_TYPE 实现 JSON.TYPE 命令
 func (h *Handler) handleJSON_TYPE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.TYPE' command")
+	if len(args) < 1 || len(args) > 2 {
+		return jsonArity("JSON.TYPE")
 	}
-	key := string(args[0])
+	key, path := string(args[0]), "."
+	if len(args) == 2 {
+		path = string(args[1])
+	}
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	path := "$"
-	if len(args) >= 2 {
-		path = string(args[1])
-	}
 	result, err := h.Db.JSONType(key, path)
+	if errors.Is(err, store.ErrKeyNotFound) {
+		h.recordKeyspaceMiss()
+		if state.respVersion == 3 {
+			return &proto.NestedArray{Elems: []proto.RESP{&proto.Null{}}}
+		}
+		return h.nilBulkOrNull(state)
+	}
 	if err != nil {
-		if errors.Is(err, store.ErrKeyNotFound) {
-			h.recordKeyspaceMiss()
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
-		}
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
 	}
 	h.recordKeyspaceHit()
+	if strings.HasPrefix(path, "$") {
+		var values []string
+		if err := json.Unmarshal([]byte(result), &values); err != nil {
+			return wrapLogError(err)
+		}
+		inner := make([]proto.RESP, len(values))
+		for i, value := range values {
+			inner[i] = proto.NewBulkString([]byte(value))
+		}
+		if state.respVersion == 3 {
+			return &proto.NestedArray{Elems: []proto.RESP{&proto.NestedArray{Elems: inner}}}
+		}
+		return &proto.NestedArray{Elems: inner}
+	}
+	if state.respVersion == 3 {
+		return &proto.NestedArray{Elems: []proto.RESP{proto.NewBulkString([]byte(result))}}
+	}
 	return proto.NewBulkString([]byte(result))
 }
 
-// handleJSON_MGET 实现 JSON.MGET 命令
 func (h *Handler) handleJSON_MGET(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.MGET' command")
+		return jsonArity("JSON.MGET")
 	}
 	path := string(args[len(args)-1])
 	keys := make([]string, 0, len(args)-1)
-	for i := range len(args) - 1 {
-		keys = append(keys, string(args[i]))
+	for _, arg := range args[:len(args)-1] {
+		keys = append(keys, string(arg))
 	}
 	if resp := h.checkAndHandleMultiKeyRedirect(keys); resp != nil {
 		return resp
 	}
-	result, err := h.Db.JSONMGet(path, keys...)
+	results, err := h.Db.JSONMGet(path, keys...)
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
 	}
-	for _, v := range result {
-		if v == "" {
-			h.recordKeyspaceMiss()
-		} else {
-			h.recordKeyspaceHit()
-		}
-	}
-	arr := make([][]byte, len(result))
-	for i, v := range result {
-		if v == "" {
-			arr[i] = nil
-		} else {
-			arr[i] = []byte(v)
+	arr := make([][]byte, len(results))
+	for i, result := range results {
+		if result != "" {
+			arr[i] = []byte(result)
 		}
 	}
 	return &proto.Array{Args: arr}
 }
 
-// handleJSON_ARRAPPEND 实现 JSON.ARRAPPEND 命令
 func (h *Handler) handleJSON_ARRAPPEND(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.ARRAPPEND' command")
+		return jsonArity("JSON.ARRAPPEND")
 	}
 	key, path := string(args[0]), string(args[1])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	values := make([]string, 0)
-	for i := 2; i < len(args); i++ {
-		values = append(values, string(args[i]))
+	values := make([]string, 0, len(args)-2)
+	for _, arg := range args[2:] {
+		value := string(arg)
+		if !json.Valid([]byte(value)) {
+			return proto.NewError("expected value at line 1 column 1")
+		}
+		values = append(values, value)
 	}
-	count, err := h.Db.JSONArrAppend(key, path, values...)
+	results, err := h.Db.JSONArrAppendResults(key, path, values...)
 	if errors.Is(err, store.ErrKeyNotFound) {
-		return proto.NewError("ERR path not found")
-	}
-	if err == nil {
-		h.markDirtyKeys(state, key)
+		return jsonMissingKeyError()
 	}
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
 	}
-	return proto.NewInteger(count)
+	h.markDirtyKeys(state, key)
+	return jsonIntResults(results)
 }
 
-// handleJSON_ARRLEN 实现 JSON.ARRLEN 命令
 func (h *Handler) handleJSON_ARRLEN(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.ARRLEN' command")
+	if len(args) < 1 || len(args) > 2 {
+		return jsonArity("JSON.ARRLEN")
 	}
-	key := string(args[0])
+	key, path := string(args[0]), "."
+	if len(args) == 2 {
+		path = string(args[1])
+	}
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	path := "$"
-	if len(args) >= 2 {
-		path = string(args[1])
+	results, err := h.Db.JSONArrLenResults(key, path)
+	if errors.Is(err, store.ErrKeyNotFound) {
+		h.recordKeyspaceMiss()
+		return h.nilBulkOrNull(state)
 	}
-	count, err := h.Db.JSONArrLen(key, path)
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		if errors.Is(err, store.ErrKeyNotFound) {
-			h.recordKeyspaceMiss()
-			return proto.NewInteger(count)
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
 	}
-	if count == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
-			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
-			h.recordKeyspaceHit()
-		}
-	} else {
-		h.recordKeyspaceHit()
-	}
-	return proto.NewInteger(count)
+	h.recordKeyspaceHit()
+	return jsonIntResults(results)
 }
 
-// handleJSON_OBJKEYS 实现 JSON.OBJKEYS 命令
 func (h *Handler) handleJSON_OBJKEYS(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.OBJKEYS' command")
+	if len(args) < 1 || len(args) > 2 {
+		return jsonArity("JSON.OBJKEYS")
 	}
-	key := string(args[0])
+	key, path := string(args[0]), "."
+	if len(args) == 2 {
+		path = string(args[1])
+	}
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	path := "$"
-	if len(args) >= 2 {
-		path = string(args[1])
+	results, err := h.Db.JSONObjKeysResults(key, path)
+	if errors.Is(err, store.ErrKeyNotFound) {
+		h.recordKeyspaceMiss()
+		return h.nilBulkOrNull(state)
 	}
-	keys, err := h.Db.JSONObjKeys(key, path)
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		if errors.Is(err, store.ErrKeyNotFound) {
-			h.recordKeyspaceMiss()
-			return &proto.Array{Args: [][]byte{}}
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
 	}
-	if len(keys) == 0 {
-		if exists, err := h.Db.Exists(key); err == nil && !exists {
-			h.recordKeyspaceMiss()
-		} else if err == nil && exists {
-			h.recordKeyspaceHit()
+	h.recordKeyspaceHit()
+	if !results.JSONPath {
+		if len(results.Values) == 0 {
+			return h.nilBulkOrNull(state)
 		}
-	} else {
-		h.recordKeyspaceHit()
+		arr := make([][]byte, len(results.Values[0]))
+		for i, value := range results.Values[0] {
+			arr[i] = []byte(value)
+		}
+		return &proto.Array{Args: arr}
 	}
-	arr := make([][]byte, len(keys))
-	for i, k := range keys {
-		arr[i] = []byte(k)
+	elems := make([]proto.RESP, len(results.Values))
+	for i, keys := range results.Values {
+		if results.Null[i] {
+			elems[i] = &proto.Null{}
+			continue
+		}
+		arr := make([][]byte, len(keys))
+		for j, key := range keys {
+			arr[j] = []byte(key)
+		}
+		elems[i] = &proto.Array{Args: arr}
 	}
-	return &proto.Array{Args: arr}
+	return &proto.NestedArray{Elems: elems}
 }
 
-// handleJSON_NUMINCRBY 实现 JSON.NUMINCRBY 命令
+func jsonNumericArg(value string) bool {
+	if value == "" {
+		return false
+	}
+	var number json.Number
+	if err := json.Unmarshal([]byte(value), &number); err != nil {
+		return false
+	}
+	return number.String() == value
+}
+
 func (h *Handler) handleJSON_NUMINCRBY(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.NUMINCRBY' command")
-	}
-	key, path := string(args[0]), string(args[1])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
-	increment, err := strconv.ParseFloat(string(args[2]), 64)
-	if err != nil {
-		return proto.NewError("ERR increment must be a valid number")
-	}
-	result, err := h.Db.JSONNumIncrBy(key, path, increment)
-	if err == nil {
-		h.markDirtyKeys(state, key)
-	}
-	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
-	}
-	return proto.NewBulkString([]byte(strconv.FormatFloat(
-		result,
-		'f',
-		-1,
-		64,
-	)))
+	return h.handleJSONNum(state, args, remoteAddr, false)
 }
 
-// handleJSON_NUMMULTBY 实现 JSON.NUMMULTBY 命令
 func (h *Handler) handleJSON_NUMMULTBY(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 3 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.NUMMULTBY' command")
-	}
-	key, path := string(args[0]), string(args[1])
-	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
-		return resp
-	}
-	multiplier, err := strconv.ParseFloat(string(args[2]), 64)
-	if err != nil {
-		return proto.NewError("ERR multiplier must be a valid number")
-	}
-	result, err := h.Db.JSONNumMultBy(key, path, multiplier)
-	if err == nil {
-		h.markDirtyKeys(state, key)
-	}
-	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
-	}
-	return proto.NewBulkString([]byte(strconv.FormatFloat(
-		result,
-		'f',
-		-1,
-		64,
-	)))
+	return h.handleJSONNum(state, args, remoteAddr, true)
 }
 
-// handleJSON_CLEAR 实现 JSON.CLEAR 命令
-func (h *Handler) handleJSON_CLEAR(state *connState, args [][]byte, remoteAddr string) proto.RESP {
-	if len(args) < 1 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.CLEAR' command")
+func (h *Handler) handleJSONNum(state *connState, args [][]byte, remoteAddr string, multiply bool) proto.RESP {
+	command := "JSON.NUMINCRBY"
+	if multiply {
+		command = "JSON.NUMMULTBY"
 	}
-	key := string(args[0])
+	if len(args) != 3 {
+		return jsonArity(command)
+	}
+	key, path, operand := string(args[0]), string(args[1]), string(args[2])
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	path := "$"
-	if len(args) >= 2 {
+	if !jsonNumericArg(operand) {
+		return proto.NewError("ERR expected ident at line 1 column 2")
+	}
+	result, err := h.Db.JSONNumOperate(key, path, operand, multiply)
+	if errors.Is(err, store.ErrKeyNotFound) {
+		return jsonMissingKeyError()
+	}
+	if err != nil {
+		return jsonCommandError(err)
+	}
+	h.markDirtyKeys(state, key)
+	if state.respVersion == 3 && strings.HasPrefix(path, "$") {
+		var values []any
+		if err := json.Unmarshal([]byte(result), &values); err != nil {
+			return wrapLogError(err)
+		}
+		elems := make([]proto.RESP, len(values))
+		for i, value := range values {
+			switch typed := value.(type) {
+			case nil:
+				elems[i] = &proto.Null{}
+			case float64:
+				if typed == float64(int64(typed)) && !strings.ContainsAny(result, ".eE") {
+					elems[i] = proto.NewInteger(int64(typed))
+				} else {
+					elems[i] = &proto.Double{Value: typed}
+				}
+			}
+		}
+		return &proto.NestedArray{Elems: elems}
+	}
+	return proto.NewBulkString([]byte(result))
+}
+
+func (h *Handler) handleJSON_CLEAR(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) < 1 || len(args) > 2 {
+		return jsonArity("JSON.CLEAR")
+	}
+	key, path := string(args[0]), "."
+	if len(args) == 2 {
 		path = string(args[1])
+	}
+	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
+		return resp
 	}
 	count, err := h.Db.JSONClear(key, path)
-	if err == nil && count > 0 {
-		h.markDirtyKeys(state, key)
+	if errors.Is(err, store.ErrKeyNotFound) {
+		return jsonMissingKeyError()
 	}
 	if err != nil {
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
+	}
+	if count > 0 {
+		h.markDirtyKeys(state, key)
 	}
 	return proto.NewInteger(count)
 }
 
-// handleJSON_DEBUG 实现 JSON.DEBUG 命令
 func (h *Handler) handleJSON_DEBUG(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 2 {
-		return proto.NewError("ERR wrong number of arguments for 'JSON.DEBUG' command")
+		return jsonArity("JSON.DEBUG")
 	}
-	subCmd := strings.ToUpper(string(args[0]))
-	if subCmd != "MEMORY" {
-		return proto.NewError("ERR syntax error")
+	if !strings.EqualFold(string(args[0]), "MEMORY") {
+		return proto.NewError("ERR unknown subcommand - try `JSON.DEBUG HELP`")
 	}
-	key := string(args[1])
+	if len(args) > 3 {
+		return jsonArity("JSON.DEBUG")
+	}
+	key, path := string(args[1]), "."
+	if len(args) == 3 {
+		path = string(args[2])
+	}
 	if resp := h.checkAndHandleRedirect(state, key); resp != nil {
 		return resp
 	}
-	path := "$"
-	if len(args) >= 3 {
-		path = string(args[2])
+	results, err := h.Db.JSONDebugMemoryResults(key, path)
+	if errors.Is(err, store.ErrKeyNotFound) {
+		return proto.NewInteger(0)
 	}
-	memory, err := h.Db.JSONDebugMemory(key, path)
 	if err != nil {
-		if errors.Is(err, store.ErrKeyNotFound) {
-			if state.respVersion == 3 {
-				return &proto.Null{}
-			}
-			return proto.NewBulkString(nil)
-		}
-		if errors.Is(err, store.ErrWrongType) {
-			return proto.NewError("WRONGTYPE Operation against a key holding the wrong kind of value")
-		}
-		return wrapLogError(err)
+		return jsonCommandError(err)
 	}
-	return proto.NewInteger(memory)
-
-	// ==================== Time Series ====================
+	return jsonIntResults(results)
 }

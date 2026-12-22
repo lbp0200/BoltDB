@@ -2292,8 +2292,8 @@ func TestJSONSet(t *testing.T) {
 		`{"name":"Jane"}`,
 		"NX",
 	).Result()
-	assert.NoError(t, err)
-	assert.Equal(t, "OK", result)
+	assert.True(t, errors.Is(err, redis.Nil))
+	assert.Equal(t, nil, result)
 
 	// Test JSON.SET with XX (should update existing key)
 	result, err = sharedClient.Do(
@@ -2389,7 +2389,15 @@ func TestJSONType(t *testing.T) {
 		"$",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, "object", result)
+	types, ok := result.([]any)
+	assert.True(t, ok)
+	assert.Equal(t, 1, len(types))
+	first := types[0]
+	if inner, isArray := first.([]any); isArray {
+		assert.Equal(t, 1, len(inner))
+		first = inner[0]
+	}
+	assert.Equal(t, "object", first)
 }
 
 // TestJSONArrAppend 测试 JSON.ARRAPPEND 命令
@@ -2420,7 +2428,10 @@ func TestJSONArrAppend(t *testing.T) {
 		"3",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, int64(3), count)
+	counts, ok := count.([]any)
+	assert.True(t, ok)
+	assert.Equal(t, 1, len(counts))
+	assert.Equal(t, int64(3), counts[0])
 
 	// Verify array length
 	result, err := sharedClient.Do(ctx, "JSON.GET", "arr").Result()
@@ -2458,7 +2469,10 @@ func TestJSONArrLen(t *testing.T) {
 		"$",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, int64(3), result)
+	lengths, ok := result.([]any)
+	assert.True(t, ok)
+	assert.Equal(t, 1, len(lengths))
+	assert.Equal(t, int64(3), lengths[0])
 }
 
 // TestJSONObjKeys 测试 JSON.OBJKEYS 命令
@@ -2486,8 +2500,11 @@ func TestJSONObjKeys(t *testing.T) {
 		"$",
 	).Result()
 	assert.NoError(t, err)
-	// Result is an array of keys
-	keys, ok := result.([]any)
+	// JSONPath 返回 [keys] 外层数组。
+	outer, ok := result.([]any)
+	assert.Equal(t, true, ok)
+	assert.Equal(t, 1, len(outer))
+	keys, ok := outer[0].([]any)
 	assert.Equal(t, true, ok)
 	assert.Equal(t, 3, len(keys))
 }
@@ -2518,7 +2535,10 @@ func TestJSONNumIncrBy(t *testing.T) {
 		"5",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, "15", result)
+	values, ok := result.([]any)
+	assert.True(t, ok)
+	assert.Equal(t, 1, len(values))
+	assert.Equal(t, int64(15), values[0])
 }
 
 // TestJSONNumMultBy 测试 JSON.NUMMULTBY 命令
@@ -2547,7 +2567,10 @@ func TestJSONNumMultBy(t *testing.T) {
 		"2",
 	).Result()
 	assert.NoError(t, err)
-	assert.Equal(t, "20", result)
+	values, ok := result.([]any)
+	assert.True(t, ok)
+	assert.Equal(t, 1, len(values))
+	assert.Equal(t, int64(20), values[0])
 }
 
 // TestJSONClear 测试 JSON.CLEAR 命令
@@ -2604,7 +2627,10 @@ func TestJSONDebugMemory(t *testing.T) {
 		"$",
 	).Result()
 	assert.NoError(t, err)
-	memory, ok := result.(int64)
+	values, ok := result.([]any)
+	assert.Equal(t, true, ok)
+	assert.Equal(t, 1, len(values))
+	memory, ok := values[0].(int64)
 	assert.Equal(t, true, ok)
 	assert.True(t, memory > 0)
 }
@@ -2635,7 +2661,10 @@ func TestJSONDebugMemoryPath(t *testing.T) {
 		"$.name",
 	).Result()
 	assert.NoError(t, err)
-	nameMemory, ok := result.(int64)
+	values, ok := result.([]any)
+	assert.Equal(t, true, ok)
+	assert.Equal(t, 1, len(values))
+	nameMemory, ok := values[0].(int64)
 	assert.Equal(t, true, ok)
 	assert.True(t, nameMemory > 0)
 
@@ -2648,21 +2677,27 @@ func TestJSONDebugMemoryPath(t *testing.T) {
 		"$",
 	).Result()
 	assert.NoError(t, err)
-	fullMemory, ok := result.(int64)
+	values, ok = result.([]any)
+	assert.Equal(t, true, ok)
+	assert.Equal(t, 1, len(values))
+	fullMemory, ok := values[0].(int64)
 	assert.Equal(t, true, ok)
 	if fullMemory <= nameMemory {
 		t.Errorf("expected full memory (%d) > name memory (%d)", fullMemory, nameMemory)
 	}
 
-	// Non-existent path should return null
-	_, err = sharedClient.Do(
+	// JSONPath 无匹配返回空数组而不是错误。
+	result, err = sharedClient.Do(
 		ctx,
 		"JSON.DEBUG",
 		"MEMORY",
 		"user:2",
 		"$.nonexistent",
 	).Result()
-	assert.Error(t, err)
+	assert.NoError(t, err)
+	empty, ok := result.([]any)
+	assert.True(t, ok)
+	assert.Equal(t, 0, len(empty))
 }
 
 // TestJSONMGet 测试 JSON.MGET 命令

@@ -45,8 +45,8 @@ func TestJSONSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("JSON.SET NX failed: %v", err)
 	}
-	if result != "OK" {
-		t.Errorf("Expected 'OK', got '%s'", result)
+	if result != "" {
+		t.Errorf("Expected Null-equivalent empty result, got '%s'", result)
 	}
 
 	// Test JSON.SET with XX (should update existing key)
@@ -150,8 +150,8 @@ func TestJSONType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("JSON.TYPE failed: %v", err)
 	}
-	if result != "object" {
-		t.Errorf("Expected 'object', got '%s'", result)
+	if result != `["object"]` {
+		t.Errorf("Expected JSONPath type array, got '%s'", result)
 	}
 }
 
@@ -366,10 +366,10 @@ func TestJSONDebugMemoryPath(t *testing.T) {
 		t.Errorf("Expected name field memory (%d) < full memory (%d)", nameMemory, fullMemory)
 	}
 
-	// Non-existent path should return error
-	_, err = db.JSONDebugMemory("user:2", "$.nonexistent")
-	if err == nil {
-		t.Error("Expected error for non-existent path")
+	// JSONPath 无匹配时返回空结果，不是错误。
+	memory, err := db.JSONDebugMemory("user:2", "$.nonexistent")
+	if err != nil || memory != 0 {
+		t.Errorf("Expected empty path result without error, memory=%d err=%v", memory, err)
 	}
 }
 

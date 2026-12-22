@@ -666,7 +666,7 @@ func TestJsonMutationKill_WRONGTYPEPaths(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.True(t, strings.Contains(string(*errResp), "wrong Redis type"))
 
 	// JSON.GET on string key → WRONGTYPE
 	// Kills NEGATION at json_commands.go:59
@@ -680,7 +680,7 @@ func TestJsonMutationKill_WRONGTYPEPaths(t *testing.T) {
 	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.True(t, strings.Contains(string(*errResp), "wrong Redis type"))
 
 	// JSON.DEL on string key → WRONGTYPE
 	// Kills NEGATION at json_commands.go:88
@@ -694,7 +694,7 @@ func TestJsonMutationKill_WRONGTYPEPaths(t *testing.T) {
 	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.True(t, strings.Contains(string(*errResp), "wrong Redis type"))
 
 	// JSON.TYPE on string key → WRONGTYPE
 	// Kills NEGATION at json_commands.go:114
@@ -708,7 +708,7 @@ func TestJsonMutationKill_WRONGTYPEPaths(t *testing.T) {
 	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.True(t, strings.Contains(string(*errResp), "wrong Redis type"))
 
 	// JSON.MGET with string key — may return array or error depending on store impl
 	// The important thing is it doesn't panic; wrong-type detection varies
@@ -734,7 +734,7 @@ func TestJsonMutationKill_WRONGTYPEPaths(t *testing.T) {
 	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.True(t, strings.Contains(string(*errResp), "wrong Redis type"))
 
 	// JSON.ARRLEN on string key → WRONGTYPE
 	// Kills NEGATION at json_commands.go:183
@@ -748,7 +748,7 @@ func TestJsonMutationKill_WRONGTYPEPaths(t *testing.T) {
 	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.True(t, strings.Contains(string(*errResp), "wrong Redis type"))
 
 	// JSON.NUMINCRBY on string key → WRONGTYPE
 	// Kills NEGATION at json_commands.go:228
@@ -762,7 +762,7 @@ func TestJsonMutationKill_WRONGTYPEPaths(t *testing.T) {
 	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.True(t, strings.Contains(string(*errResp), "wrong Redis type"))
 
 	// JSON.NUMMULTBY on string key → WRONGTYPE
 	// Kills NEGATION at json_commands.go:249
@@ -776,7 +776,7 @@ func TestJsonMutationKill_WRONGTYPEPaths(t *testing.T) {
 	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "WRONGTYPE"))
+	assert.True(t, strings.Contains(string(*errResp), "wrong Redis type"))
 }
 
 // ---------- JSON: ParseFloat boundary (2 mutations) ----------
@@ -808,7 +808,7 @@ func TestJsonMutationKill_ParseFloatErrors(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "valid number"))
+	assert.True(t, strings.Contains(string(*errResp), "expected ident"))
 
 	// JSON.NUMMULTBY with non-numeric multiplier → error
 	// Kills BOUNDARY at json_commands.go:242-243
@@ -822,7 +822,7 @@ func TestJsonMutationKill_ParseFloatErrors(t *testing.T) {
 	)
 	errResp, ok = resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "valid number"))
+	assert.True(t, strings.Contains(string(*errResp), "expected ident"))
 }
 
 // ---------- JSON: NX/XX option boundary (4 mutations) ----------

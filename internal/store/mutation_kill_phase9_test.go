@@ -145,7 +145,7 @@ func TestJSONTypeP9(t *testing.T) {
 	})
 	jtype, err := s.JSONType("jst", "$")
 	assert.NoError(t, err)
-	assert.Equal(t, "object", jtype)
+	assert.Equal(t, `["object"]`, jtype)
 }
 
 func TestJSONTypeArray(t *testing.T) {
@@ -161,7 +161,7 @@ func TestJSONTypeArray(t *testing.T) {
 	})
 	jtype, err := s.JSONType("jsta", "$")
 	assert.NoError(t, err)
-	assert.Equal(t, "array", jtype)
+	assert.Equal(t, `["array"]`, jtype)
 }
 
 // ================== compression.go TTL paths ==================

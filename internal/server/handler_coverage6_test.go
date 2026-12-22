@@ -122,9 +122,12 @@ func TestExecuteCommand_JSON_TYPE_Coverage(t *testing.T) {
 		[][]byte{[]byte("jtype"), []byte("$.a")},
 		"127.0.0.1:12345",
 	)
-	bs, ok := resp.(*proto.BulkString)
+	outer, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, "number", string(*bs))
+	assert.Equal(t, 1, len(outer.Elems))
+	bs, ok := outer.Elems[0].(*proto.BulkString)
+	assert.True(t, ok)
+	assert.Equal(t, "integer", string(*bs))
 }
 
 func TestExecuteCommand_JSON_TYPE_NotFound_Coverage(t *testing.T) {
@@ -208,7 +211,10 @@ func TestExecuteCommand_JSON_ARRAPPEND_Coverage(t *testing.T) {
 		[][]byte{[]byte("jarr"), []byte("$"), []byte(`1`)},
 		"127.0.0.1:12345",
 	)
-	integer, ok := resp.(*proto.Integer)
+	outer, ok := resp.(*proto.NestedArray)
+	assert.True(t, ok)
+	assert.Equal(t, 1, len(outer.Elems))
+	integer, ok := outer.Elems[0].(*proto.Integer)
 	assert.True(t, ok)
 	assert.Equal(t, int64(1), int64(*integer))
 }
@@ -233,7 +239,7 @@ func TestExecuteCommand_JSON_NUMINCRBY_Coverage(t *testing.T) {
 	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
-	assert.Equal(t, "8", string(*bs))
+	assert.Equal(t, "[8]", string(*bs))
 }
 
 func TestExecuteCommand_JSON_NUMMULTBY_Coverage(t *testing.T) {
@@ -256,7 +262,7 @@ func TestExecuteCommand_JSON_NUMMULTBY_Coverage(t *testing.T) {
 	)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
-	assert.Equal(t, "20", string(*bs))
+	assert.Equal(t, "[20]", string(*bs))
 }
 
 func TestExecuteCommand_JSON_ARRLEN_Coverage(t *testing.T) {
