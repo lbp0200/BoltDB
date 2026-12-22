@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -34,8 +35,10 @@ func TestSaveEvolutionHistory(t *testing.T) {
 
 func TestSaveEvolutionHistory_Error(t *testing.T) {
 	t.Parallel()
+	invalidParent := filepath.Join(t.TempDir(), "not-a-directory")
+	assert.NoError(t, os.WriteFile(invalidParent, []byte("x"), 0o600))
 	err := SaveEvolutionHistory(
-		"/nonexistent-path-12345",
+		filepath.Join(invalidParent, "history"),
 		"test",
 		[]byte(`{}`),
 		time.Now(),

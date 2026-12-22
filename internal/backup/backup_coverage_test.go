@@ -241,8 +241,11 @@ func TestRestoreTo_InvalidDBPath(t *testing.T) {
 	assert.NoError(t, err)
 	db.Close()
 
-	// Try to restore to an invalid path (parent dir doesn't exist)
-	invalidPath := "/nonexistent/directory/db"
+	// A regular file cannot be used as a parent directory on any OS or
+	// privileged user; this is deterministic under the root build container too.
+	invalidParent := filepath.Join(t.TempDir(), "not-a-directory")
+	assert.NoError(t, os.WriteFile(invalidParent, []byte("x"), 0o600))
+	invalidPath := filepath.Join(invalidParent, "db")
 	err = RestoreTo(backupFile, invalidPath)
 	assert.Error(t, err)
 }
