@@ -17,6 +17,10 @@
 # Environment variables:
 #   SOAK_DURATION         Standalone soak duration (default: 1h)
 #   SOAK_REPL_DURATION    Replication soak duration (default: 30m)
+#   SOAK_REPL_SHORT_DURATION Short strict replication duration (default: 15m)
+#   SOAK_TEST_TIMEOUT     Standalone go test timeout (default: 2h)
+#   SOAK_REPL_TIMEOUT     Long replication go test timeout (default: 2h)
+#   SHORT_STRICT_TIMEOUT  Short strict go test timeout (default: 20m)
 #   SOAK_CLIENTS          Concurrent clients for standalone (default: 50)
 #   SOAK_REPL_WRITERS     Write goroutines for replication (default: 4)
 #   SOAK_DATA_DIR         Data directory (default: /tmp/bolt-nightly/data)
@@ -35,6 +39,10 @@ TIMESTAMP=$(date '+%Y%m%d-%H%M%S')
 # === Configurable defaults ===
 SOAK_DURATION="${SOAK_DURATION:-1h}"
 SOAK_REPL_DURATION="${SOAK_REPL_DURATION:-30m}"
+SOAK_REPL_SHORT_DURATION="${SOAK_REPL_SHORT_DURATION:-15m}"
+SOAK_TEST_TIMEOUT="${SOAK_TEST_TIMEOUT:-2h}"
+SOAK_REPL_TIMEOUT="${SOAK_REPL_TIMEOUT:-2h}"
+SHORT_STRICT_TIMEOUT="${SHORT_STRICT_TIMEOUT:-20m}"
 SOAK_CLIENTS="${SOAK_CLIENTS:-50}"
 SOAK_REPL_WRITERS="${SOAK_REPL_WRITERS:-4}"
 SOAK_DATA_DIR="${SOAK_DATA_DIR:-/tmp/bolt-nightly/data}"
@@ -58,10 +66,11 @@ run_go_test() {
     log "=== RUNNING: $test_match (timeout=$timeout) ==="
 
     # Inherit CI_NIGHTLY_SOAK and other env vars
-    CI_NIGHTLY_SOAK="$CI_NIGHTLY_SOAK" \
+    env CI_NIGHTLY_SOAK="$CI_NIGHTLY_SOAK" \
     SOAK_DATA_DIR="$SOAK_DATA_DIR" \
     SOAK_REPORT_DIR="$SOAK_REPORT_DIR" \
     SOAK_JSONL_DIR="$SOAK_JSONL_DIR" \
+    "$@" \
     go test -race -timeout "$timeout" $extra_flags \
         "$REPO_DIR/cmd/integration/" -run "$test_match" -v \
         2>&1 | tee -a "$OUTPUT_LOG"
@@ -83,7 +92,7 @@ print_banner() {
     log "  Report:   ${SOAK_REPORT_DIR}"
     log "========================================"
     log ""
-    log "  Short Strict Replication Soak: 15m"
+    log "  Short Strict Replication Soak: ${SOAK_REPL_SHORT_DURATION} (timeout=${SHORT_STRICT_TIMEOUT})"
     log "  Build: git rev-parse HEAD"
     # rsync 同步的远程工作树没有 .git（remote-test.sh 排除），git 失败不能让
     # set -e/pipefail 直接终止整个 soak。
@@ -105,14 +114,14 @@ go build -o /dev/null "$REPO_DIR/cmd/boltDB/" 2>&1 | tee -a "$OUTPUT_LOG" || bai
 overall_exit=0
 
 # Step 2: Standalone soak
-run_go_test "TestSoak" "$SOAK_DURATION" "" || overall_exit=1
+run_go_test "^TestSoak$" "$SOAK_TEST_TIMEOUT" "" || overall_exit=1
 
 # Step 3: Replication short strict soak (lifecycle/deterministic replay)
-SHORT_STRICT_TIMEOUT="15m"
-run_go_test "TestSoakReplicationShortStrict" "$SHORT_STRICT_TIMEOUT" "" || overall_exit=1
+run_go_test "^TestSoakReplicationShortStrict$" "$SHORT_STRICT_TIMEOUT" "" \
+    "SOAK_REPL_DURATION=$SOAK_REPL_SHORT_DURATION" || overall_exit=1
 
 # Step 4: Replication long non-strict soak (L0/retry/goroutine/basin/evolution)
-run_go_test "TestSoakReplication" "$SOAK_REPL_DURATION" "" || overall_exit=1
+run_go_test "^TestSoakReplication$" "$SOAK_REPL_TIMEOUT" "" || overall_exit=1
 
 # Step 5: Failover oscillation (optional, continue-on-error)
 if [ -n "${INCLUDE_FAILOVER:-}" ]; then
@@ -213,6 +222,7 @@ SUMMARY_FILE="${SOAK_REPORT_DIR}/nightly-${TIMESTAMP}-summary.md"
     echo "- **Date**: $(date)"
     echo "- **Commit**: $(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || echo 'unknown')"
     echo "- **Standalone Duration**: ${SOAK_DURATION}"
+    echo "- **Short Strict Duration**: ${SOAK_REPL_SHORT_DURATION}"
     echo "- **Replication Duration**: ${SOAK_REPL_DURATION}"
     echo "- **Overall Status**: $([ "$overall_exit" -eq 0 ] && echo 'PASS' || echo 'PARTIAL FAIL')"
     echo ""
