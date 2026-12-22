@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lbp0200/BoltDB/internal/testutil"
 	"github.com/zeebo/assert"
 )
 
@@ -124,6 +125,126 @@ func TestClusterBusStartAdvertisesActualBusAddr(t *testing.T) {
 
 	assert.Equal(t, bus.Addr(), cluster.Myself.GetBusAddr())
 	assert.NotEqual(t, busAddrForPeer("127.0.0.1:0"), cluster.Myself.GetBusAddr())
+}
+
+func TestClusterBusConnectRetriesAfterInitialFailure(t *testing.T) {
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	bus := NewClusterBus(t.Context(), cluster)
+	defer bus.Stop()
+
+	reserve, err := net.Listen("tcp", "127.0.0.1:0")
+	assert.NoError(t, err)
+	addr := reserve.Addr().String()
+	assert.NoError(t, reserve.Close())
+
+	// Connect 返回即证明第一次 Dial 已失败；此后才恢复监听，确保后续
+	// 成功连接只能来自重试，而不是首次 Dial 碰巧延迟成功。
+	err = bus.Connect(addr, "delayed-peer")
+	assert.Error(t, err)
+	listener, err := net.Listen("tcp", addr)
+	assert.NoError(t, err)
+	defer listener.Close()
+
+	accepted := make(chan net.Conn, 1)
+	acceptErr := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			acceptErr <- err
+			return
+		}
+		accepted <- conn
+	}()
+
+	select {
+	case conn := <-accepted:
+		defer conn.Close()
+	case err := <-acceptErr:
+		t.Fatalf("accept retried connection: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("cluster bus did not retry after the initial dial failure")
+	}
+
+	deadline := time.Now().Add(time.Second)
+	for !bus.HasPeer("delayed-peer") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	assert.True(t, bus.HasPeer("delayed-peer"))
+	assert.Equal(t, 1, bus.PeerCount())
+}
+
+func TestClusterBusReconnectDedupAndDisconnect(t *testing.T) {
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	bus := NewClusterBus(t.Context(), cluster)
+	defer bus.Stop()
+
+	reserve, err := net.Listen("tcp", "127.0.0.1:0")
+	assert.NoError(t, err)
+	addr := reserve.Addr().String()
+	assert.NoError(t, reserve.Close())
+	assert.Error(t, bus.Connect(addr, "pending-peer"))
+	assert.Error(t, bus.Connect(addr, "pending-peer"))
+
+	bus.mu.RLock()
+	pending := len(bus.reconnects)
+	bus.mu.RUnlock()
+	assert.Equal(t, 1, pending)
+	bus.Disconnect("pending-peer")
+	bus.mu.RLock()
+	pending = len(bus.reconnects)
+	bus.mu.RUnlock()
+	assert.Equal(t, 0, pending)
+}
+
+func TestClusterBusReconnectAttemptsBounded(t *testing.T) {
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	bus := NewClusterBus(t.Context(), cluster)
+	defer bus.Stop()
+
+	reserve, err := net.Listen("tcp", "127.0.0.1:0")
+	assert.NoError(t, err)
+	addr := reserve.Addr().String()
+	assert.NoError(t, reserve.Close())
+	assert.Error(t, bus.Connect(addr, "bounded-peer"))
+
+	exhausted := testutil.Poll(t.Context(), 5*time.Second, func() bool {
+		bus.mu.RLock()
+		defer bus.mu.RUnlock()
+		_, pending := bus.reconnects["bounded-peer"]
+		return !pending
+	})
+	assert.True(t, exhausted)
+}
+
+func TestClusterBusReconnectStopCancelsPending(t *testing.T) {
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	bus := NewClusterBus(t.Context(), cluster)
+
+	reserve, err := net.Listen("tcp", "127.0.0.1:0")
+	assert.NoError(t, err)
+	addr := reserve.Addr().String()
+	assert.NoError(t, reserve.Close())
+	assert.Error(t, bus.Connect(addr, "stopped-peer"))
+	bus.Stop()
+
+	bus.mu.RLock()
+	pending := len(bus.reconnects)
+	bus.mu.RUnlock()
+	assert.Equal(t, 0, pending)
+	listener, err := net.Listen("tcp", addr)
+	assert.NoError(t, err)
+	defer listener.Close()
+	assert.NoError(t, listener.(*net.TCPListener).SetDeadline(time.Now().Add(150*time.Millisecond)))
+	conn, err := listener.Accept()
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("stopped bus dialed a pending reconnect")
+	}
+	assert.Error(t, err)
 }
 
 func TestNodeBusAddrPrefersAdvertisedAddr(t *testing.T) {

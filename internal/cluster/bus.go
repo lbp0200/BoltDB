@@ -21,10 +21,13 @@ import (
 )
 
 const (
-	BusPortOffset  = 10000
-	busDialTimeout = 5 * time.Second
-	busReadTimeout = 30 * time.Second
-	gossipSectionN = 3 // nodes to gossip per message
+	BusPortOffset            = 10000
+	busDialTimeout           = 5 * time.Second
+	busReadTimeout           = 30 * time.Second
+	busReconnectMaxAttempts  = 5
+	busReconnectInitialDelay = 50 * time.Millisecond
+	busReconnectMaxDelay     = 2 * time.Second
+	gossipSectionN           = 3 // nodes to gossip per message
 
 	// gossipPayloadFormatJSON indicates JSON-encoded gossip payload.
 	gossipPayloadFormatJSON byte = 'J'
@@ -71,16 +74,23 @@ type busPeer struct {
 	reader *bufio.Reader
 }
 
+type busReconnect struct {
+	addr   string
+	cancel context.CancelFunc
+}
+
 type ClusterBus struct {
-	cluster  *Cluster
-	listener net.Listener
-	peers    map[string]*busPeer
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	mu       sync.RWMutex
-	addr     string
-	tlsCfg   *tls.Config
+	cluster    *Cluster
+	listener   net.Listener
+	peers      map[string]*busPeer
+	reconnects map[string]*busReconnect
+	ctx        context.Context
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	mu         sync.RWMutex
+	addr       string
+	tlsCfg     *tls.Config
+	stopped    bool
 
 	lastSaveUnix atomic.Int64
 }
@@ -88,10 +98,11 @@ type ClusterBus struct {
 func NewClusterBus(ctx context.Context, cluster *Cluster) *ClusterBus {
 	busCtx, cancel := context.WithCancel(ctx)
 	return &ClusterBus{
-		cluster: cluster,
-		peers:   make(map[string]*busPeer),
-		ctx:     busCtx,
-		cancel:  cancel,
+		cluster:    cluster,
+		peers:      make(map[string]*busPeer),
+		reconnects: make(map[string]*busReconnect),
+		ctx:        busCtx,
+		cancel:     cancel,
 	}
 }
 
@@ -161,15 +172,29 @@ func (b *ClusterBus) Start(host string, dataPort int) error {
 }
 
 func (b *ClusterBus) Stop() {
-	b.cancel()
-	if b.listener != nil {
-		_ = b.listener.Close()
+	b.mu.Lock()
+	if b.stopped {
+		b.mu.Unlock()
+		return
 	}
-	b.mu.RLock()
+	b.stopped = true
+	b.cancel()
+	listener := b.listener
+	peers := make([]*busPeer, 0, len(b.peers))
 	for _, peer := range b.peers {
+		peers = append(peers, peer)
+	}
+	for _, reconnect := range b.reconnects {
+		reconnect.cancel()
+	}
+	b.mu.Unlock()
+
+	if listener != nil {
+		_ = listener.Close()
+	}
+	for _, peer := range peers {
 		_ = peer.conn.Close()
 	}
-	b.mu.RUnlock()
 	b.wg.Wait()
 	logger.Logger.Info().Msg("cluster bus: stopped")
 }
@@ -193,29 +218,120 @@ func (b *ClusterBus) acceptLoop() {
 
 func (b *ClusterBus) Connect(peerAddr, peerID string) error {
 	b.mu.RLock()
+	ctx := b.ctx
 	tlsCfg := b.tlsCfg
+	stopped := b.stopped
 	b.mu.RUnlock()
-
-	var conn net.Conn
-	var err error
-	if tlsCfg != nil {
-		conn, err = tls.DialWithDialer(
-			&net.Dialer{Timeout: busDialTimeout},
-			"tcp",
-			peerAddr,
-			tlsCfg,
-		)
-	} else {
-		conn, err = net.DialTimeout("tcp", peerAddr, busDialTimeout)
+	if stopped {
+		return fmt.Errorf("cluster bus: connect to %s: bus is stopped", peerAddr)
 	}
+
+	conn, err := dialClusterBus(ctx, peerAddr, tlsCfg)
 	if err != nil {
+		b.scheduleReconnect(peerAddr, peerID)
 		return fmt.Errorf("cluster bus: connect to %s: %w", peerAddr, err)
 	}
+	if !b.startOutboundConn(conn, peerAddr, peerID, false) {
+		return fmt.Errorf("cluster bus: connect to %s: bus is stopped", peerAddr)
+	}
+	return nil
+}
 
-	logger.Logger.Info().Str("peer", peerID).Str("addr", peerAddr).Msg("cluster bus: connected")
+func dialClusterBus(ctx context.Context, peerAddr string, tlsCfg *tls.Config) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: busDialTimeout}
+	if tlsCfg != nil {
+		tlsDialer := &tls.Dialer{NetDialer: dialer, Config: tlsCfg}
+		return tlsDialer.DialContext(ctx, "tcp", peerAddr)
+	}
+	return dialer.DialContext(ctx, "tcp", peerAddr)
+}
 
+// scheduleReconnect keeps one bounded retry loop per peer/address. The first
+// Dial remains synchronous for API compatibility; only recovery is asynchronous.
+func (b *ClusterBus) scheduleReconnect(peerAddr, peerID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopped || b.ctx.Err() != nil {
+		return
+	}
+	if current, ok := b.reconnects[peerID]; ok {
+		if current.addr == peerAddr {
+			return
+		}
+		current.cancel()
+	}
+	retryCtx, cancel := context.WithCancel(b.ctx)
+	entry := &busReconnect{addr: peerAddr, cancel: cancel}
+	b.reconnects[peerID] = entry
+	b.wg.Go(func() { b.reconnectLoop(retryCtx, peerAddr, peerID, entry) })
+}
+
+func (b *ClusterBus) reconnectLoop(
+	ctx context.Context,
+	peerAddr string,
+	peerID string,
+	entry *busReconnect,
+) {
+	defer func() {
+		b.mu.Lock()
+		if b.reconnects[peerID] == entry {
+			delete(b.reconnects, peerID)
+		}
+		b.mu.Unlock()
+	}()
+
+	delay := busReconnectInitialDelay
+	for attempt := 1; attempt <= busReconnectMaxAttempts; attempt++ {
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+
+		b.mu.RLock()
+		tlsCfg := b.tlsCfg
+		b.mu.RUnlock()
+		conn, err := dialClusterBus(ctx, peerAddr, tlsCfg)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			logger.Logger.Warn().
+				Err(err).
+				Str("peer", peerID).
+				Str("addr", peerAddr).
+				Int("attempt", attempt).
+				Msg("cluster bus: reconnect attempt failed")
+			delay = min(delay*2, busReconnectMaxDelay)
+			continue
+		}
+		b.startOutboundConn(conn, peerAddr, peerID, true)
+		return
+	}
+	logger.Logger.Warn().
+		Str("peer", peerID).
+		Str("addr", peerAddr).
+		Int("attempts", busReconnectMaxAttempts).
+		Msg("cluster bus: reconnect attempts exhausted")
+}
+
+func (b *ClusterBus) startOutboundConn(conn net.Conn, peerAddr, peerID string, retried bool) bool {
+	b.mu.Lock()
+	if b.stopped {
+		b.mu.Unlock()
+		_ = conn.Close()
+		return false
+	}
 	b.wg.Go(func() { b.handleBusConn(conn, peerID) })
+	b.mu.Unlock()
 
+	logger.Logger.Info().
+		Str("peer", peerID).
+		Str("addr", peerAddr).
+		Bool("retried", retried).
+		Msg("cluster bus: connected")
 	payload := b.BuildGossipPayload()
 	if err := writeBusMsg(
 		conn,
@@ -303,6 +419,10 @@ func (b *ClusterBus) handleBusConn(conn net.Conn, knownPeerID string) {
 func (b *ClusterBus) registerPeer(peerID string, conn net.Conn, reader *bufio.Reader) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.stopped {
+		_ = conn.Close()
+		return
+	}
 	if existing, ok := b.peers[peerID]; ok {
 		_ = existing.conn.Close()
 	}
@@ -621,10 +741,14 @@ func (b *ClusterBus) HasPeer(peerID string) bool {
 	return ok
 }
 
-// Disconnect removes a peer from the bus and closes its connection.
+// Disconnect removes a peer, cancels pending recovery, and closes its connection.
 func (b *ClusterBus) Disconnect(peerID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if reconnect, ok := b.reconnects[peerID]; ok {
+		delete(b.reconnects, peerID)
+		reconnect.cancel()
+	}
 	if p, ok := b.peers[peerID]; ok {
 		delete(b.peers, peerID)
 		_ = p.conn.Close()
