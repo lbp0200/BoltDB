@@ -8,6 +8,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/replication"
 )
 
 func TestConfigRewriteInlineACLPreservesComments(t *testing.T) {
@@ -132,4 +133,142 @@ func TestConfigRewriteMissingConfigPathKeepsError(t *testing.T) {
 		aclTestExec(t, h, admin, "CONFIG", "REWRITE"),
 		"server is running without a config file",
 	)
+}
+
+func TestConfigRewritePersistsRuntimeConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "boltdb.toml")
+	content := `# top comment
+[server]
+addr = ":6337" # listen addr
+
+[replication]
+masteruser = "old"
+
+[acl]
+users = ["user default on nopass ~* &* +@all"]
+`
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := newACLTestHandler(t, "", nil)
+	defer h.Db.Close()
+	h.ConfigPath = path
+	if err := h.InitACL(); err != nil {
+		t.Fatal(err)
+	}
+	admin := &connState{}
+	for _, kv := range [][2]string{
+		{"slowlog-log-slower-than", "5000"},
+		{"slowlog-max-len", "256"},
+		{"maxmemory", "100mb"},
+		{"maxmemory-policy", "allkeys-lru"},
+		{"save", "3600 1"},
+		{"appendonly", "yes"},
+		{"masteruser", "repluser"},
+		{"masterauth", "replsecret"},
+	} {
+		if resp := aclTestExec(t, h, admin, "CONFIG", "SET", kv[0], kv[1]); !aclTestOK(resp) {
+			t.Fatalf("CONFIG SET %s: %#v", kv[0], resp)
+		}
+	}
+	if resp := aclTestExec(t, h, admin, "CONFIG", "REWRITE"); !aclTestOK(resp) {
+		t.Fatalf("CONFIG REWRITE: %#v", resp)
+	}
+	out, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(out)
+	for _, want := range []string{
+		"# top comment", "# listen addr",
+		"slowlog-log-slower-than = 5000",
+		"slowlog-max-len = 256",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("rewritten config missing %q:\n%s", want, text)
+		}
+	}
+	// 字符串值 pelletier edit 可能用单引号（字面量）或双引号，两者 TOML 等价。
+	for _, kv := range [][2]string{
+		{"maxmemory", "100mb"},
+		{"maxmemory-policy", "allkeys-lru"},
+		{"save", "3600 1"},
+		{"appendonly", "yes"},
+		{"masteruser", "repluser"},
+		{"masterauth", "replsecret"},
+	} {
+		if !strings.Contains(text, kv[0]+" = '"+kv[1]+"'") &&
+			!strings.Contains(text, kv[0]+" = \""+kv[1]+"\"") {
+			t.Fatalf("rewritten config missing %s = %q:\n%s", kv[0], kv[1], text)
+		}
+	}
+
+	// 重启恢复：解析回写后的 TOML 并应用到新 Handler，CONFIG GET 还原生效值。
+	var cfg struct {
+		Server struct {
+			SlowlogLogSlowerThan *int64 `toml:"slowlog-log-slower-than"`
+			SlowlogMaxLen        *int64 `toml:"slowlog-max-len"`
+			MaxMemory            string `toml:"maxmemory"`
+			MaxMemoryPolicy      string `toml:"maxmemory-policy"`
+			Save                 string `toml:"save"`
+			AppendOnly           string `toml:"appendonly"`
+		} `toml:"server"`
+		Replication struct {
+			MasterUser string `toml:"masteruser"`
+			MasterAuth string `toml:"masterauth"`
+		} `toml:"replication"`
+	}
+	if _, err := toml.Decode(text, &cfg); err != nil {
+		t.Fatalf("rewritten config not decodable: %v", err)
+	}
+	h2 := newACLTestHandler(t, "", nil)
+	defer h2.Db.Close()
+	h2.ApplySlowlogConfig(cfg.Server.SlowlogLogSlowerThan, cfg.Server.SlowlogMaxLen)
+	h2.InitRuntimeConfig(map[string]string{
+		"maxmemory":        cfg.Server.MaxMemory,
+		"maxmemory-policy": cfg.Server.MaxMemoryPolicy,
+		"save":             cfg.Server.Save,
+		"appendonly":       cfg.Server.AppendOnly,
+	})
+	h2.setMasterAuthConfig(cfg.Replication.MasterUser, cfg.Replication.MasterAuth)
+	admin2 := &connState{}
+	for _, kv := range [][2]string{
+		{"slowlog-log-slower-than", "5000"},
+		{"slowlog-max-len", "256"},
+		{"maxmemory", "100mb"},
+		{"maxmemory-policy", "allkeys-lru"},
+		{"save", "3600 1"},
+		{"appendonly", "yes"},
+		{"masteruser", "repluser"},
+		{"masterauth", "replsecret"},
+	} {
+		resp := aclTestExec(t, h2, admin2, "CONFIG", "GET", kv[0])
+		arr, ok := resp.(*proto.Array)
+		if !ok || len(arr.Args) != 2 || string(arr.Args[1]) != kv[1] {
+			t.Fatalf("restart CONFIG GET %s = %#v, want %q", kv[0], resp, kv[1])
+		}
+	}
+}
+
+func TestConfigRewriteRuntimeReplicaOf(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "boltdb.toml")
+	if err := os.WriteFile(path, []byte("[server]\naddr = \":6337\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := newACLTestHandler(t, "", nil)
+	defer h.Db.Close()
+	h.ConfigPath = path
+	h.Replication = replication.NewReplicationManager(h.Db)
+	h.Replication.SetRole(replication.RoleSlave)
+	h.Replication.SetMasterAddr("127.0.0.1:7777")
+	if resp := aclTestExec(t, h, &connState{}, "CONFIG", "REWRITE"); !aclTestOK(resp) {
+		t.Fatalf("CONFIG REWRITE: %#v", resp)
+	}
+	out, _ := os.ReadFile(path)
+	if !strings.Contains(string(out), "replicaof = '127.0.0.1:7777'") &&
+		!strings.Contains(string(out), `replicaof = "127.0.0.1:7777"`) {
+		t.Fatalf("runtime replicaof not persisted:\n%s", out)
+	}
 }

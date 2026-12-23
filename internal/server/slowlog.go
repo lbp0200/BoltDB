@@ -90,6 +90,18 @@ func (h *Handler) EnsureSlowlog() {
 	})
 }
 
+// ApplySlowlogConfig 以启动 TOML 配置覆盖 slowlog 阈值/长度（nil 保持出厂默认）。
+// 供 main 加载 [server] slowlog-log-slower-than / slowlog-max-len 后调用。
+func (h *Handler) ApplySlowlogConfig(thresholdUS, maxLen *int64) {
+	sl := h.ensureSlowlog()
+	if thresholdUS != nil {
+		sl.setThreshold(*thresholdUS)
+	}
+	if maxLen != nil {
+		sl.setMaxLen(int(*maxLen))
+	}
+}
+
 // EnsureStartTime 保证 Handler.startTime 非零（用于 INFO uptime 真值）。
 func (h *Handler) EnsureStartTime() {
 	h.startTimeOnce.Do(func() {

@@ -95,20 +95,26 @@
   序列化往返 fuzz（`FuzzUserLineRoundTrip`/`FuzzConfigRewriteACLRoundTrip`）——修复两个真实缺陷：
   非法 UTF-8 二进制模式被 rune 迭代展开（`splitACLLine`/`aclQuoteIfNeeded` 改字节级）、selector 内
   引号被顶层 tokenize 剥离（parenDepth>0 保留引号/转义）；含空格/引号/反斜杠/二进制模式现可无损往返。
-  **暂缓/困难项（先记 TODO，不在本期硬做）**：
-  - 全量运行态 `CONFIG REWRITE` 字段回写：`slowlog-*`/`maxmemory`/运行时 `REPLICAOF` 等无
-    TOML 字段映射与 effective-config 快照层；当前仅保证 inline `[acl].users` 回写 + 保留
-    其余配置/注释（aclfile 模式不碰 aclfile）。
+  **第三波已实现（2026-12-23）**：
+  - **全量运行态 `CONFIG REWRITE`**：effective-config 快照 + TOML 字段映射——`slowlog-log-slower-than`/
+    `slowlog-max-len`/`maxmemory`/`maxmemory-policy`/`save`/`appendonly` 回写 `[server]`，
+    `masteruser`/`masterauth` 与运行态 `REPLICAOF` 回写 `[replication]`；启动加载并应用（重启恢复）；
+    保留注释/其它配置；`backlog-size` 为退役 no-op 无 TOML 字段不回写（已声明）。守卫
+    `TestConfigRewritePersistsRuntimeConfig`（回写+重启恢复）/`TestConfigRewriteRuntimeReplicaOf`。
+  - **ACL 元数据完整差分审计**：报告 `docs/audits/acl-metadata-differential-2026-12-23.md`。
+    修复 `COMMAND GETKEYS` 脱节遗留 cmdInfo 的缺陷（改用 ACL 唯一命令目录 keyRequirements，
+    修复 ZINTERSTORE/ZUNIONSTORE 源键、GEORADIUS STORE/STOREDIST、SORT STORE、XREAD/XREADGROUP
+    STREAMS、LMPOP/ZMPOP、OBJECT/MEMORY 子命令 key）；85 命令语料匹配 65→77、真实差异 11→0。
+    SORT BY/GET 派生键不 ACL 检查与 Redis 一致（声明）；JSON/TS 内置与 ACL CAT json/timeseries
+    为声明差异。守卫 `TestHandleCommandGetKeysACLCatalog`。
+  - **复制 ACL 全矩阵**：`cmd/integration/acl_replication_test.go` 7 场景——default nopass 向后兼容/
+    专用 replica 用户（+ping+replconf+psync+sync）/错误口令/off 用户/缺 +psync 权限/运行时
+    CONFIG SET masteruser+masterauth 后 REPLICAOF/口令轮换重连，118 `-race` 全绿。
+  **暂缓项**：
   - `sanitize-payload` 真实清理语义：当前仅作为兼容 flag 输出，BoltDB 无 Lua/module payload
     场景。
-  - ACL 元数据完整差分审计：命令目录由 Redis 8.2.1 `COMMAND INFO` 生成 + Bolt 扩展手工补全；
-    `SORT BY/GET` 内容派生 key、部分 `variable_flags` 命令细节、Redis 有而 BoltDB 未实现
-    子命令在 `ACL CAT` 中的取舍、与 Redis 逐命令完整差分待补。
-  - 复制 ACL 全矩阵：`masteruser/masterauth` 已支持启动配置与运行时 `CONFIG SET/GET`
-    （ReplicationManager 权威源、握手即时生效）；主从 ACL 全场景集成矩阵待补。
-  - M4 收口项：**v8.63.0 已发版并部署 118/2.16（2026-12-23，commit `96dfa40`，SHA256 `f27c3e74…d0c8`，
-    DBSIZE 51/1783 不变，Loki 无 panic/fatal）**；默认用户热路径基准、fuzz、资源上限、RESP 形状守卫、
-    并发 race 已完成（第一波）。剩余：完整集成矩阵（多用户全场景）与复制 ACL 全矩阵待补。
+  - M4 收口项：**v8.63.0 已发版并部署 118/2.16（2026-12-23，commit `96dfa40`）**；第三波（复制 ACL
+    全矩阵/全量 CONFIG REWRITE/元数据差分）已完成。剩余：多用户全场景集成矩阵按需补。
 - **Vector Set（P2 预研/原型）**：官方最新文档已有完整 12 命令、客户端、量化与 FILTER 语义，旧的
   「实验性 API」否决理由作废。先做精确检索功能原型并明确 O(N) 边界；持久化 HNSW、量化与召回率/
   延迟兼容作为独立后续阶段，未立项前不宣称支持。

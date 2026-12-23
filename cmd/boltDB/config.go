@@ -33,6 +33,14 @@ type ServerConfig struct {
 	LogLevel   string `toml:"log-level"`
 	MaxClients int    `toml:"max-clients"`
 	Timeout    int    `toml:"timeout"` // seconds, 0 = no timeout
+	// 运行态可改配置（CONFIG SET / CONFIG REWRITE 回写）。slowlog 用指针区分
+	// 未设置（nil → 出厂默认）与显式 0（记录所有）；maxmemory 等为 no-op 生效值。
+	SlowlogLogSlowerThan *int64 `toml:"slowlog-log-slower-than"`
+	SlowlogMaxLen        *int64 `toml:"slowlog-max-len"`
+	MaxMemory            string `toml:"maxmemory"`
+	MaxMemoryPolicy      string `toml:"maxmemory-policy"`
+	Save                 string `toml:"save"`
+	AppendOnly           string `toml:"appendonly"`
 }
 
 type MemoryConfig struct {

@@ -549,32 +549,27 @@ func handleCommand(state *connState, args [][]byte) proto.RESP {
 		return &proto.NestedArray{Elems: infos}
 
 	case "GETKEYS":
-		// COMMAND GETKEYS cmd arg... — 返回命令涉及的 key 参数
+		// COMMAND GETKEYS cmd arg... — 返回命令涉及的 key 参数。
+		// 与 ACL 鉴权共用唯一命令目录的 key 提取（含 SORT STORE/XREAD STREAMS/
+		// ZINTERSTORE 源键/GEORADIUS STORE 等动态提取器），避免遗留 firstKey/lastKey
+		// 与真实 key 语义脱节（元数据差分收口，2026-12-23）。
 		if len(args) < 2 {
 			return arityError("command|getkeys")
 		}
 		cmdName := strings.ToUpper(string(args[1]))
-		c, ok := commandMap[cmdName]
-		if !ok {
+		cmdArgs := args[2:]
+		catalog := getACLCatalog()
+		leaf, recognized, unknownSub := catalog.resolveACLLeaf(cmdName, cmdArgs)
+		if !recognized || unknownSub {
 			return proto.NewError("ERR Invalid command specified")
 		}
-		if c.firstKey == 0 {
+		reqs := catalog.keyRequirements(leaf, cmdArgs)
+		if len(reqs) == 0 {
 			return proto.NewError("ERR The command has no key arguments")
 		}
-		cmdArgs := args[2:]
-		first := c.firstKey
-		last := c.lastKey
-		if first < 0 {
-			first = len(cmdArgs) + first + 1
-		}
-		if last < 0 {
-			last = len(cmdArgs) + last + 1
-		}
-		keys := make([][]byte, 0, (last-first)/c.step+1)
-		for i := first - 1; i < last && i < len(cmdArgs); i += c.step {
-			if i >= 0 {
-				keys = append(keys, cmdArgs[i])
-			}
+		keys := make([][]byte, 0, len(reqs))
+		for _, r := range reqs {
+			keys = append(keys, []byte(r.Key))
 		}
 		return &proto.Array{Args: keys}
 

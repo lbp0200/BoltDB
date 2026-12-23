@@ -624,3 +624,67 @@ func TestAllDispatchCommands_MatchesRegistry(t *testing.T) {
 		}
 	}
 }
+
+// TestHandleCommandGetKeysACLCatalog 守卫 COMMAND GETKEYS 与 ACL 唯一命令目录一致
+// （元数据差分收口）：遗留 firstKey/lastKey 路径会漏掉 STORE 目标/多源键/STREAMS/
+// 子命令 key，这些断言在旧实现下变红。
+func TestHandleCommandGetKeysACLCatalog(t *testing.T) {
+	t.Parallel()
+	getKeys := func(args ...string) []string {
+		t.Helper()
+		bargs := make([][]byte, len(args)+1)
+		bargs[0] = []byte("GETKEYS")
+		for i, a := range args {
+			bargs[i+1] = []byte(a)
+		}
+		resp := handleCommand(nil, bargs)
+		arr, ok := resp.(*proto.Array)
+		if !ok {
+			t.Fatalf("GETKEYS %v: want array, got %#v", args, resp)
+		}
+		out := make([]string, len(arr.Args))
+		for i, k := range arr.Args {
+			out[i] = string(k)
+		}
+		return out
+	}
+	eq := func(want []string, args ...string) {
+		t.Helper()
+		got := getKeys(args...)
+		if len(got) != len(want) {
+			t.Fatalf("GETKEYS %v = %v, want %v", args, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("GETKEYS %v = %v, want %v", args, got, want)
+			}
+		}
+	}
+	eq([]string{"d", "a", "b"}, "ZINTERSTORE", "d", "2", "a", "b")
+	eq([]string{"d", "a", "b"}, "ZUNIONSTORE", "d", "2", "a", "b")
+	eq([]string{"g", "d"}, "GEORADIUS", "g", "1", "2", "1", "km", "STORE", "d")
+	eq([]string{"g", "d"}, "GEORADIUS", "g", "1", "2", "1", "km", "STOREDIST", "d")
+	eq([]string{"l", "dest"}, "SORT", "l", "BY", "w_*", "GET", "d_*", "STORE", "dest")
+	eq([]string{"a", "b", "c"}, "XREAD", "COUNT", "2", "STREAMS", "a", "b", "c", "0", "0", "0")
+	eq([]string{"a", "b"}, "LMPOP", "2", "a", "b", "LEFT")
+	eq([]string{"a", "b"}, "ZMPOP", "2", "a", "b", "MIN")
+	eq([]string{"k"}, "OBJECT", "ENCODING", "k")
+	eq([]string{"k"}, "MEMORY", "USAGE", "k")
+	eq([]string{"s"}, "XINFO", "STREAM", "s")
+	eq([]string{"s"}, "XGROUP", "CREATE", "s", "g", "0")
+	eq([]string{"t", "t2"}, "TS.MADD", "t", "1", "v1", "t2", "2", "v2")
+
+	// 无 key 命令 → 报错（与 Redis 一致）。
+	for _, c := range [][]string{{"PING"}, {"SCAN", "0"}, {"SUBSCRIBE", "c"}, {"PUBLISH", "c", "m"}} {
+		bargs := make([][]byte, len(c)+1)
+		bargs[0] = []byte("GETKEYS")
+		for i, a := range c {
+			bargs[i+1] = []byte(a)
+		}
+		resp := handleCommand(nil, bargs)
+		errResp, ok := resp.(*proto.Error)
+		if !ok || !strings.Contains(string(*errResp), "no key arguments") {
+			t.Fatalf("GETKEYS %v: want no key arguments error, got %#v", c, resp)
+		}
+	}
+}

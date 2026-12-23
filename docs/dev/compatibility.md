@@ -56,13 +56,20 @@ All items below have been verified via automated compatibility test suites
 > `[acl].users` 回写、保留注释；aclfile 模式不写用户）、统一鉴权（含 RESP2 受限 PubSub、
 > 事务队列/EXEC 规则变化、PSYNC/SYNC 门禁）、`MONITOR`/`SLOWLOG` 敏感参数脱敏、
 > `CLIENT INFO/LIST user=` 与 `CLIENT KILL USER`、启动配置 `masteruser/masterauth` 握手 AUTH。
-> 已声明差异/暂缓：`CONFIG REWRITE` 不回写无 TOML 映射的运行参数（`slowlog-*`/`maxmemory`/
-> 运行时 `REPLICAOF` 等）；`sanitize-payload` 仅兼容 flag；命令目录由 Redis 8.2.1 元数据
-> 派生，`SORT BY/GET` 内容派生 key 与部分 `variable_flags` 细节/未实现子命令的 `ACL CAT`
-> 取舍仍待逐命令审计；`ACL LOG` 无 Lua/module context；channel 规则变更逐订阅复核——仅
+> 已声明差异/暂缓：`sanitize-payload` 仅兼容 flag；`ACL LOG` 无 Lua/module context；channel 规则变更逐订阅复核——仅
 > 断开存在不再被允许订阅的连接（Redis 8.2.1 实测即断开整连接、不做部分退订）。运行时
 > `CONFIG SET/GET masteruser/masterauth` 已支持（ReplicationManager 权威源，握手 AUTH
-> 即时生效，MONITOR/SLOWLOG 对 CONFIG SET 口令脱敏）。**资源上限（DoS 硬化，2026-12-23）**：
+> 即时生效，MONITOR/SLOWLOG 对 CONFIG SET 口令脱敏）。**全量 CONFIG REWRITE（2026-12-23）**：
+> 回写当前生效配置——`slowlog-log-slower-than`/`slowlog-max-len`/`maxmemory`/`maxmemory-policy`/
+> `save`/`appendonly` 写 `[server]`，`masteruser`/`masterauth` 与运行态 `REPLICAOF` 写 `[replication]`，
+> 启动加载并应用（重启恢复生效值）；保留注释/其它配置；`backlog-size` 为退役 no-op 无 TOML
+> 字段不回写（已声明）。**COMMAND GETKEYS 元数据差分收口（2026-12-23）**：改用 ACL 唯一命令
+> 目录 key 提取（修复 ZINTERSTORE/ZUNIONSTORE 源键、GEORADIUS STORE/STOREDIST、SORT STORE、
+> XREAD/XREADGROUP STREAMS、LMPOP/ZMPOP、OBJECT/MEMORY 子命令 key）；SORT BY/GET 派生键不
+> ACL 检查与 Redis 一致（Redis 自身限制）；JSON/TS 内置、ACL CAT 多 json/timeseries 类为声明
+> 差异（Redis 需模块）；详见 `docs/audits/acl-metadata-differential-2026-12-23.md`。**复制 ACL 全矩阵**：
+> 专用 replica 用户（+ping+replconf+psync+sync）/错误口令/off/缺权限/运行时 CONFIG SET/口令轮换
+> 7 场景集成守卫（`cmd/integration/acl_replication_test.go`）。**资源上限（DoS 硬化，2026-12-23）**：
 > 用户总数 ≤1024、用户名 ≤256 字节、单次 SETUSER 规则 ≤16384、单用户 selector ≤256、
 > 单规则集 key/channel 模式各 ≤4096、单模式 ≤512 字节、口令哈希 ≤64、命令规则展示条目 ≤8192、
 > aclfile ≤10 MiB；超限返回明确错误（`Too many ...`/`Pattern too long`/`Username too long`/

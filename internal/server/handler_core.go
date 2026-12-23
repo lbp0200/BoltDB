@@ -125,6 +125,10 @@ type Handler struct {
 	// ConfigPath 为 -config 启动时的 TOML 配置文件路径（CONFIG REWRITE 用）。
 	ConfigPath string
 	configMu   sync.Mutex
+	// runtimeConfig 跟踪无专用活态存储的 CONFIG SET 参数（maxmemory/maxmemory-policy/
+	// save/appendonly/backlog-size）的当前生效值，供 CONFIG GET 与 CONFIG REWRITE 回写。
+	// slowlog-*/masteruser/masterauth 有活态存储，不在此 map。由 configMu 保护。
+	runtimeConfig map[string]string
 
 	nextConnID atomic.Int64
 
