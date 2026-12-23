@@ -1,5 +1,39 @@
 # Changelog
 
+## v8.63.0 (2026-12-23) — 完整 ACL 多用户授权 + 发布前硬化
+
+> **本轮主体：完整 ACL（Redis 8.2.1 兼容）**——多用户/口令 SHA-256/`nopass`/`on/off`、命令与类别规则、
+> selectors、key `~`/`%R~`/`%W~`/`%RW~` 与 channel `&` 权限、`AUTH/HELLO/RESET`、统一请求鉴权
+> （key 读写/channel/事务队列与 EXEC 规则变化/RESP2 受限 PubSub/PSYNC-SYNC 门禁）、ACL 管理命令全集、
+> `[acl] users/file` 与 aclfile 原子 SAVE/LOAD、`CONFIG REWRITE` inline ACL 回写（保注释）、
+> `MONITOR/SLOWLOG` 脱敏、`CLIENT user=`/`KILL USER`、启动与运行时 `masteruser/masterauth`。
+> 默认配置（default on nopass +@all ~* &*）行为不变，仅在配置 ACL 后启用多用户能力。
+> 发版门禁：118 全量 `-race -p=1` internal/... + regressions 绿、静态全套绿、fuzz 绿。
+
+### 新增
+
+- **完整 ACL 首期**（`c86fa3e`）：`internal/acl` 纯策略包 + 不可变快照（copy-on-write 原子切换）+
+  唯一命令目录（Redis 8.2.1 `COMMAND INFO` 派生 + Bolt 扩展补全）+ 统一入口鉴权。
+- **A/B 收尾**（`af4c1d5`）：运行时 `CONFIG SET/GET masteruser/masterauth`（ReplicationManager 权威源、
+  握手 AUTH 即时生效）；channel 规则变更逐订阅复核（Redis 8.2.1 实测：任一订阅失权即断开整连接）；
+  规则/aclfile/glob fuzz；ACL 门禁基准与连接级快路径（默认用户 14ns/0 alloc，SET/GET/PING 零分配回归）。
+- **发布前硬化**（`4de2554`）：资源上限（用户≤1024/用户名≤256B/单次规则≤16384/selector≤256/
+  key与channel模式各≤4096/单模式≤512B/口令≤64/命令展示条目≤8192/aclfile≤10MiB，超限明确报错）；
+  ACL 全子命令进 RESP Shape Contract Suite；并发 race 测试；序列化往返 fuzz——修复两个真实缺陷
+  （非法 UTF-8 二进制模式被 rune 迭代展开、selector 内引号被顶层 tokenize 剥离），含空格/引号/反斜杠/
+  二进制模式现可无损往返。
+
+### 已知问题
+
+- **TD-7（预存、非本轮引入）**：`TestClusterSoak` 在 live slot 重分配窗口偶发单次 `GET after SET
+  MOVED→nil`（key 尚未迁移完成），零容错断言判失败。pre-ACL `9fb0027` 基线隔离重跑同样失败，
+  证明与 ACL 无关；属迁移状态机读后写一致性窄窗口，待独立修复（详见 `docs/plans/TODO.md` TD-7）。
+
+### 暂缓项（见 TODO）
+
+- 全量运行态 `CONFIG REWRITE` 字段回写（需 effective-config 快照层）；`sanitize-payload` 真实语义
+  （无 Lua/module）；ACL 元数据完整差分审计；复制 ACL 全矩阵。
+
 ## v8.62.0 (2026-12-16) — 测试套件加固 + otel 可达漏洞修复 + 现代化/风格收口
 
 > **本轮主体：测试套件加固（P0/P1/P2）**——消除包级全局测试状态、共享服务器固定 `/tmp` 路径、ClusterBus 回退端口与 peer 地址不一致三大隔离/正确性风险；补齐 config/main 单测与 goroutine 泄漏统一 guard；新增 `.golangci-test.yml` thelper 门禁（338 处 t.Helper 补齐）并接入 release-check/GHA；`internal/testutil.Poll` + synctest、bench `b.TempDir`、环境隔离。发版门禁全绿：本地 lint/vet/`go fix -diff` + 远程 `--full`（cmd/integration 1176s / regressions 1015s）+ govulncheck 0 可达漏洞。
