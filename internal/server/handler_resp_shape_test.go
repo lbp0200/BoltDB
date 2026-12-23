@@ -2313,3 +2313,129 @@ func TestRESPShape_BLMPOP(t *testing.T) {
 	_, isNil := resp.(proto.NilArray)
 	assert.True(t, isNil)
 }
+
+// --- ACL RESP Shape Contract（acl-design §6.3）---
+
+func TestRESPShape_ACL_GetUser_RESP2(t *testing.T) {
+	t.Parallel()
+	h, s := setupTestHandler(t)
+	defer h.Db.Close()
+	assert.True(t, aclTestOK(aclTestExec(t, h, s, "ACL", "SETUSER", "gu", "on", ">pw", "+get", "~app:*", "&ch:*", "(+set ~w:*)")))
+
+	resp := aclTestExec(t, h, s, "ACL", "GETUSER", "gu")
+	na := shapeNestedArray(t, resp, 12)
+	assert.Equal(t, 12, len(na.Elems))
+	assert.Equal(t, "flags", string(*na.Elems[0].(*proto.BulkString)))
+	_, ok := na.Elems[1].(*proto.NestedArray) // RESP2 flags = array
+	assert.True(t, ok)
+	assert.Equal(t, "passwords", string(*na.Elems[2].(*proto.BulkString)))
+	_, ok = na.Elems[3].(*proto.Array)
+	assert.True(t, ok)
+	assert.Equal(t, "commands", string(*na.Elems[4].(*proto.BulkString)))
+	assert.Equal(t, "keys", string(*na.Elems[6].(*proto.BulkString)))
+	assert.Equal(t, "channels", string(*na.Elems[8].(*proto.BulkString)))
+	assert.Equal(t, "selectors", string(*na.Elems[10].(*proto.BulkString)))
+	sels := shapeNestedArray(t, na.Elems[11], 1)
+	sel0 := shapeNestedArray(t, sels.Elems[0], 6) // RESP2 selector = array
+	assert.Equal(t, "commands", string(*sel0.Elems[0].(*proto.BulkString)))
+	assert.Equal(t, "keys", string(*sel0.Elems[2].(*proto.BulkString)))
+	assert.Equal(t, "channels", string(*sel0.Elems[4].(*proto.BulkString)))
+}
+
+func TestRESPShape_ACL_GetUser_RESP3(t *testing.T) {
+	t.Parallel()
+	h, s := setupRESP3(t)
+	defer h.Db.Close()
+	assert.True(t, aclTestOK(aclTestExec(t, h, s, "ACL", "SETUSER", "gu3", "on", ">pw", "+get", "~app:*", "(+set ~w:*)")))
+
+	resp := aclTestExec(t, h, s, "ACL", "GETUSER", "gu3")
+	m, ok := resp.(*proto.Map)
+	assert.True(t, ok)
+	assert.Equal(t, 12, len(m.Elems))
+	assert.Equal(t, "flags", string(*m.Elems[0].(*proto.BulkString)))
+	_, ok = m.Elems[1].(*proto.Set) // RESP3 flags = set
+	assert.True(t, ok)
+	assert.Equal(t, "selectors", string(*m.Elems[10].(*proto.BulkString)))
+	sels := shapeNestedArray(t, m.Elems[11], 1)
+	_, ok = sels.Elems[0].(*proto.Map) // RESP3 selector = map
+	assert.True(t, ok)
+}
+
+func TestRESPShape_ACL_GetUser_Nonexistent(t *testing.T) {
+	t.Parallel()
+	h, s := setupTestHandler(t)
+	defer h.Db.Close()
+	shapeIsNilBulk(t, aclTestExec(t, h, s, "ACL", "GETUSER", "ghost"))
+
+	h3, s3 := setupRESP3(t)
+	defer h3.Db.Close()
+	_, ok := aclTestExec(t, h3, s3, "ACL", "GETUSER", "ghost").(*proto.Null)
+	assert.True(t, ok) // RESP3 nonexistent = Null
+}
+
+func TestRESPShape_ACL_Log(t *testing.T) {
+	t.Parallel()
+	h, admin := setupTestHandler(t)
+	defer h.Db.Close()
+	// 空 LOG → 空 Array
+	empty := shapeArray(t, aclTestExec(t, h, admin, "ACL", "LOG"), 0)
+	assert.Equal(t, 0, len(empty.Args))
+
+	// 制造一次拒绝事件
+	assert.True(t, aclTestOK(aclTestExec(t, h, admin, "ACL", "SETUSER", "lg", "on", ">pw", "+get")))
+	lim := aclTestAuth(t, h, "lg", "pw")
+	aclTestErrContains(t, aclTestExec(t, h, lim, "SET", "k", "v"), "no permissions to run the 'set' command")
+
+	resp := aclTestExec(t, h, admin, "ACL", "LOG")
+	na := shapeNestedArray(t, resp, 1)
+	entry := shapeNestedArray(t, na.Elems[0], 20)
+	assert.Equal(t, 20, len(entry.Elems))
+	assert.Equal(t, "count", string(*entry.Elems[0].(*proto.BulkString)))
+	shapeInteger(t, entry.Elems[1])
+	assert.Equal(t, "reason", string(*entry.Elems[2].(*proto.BulkString)))
+	assert.Equal(t, "entry-id", string(*entry.Elems[14].(*proto.BulkString)))
+	assert.Equal(t, "timestamp-created", string(*entry.Elems[16].(*proto.BulkString)))
+
+	assert.True(t, aclTestOK(aclTestExec(t, h, admin, "ACL", "LOG", "RESET")))
+	empty2 := shapeArray(t, aclTestExec(t, h, admin, "ACL", "LOG"), 0)
+	assert.Equal(t, 0, len(empty2.Args))
+}
+
+func TestRESPShape_ACL_SetUser_DelUser_Users_Genpass(t *testing.T) {
+	t.Parallel()
+	h, s := setupTestHandler(t)
+	defer h.Db.Close()
+	assert.True(t, aclTestOK(aclTestExec(t, h, s, "ACL", "SETUSER", "su", "on", "nopass")))
+	users := shapeArray(t, aclTestExec(t, h, s, "ACL", "USERS"), 2)
+	assert.True(t, len(users.Args) >= 2)
+	gp := shapeBulkString(t, aclTestExec(t, h, s, "ACL", "GENPASS"), 1)
+	assert.True(t, len(gp) > 0)
+	n := shapeInteger(t, aclTestExec(t, h, s, "ACL", "DELUSER", "su"))
+	assert.Equal(t, int64(1), n)
+}
+
+func TestRESPShape_ACL_DryRun(t *testing.T) {
+	t.Parallel()
+	h, s := setupTestHandler(t)
+	defer h.Db.Close()
+	assert.True(t, aclTestOK(aclTestExec(t, h, s, "ACL", "SETUSER", "dr", "on", "+get", "~ok:*")))
+	okResp := aclTestExec(t, h, s, "ACL", "DRYRUN", "dr", "GET", "ok:1")
+	ss, ok := okResp.(*proto.SimpleString)
+	assert.True(t, ok)
+	assert.Equal(t, "OK", string(*ss))
+	denied := shapeBulkString(t, aclTestExec(t, h, s, "ACL", "DRYRUN", "dr", "SET", "ok:1", "v"), 1)
+	assert.True(t, strings.Contains(denied, "no permissions"))
+}
+
+func TestRESPShape_ACL_Errors(t *testing.T) {
+	t.Parallel()
+	h, admin := setupTestHandler(t)
+	defer h.Db.Close()
+	assert.True(t, aclTestOK(aclTestExec(t, h, admin, "ACL", "SETUSER", "er", "on", ">pw", "+get")))
+	lim := aclTestAuth(t, h, "er", "pw")
+	aclTestErrContains(t, aclTestExec(t, h, lim, "SET", "k", "v"), "NOPERM")
+	// 未认证连接执行普通命令 → NOAUTH（default 设为需口令）
+	assert.True(t, aclTestOK(aclTestExec(t, h, admin, "ACL", "SETUSER", "default", "on", ">secret", "+@all")))
+	fresh := &connState{clientInfo: &ClientInfo{ID: 999, Addr: "127.0.0.1:1"}}
+	aclTestErrContains(t, aclTestExec(t, h, fresh, "GET", "k"), "NOAUTH")
+}

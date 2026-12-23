@@ -567,8 +567,11 @@ canonical 输出等）。此阶段不改变默认连接鉴权（等待 M2 网关
 > 已决策：inline `[acl].users` 持久化按 Redis 8.2.1 兼容实现 `CONFIG REWRITE`（见 §4.8）；
 > inline 模式回写全部用户，aclfile 模式不触碰 aclfile/不写 users；无配置文件的既有错误保留。
 
-1. **资源上限具体数值**：M0 定下用户数/规则数/模式长度/aclfile 大小/ACL Log 上限，并
-   在 `compatibility.md` 声明。
+1. **资源上限具体数值**（已决策并实现，2026-12-23，见 `internal/acl/limits.go`）：
+   用户总数 ≤1024、用户名 ≤256 字节、单次 SETUSER 规则 ≤16384、selector ≤256、
+   单规则集 key/channel 模式各 ≤4096、单模式 ≤512 字节、口令哈希 ≤64、命令规则展示
+   条目 ≤8192、aclfile ≤10 MiB；ACL LOG 上限 128（已有）。超限返回明确错误，跨调用
+   累计同样受限；判别测试 `internal/acl/limits_test.go`（pre-limit 全红）+ fuzz 守卫。
 2. **`sanitize-payload` 行为**：保留 flag 兼容输出；是否需要实现 Redis 的 payload 清理
    语义（BoltDB 无 Lua/module）由 M0 差分结论决定并在文档声明。
 3. **脱敏清单细节**：`CONFIG SET masterauth/masteruser` 配置项需先决定是否暴露；`MIGRATE`
@@ -621,3 +624,31 @@ Redis 8.2.1 raw-RESP 探针定论：channel 权限变化时，**只要该用户�
 改为逐订阅复核：`Subscriber.SubscriptionSnapshot()`（store，内部锁快照）+ `User.AllowsChannel`
 （glob）/ `User.AllowsPatternLiteral`（PSUBSCRIBE 字面匹配）；仅断开存在失权订阅的连接。
 回归 `TestACLChannelRuleChangePerSubscriptionRecheck`（存活/断开/字面模式/未订阅连接四类）。
+
+## 11. 发布前硬化（2026-12-23，第一波）
+
+按排期推进发布前硬化，一次提交收口 #1–#4：
+
+1. **资源上限（DoS 硬化）**：`internal/acl/limits.go` 定义并强制——用户总数 ≤1024、
+   用户名 ≤256B、单次 SETUSER 规则 ≤16384、selector ≤256、单规则集 key/channel 模式各 ≤4096、
+   单模式 ≤512B、口令哈希 ≤64、命令规则展示条目 ≤8192、aclfile ≤10MiB（ACL LOG 128 已有）。
+   超限返回明确错误（`Too many ...`/`Pattern too long`/`Username too long`/`maximum number of
+   ACL users (1024) reached`/`acl file too large`），跨调用累计同样受限。判别测试
+   `limits_test.go` 在 pre-limit worktree 全红、主树全绿。
+2. **RESP Shape Contract Suite**：ACL 全子命令纳入 `TestRESPShape_ACL_*`（GETUSER RESP2
+   NestedArray/RESP3 Map+Set、不存在用户 nil/Null、LOG 20 字段条目、SETUSER/DELUSER/USERS/
+   GENPASS/DRYRUN、NOPERM/NOAUTH 错误形态）。
+3. **并发 race/soak**：`TestACLConcurrentMutationAndAccess` 8 goroutine×150 迭代混合
+   SETUSER/DELUSER/GETUSER/LIST/WHOAMI/AUTH/SET/GET/SUBSCRIBE/PUBLISH/UNSUBSCRIBE/SAVE/LOAD，
+   -race 无竞争，风暴后 default 完整、稳定用户权限确定性可评估。
+4. **序列化往返 fuzz**：`FuzzUserLineRoundTrip`（118 20s 163 万次）与
+   `FuzzConfigRewriteACLRoundTrip`（20s 24 万次）均 PASS。fuzz 暴露并修复两个真实缺陷：
+   - **二进制模式破坏**：`splitACLLine`/`aclQuoteIfNeeded` 原用 rune 迭代 + `WriteRune`，
+     非法 UTF-8 字节被展开为 U+FFFD（3 字节），破坏模式内容与长度 → 改字节级处理。
+   - **selector 引号剥离**：顶层 `splitACLLine` tokenize 剥引号，含空格/二进制模式的 selector
+     丢失内部引号无法重解析 → parenDepth>0 时保留引号/转义字符，交内层 splitACLLine 处理。
+   - 含空格/引号/反斜杠/二进制的 key/channel/命令 token 现按双引号包裹并转义 `\` 与 `"`，
+     canonical `user ...` 行可被 ACL parser 无损重解析（`TestACLQuotedPatternRoundTrip` 守卫）。
+
+验证：118 定向（acl race + 双 fuzz 20s + server race）全绿；静态门禁 gofmt/双 lint/go fix/vet/
+govulncheck 全绿；118 全量 `-race -p=1` 门禁见提交记录。

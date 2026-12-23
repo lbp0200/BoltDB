@@ -25,6 +25,9 @@ func ruleErr(rule, msg string) error {
 
 // ApplyRules 在 root 上按顺序应用 ACL SETUSER 规则。
 func (r *Registry) applyRules(u *User, rules []string) error {
+	if err := checkRuleCount(len(rules)); err != nil {
+		return err
+	}
 	for i := 0; i < len(rules); i++ {
 		rule := rules[i]
 		if strings.HasPrefix(rule, "(") && !strings.HasSuffix(rule, ")") {
@@ -55,8 +58,14 @@ func (r *Registry) applyRules(u *User, rules []string) error {
 }
 
 func (r *Registry) applySelectorRule(u *User, token string) error {
+	if len(u.Selectors) >= MaxSelectors {
+		return ruleErr(token, "Too many selectors")
+	}
 	inner := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(token, "("), ")"))
-	fields := strings.Fields(inner)
+	fields, err := splitACLLine(inner)
+	if err != nil {
+		return ruleErr(token, err.Error())
+	}
 	if len(fields) == 0 {
 		return ruleErr(token, "Syntax error")
 	}
@@ -162,7 +171,11 @@ func applyPasswordRule(u *User, rule string) error {
 	body := rule[1:]
 	switch rule[0] {
 	case '>':
-		addPasswordHash(u, sha256.Sum256([]byte(body)))
+		h := sha256.Sum256([]byte(body))
+		if err := checkPasswordCapacity(u, rule, h); err != nil {
+			return err
+		}
+		addPasswordHash(u, h)
 		u.NoPass = false
 	case '<':
 		if !removePasswordHash(u, sha256.Sum256([]byte(body))) {
@@ -172,6 +185,9 @@ func applyPasswordRule(u *User, rule string) error {
 		h, err := parsePasswordHash(body)
 		if err != nil {
 			return ruleErr(rule, err.Error())
+		}
+		if err := checkPasswordCapacity(u, rule, h); err != nil {
+			return err
 		}
 		addPasswordHash(u, h)
 		u.NoPass = false
@@ -212,6 +228,14 @@ func addPasswordHash(u *User, h [sha256.Size]byte) {
 	u.passwordHashes = append(u.passwordHashes, h)
 }
 
+// checkPasswordCapacity 在新增口令哈希前校验数量上限（去重后仍超限则拒绝）。
+func checkPasswordCapacity(u *User, rule string, h [sha256.Size]byte) error {
+	if !slices.Contains(u.passwordHashes, h) && len(u.passwordHashes) >= MaxPasswords {
+		return ruleErr(rule, "Too many passwords")
+	}
+	return nil
+}
+
 func removePasswordHash(u *User, h [sha256.Size]byte) bool {
 	for i, existing := range u.passwordHashes {
 		if existing == h {
@@ -247,9 +271,15 @@ func applyKeyRule(rs *RuleSet, rule string) error {
 	if pattern == "" {
 		return ruleErr(rule, "Syntax error")
 	}
+	if err := checkPatternLen(rule, pattern); err != nil {
+		return err
+	}
 	kp := KeyPattern{Pattern: pattern, Read: read, Write: write}
 	if slices.Contains(rs.keys, kp) {
 		return nil
+	}
+	if len(rs.keys) >= MaxKeyPatterns {
+		return ruleErr(rule, "Too many key patterns")
 	}
 	rs.keys = append(rs.keys, kp)
 	return nil
@@ -267,7 +297,13 @@ func applyChannelRule(rs *RuleSet, rule string) error {
 		return ruleErr(rule, "Syntax error")
 	}
 	pattern := rule[1:]
+	if err := checkPatternLen(rule, pattern); err != nil {
+		return err
+	}
 	if !containsString(rs.channels, pattern) {
+		if len(rs.channels) >= MaxChannels {
+			return ruleErr(rule, "Too many channel patterns")
+		}
 		rs.channels = append(rs.channels, pattern)
 	}
 	return nil
@@ -276,6 +312,9 @@ func applyChannelRule(rs *RuleSet, rule string) error {
 func (r *Registry) applyCommandRule(rs *RuleSet, rule string) error {
 	if len(rule) < 2 || (rule[0] != '+' && rule[0] != '-') {
 		return ruleErr(rule, "Syntax error")
+	}
+	if len(rs.commands) >= MaxCommandRules {
+		return ruleErr(rule, "Too many command rules")
 	}
 	plus := rule[0] == '+'
 	body := rule[1:]
@@ -346,6 +385,9 @@ func (r *Registry) applyCategoryRule(rs *RuleSet, rule, category string, plus bo
 		rs.commands = []string{"-@all"}
 		return nil
 	}
+	if len(rs.commands) >= MaxCommandRules {
+		return ruleErr(rule, "Too many command rules")
+	}
 	rs.commands = append(rs.commands, sign+"@"+cat)
 	return nil
 }
@@ -403,10 +445,17 @@ func (r *Registry) ParseUserLine(users map[string]*User, line string) error {
 		return fmt.Errorf("invalid ACL user line: %q", line)
 	}
 	name := tokens[1]
+	if err := checkUserName(name); err != nil {
+		return err
+	}
 	u := users[name]
 	if u != nil {
 		u = u.clone()
 	} else {
+		// 预留 default 槽位，保证含 default 的总用户数不超过 MaxUsers。
+		if len(users) >= MaxUsers-1 {
+			return ErrTooManyUsers
+		}
 		u = newUser(name)
 	}
 	if err := r.applyRules(u, tokens[2:]); err != nil {
@@ -422,28 +471,40 @@ func splitACLLine(line string) ([]string, error) {
 		return nil, nil
 	}
 	var tokens []string
-	var cur strings.Builder
+	var cur []byte
 	inQuote := false
 	parenDepth := 0
 	escaped := false
 	flush := func() {
-		if cur.Len() > 0 {
-			tokens = append(tokens, cur.String())
-			cur.Reset()
+		if len(cur) > 0 {
+			tokens = append(tokens, string(cur))
+			cur = cur[:0]
 		}
 	}
-	for _, c := range line {
+	// 按字节扫描：ACL key/channel 模式是任意字节串，非法 UTF-8 字节必须原样保留
+	// （rune 迭代会把每个非法字节展开为 U+FFFD，破坏模式内容与长度）。
+	for i := 0; i < len(line); i++ {
+		c := line[i]
 		if escaped {
-			cur.WriteRune(c)
+			cur = append(cur, c)
 			escaped = false
 			continue
 		}
 		if c == '\\' && inQuote {
 			escaped = true
+			// selector 内保留转义反斜杠，供内层 splitACLLine 重解析。
+			if parenDepth > 0 {
+				cur = append(cur, c)
+			}
 			continue
 		}
 		if c == '"' {
 			inQuote = !inQuote
+			// selector 内保留引号字符（顶层 tokenize 不剥引号），避免含空格/二进制
+			// 模式在 selector 重解析时丢失；root 级（parenDepth==0）仍剥引号。
+			if parenDepth > 0 {
+				cur = append(cur, c)
+			}
 			continue
 		}
 		if !inQuote {
@@ -460,7 +521,7 @@ func splitACLLine(line string) ([]string, error) {
 			flush()
 			continue
 		}
-		cur.WriteRune(c)
+		cur = append(cur, c)
 	}
 	if inQuote || parenDepth != 0 {
 		return nil, errors.New("unterminated ACL line")

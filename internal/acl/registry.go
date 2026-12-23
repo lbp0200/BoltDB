@@ -50,7 +50,7 @@ func NewRegistry(catalog Catalog, opts Options) (*Registry, error) {
 
 	lines := opts.InlineUsers
 	if opts.ACLFile != "" {
-		data, err := os.ReadFile(opts.ACLFile)
+		data, err := readACLFileBounded(opts.ACLFile)
 		if err != nil {
 			return nil, fmt.Errorf("acl file %s: %w", opts.ACLFile, err)
 		}
@@ -229,6 +229,9 @@ func (r *Registry) SetUser(name string, rules []string) error {
 	if name == "" || strings.ContainsAny(name, " \t\r\n") {
 		return &RuleError{Rule: name, Message: "Invalid username"}
 	}
+	if err := checkUserName(name); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	snap := r.snap.Load()
@@ -237,6 +240,9 @@ func (r *Registry) SetUser(name string, rules []string) error {
 	if existing := users[name]; existing != nil {
 		u = existing.clone()
 	} else {
+		if len(users) >= MaxUsers {
+			return ErrTooManyUsers
+		}
 		u = newUser(name)
 	}
 	if err := r.applyRules(u, rules); err != nil {
@@ -321,6 +327,18 @@ func cloneUsers(users map[string]*User) map[string]*User {
 	return out
 }
 
+// readACLFileBounded 读取 aclfile，超过 MaxACLFileBytes 拒绝（防大文件放大）。
+func readACLFileBounded(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > MaxACLFileBytes {
+		return nil, fmt.Errorf("acl file too large (%d bytes > %d)", info.Size(), MaxACLFileBytes)
+	}
+	return os.ReadFile(path)
+}
+
 // Save 将当前用户表原子写入 aclfile。
 func (r *Registry) Save() error {
 	if r.aclfile == "" {
@@ -372,7 +390,7 @@ func (r *Registry) Load() error {
 	if r.aclfile == "" {
 		return ErrNoACLFile
 	}
-	data, err := os.ReadFile(r.aclfile)
+	data, err := readACLFileBounded(r.aclfile)
 	if err != nil {
 		return err
 	}

@@ -227,7 +227,11 @@ func (rs *RuleSet) CommandsDescription() string {
 	if len(rs.commands) == 0 {
 		return "-@all"
 	}
-	return strings.Join(rs.commands, " ")
+	parts := make([]string, len(rs.commands))
+	for i, c := range rs.commands {
+		parts[i] = aclQuoteIfNeeded(c)
+	}
+	return strings.Join(parts, " ")
 }
 
 // KeysDescription 返回 keys 字段。
@@ -240,16 +244,39 @@ func (rs *RuleSet) KeysDescription() string {
 }
 
 func keyPatternString(kp KeyPattern) string {
+	var s string
 	switch {
 	case kp.Read && kp.Write:
-		return "~" + kp.Pattern
+		s = "~" + kp.Pattern
 	case kp.Read:
-		return "%R~" + kp.Pattern
+		s = "%R~" + kp.Pattern
 	case kp.Write:
-		return "%W~" + kp.Pattern
+		s = "%W~" + kp.Pattern
 	default:
-		return "~" + kp.Pattern
+		s = "~" + kp.Pattern
 	}
+	return aclQuoteIfNeeded(s)
+}
+
+// aclQuoteIfNeeded 在 token 含空格/制表/换行/引号/反斜杠/括号时用双引号包裹
+// 并转义 \ 与 "，保证 ACL LIST/SAVE/CONFIG REWRITE 序列化可被 splitACLLine 无损重解析。
+func aclQuoteIfNeeded(s string) string {
+	if !strings.ContainsAny(s, " \t\r\n\"\\()") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	// 按字节处理，保留任意二进制模式（非法 UTF-8 字节不被 rune 迭代展开）。
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' || c == '"' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(c)
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // ChannelsDescription 返回 channels 字段。
@@ -259,7 +286,7 @@ func (rs *RuleSet) ChannelsDescription() string {
 	}
 	parts := make([]string, 0, len(rs.channels))
 	for _, ch := range rs.channels {
-		parts = append(parts, "&"+ch)
+		parts = append(parts, aclQuoteIfNeeded("&"+ch))
 	}
 	return strings.Join(parts, " ")
 }

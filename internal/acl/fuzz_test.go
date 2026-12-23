@@ -83,3 +83,70 @@ func FuzzGlobMatch(f *testing.F) {
 		_ = GlobMatch(pattern, subject)
 	})
 }
+
+// FuzzUserLineRoundTrip 校验任意被接受的规则集，其 canonical UserLines 序列化
+// 必须可被 ACL parser 重新接受，且重解析后的用户权限决策与原用户一致
+// （ACL SAVE / CONFIG REWRITE 持久化往返不变量）。
+func FuzzUserLineRoundTrip(f *testing.F) {
+	for _, seed := range []string{
+		"on >pw ~foo:* +get",
+		"on ~foo bar:* +get",        // 模式含空格
+		`on ~foo"bar:* +get`,        // 模式含引号
+		`on ~foo\bar:* +get`,        // 模式含反斜杠
+		"on &ch space:* +subscribe", // channel 含空格
+		"on %R~r:* %W~w:* +get +set",
+		"on (+set ~w:*) +get ~r:*",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, rules string) {
+		if len(rules) > fuzzInputLimit {
+			t.Skip("input too large")
+		}
+		cat := newFakeCatalog()
+		reg, err := NewRegistry(cat, Options{})
+		if err != nil {
+			t.Fatalf("NewRegistry: %v", err)
+		}
+		toks := strings.Fields(rules)
+		if len(toks) == 0 {
+			return
+		}
+		if err := reg.SetUser("rt", toks); err != nil {
+			return // 非法输入允许拒绝
+		}
+		lines := reg.UserLines()
+		if err := ValidateUserLines(cat, lines); err != nil {
+			t.Fatalf("UserLines not re-parseable: %v\nlines=%q", err, lines)
+		}
+		reg2, err := NewRegistry(cat, Options{InlineUsers: lines})
+		if err != nil {
+			t.Fatalf("re-parse UserLines failed: %v\nlines=%q", err, lines)
+		}
+		u1, u2 := reg.GetUser("rt"), reg2.GetUser("rt")
+		if u1 == nil || u2 == nil {
+			t.Fatalf("user missing after round-trip: u1=%v u2=%v", u1, u2)
+		}
+		for _, req := range roundTripProbes() {
+			d1, d2 := u1.Evaluate(req), u2.Evaluate(req)
+			if d1.Allowed != d2.Allowed || d1.Reason != d2.Reason {
+				t.Fatalf("round-trip decision drift for %+v: %v vs %v\nlines=%q", req, d1, d2, lines)
+			}
+		}
+		if u1.NoPass != u2.NoPass || u1.Enabled != u2.Enabled {
+			t.Fatalf("round-trip flags drift: nopass %v/%v enabled %v/%v", u1.NoPass, u2.NoPass, u1.Enabled, u2.Enabled)
+		}
+	})
+}
+
+func roundTripProbes() []Request {
+	return []Request{
+		{Leaf: "get", Keys: []KeyRequirement{{Key: "foo", NeedRead: true}}},
+		{Leaf: "get", Keys: []KeyRequirement{{Key: "foo bar", NeedRead: true}}},
+		{Leaf: "get", Keys: []KeyRequirement{{Key: "foo bar:x", NeedRead: true}}},
+		{Leaf: "set", Keys: []KeyRequirement{{Key: "w:1", NeedWrite: true}}},
+		{Leaf: "set", Keys: []KeyRequirement{{Key: "r:1", NeedWrite: true}}},
+		{Leaf: "subscribe", Channels: []ChannelRequirement{{Name: "ch space:x"}}},
+		{Leaf: "del", Keys: []KeyRequirement{{Key: "foo", NeedWrite: true}}},
+	}
+}

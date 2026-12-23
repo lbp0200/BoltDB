@@ -70,6 +70,13 @@
   修复提交、pre/post 证据及验证结果见下方「已收口」索引。
 - **TD-6（PGO）暂缓**：取得生产代表性 profile 后，在同一机器、同一二进制参数下比较 CPU、p50/p99、
   内存与核心 benchmark；收益不稳定或样本不具代表性就不引入 `default.pgo`，继续记录于 `.modernize`。
+- **TD-7（ClusterSoak 迁移窗口读后写竞态，预存、非 ACL 引入）**：`TestClusterSoak` 在 live slot
+  重分配期间偶发单次 `GET after SET ... MOVED → redis: nil`——slot 所有权已 MOVED 到新 owner，
+  但该 key 尚未迁移完成，新 owner 返回 nil（而非 ASK 回源），零容错断言判失败。**基线证据**：
+  pre-ACL `9fb0027` 隔离重跑同样失败（slot 12109 node1→node2，健康分 0.97 OK）；本轮 ACL 树两次
+  重跑同类失败（slot 10591/10641）——与 ACL 改动无关（本轮仅改 `internal/acl/*`）。属迁移状态机
+  读后写一致性窄窗口，需独立评估（目标节点对迁移中 slot 的缺失 key 回 ASK，或所有权转移前确保
+  key 已到位）；修复前 full-suite 门禁会偶发此项红（时序 flake，v8.62.0 发版时侥幸通过）。
 
 ### 后续功能候选（按需求立项，非阻塞）
 
@@ -80,6 +87,14 @@
   启动配置与运行时 `CONFIG SET/GET` 的 `masteruser/masterauth`（握手 AUTH 即时生效）、
   channel 规则变更逐订阅复核（Redis 8.2.1 实测：任一订阅失权即断开整连接）、
   规则/aclfile/glob fuzz 目标与 ACL 门禁基准（`BenchmarkACLGate_*`）。
+  **发布前硬化（2026-12-23，第一波）**：资源上限（`internal/acl/limits.go`：用户≤1024/用户名≤256B/
+  单次规则≤16384/selector≤256/key与channel模式各≤4096/单模式≤512B/口令≤64/命令展示条目≤8192/
+  aclfile≤10MiB，超限明确报错，跨调用累计受限，判别测试 pre-limit 全红）；ACL 全子命令进
+  RESP Shape Contract Suite（GETUSER RESP2/3、LOG、SETUSER/DELUSER/USERS/GENPASS/DRYRUN、错误形态）；
+  并发 race 测试（`TestACLConcurrentMutationAndAccess`：SETUSER/DELUSER/AUTH/读写/订阅/SAVE/LOAD 混合）；
+  序列化往返 fuzz（`FuzzUserLineRoundTrip`/`FuzzConfigRewriteACLRoundTrip`）——修复两个真实缺陷：
+  非法 UTF-8 二进制模式被 rune 迭代展开（`splitACLLine`/`aclQuoteIfNeeded` 改字节级）、selector 内
+  引号被顶层 tokenize 剥离（parenDepth>0 保留引号/转义）；含空格/引号/反斜杠/二进制模式现可无损往返。
   **暂缓/困难项（先记 TODO，不在本期硬做）**：
   - 全量运行态 `CONFIG REWRITE` 字段回写：`slowlog-*`/`maxmemory`/运行时 `REPLICAOF` 等无
     TOML 字段映射与 effective-config 快照层；当前仅保证 inline `[acl].users` 回写 + 保留
@@ -91,7 +106,8 @@
     子命令在 `ACL CAT` 中的取舍、与 Redis 逐命令完整差分待补。
   - 复制 ACL 全矩阵：`masteruser/masterauth` 已支持启动配置与运行时 `CONFIG SET/GET`
     （ReplicationManager 权威源、握手即时生效）；主从 ACL 全场景集成矩阵待补。
-  - M4 收口项：完整集成矩阵与正式发布验证（部署待用户批准）待收口。
+  - M4 收口项：完整集成矩阵与正式发布验证（v8.63.0 发版 + 118/2.16 部署，待用户批准）待收口；
+    默认用户热路径基准、fuzz、资源上限、RESP 形状守卫、并发 race 已完成（第一波）。
 - **Vector Set（P2 预研/原型）**：官方最新文档已有完整 12 命令、客户端、量化与 FILTER 语义，旧的
   「实验性 API」否决理由作废。先做精确检索功能原型并明确 O(N) 边界；持久化 HNSW、量化与召回率/
   延迟兼容作为独立后续阶段，未立项前不宣称支持。
