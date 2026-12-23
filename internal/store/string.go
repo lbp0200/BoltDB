@@ -1172,7 +1172,16 @@ func parseBitFieldType(typeStr string) (isSigned bool, bits int, err error) {
 func parseBitFieldOperations(operations []string) ([]bitFieldOperation, error) {
 	ops := make([]bitFieldOperation, 0, len(operations))
 	overflow := "WRAP" // Redis 默认 WRAP
-	parseOffset := func(tok string) (int64, error) {
+	// BM-01：支持 `#` 前缀——`#N` 表示第 N 个类型宽度偏移（offset = N × bits），
+	// 对齐 Redis 8.2.1：`u8 #1`=bit 8、`u16 #1`=bit 16、`u4 #3`=bit 12。
+	parseOffset := func(tok string, bits int) (int64, error) {
+		if strings.HasPrefix(tok, "#") {
+			idx, ok := ParseRedisInt64(tok[1:])
+			if !ok || idx < 0 {
+				return 0, errors.New(bitFieldErrBadOffset)
+			}
+			return idx * int64(bits), nil
+		}
 		v, ok := ParseRedisInt64(tok)
 		if !ok || v < 0 {
 			return 0, errors.New(bitFieldErrBadOffset)
@@ -1221,7 +1230,7 @@ func parseBitFieldOperations(operations []string) ([]bitFieldOperation, error) {
 		if typeErr != nil {
 			return nil, typeErr
 		}
-		offset, offErr := parseOffset(operations[i+1])
+		offset, offErr := parseOffset(operations[i+1], bits)
 		if offErr != nil {
 			return nil, offErr
 		}
@@ -1388,13 +1397,32 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 			data = append([]byte(nil), data...)
 		}
 		modified := false
+		// BM-03：跟踪最大写覆盖长度与是否有写操作尝试（含被 OVERFLOW FAIL 跳过）。
+		// Redis 对 missing 键上含写操作的 BITFIELD 总是创建键——即使所有写都被 FAIL
+		// 跳过——返回覆盖长度的零填充串；已存在键且全部 FAIL 则保持原值。
+		maxNeed := 0
+		writeAttempted := false
 		for _, op := range ops {
 			switch op.kind {
 			case bitFieldGet:
 				results = append(results, bitFieldExtract(data, op.offset, op.bits, op.signed))
 			case bitFieldSet:
-				old := bitFieldExtract(data, op.offset, op.bits, op.signed)
+				writeAttempted = true
 				need := int((op.offset + int64(op.bits) + 7) / 8)
+				if need > maxNeed {
+					maxNeed = need
+				}
+				old := bitFieldExtract(data, op.offset, op.bits, op.signed)
+				// BM-02：OVERFLOW FAIL 且 SET 值超出类型范围 → 不写入，回报 nil 元素，
+				// 继续后续操作（对齐 Redis 8.2.1；INCRBY 已有此语义）。
+				if op.overflow == "FAIL" {
+					lo, hi := bitFieldBounds(op.signed, op.bits)
+					v := big.NewInt(op.value)
+					if v.Cmp(lo) < 0 || v.Cmp(hi) > 0 {
+						results = append(results, nil)
+						continue
+					}
+				}
 				if need > len(data) {
 					data = append(data, make([]byte, need-len(data))...)
 				}
@@ -1402,6 +1430,11 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 				results = append(results, old)
 				modified = true
 			case bitFieldIncrBy:
+				writeAttempted = true
+				need := int((op.offset + int64(op.bits) + 7) / 8)
+				if need > maxNeed {
+					maxNeed = need
+				}
 				old := bitFieldExtract(data, op.offset, op.bits, op.signed)
 				newVal, _, apply := bitFieldIncrApply(old, op)
 				if !apply {
@@ -1409,7 +1442,6 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 					results = append(results, nil)
 					continue
 				}
-				need := int((op.offset + int64(op.bits) + 7) / 8)
 				if need > len(data) {
 					data = append(data, make([]byte, need-len(data))...)
 				}
@@ -1419,7 +1451,12 @@ func (s *BotreonStore) BitField(key string, operations []string) ([]any, error) 
 			}
 		}
 		if !modified {
-			return nil
+			// BM-03：missing 键 + 有写操作尝试（全被 FAIL 跳过）→ 创建零填充串。
+			if !live && writeAttempted && maxNeed > 0 {
+				data = make([]byte, maxNeed)
+			} else {
+				return nil
+			}
 		}
 		if err := txn.Set(TypeOfKeyGet(key), []byte(KeyTypeString)); err != nil {
 			return err
