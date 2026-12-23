@@ -573,6 +573,40 @@ func handleCommand(state *connState, args [][]byte) proto.RESP {
 		}
 		return &proto.Array{Args: keys}
 
+	case "GETKEYSANDFLAGS":
+		// COMMAND GETKEYSANDFLAGS cmd arg... — 返回每个 key 及其访问模式 flags。
+		// 与 GETKEYS 共用唯一命令目录的 key 定位与 src/dest 角色，flags 由独立的
+		// key-spec 元数据层（keyflags.go）给出，非 ACL 权限推导。
+		if len(args) < 2 {
+			return arityError("command|getkeysandflags")
+		}
+		cmdName := strings.ToUpper(string(args[1]))
+		cmdArgs := args[2:]
+		catalog := getACLCatalog()
+		leaf, recognized, unknownSub := catalog.resolveACLLeaf(cmdName, cmdArgs)
+		if !recognized || unknownSub {
+			return proto.NewError("ERR Invalid command specified")
+		}
+		reqs := catalog.keyRequirements(leaf, cmdArgs)
+		if len(reqs) == 0 {
+			return proto.NewError("ERR The command has no key arguments")
+		}
+		rule := commandKeyFlagRules[leaf]
+		elems := make([]proto.RESP, 0, len(reqs))
+		for _, r := range reqs {
+			flag := rule.selectKeyFlag(r)
+			flags := make([]proto.RESP, 0, 1+len(flag.behaviors))
+			flags = append(flags, proto.NewSimpleString(flag.mode))
+			for _, b := range flag.behaviors {
+				flags = append(flags, proto.NewSimpleString(b))
+			}
+			elems = append(elems, &proto.NestedArray{Elems: []proto.RESP{
+				proto.NewBulkString([]byte(r.Key)),
+				&proto.NestedArray{Elems: flags},
+			}})
+		}
+		return &proto.NestedArray{Elems: elems}
+
 	case "LIST":
 		// COMMAND LIST [FILTERBY PATTERN pattern] — 返回命令名列表
 		names := make([][]byte, 0, len(commandRegistry))
@@ -587,6 +621,7 @@ func handleCommand(state *connState, args [][]byte) proto.RESP {
 			[]byte("COUNT"),
 			[]byte("DOCS [<command-name> ...]"),
 			[]byte("GETKEYS <full-command>"),
+			[]byte("GETKEYSANDFLAGS <full-command>"),
 			[]byte("HELP"),
 			[]byte("INFO [<command-name> ...]"),
 			[]byte("LIST"),
