@@ -802,30 +802,21 @@ func runClusterSlotChaos(
 			dstIdx,
 		)
 
-		// Move each slot via SETSLOT
+		// 批量 ADDSLOTS 将槽位分配给 dstNode（等价于逐槽 SETSLOT NODE 自分配，
+		// 但单次 SaveConfig，避免逐槽持久化的 O(N²) 开销，TD-7）。
+		if ctx.Err() != nil {
+			return
+		}
+		addArgs := make([]any, 0, slotEnd-slotStart+3)
+		addArgs = append(addArgs, "CLUSTER", "ADDSLOTS")
 		for slot := slotStart; slot <= slotEnd; slot++ {
+			addArgs = append(addArgs, strconv.Itoa(slot))
+		}
+		if _, err := dstNode.client.Do(ctx, addArgs...).Result(); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
-			_, err := dstNode.client.Do(
-				ctx,
-				"CLUSTER",
-				"SETSLOT",
-				strconv.Itoa(slot),
-				"NODE",
-				dstNode.nodeID,
-			).Result()
-			if err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				errCh <- fmt.Errorf(
-					"SETSLOT %d NODE %s: %w",
-					slot,
-					dstNode.nodeID[:8],
-					err,
-				)
-			}
+			errCh <- fmt.Errorf("ADDSLOTS %d-%d to node%d: %w", slotStart, slotEnd, dstIdx, err)
 		}
 
 		// Wait for gossip convergence after move
@@ -869,30 +860,20 @@ func runClusterSlotChaos(
 			}
 		}
 
-		// Move slots back to original owner after a cycle
+		// 批量 ADDSLOTS 将槽位迁回 srcNode（单次 SaveConfig）。
+		if ctx.Err() != nil {
+			return
+		}
+		backArgs := make([]any, 0, slotEnd-slotStart+3)
+		backArgs = append(backArgs, "CLUSTER", "ADDSLOTS")
 		for slot := slotStart; slot <= slotEnd; slot++ {
+			backArgs = append(backArgs, strconv.Itoa(slot))
+		}
+		if _, err := srcNode.client.Do(ctx, backArgs...).Result(); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
-			_, err := srcNode.client.Do(
-				ctx,
-				"CLUSTER",
-				"SETSLOT",
-				strconv.Itoa(slot),
-				"NODE",
-				srcNode.nodeID,
-			).Result()
-			if err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				errCh <- fmt.Errorf(
-					"SETSLOT %d back to %s: %w",
-					slot,
-					srcNode.nodeID[:8],
-					err,
-				)
-			}
+			errCh <- fmt.Errorf("ADDSLOTS %d-%d back to node%d: %w", slotStart, slotEnd, srcIdx, err)
 		}
 
 		time.Sleep(1 * time.Second)

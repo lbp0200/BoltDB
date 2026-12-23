@@ -3,6 +3,7 @@ package cluster
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -319,6 +320,54 @@ func TestClusterAddSlots(t *testing.T) {
 
 	// 注意：ADDSLOTS会将槽位分配给当前节点，不是新节点
 	// 这里只是测试命令执行成功
+}
+
+// TestClusterAddSlotsBatchSingleEpoch 守卫 CLUSTER ADDSLOTS 批量分配只提升一次 epoch、
+// 只持久化一次配置。修复前 handleAddSlots 逐槽调 AssignSlot（每次 Epoch++ 且 SaveConfig
+// 全量序列化 16384 槽），大批量下退化为 O(N²) 致 cluster soak setup 超时（TD-7）。
+func TestClusterAddSlotsBatchSingleEpoch(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	cmd := NewClusterCommands(cluster)
+
+	const n = 1000
+	args := make([]string, 0, n+1)
+	args = append(args, "ADDSLOTS")
+	for i := range n {
+		args = append(args, strconv.Itoa(i))
+	}
+	epochBefore := cluster.Epoch
+	result, err := cmd.HandleCommand(args)
+	assert.NoError(t, err)
+	assert.Equal(t, "OK", result)
+	// 批量分配只提升一次 epoch（逐槽 AssignSlot 会提升 n 次）。
+	assert.Equal(t, epochBefore+1, cluster.Epoch)
+	for i := range n {
+		owner := cluster.GetSlotOwner(uint32(i))
+		assert.NotNil(t, owner)
+		assert.Equal(t, cluster.Myself.ID, owner.ID)
+	}
+}
+
+// TestClusterAssignSlotsClearsMigration 验证批量分配清除槽位迁移状态（与 AssignSlot 一致）。
+func TestClusterAssignSlotsClearsMigration(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+
+	// IsMigratingSlot 要求本节点拥有该槽；SetSlotMigrating/Importing 需对端节点已注册。
+	assert.NoError(t, cluster.AssignSlots([]uint32{5, 6}, cluster.Myself.ID))
+	peerID, _ := generateNodeID()
+	cluster.AddNode(NewNode(peerID, "127.0.0.1:6380"))
+	cluster.SetSlotMigrating(5, peerID)
+	cluster.SetSlotImporting(6, peerID)
+	assert.True(t, cluster.IsMigratingSlot(5))
+	assert.True(t, cluster.IsImportingSlot(6))
+
+	assert.NoError(t, cluster.AssignSlots([]uint32{5, 6}, cluster.Myself.ID))
+	assert.False(t, cluster.IsMigratingSlot(5))
+	assert.False(t, cluster.IsImportingSlot(6))
 }
 
 func TestRedirectError(t *testing.T) {

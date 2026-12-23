@@ -574,15 +574,18 @@ func (cc *ClusterCommands) handleAddSlots(args []string) (string, error) {
 		return "", errors.New("ERR wrong number of arguments for 'cluster|addslots' command")
 	}
 
+	slots := make([]uint32, 0, len(args))
 	for _, arg := range args {
 		slot, err := strconv.ParseUint(arg, 10, 32)
 		if err != nil || slot >= uint64(SlotCount) {
 			return "", errors.New("ERR Invalid or out of range slot")
 		}
+		slots = append(slots, uint32(slot))
+	}
 
-		if err := cc.cluster.AssignSlot(uint32(slot), cc.cluster.Myself.ID); err != nil {
-			return "", err
-		}
+	// 批量分配 + 单次 SaveConfig，避免逐槽持久化的 O(N²) 开销。
+	if err := cc.cluster.AssignSlots(slots, cc.cluster.Myself.ID); err != nil {
+		return "", err
 	}
 
 	return "OK", nil

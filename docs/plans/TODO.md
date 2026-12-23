@@ -70,13 +70,17 @@
   修复提交、pre/post 证据及验证结果见下方「已收口」索引。
 - **TD-6（PGO）暂缓**：取得生产代表性 profile 后，在同一机器、同一二进制参数下比较 CPU、p50/p99、
   内存与核心 benchmark；收益不稳定或样本不具代表性就不引入 `default.pgo`，继续记录于 `.modernize`。
-- **TD-7（ClusterSoak 迁移窗口读后写竞态，预存、非 ACL 引入）**：`TestClusterSoak` 在 live slot
-  重分配期间偶发单次 `GET after SET ... MOVED → redis: nil`——slot 所有权已 MOVED 到新 owner，
-  但该 key 尚未迁移完成，新 owner 返回 nil（而非 ASK 回源），零容错断言判失败。**基线证据**：
-  pre-ACL `9fb0027` 隔离重跑同样失败（slot 12109 node1→node2，健康分 0.97 OK）；本轮 ACL 树两次
-  重跑同类失败（slot 10591/10641）——与 ACL 改动无关（本轮仅改 `internal/acl/*`）。属迁移状态机
-  读后写一致性窄窗口，需独立评估（目标节点对迁移中 slot 的缺失 key 回 ASK，或所有权转移前确保
-  key 已到位）；修复前 full-suite 门禁会偶发此项红（时序 flake，v8.62.0 发版时侥幸通过）。
+- **TD-7（ClusterSoak 挂起/读后写 flake）——已修复（2026-12-23）**：根因是 `handleAddSlots`
+  逐槽调 `AssignSlot`，**每槽一次 `SaveConfig`（全量 json.Marshal 16384 槽 epoch + 全部 slot owner）**，
+  `CLUSTER ADDSLOTS` 大批量下退化为 **O(N²)**：soak setup 分配 16384 槽 ≈ 2.7 亿元素序列化，race 下
+  >70s 致 `TestClusterSoak` 超时挂起（复现：45s/4writer 与 30s/3writer 均 100% 超时，阻塞栈
+  `handleAddSlots→AssignSlot→SaveConfig→json.Marshal`）；慢 SaveConfig 亦拓宽 chaos 重分配窗口引发
+  `GET after SET → redis:nil`。**修复**：新增 `Cluster.AssignSlots`（一次锁内批量分配 + 单次 SaveConfig），
+  `handleAddSlots` 改用之（O(N²)→O(N)）；soak chaos 前后向重分配由逐槽 `SETSLOT NODE` 改批量 `ADDSLOTS`
+  （等价自分配）。**判别**：`TestClusterAddSlotsBatchSingleEpoch`（批量 ADDSLOTS 只提升一次 epoch）
+  pre-fix 红（1000 槽 delta=1000、耗时 8.31s）→ post-fix 绿（delta=1、0.06s）；`TestClusterAssignSlotsClearsMigration`
+  验证批量分配清迁移态。**验证**：post-fix soak 8 轮全绿（3×30s/3writer + 3×90s/10writer + 2×60s/10writer，
+  含 heavy 负载），无挂起无 GET-nil；cluster 全量单测 + 集成迁移测试绿。
 
 ### 后续功能候选（按需求立项，非阻塞）
 

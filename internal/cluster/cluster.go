@@ -309,6 +309,33 @@ func (c *Cluster) AssignSlotRange(start, end uint32, nodeID string) error {
 	return c.SaveConfig()
 }
 
+// AssignSlots 批量将多个槽位分配给指定节点，只持久化一次配置。
+// 逐槽调用 AssignSlot 会触发 N 次 SaveConfig（每次全量序列化 16384 个槽 epoch），
+// CLUSTER ADDSLOTS 大批量下退化为 O(N²)；本方法一次锁内分配 + 单次 SaveConfig。
+func (c *Cluster) AssignSlots(slots []uint32, nodeID string) error {
+	c.mu.Lock()
+
+	node, exists := c.Nodes[nodeID]
+	if !exists {
+		c.mu.Unlock()
+		return fmt.Errorf("node %s not found", nodeID)
+	}
+
+	c.Epoch++
+	node.SetEpoch(c.Epoch)
+	for _, slot := range slots {
+		if slot >= SlotCount {
+			c.mu.Unlock()
+			return fmt.Errorf("slot %d out of range", slot)
+		}
+		c.setSlotOwnerLocked(slot, node, c.Epoch)
+		c.Myself.ClearSlotMigration(slot)
+	}
+	c.mu.Unlock()
+
+	return c.SaveConfig()
+}
+
 // RemoveSlot 移除槽位分配
 func (c *Cluster) RemoveSlot(slot uint32) error {
 	c.mu.Lock()
