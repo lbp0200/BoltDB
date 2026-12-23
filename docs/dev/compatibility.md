@@ -59,8 +59,10 @@ All items below have been verified via automated compatibility test suites
 > 已声明差异/暂缓：`CONFIG REWRITE` 不回写无 TOML 映射的运行参数（`slowlog-*`/`maxmemory`/
 > 运行时 `REPLICAOF` 等）；`sanitize-payload` 仅兼容 flag；命令目录由 Redis 8.2.1 元数据
 > 派生，`SORT BY/GET` 内容派生 key 与部分 `variable_flags` 细节/未实现子命令的 `ACL CAT`
-> 取舍仍待逐命令审计；`ACL LOG` 无 Lua/module context；channel 规则变更对受影响用户的活跃
-> 订阅连接整连接断开（略严于 Redis）；运行时 `CONFIG SET masterauth/masteruser` 未暴露。
+> 取舍仍待逐命令审计；`ACL LOG` 无 Lua/module context；channel 规则变更逐订阅复核——仅
+> 断开存在不再被允许订阅的连接（Redis 8.2.1 实测即断开整连接、不做部分退订）。运行时
+> `CONFIG SET/GET masteruser/masterauth` 已支持（ReplicationManager 权威源，握手 AUTH
+> 即时生效，MONITOR/SLOWLOG 对 CONFIG SET 口令脱敏）。
 
 > Note (pubsub, 2026-12-21): Pub/Sub 9 命令对齐 Redis 8.2.1。**订阅计数用两个独立计数器**：普通订阅（SUBSCRIBE/PSUBSCRIBE/UNSUBSCRIBE/PUNSUBSCRIBE）确认帧第三字段 = 频道数+模式数，分片订阅（SSUBSCRIBE/SUNSUBSCRIBE）= 分片频道数；每个显式参数（含重复/不存在的频道）都回一帧确认。无参数退订且该族无订阅时 channel 为 nil bulk（RESP2 `$-1`/RESP3 `_`）。**协议差异**：RESP3 订阅后不受命令限制（普通命令照常执行 + push 投递），仅 RESP2 进入受限模式（仅 (P|S)SUBSCRIBE/(P|S)UNSUBSCRIBE/PING/QUIT/RESET，PING 回数组 [pong,arg]）。退订到 0 后 RESP2 恢复普通命令处理；subscriber 保留在连接上（单 reader），RESET 清空订阅但不关连接。PUBSUB NUMSUB/SHARDNUMSUB 计数为 Integer，NUMSUB 无参数回空数组，CHANNELS 空 pattern 不匹配任何频道；PUBSUB 各子命令 arity/未知子命令文案对齐（`Try PUBSUB HELP.`）。普通 PING：`PING`→`+PONG`、`PING msg`→`$msg`、多参数报错。CLIENT LIST flags=P 与 pubsub 客户端计数按活跃订阅总数判定。已声明偏差：多模式命中同一频道的 pmessage 投递顺序（Go map 序，协议未约定）。
 

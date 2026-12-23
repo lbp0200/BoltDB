@@ -251,3 +251,28 @@ func TestGlobMatch(t *testing.T) {
 		t.Fatal("glob syntax mismatch")
 	}
 }
+
+func TestUserAllowsPatternLiteral(t *testing.T) {
+	reg := newTestRegistry(t)
+	if err := reg.SetUser("p", []string{"on", ">pw", "&chan:*", "+psubscribe"}); err != nil {
+		t.Fatalf("SetUser: %v", err)
+	}
+	u := reg.GetUser("p")
+	if !u.AllowsPatternLiteral("chan:*") {
+		t.Fatal("literal pattern chan:* should be allowed")
+	}
+	if u.AllowsPatternLiteral("chan:1") {
+		t.Fatal("literal pattern chan:1 should not be allowed")
+	}
+	if !u.AllowsChannel("chan:1") {
+		t.Fatal("channel chan:1 should be allowed via glob")
+	}
+	// selector 内的 pattern 同样参与字面匹配。
+	if err := reg.SetUser("q", []string{"on", ">pw", "(+psubscribe &sel:*)"}); err != nil {
+		t.Fatalf("SetUser q: %v", err)
+	}
+	q := reg.GetUser("q")
+	if !q.AllowsPatternLiteral("sel:*") || q.AllowsPatternLiteral("chan:*") {
+		t.Fatal("selector pattern literal mismatch")
+	}
+}

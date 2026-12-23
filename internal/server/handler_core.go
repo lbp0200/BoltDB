@@ -39,13 +39,19 @@ type connState struct {
 	clientInfo    *ClientInfo
 	clusterAsking bool
 	principal     string
-	watchedKeys   map[string]struct{}
-	dirtyKeys     map[string]struct{}
-	subscriber    *store.Subscriber
-	monitoring    bool
-	monitorCh     chan []byte
-	respVersion   int // 2 for RESP2 (default), 3 for RESP3; set by HELLO
-	blocking      atomic.Bool
+	// ACL 连接级快路径缓存：当 (principal, ACL 版本) 未变且用户全放行时，
+	// authorizeCommand 跳过目录解析与规则评估。AUTH/HELLO/RESET 改 principal、
+	// SETUSER/DELUSER/LOAD/SetDefaultPassword 递增 generation，均使缓存失效。
+	aclFastGen          uint64
+	aclFastPrincipal    string
+	aclFastUnrestricted bool
+	watchedKeys         map[string]struct{}
+	dirtyKeys           map[string]struct{}
+	subscriber          *store.Subscriber
+	monitoring          bool
+	monitorCh           chan []byte
+	respVersion         int // 2 for RESP2 (default), 3 for RESP3; set by HELLO
+	blocking            atomic.Bool
 	// blockCancel 是当前阻塞命令（BLPOP/BLMPOP 等）的可取消 context；
 	// CLIENT UNBLOCK 通过它唤醒阻塞中的连接，而不影响连接生命周期。
 	blockMu     sync.Mutex
@@ -174,6 +180,10 @@ type Handler struct {
 	// authPassword 保留为旧 API 缓存（BOLTDB_PASSWORD）；实际认证由 aclReg 管理。
 	// 非空时映射为 default 用户口令哈希（不再保存明文用于认证）。
 	authPassword string
+	// masterUser/masterAuth 为无 Replication 环境下 CONFIG SET/GET
+	// masteruser/masterauth 的回退存储（生产路径以 ReplicationManager 为权威源）。
+	masterUser string
+	masterAuth string
 	// ACLFile / ACLInlineUsers 为启动 ACL 配置（TOML [acl] users/file）。
 	ACLFile        string
 	ACLInlineUsers []string
@@ -219,6 +229,31 @@ func (h *Handler) SetAuthPassword(pw string) {
 // GetAuthPassword 返回当前缓存的认证密码（测试用）。
 func (h *Handler) GetAuthPassword() string {
 	return h.authPassword
+}
+
+// masterAuthConfig 返回从节点向主节点认证的用户名/口令（运行时
+// CONFIG SET/GET masteruser/masterauth 的读端）。Replication 存在时以其为
+// 权威源（握手 AUTH 直接读取）；无复制环境（单测）退回 Handler 回退字段。
+func (h *Handler) masterAuthConfig() (string, string) {
+	if h.Replication != nil {
+		return h.Replication.GetMasterAuth()
+	}
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+	return h.masterUser, h.masterAuth
+}
+
+// setMasterAuthConfig 更新从节点主认证配置：同步复制管理器（若存在），
+// 否则写入回退字段，供后续 REPLICAOF 场景在无复制实例的测试环境使用。
+func (h *Handler) setMasterAuthConfig(user, password string) {
+	if h.Replication != nil {
+		h.Replication.SetMasterAuth(user, password)
+		return
+	}
+	h.configMu.Lock()
+	h.masterUser = user
+	h.masterAuth = password
+	h.configMu.Unlock()
 }
 
 // connMeta 连接元数据

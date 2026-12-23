@@ -7,6 +7,7 @@ import (
 	"github.com/lbp0200/BoltDB/internal/acl"
 	"github.com/lbp0200/BoltDB/internal/logger"
 	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/store"
 )
 
 const noAuthMessage = "NOAUTH Authentication required."
@@ -131,17 +132,40 @@ func (h *Handler) authorizeCommand(state *connState, cmd string, args [][]byte) 
 	if isNoAuthCommand(cmd) {
 		return nil
 	}
-	catalog := getACLCatalog()
-	leaf, recognized, unknownSub := catalog.resolveACLLeaf(cmd, args)
-	if !recognized || unknownSub {
+	reg := h.ensureACL()
+	gen := reg.Generation()
+	// 连接级快路径：(principal, ACL 版本) 未变且用户全放行时跳过目录解析与评估。
+	state.mu.Lock()
+	if state.aclFastGen == gen && state.aclFastPrincipal == state.principal && state.aclFastUnrestricted {
+		state.mu.Unlock()
 		return nil
 	}
-	user := h.currentUser(state)
+	principal := state.principal
+	state.mu.Unlock()
+
+	name := principal
+	if name == "" {
+		name = reg.AutoLoginUser()
+	}
+	if name == "" {
+		return proto.NewError(noAuthMessage)
+	}
+	user := reg.GetUser(name)
 	if user == nil {
 		return proto.NewError(noAuthMessage)
 	}
-	reg := h.ensureACL()
-	if reg.IsUnrestricted(user) {
+	unrestricted := reg.IsUnrestricted(user)
+	state.mu.Lock()
+	state.aclFastGen = gen
+	state.aclFastPrincipal = principal
+	state.aclFastUnrestricted = unrestricted
+	state.mu.Unlock()
+	if unrestricted {
+		return nil
+	}
+	catalog := getACLCatalog()
+	leaf, recognized, unknownSub := catalog.resolveACLLeaf(cmd, args)
+	if !recognized || unknownSub {
 		return nil
 	}
 	decision := reg.Evaluate(user, buildACLRequest(leaf, args))
@@ -221,8 +245,9 @@ func (h *Handler) logFailedAuth(state *connState, username string) {
 	h.logACLEvent(state, "auth", "AUTH", username)
 }
 
-// reconcileUserSessions 在 ACL SETUSER 修改 channel 相关规则后断开受影响用户的
-// 活跃订阅连接（近似 Redis resetchannels 断连语义，避免旧订阅绕过新限制）。
+// reconcileUserSessions 在 ACL SETUSER 修改 channel 相关规则后，逐订阅复核该
+// 用户的活跃订阅连接。Redis 8.2.1 实测语义（raw-RESP 探针）：任一现有订阅不再
+// 被允许即断开整个连接（不做部分退订）；全部订阅仍被允许的连接保持存活。
 func (h *Handler) reconcileUserSessions(username string, rules []string) {
 	channelChanged := false
 	for _, rule := range rules {
@@ -235,22 +260,16 @@ func (h *Handler) reconcileUserSessions(username string, rules []string) {
 	if !channelChanged {
 		return
 	}
-	h.disconnectSubscribedUserSessions([]string{username})
-}
-
-func (h *Handler) disconnectSubscribedUserSessions(names []string) int {
-	if len(names) == 0 {
-		return 0
+	user := h.ensureACL().GetUser(username)
+	if user == nil {
+		return
 	}
-	targets := make(map[string]struct{}, len(names))
-	for _, name := range names {
-		targets[name] = struct{}{}
-	}
-	toClose := make([]struct {
-		state  *connState
+	unrestricted := h.ensureACL().IsUnrestricted(user)
+	type killTarget struct {
 		cancel func()
 		close  func() error
-	}, 0)
+	}
+	targets := make([]killTarget, 0)
 	h.connsMu.RLock()
 	for st, meta := range h.conns {
 		st.mu.Lock()
@@ -258,10 +277,10 @@ func (h *Handler) disconnectSubscribedUserSessions(names []string) int {
 		sub := st.subscriber
 		cancel := st.cancel
 		st.mu.Unlock()
-		if _, ok := targets[principal]; !ok {
+		if principal != username || sub == nil {
 			continue
 		}
-		if sub == nil || sub.TotalSubscriptions() == 0 {
+		if unrestricted || h.userSubscriptionsAllowed(user, sub) {
 			continue
 		}
 		conn := meta.conn
@@ -271,20 +290,37 @@ func (h *Handler) disconnectSubscribedUserSessions(names []string) int {
 			}
 			return conn.Close()
 		}
-		toClose = append(toClose, struct {
-			state  *connState
-			cancel func()
-			close  func() error
-		}{state: st, cancel: cancel, close: closeFn})
+		targets = append(targets, killTarget{cancel: cancel, close: closeFn})
 	}
 	h.connsMu.RUnlock()
-	for _, t := range toClose {
+	for _, t := range targets {
 		if t.cancel != nil {
 			t.cancel()
 		}
 		_ = t.close()
 	}
-	return len(toClose)
+}
+
+// userSubscriptionsAllowed 逐订阅复核：普通/分片通道按 glob 匹配、PSUBSCRIBE
+// 模式按字面匹配（与授权时 channelRequirements 的语义一致）。
+func (h *Handler) userSubscriptionsAllowed(user *acl.User, sub *store.Subscriber) bool {
+	channels, shardChannels, patterns := sub.SubscriptionSnapshot()
+	for _, ch := range channels {
+		if !user.AllowsChannel(ch) {
+			return false
+		}
+	}
+	for _, ch := range shardChannels {
+		if !user.AllowsChannel(ch) {
+			return false
+		}
+	}
+	for _, p := range patterns {
+		if !user.AllowsPatternLiteral(p) {
+			return false
+		}
+	}
+	return true
 }
 
 // disconnectUserSessions 关闭绑定到指定用户名的连接（ACL DELUSER 语义）。

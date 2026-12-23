@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/replication"
 	"github.com/lbp0200/BoltDB/internal/store"
 )
 
@@ -470,4 +471,183 @@ func TestACLPubSubRestrictedPathChecksACL(t *testing.T) {
 		h.processPubSubCommand(p, reqAllowed, "127.0.0.1:1"),
 		"only (P|S)SUBSCRIBE",
 	)
+}
+
+func TestACLConfigSetGetMasterAuth(t *testing.T) {
+	h, admin := setupTestHandler(t)
+	defer h.Db.Close()
+	h.Replication = replication.NewReplicationManager(h.Db)
+
+	readMaster := func() map[string]string {
+		t.Helper()
+		resp := aclTestExec(t, h, admin, "CONFIG", "GET", "master*")
+		arr, ok := resp.(*proto.Array)
+		if !ok {
+			t.Fatalf("CONFIG GET master*: %#v", resp)
+		}
+		out := map[string]string{}
+		for i := 0; i+1 < len(arr.Args); i += 2 {
+			out[string(arr.Args[i])] = string(arr.Args[i+1])
+		}
+		return out
+	}
+
+	got := readMaster()
+	if got["masteruser"] != "" || got["masterauth"] != "" {
+		t.Fatalf("initial master config = %#v", got)
+	}
+	if resp := aclTestExec(t, h, admin, "CONFIG", "SET", "masterauth", "secret"); !aclTestOK(resp) {
+		t.Fatalf("CONFIG SET masterauth: %#v", resp)
+	}
+	if resp := aclTestExec(t, h, admin, "CONFIG", "SET", "masteruser", "replica"); !aclTestOK(resp) {
+		t.Fatalf("CONFIG SET masteruser: %#v", resp)
+	}
+	// ReplicationManager 是权威源：后续 REPLICAOF 握手 AUTH 直接读取。
+	if u, p := h.Replication.GetMasterAuth(); u != "replica" || p != "secret" {
+		t.Fatalf("rm.GetMasterAuth() = %q, %q", u, p)
+	}
+	got = readMaster()
+	if got["masteruser"] != "replica" || got["masterauth"] != "secret" {
+		t.Fatalf("CONFIG GET master* = %#v", got)
+	}
+	// 单参更新保留另一参数当前值（Redis 语义）。
+	if resp := aclTestExec(t, h, admin, "CONFIG", "SET", "masterauth", "rotated"); !aclTestOK(resp) {
+		t.Fatalf("CONFIG SET masterauth rotate: %#v", resp)
+	}
+	if u, p := h.Replication.GetMasterAuth(); u != "replica" || p != "rotated" {
+		t.Fatalf("rotate rm.GetMasterAuth() = %q, %q", u, p)
+	}
+	// MONITOR 对 CONFIG SET masterauth 脱敏（redactConfig）。
+	mon := string(formatMonitorMessage("CONFIG", [][]byte{
+		[]byte("SET"), []byte("masterauth"), []byte("s3cret"),
+	}, "addr"))
+	if strings.Contains(mon, "s3cret") || !strings.Contains(mon, "(redacted)") {
+		t.Fatalf("MONITOR did not redact CONFIG SET masterauth: %s", mon)
+	}
+}
+
+func TestACLChannelRuleChangePerSubscriptionRecheck(t *testing.T) {
+	h, admin := setupTestHandlerWithPubSub(t)
+	defer h.Db.Close()
+
+	if resp := aclTestExec(
+		t, h, admin,
+		"ACL", "SETUSER", "pub", "on", ">pw", "&c:*", "+subscribe", "+ping",
+	); !aclTestOK(resp) {
+		t.Fatalf("SETUSER pub: %#v", resp)
+	}
+
+	newSubConn := func(name string, channels ...string) (*connState, *bool) {
+		sub := store.NewSubscriber(name)
+		for _, ch := range channels {
+			_ = h.PubSub.Subscribe(sub, ch)
+		}
+		canceled := new(bool)
+		st := &connState{
+			principal:  "pub",
+			subscriber: sub,
+			cancel:     func() { *canceled = true },
+		}
+		h.registerConnection(st, &mockConn{}, "127.0.0.1:9")
+		return st, canceled
+	}
+
+	// A：全部订阅仍被允许（c:1）→ 存活；B：存在不再被允许的订阅（other:1）→ 断开。
+	stA, canceledA := newSubConn("a", "c:1")
+	defer h.unregisterConnection(stA)
+	stB, canceledB := newSubConn("b", "c:1", "other:1")
+	defer h.unregisterConnection(stB)
+	if resp := aclTestExec(t, h, admin, "ACL", "SETUSER", "pub", "resetchannels", "&c:1"); !aclTestOK(resp) {
+		t.Fatalf("narrow to &c:1: %#v", resp)
+	}
+	if *canceledA {
+		t.Fatal("connection whose subscriptions all remain allowed was disconnected")
+	}
+	if !*canceledB {
+		t.Fatal("connection with a now-disallowed subscription survived")
+	}
+
+	// 恢复 &c:* 后新连接存活；再收紧到 &other:* → 断开。
+	if resp := aclTestExec(t, h, admin, "ACL", "SETUSER", "pub", "resetchannels", "&c:*"); !aclTestOK(resp) {
+		t.Fatalf("restore &c:*: %#v", resp)
+	}
+	stC, canceledC := newSubConn("c", "c:1")
+	defer h.unregisterConnection(stC)
+	if resp := aclTestExec(t, h, admin, "ACL", "SETUSER", "pub", "resetchannels", "&other:*"); !aclTestOK(resp) {
+		t.Fatalf("narrow to &other:*: %#v", resp)
+	}
+	if !*canceledC {
+		t.Fatal("connection with now-disallowed subscription survived")
+	}
+
+	// PSUBSCRIBE 字面模式复核：模式仍在允许列表 → 存活；收紧后不在 → 断开。
+	if resp := aclTestExec(t, h, admin, "ACL", "SETUSER", "pub", "resetchannels", "&c:*"); !aclTestOK(resp) {
+		t.Fatalf("restore for psub: %#v", resp)
+	}
+	subP := store.NewSubscriber("p")
+	_ = h.PubSub.PSubscribe(subP, "c:*")
+	canceledP := new(bool)
+	stP := &connState{
+		principal:  "pub",
+		subscriber: subP,
+		cancel:     func() { *canceledP = true },
+	}
+	h.registerConnection(stP, &mockConn{}, "127.0.0.1:9")
+	defer h.unregisterConnection(stP)
+	if resp := aclTestExec(t, h, admin, "ACL", "SETUSER", "pub", "resetchannels", "&c:1"); !aclTestOK(resp) {
+		t.Fatalf("narrow literal: %#v", resp)
+	}
+	if !*canceledP {
+		t.Fatal("psubscribe connection with disallowed literal pattern survived")
+	}
+
+	// 未订阅的连接不受 channel 规则变更影响。
+	stPlain := &connState{principal: "pub"}
+	h.registerConnection(stPlain, &mockConn{}, "127.0.0.1:9")
+	defer h.unregisterConnection(stPlain)
+	if resp := aclTestExec(t, h, admin, "ACL", "SETUSER", "pub", "resetchannels"); !aclTestOK(resp) {
+		t.Fatalf("resetchannels: %#v", resp)
+	}
+	stPlain.mu.Lock()
+	alive := stPlain.principal == "pub"
+	stPlain.mu.Unlock()
+	if !alive {
+		t.Fatal("non-subscribed connection affected by channel rule change")
+	}
+}
+
+func TestACLFastPathCacheInvalidation(t *testing.T) {
+	h, admin := setupTestHandler(t)
+	defer h.Db.Close()
+
+	// 默认用户全放行：先执行若干命令建立连接级快路径缓存。
+	for range 3 {
+		if resp := aclTestExec(t, h, admin, "PING"); resp == nil {
+			t.Fatal("PING nil")
+		}
+	}
+	// 创建受限用户并 AUTH 切换：principal 变化必须使缓存失效并真正 enforcement。
+	if resp := aclTestExec(t, h, admin, "ACL", "SETUSER", "lim", "on", ">pw", "+get", "~ok:*"); !aclTestOK(resp) {
+		t.Fatalf("SETUSER lim: %#v", resp)
+	}
+	lim := aclTestAuth(t, h, "lim", "pw")
+	aclTestErrContains(t, aclTestExec(t, h, lim, "SET", "ok:1", "v"), "no permissions to run the 'set' command")
+	aclTestErrContains(t, aclTestExec(t, h, lim, "GET", "no:1"), "No permissions to access a key")
+
+	// generation 失效：admin 撤销 lim 的 get 后，已缓存的 lim 连接必须立即被拒。
+	if resp := aclTestExec(t, h, lim, "GET", "ok:1"); resp != nil {
+		if _, isErr := resp.(*proto.Error); isErr {
+			t.Fatalf("GET ok:1 should be allowed before revoke: %#v", resp)
+		}
+	}
+	if resp := aclTestExec(t, h, admin, "ACL", "SETUSER", "lim", "-get"); !aclTestOK(resp) {
+		t.Fatalf("revoke get: %#v", resp)
+	}
+	aclTestErrContains(t, aclTestExec(t, h, lim, "GET", "ok:1"), "no permissions to run the 'get' command")
+
+	// DELUSER 当前用户：GetUser 返回 nil → NOAUTH（缓存不得放行）。
+	if resp := aclTestExec(t, h, admin, "ACL", "DELUSER", "lim"); resp == nil {
+		t.Fatal("DELUSER nil")
+	}
+	aclTestErrContains(t, aclTestExec(t, h, lim, "PING"), "NOAUTH")
 }

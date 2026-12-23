@@ -375,7 +375,7 @@ func evaluateRuleSet(rs *RuleSet, req Request) Decision {
 }
 
 // AllowsChannel 仅按 channel 规则判断频道是否可访问（不检查命令权限，
-// 供 PUBSUB CHANNELS/NUMSUB 自省过滤使用）。
+// 供 PUBSUB CHANNELS/NUMSUB 自省过滤与订阅复核使用）。
 func (u *User) AllowsChannel(name string) bool {
 	check := func(rs *RuleSet) bool {
 		for _, pattern := range rs.channels {
@@ -384,6 +384,24 @@ func (u *User) AllowsChannel(name string) bool {
 			}
 		}
 		return false
+	}
+	if u.Root != nil && check(u.Root) {
+		return true
+	}
+	for _, sel := range u.Selectors {
+		if sel != nil && check(sel) {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsPatternLiteral 报告 PSUBSCRIBE 模式（字面匹配语义）是否仍被允许：
+// 与授权时 channelRequirements 的 Pattern 分支一致，请求模式必须与允许
+// channel 模式字面相等（root 或任一 selector）。
+func (u *User) AllowsPatternLiteral(pattern string) bool {
+	check := func(rs *RuleSet) bool {
+		return containsString(rs.channels, pattern)
 	}
 	if u.Root != nil && check(u.Root) {
 		return true

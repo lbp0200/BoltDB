@@ -576,3 +576,48 @@ canonical 输出等）。此阶段不改变默认连接鉴权（等待 M2 网关
 4. **`CONFIG REWRITE` 非 ACL 字段范围确认**：本期按 §4.8 只承诺 inline ACL 回写 + 保留
    其余配置；是否需要 `slowlog-*`/`maxmemory`/运行时 `REPLICAOF` 等全量 effective-config
    回写，M0 评审时确认（若需要则先补字段映射层，单独评估工作量）。
+
+## 10. A/B 收尾实施记录（2026-12-23）
+
+按 TODO「同意建议」推进 A（ACL 收尾三小项）+ B（channel 逐订阅复核），均已实现并在 118 验证。
+
+### A1 解析 fuzz（`internal/acl/fuzz_test.go`）
+
+`FuzzSetUserRules` / `FuzzUserLines` / `FuzzGlobMatch` 三目标，118 各 `-fuzztime=20s`：
+分别约 239 万 / 176 万 / 170 万次执行，**0 panic / 0 失败**。输入超 4096 字节跳过以保迭代率。
+
+### A2 默认用户热路径基准（`internal/server/bench_acl_test.go`）
+
+新增 `BenchmarkACLGate_DefaultUser/CheckAuth/RestrictedUser`。为消除门禁开销，`authorizeCommand`
+改为连接级快路径：按 `(principal, ACL generation)` 缓存「全放行」判定，命中即跳过目录解析与
+规则评估（AUTH/HELLO/RESET 改 principal、SETUSER/DELUSER/LOAD/SetDefaultPassword 递增
+generation 均使缓存失效；回归 `TestACLFastPathCacheInvalidation`）。
+
+118 实测（`-benchtime=2s`，对比基线 = pre-ACL `9fb0027` 同机同参数）：
+
+| 基准 | pre-ACL | 优化前 ACL | 优化后 ACL | 分配变化 |
+|---|---|---|---|---|
+| `ACLGate_DefaultUser` | — | 134.2 ns / 1 alloc | **14.05 ns / 0 alloc** | 门禁本身零分配 |
+| `ACLGate_CheckAuth` | — | 30.16 ns / 0 | 29.38 ns / 0 | — |
+| `ExecuteCommand_SET` | 16002 ns / 104 alloc / 3064 B | 15592 ns / 105 | 16087 ns / **104 / 3064 B** | **与基线完全一致** |
+| `ExecuteCommand_GET` | 3097 ns / 36 alloc / 1144 B | 3561 ns / 37 | 3320 ns / **36 / 1144 B** | **零额外分配** |
+| `ExecuteCommand_PING` | 256.4 ns / 2 alloc / 32 B | 498.6 ns / 3 | 332.0 ns / **2 / 32 B** | **零额外分配** |
+
+结论：默认全放行用户**无分配回归**，SET 吞吐与基线持平（ns 在噪声内）；GET/PING 仅余
+~43 ns 认证门禁 CPU 开销（CheckAuth 29 + 快路径 14）与测量方差。受限用户路径 ~274 ns / 4 alloc
+（key 提取 + 模式匹配，非快路径，符合预期）。
+
+### A3 运行时 `CONFIG SET/GET masteruser/masterauth`
+
+`configGetAll` 暴露 `masteruser`/`masterauth`；`CONFIG SET` 单参更新保留另一参数当前值，
+写入 `ReplicationManager`（权威源，后续 REPLICAOF 握手 AUTH 即时生效）；无复制实例退回
+Handler 回退字段。`MONITOR`/`SLOWLOG` 对 `CONFIG SET masterauth/masteruser` 脱敏。
+回归 `TestACLConfigSetGetMasterAuth`。
+
+### B channel 规则变更逐订阅复核
+
+Redis 8.2.1 raw-RESP 探针定论：channel 权限变化时，**只要该用户任一现有订阅不再被允许即断开
+整个连接**（不做部分退订）；全部订阅仍被允许的连接存活。据此把原「一律断开该用户所有订阅连接」
+改为逐订阅复核：`Subscriber.SubscriptionSnapshot()`（store，内部锁快照）+ `User.AllowsChannel`
+（glob）/ `User.AllowsPatternLiteral`（PSUBSCRIBE 字面匹配）；仅断开存在失权订阅的连接。
+回归 `TestACLChannelRuleChangePerSubscriptionRecheck`（存活/断开/字面模式/未订阅连接四类）。

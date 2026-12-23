@@ -12,11 +12,14 @@ import (
 // Redis 有数百项，BoltDB 仅暴露这些；CONFIG GET <pattern> 用 glob 匹配此集合。
 func (h *Handler) configGetAll() [][2]string {
 	sl := h.ensureSlowlog()
+	masterUser, masterAuth := h.masterAuthConfig()
 	return [][2]string{
 		{"save", ""},
 		{"appendonly", "no"},
 		{"maxmemory", "0"},
 		{"maxmemory-policy", "noeviction"},
+		{"masteruser", masterUser},
+		{"masterauth", masterAuth},
 		{"slowlog-log-slower-than", strconv.FormatInt(sl.threshold.Load(), 10)},
 		{"slowlog-max-len", strconv.FormatInt(sl.maxLen.Load(), 10)},
 	}
@@ -116,6 +119,15 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 		case "maxmemory-policy", "backlog-size", "save", "appendonly":
 			// Known no-op configs: accepted for client compatibility.
 			// backlog-size 曾控制复制环大小——S2 backlog 退役后无实际存储，保留为 no-op。
+		case "masteruser", "masterauth":
+			// 运行时更新从节点主认证（单参更新保留另一参数当前值）。
+			user, pass := h.masterAuthConfig()
+			if param == "masteruser" {
+				user = val
+			} else {
+				pass = val
+			}
+			h.setMasterAuthConfig(user, pass)
 		default:
 			return proto.NewError("ERR Unknown option or number of arguments for CONFIG SET - '" + param + "'")
 		}

@@ -44,6 +44,26 @@ func (sub *Subscriber) TotalSubscriptions() int {
 	return sub.totalLocked()
 }
 
+// SubscriptionSnapshot 返回当前订阅的频道/分片频道/模式列表（内部锁保护的快照，
+// 供 server 侧 ACL channel 规则变更后的逐订阅复核安全遍历）。
+func (sub *Subscriber) SubscriptionSnapshot() (channels, shardChannels, patterns []string) {
+	sub.mu.RLock()
+	defer sub.mu.RUnlock()
+	channels = make([]string, 0, len(sub.Channels))
+	for ch := range sub.Channels {
+		channels = append(channels, ch)
+	}
+	shardChannels = make([]string, 0, len(sub.ShardChannels))
+	for ch := range sub.ShardChannels {
+		shardChannels = append(shardChannels, ch)
+	}
+	patterns = make([]string, 0, len(sub.Patterns))
+	for p := range sub.Patterns {
+		patterns = append(patterns, p)
+	}
+	return channels, shardChannels, patterns
+}
+
 // SubscribeCounted 订阅普通频道，返回逐参数的全局订阅总数。
 func (psm *PubSubManager) SubscribeCounted(sub *Subscriber, channels ...string) []SubUpdate {
 	return psm.subscribeCounted(sub, channels, subKindChannel)
