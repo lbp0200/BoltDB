@@ -61,6 +61,8 @@ func (cc *ClusterCommands) HandleCommand(args []string) (any, error) {
 		return cc.handleAddSlotsRange(subArgs)
 	case "DELSLOTS":
 		return cc.handleDelSlots(subArgs)
+	case "DELSLOTSRANGE":
+		return cc.handleDelSlotsRange(subArgs)
 	case "FLUSHSLOTS":
 		return cc.handleFlushSlots(subArgs)
 	case "COUNTKEYSINSLOT":
@@ -69,8 +71,13 @@ func (cc *ClusterCommands) HandleCommand(args []string) (any, error) {
 		return cc.handleMyID(subArgs)
 	case "EPOCH":
 		return cc.handleEpoch(subArgs)
-	case "SLAVES":
+	case "SLAVES", "REPLICAS":
+		// REPLICAS 是 SLAVES 的别名（Redis 7.0 起）。
 		return cc.handleSlaves(subArgs)
+	case "SET-CONFIG-EPOCH":
+		return cc.handleSetConfigEpoch(subArgs)
+	case "HELP":
+		return clusterHelpLines(), nil
 	case "RESET":
 		return cc.handleReset(subArgs)
 	case "CALLS":
@@ -617,6 +624,84 @@ func (cc *ClusterCommands) handleAddSlotsRange(args []string) (string, error) {
 	}
 
 	return "OK", nil
+}
+
+// handleDelSlotsRange 处理 CLUSTER DELSLOTSRANGE <start> <end>（与 ADDSLOTSRANGE 对称）。
+func (cc *ClusterCommands) handleDelSlotsRange(args []string) (string, error) {
+	if len(args) < 2 {
+		return "", errors.New("ERR wrong number of arguments for 'cluster|delslotsrange' command")
+	}
+
+	start, err := strconv.ParseUint(args[0], 10, 32)
+	if err != nil || start >= SlotCount {
+		return "", errors.New("ERR Invalid or out of range slot")
+	}
+
+	end, err := strconv.ParseUint(args[1], 10, 32)
+	if err != nil || end >= SlotCount {
+		return "", errors.New("ERR Invalid or out of range slot")
+	}
+
+	if start > end {
+		return "", fmt.Errorf("ERR start slot %d is greater than end slot %d", start, end)
+	}
+
+	if err := cc.cluster.RemoveSlotRange(uint32(start), uint32(end)); err != nil {
+		return "", err
+	}
+
+	return "OK", nil
+}
+
+// handleSetConfigEpoch 处理 CLUSTER SET-CONFIG-EPOCH <epoch>。
+func (cc *ClusterCommands) handleSetConfigEpoch(args []string) (string, error) {
+	if len(args) != 1 {
+		return "", errors.New("ERR wrong number of arguments for 'cluster|set-config-epoch' command")
+	}
+	epoch, err := strconv.ParseInt(args[0], 10, 64)
+	if err != nil || epoch < 0 {
+		return "", errors.New("ERR Invalid epoch")
+	}
+	if err := cc.cluster.SetConfigEpoch(epoch); err != nil {
+		return "", err
+	}
+	return "OK", nil
+}
+
+// clusterHelpLines 返回 CLUSTER HELP 子命令清单。
+func clusterHelpLines() []string {
+	return []string{
+		"CLUSTER <subcommand> [<arg> [value] [opt] ...]. Subcommands are:",
+		"ADDSLOTS <slot> [slot ...]",
+		"ADDSLOTSRANGE <start-slot> <end-slot>",
+		"BUMPEPOCH",
+		"COUNT-FAILURE-REPORTS <node-id>",
+		"COUNTKEYSINSLOT <slot>",
+		"DELKEYSINSLOT <slot>",
+		"DELSLOTS <slot> [slot ...]",
+		"DELSLOTSRANGE <start-slot> <end-slot>",
+		"FAILOVER [FORCE|TAKEOVER]",
+		"FLUSHSLOTS",
+		"FORGET <node-id>",
+		"GETKEYSINSLOT <slot> <count>",
+		"HELP",
+		"INFO",
+		"KEYSLOT <key>",
+		"LINKS",
+		"MEET <ip> <port> [cluster-bus-port]",
+		"MIGRATESLOT <slot> <target-node-id> [COPY]",
+		"MYID",
+		"NODES",
+		"REPLICAS <node-id>",
+		"REPLICATE <node-id>",
+		"RESET [HARD|SOFT]",
+		"SAVECONFIG",
+		"SET-CONFIG-EPOCH <epoch>",
+		"SETSLOT <slot> IMPORTING|MIGRATING|STABLE|NODE <node-id>",
+		"SHARDS",
+		"SLAVES <node-id>",
+		"SLOTS",
+	}
 }
 
 // handleDelSlots 处理CLUSTER DELSLOTS命令

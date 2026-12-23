@@ -352,6 +352,24 @@ func (c *Cluster) RemoveSlot(slot uint32) error {
 	return c.saveConfigLocked()
 }
 
+// RemoveSlotRange 批量移除槽位分配（单次 SaveConfig，避免逐槽持久化的 O(N²)）。
+// 与 RemoveSlot 一致：不主动 bump epoch，由 setSlotOwnerLocked(slot,nil,0) 置零。
+func (c *Cluster) RemoveSlotRange(start, end uint32) error {
+	c.mu.Lock()
+	if start >= SlotCount || end >= SlotCount || start > end {
+		c.mu.Unlock()
+		return fmt.Errorf("invalid slot range: %d-%d", start, end)
+	}
+	for i := start; i <= end; i++ {
+		if c.Slots[i] != nil {
+			c.setSlotOwnerLocked(i, nil, 0)
+		}
+	}
+	c.mu.Unlock()
+
+	return c.SaveConfig()
+}
+
 // GetSlotOwner 获取槽位的所有者节点
 func (c *Cluster) GetSlotOwner(slot uint32) *Node {
 	return c.GetNodeBySlot(slot)
@@ -558,6 +576,15 @@ func (c *Cluster) GetEpoch() int64 {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.Epoch
+}
+
+// SetConfigEpoch 设置集群配置纪元（CLUSTER SET-CONFIG-EPOCH）。
+func (c *Cluster) SetConfigEpoch(epoch int64) error {
+	c.mu.Lock()
+	c.Epoch = epoch
+	err := c.saveConfigLocked()
+	c.mu.Unlock()
+	return err
 }
 
 // UpdateNodeEpoch 更新节点的配置纪元

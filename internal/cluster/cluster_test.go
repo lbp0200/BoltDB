@@ -857,3 +857,95 @@ func TestClusterInfo_PartialAssignment(t *testing.T) {
 		t.Fatalf("expected slots_assigned:0 with no assigned slots, got:\n%s", infoStr)
 	}
 }
+
+// TestHandleDelSlotsRange 守卫 CLUSTER DELSLOTSRANGE（命令面完整性差分补全，
+// 2026-12-23）：与 ADDSLOTSRANGE 对称，批量移除槽位（单次 SaveConfig）。
+func TestHandleDelSlotsRange(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	cmd := NewClusterCommands(cluster)
+
+	// 先分配 0-99，再删除 0-49，验证 0-49 无 owner、50-99 仍有 owner。
+	_, err := cmd.HandleCommand([]string{"ADDSLOTSRANGE", "0", "99"})
+	assert.NoError(t, err)
+	for i := uint32(0); i <= 99; i++ {
+		assert.NotNil(t, cluster.GetSlotOwner(i))
+	}
+	result, err := cmd.HandleCommand([]string{"DELSLOTSRANGE", "0", "49"})
+	assert.NoError(t, err)
+	assert.Equal(t, "OK", result)
+	for i := uint32(0); i <= 49; i++ {
+		assert.Nil(t, cluster.GetSlotOwner(i))
+	}
+	for i := uint32(50); i <= 99; i++ {
+		assert.NotNil(t, cluster.GetSlotOwner(i))
+	}
+
+	// 参数校验：越界 / start>end / 非数字 / 缺参。
+	if _, err := cmd.HandleCommand([]string{"DELSLOTSRANGE", "50", "40"}); err == nil {
+		t.Fatal("expected error for start>end")
+	}
+	if _, err := cmd.HandleCommand([]string{"DELSLOTSRANGE", "abc", "5"}); err == nil {
+		t.Fatal("expected error for non-numeric start")
+	}
+	if _, err := cmd.HandleCommand([]string{"DELSLOTSRANGE", "0"}); err == nil {
+		t.Fatal("expected error for missing end")
+	}
+}
+
+// TestHandleSetConfigEpoch 守卫 CLUSTER SET-CONFIG-EPOCH。
+func TestHandleSetConfigEpoch(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	cmd := NewClusterCommands(cluster)
+
+	result, err := cmd.HandleCommand([]string{"SET-CONFIG-EPOCH", "42"})
+	assert.NoError(t, err)
+	assert.Equal(t, "OK", result)
+	assert.Equal(t, int64(42), cluster.GetEpoch())
+
+	if _, err := cmd.HandleCommand([]string{"SET-CONFIG-EPOCH", "abc"}); err == nil {
+		t.Fatal("expected error for non-numeric epoch")
+	}
+	if _, err := cmd.HandleCommand([]string{"SET-CONFIG-EPOCH", "-1"}); err == nil {
+		t.Fatal("expected error for negative epoch")
+	}
+	if _, err := cmd.HandleCommand([]string{"SET-CONFIG-EPOCH"}); err == nil {
+		t.Fatal("expected error for missing epoch")
+	}
+}
+
+// TestClusterReplicasAlias 守卫 CLUSTER REPLICAS 是 SLAVES 的别名（Redis 7.0 起）。
+func TestClusterReplicasAlias(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	cmd := NewClusterCommands(cluster)
+
+	masterID := cluster.Myself.ID
+	slaves, err := cmd.HandleCommand([]string{"SLAVES", masterID})
+	assert.NoError(t, err)
+	replicas, err := cmd.HandleCommand([]string{"REPLICAS", masterID})
+	assert.NoError(t, err)
+	assert.Equal(t, slaves, replicas)
+}
+
+// TestClusterHelpSubcommand 守卫 CLUSTER HELP 返回子命令清单。
+func TestClusterHelpSubcommand(t *testing.T) {
+	t.Parallel()
+	cluster, cleanup := setupTestCluster(t)
+	defer cleanup()
+	cmd := NewClusterCommands(cluster)
+
+	out, err := cmd.HandleCommand([]string{"HELP"})
+	assert.NoError(t, err)
+	lines, ok := out.([]string)
+	assert.True(t, ok)
+	assert.True(t, len(lines) > 10)
+	joined := strings.Join(lines, "\n")
+	for _, want := range []string{"ADDSLOTS", "DELSLOTSRANGE", "SET-CONFIG-EPOCH", "REPLICAS", "SETSLOT"} {
+		assert.True(t, strings.Contains(joined, want))
+	}
+}
