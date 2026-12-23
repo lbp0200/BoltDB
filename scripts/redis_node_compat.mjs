@@ -420,6 +420,87 @@ async function test_server(r) {
   }
 }
 
+async function test_bitmap_edge(r) {
+  section("BITMAP EDGE");
+  await r.sendCommand(["DEL", "nd:bf", "nd:bf2", "nd:bf3"]);
+  await r.sendCommand(["BITFIELD", "nd:bf", "SET", "u8", "#0", "200", "SET", "u8", "#1", "100"]);
+  const res = (await r.sendCommand(["BITFIELD", "nd:bf", "GET", "u8", "#0", "GET", "u8", "#1"])).map(Number);
+  check("BITFIELD #N width offsets", [200, 100], res);
+  const r2 = await r.sendCommand(["BITFIELD", "nd:bf2", "OVERFLOW", "FAIL", "SET", "u8", "0", "300"]);
+  check("OVERFLOW FAIL on SET returns nil", [null], r2);
+  await r.sendCommand(["BITFIELD", "nd:bf3", "OVERFLOW", "FAIL", "SET", "u8", "0", "300"]);
+  check("all-FAIL creates missing key", 1, await r.sendCommand(["EXISTS", "nd:bf3"]));
+  check("all-FAIL zero-filled", 0, Number((await r.sendCommand(["BITFIELD", "nd:bf3", "GET", "u8", "0"]))[0]));
+  await r.sendCommand(["DEL", "nd:bf", "nd:bf2", "nd:bf3"]);
+}
+
+async function test_command_keyflags(r) {
+  section("COMMAND GETKEYSANDFLAGS");
+  const j = (x) => JSON.stringify(x);
+  check("GETKEYS SINTERSTORE", '["d","a","b"]',
+    j(await r.sendCommand(["COMMAND", "GETKEYS", "SINTERSTORE", "d", "a", "b"])));
+  check("GKF SET", '[["k",["OW","update"]]]',
+    j(await r.sendCommand(["COMMAND", "GETKEYSANDFLAGS", "SET", "k", "v"])));
+  check("GKF SET GET", '[["k",["RW","access","update"]]]',
+    j(await r.sendCommand(["COMMAND", "GETKEYSANDFLAGS", "SET", "k", "v", "GET"])));
+  check("GKF LMOVE", '[["s",["RW","access","delete"]],["d",["RW","insert"]]]',
+    j(await r.sendCommand(["COMMAND", "GETKEYSANDFLAGS", "LMOVE", "s", "d", "LEFT", "RIGHT"])));
+  check("GKF STRLEN no behavior", '[["k",["RO"]]]',
+    j(await r.sendCommand(["COMMAND", "GETKEYSANDFLAGS", "STRLEN", "k"])));
+}
+
+async function test_config_cluster(r) {
+  section("CONFIG / CLUSTER edges");
+  await r.sendCommand(["CONFIG", "SET", "slowlog-log-slower-than", "100"]);
+  const val = await r.sendCommand(["CONFIG", "GET", "slowlog-log-slower-than"]);
+  check("CONFIG SET/GET runtime", true, JSON.stringify(val).includes("100"));
+  try {
+    await r.sendCommand(["CONFIG", "REWRITE"]);
+    check("CONFIG REWRITE without config file errors", false, true);
+  } catch (e) {
+    check("CONFIG REWRITE without config file errors", true, String(e.message).includes("without a config file"));
+  }
+  try {
+    await r.sendCommand(["CLUSTER", "REPLICAS", "x"]);
+    check("CLUSTER disabled on standalone", false, true);
+  } catch (e) {
+    check("CLUSTER disabled on standalone", true, String(e.message).includes("cluster support disabled"));
+  }
+}
+
+async function test_acl(r, port) {
+  section("ACL");
+  check("WHOAMI default", "default", await r.sendCommand(["ACL", "WHOAMI"]));
+  check("SETUSER alice", "OK", await r.sendCommand(["ACL", "SETUSER", "alice", "on", ">pw", "~*", "+@all"]));
+  const users = await r.sendCommand(["ACL", "USERS"]);
+  check("USERS contains alice", true, users.includes("alice"));
+  await r.sendCommand(["ACL", "SETUSER", "bob", "on", ">pw", "~read:*", "+get", "+acl|whoami"]);
+  // 连接池下显式 AUTH 是 per-connection 状态；用 username/password 让每个连接自动认证。
+  const rb = createClient({ url: `redis://127.0.0.1:${port}`, username: "bob", password: "pw" });
+  await rb.connect();
+  try {
+    check("bob WHOAMI", "bob", await rb.sendCommand(["ACL", "WHOAMI"]));
+    checkNil("bob GET within pattern", await rb.sendCommand(["GET", "read:1"]));
+    try {
+      await rb.sendCommand(["SET", "read:1", "x"]);
+      check("bob SET denied (no +set)", false, true);
+    } catch (e) {
+      check("bob SET denied (no +set)", true, String(e.message).includes("NOPERM"));
+    }
+    try {
+      await rb.sendCommand(["GET", "other:1"]);
+      check("bob key outside pattern denied", false, true);
+    } catch (e) {
+      check("bob key outside pattern denied", true, String(e.message).includes("NOPERM"));
+    }
+  } finally {
+    try { await rb.quit(); } catch {}
+  }
+  check("DELUSER alice", 1, await r.sendCommand(["ACL", "DELUSER", "alice"]));
+  check("DELUSER bob", 1, await r.sendCommand(["ACL", "DELUSER", "bob"]));
+  check("DELUSER missing", 0, await r.sendCommand(["ACL", "DELUSER", "bob"]));
+}
+
 async function run_all(port) {
   const r = createClient({ url: `redis://127.0.0.1:${port}` });
   await r.connect();
@@ -437,6 +518,10 @@ async function run_all(port) {
     await test_transactions(r);
     await test_wrongtype(r);
     await test_server(r);
+    await test_bitmap_edge(r);
+    await test_command_keyflags(r);
+    await test_config_cluster(r);
+    await test_acl(r, port);
   } finally {
     try { await r.quit(); } catch (e) { /* ignore quit errors */ }
   }

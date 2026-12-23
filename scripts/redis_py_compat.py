@@ -1122,6 +1122,10 @@ def run_all(host="127.0.0.1", port=6379):
     test_lmove_rpoplpush(r)
     test_srandmember_count(r)
     test_admin_commands(r)
+    test_bitmap_edge(r)
+    test_command_keyflags(r)
+    test_config_cluster(r)
+    test_acl(r)
 
     print()
     print("=" * 60)
@@ -1198,6 +1202,117 @@ def test_admin_commands(r):
         check("FAILOVER errors", False, True)
     except redis.ResponseError as e:
         check("FAILOVER errors", True, "FAILOVER requires connected replicas" in str(e))
+
+def test_bitmap_edge(r):
+    """BITFIELD #N offset / OVERFLOW FAIL on SET / missing-key all-FAIL creation（BM-01/02/03）。"""
+    print("\n--- BITMAP EDGE ---")
+    r.delete("py:bf", "py:bf2", "py:bf3")
+
+    # #N 为类型宽度索引：u8 #0=byte0, #1=byte1
+    r.execute_command("BITFIELD", "py:bf", "SET", "u8", "#0", 200, "SET", "u8", "#1", 100)
+    res = list(r.execute_command("BITFIELD", "py:bf", "GET", "u8", "#0", "GET", "u8", "#1"))
+    check("BITFIELD #N width offsets", [200, 100], res)
+
+    # OVERFLOW FAIL 应用于 SET：越界返回 nil 且不写
+    res = list(r.execute_command("BITFIELD", "py:bf2", "OVERFLOW", "FAIL", "SET", "u8", 0, 300))
+    check("OVERFLOW FAIL on SET returns nil", [None], res)
+
+    # missing 键全部写 FAIL：仍按最大覆盖创建零填充串
+    r.execute_command("BITFIELD", "py:bf3", "OVERFLOW", "FAIL", "SET", "u8", 0, 300)
+    check("all-FAIL creates missing key", 1, r.execute_command("EXISTS", "py:bf3"))
+    check("all-FAIL zero-filled value", 0, r.execute_command("BITFIELD", "py:bf3", "GET", "u8", 0)[0])
+    r.delete("py:bf", "py:bf2", "py:bf3")
+
+
+def test_command_keyflags(r):
+    """COMMAND GETKEYS / GETKEYSANDFLAGS key-spec 元数据。"""
+    print("\n--- COMMAND GETKEYSANDFLAGS ---")
+
+    def norm(x):
+        if isinstance(x, bytes):
+            return x.decode()
+        if isinstance(x, (list, tuple)):
+            return [norm(i) for i in x]
+        return x
+
+    # redis-py 对 COMMAND 应用了 parse_command 回调（假定 COMMAND INFO 结构），
+    # 会误解析 GETKEYS/GETKEYSANDFLAGS 的 key 列表。用原始 connection 绕过回调。
+    def raw(*args):
+        conn = r.connection_pool.get_connection()
+        try:
+            conn.send_command(*args)
+            return norm(conn.read_response())
+        finally:
+            r.connection_pool.release(conn)
+
+    check("GETKEYS SINTERSTORE", ["d", "a", "b"], raw("COMMAND", "GETKEYS", "SINTERSTORE", "d", "a", "b"))
+    check("GETKEYSANDFLAGS SET", [["k", ["OW", "update"]]], raw("COMMAND", "GETKEYSANDFLAGS", "SET", "k", "v"))
+    check("GETKEYSANDFLAGS SET GET", [["k", ["RW", "access", "update"]]],
+          raw("COMMAND", "GETKEYSANDFLAGS", "SET", "k", "v", "GET"))
+    check("GETKEYSANDFLAGS LMOVE", [["s", ["RW", "access", "delete"]], ["d", ["RW", "insert"]]],
+          raw("COMMAND", "GETKEYSANDFLAGS", "LMOVE", "s", "d", "LEFT", "RIGHT"))
+    check("GETKEYSANDFLAGS STRLEN no behavior", [["k", ["RO"]]],
+          raw("COMMAND", "GETKEYSANDFLAGS", "STRLEN", "k"))
+
+
+def test_config_cluster(r):
+    """CONFIG 运行态 + REWRITE/CLUSTER standalone 错误路径兼容。"""
+    print("\n--- CONFIG / CLUSTER edges ---")
+    r.execute_command("CONFIG", "SET", "slowlog-log-slower-than", "100")
+    val = r.execute_command("CONFIG", "GET", "slowlog-log-slower-than")
+    if isinstance(val, dict):
+        got = val.get(b"slowlog-log-slower-than", val.get("slowlog-log-slower-than"))
+    else:
+        got = val[1] if isinstance(val, (list, tuple)) and len(val) > 1 else None
+    check("CONFIG SET/GET runtime", b"100", got)
+    try:
+        r.execute_command("CONFIG", "REWRITE")
+        check("CONFIG REWRITE without config file errors", False, True)
+    except redis.ResponseError as e:
+        check("CONFIG REWRITE without config file errors", True, "without a config file" in str(e))
+    try:
+        r.execute_command("CLUSTER", "REPLICAS", "x")
+        check("CLUSTER disabled on standalone", False, True)
+    except redis.ResponseError as e:
+        check("CLUSTER disabled on standalone", True, "cluster support disabled" in str(e))
+
+
+def test_acl(r):
+    """完整 ACL：用户管理 + 连接级权限强制（第三波）。"""
+    print("\n--- ACL ---")
+    kw = r.connection_pool.connection_kwargs
+    host, port = kw.get("host"), kw.get("port")
+    check("WHOAMI default", "default", r.execute_command("ACL", "WHOAMI"))
+    check("SETUSER alice", "OK", r.execute_command("ACL", "SETUSER", "alice", "on", ">pw", "~*", "+@all"))
+    users = [u.decode() if isinstance(u, bytes) else u for u in r.execute_command("ACL", "USERS")]
+    check("USERS contains alice", True, "alice" in users)
+
+    # 受限用户 bob：~read:* +get，独立连接验证权限强制
+    r.execute_command("ACL", "SETUSER", "bob", "on", ">pw", "~read:*", "+get", "+acl|whoami")
+    # 连接池下显式 AUTH 是 per-connection 状态，后续命令换连接即失效（以 default 执行）；
+    # 用 username/password 构造参数让每个连接都自动以 bob 认证。
+    rb = redis.Redis(host=host, port=port, username="bob", password="pw", socket_timeout=5)
+    check("bob WHOAMI", "bob", rb.execute_command("ACL", "WHOAMI"))
+    check("bob GET within pattern", None, rb.get("read:1"))
+    # redis-py 将 NOPERM 映射为 NoPermissionError，str(e) 不含字面 "NOPERM"（前缀已剥离），
+    # 故断言异常类型而非消息子串。
+    try:
+        rb.set("read:1", "x")
+        check("bob SET denied (no +set)", False, True)
+    except redis.ResponseError as e:
+        check("bob SET denied (no +set)", True, isinstance(e, redis.exceptions.NoPermissionError))
+    try:
+        rb.get("other:1")
+        check("bob key outside pattern denied", False, True)
+    except redis.ResponseError as e:
+        check("bob key outside pattern denied", True, isinstance(e, redis.exceptions.NoPermissionError))
+    rb.close()
+
+    check("GETUSER bob", True, r.execute_command("ACL", "GETUSER", "bob") is not None)
+    check("DELUSER alice", 1, r.execute_command("ACL", "DELUSER", "alice"))
+    check("DELUSER bob", 1, r.execute_command("ACL", "DELUSER", "bob"))
+    check("DELUSER missing", 0, r.execute_command("ACL", "DELUSER", "bob"))
+
 
 def main():
     parser = argparse.ArgumentParser(description="BoltDB redis-py Compatibility Test Suite")

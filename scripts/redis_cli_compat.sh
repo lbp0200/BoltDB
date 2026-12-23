@@ -547,6 +547,69 @@ result=$($RCLI CLIENT TRACKINGINFO 2>&1 || true)
 check_contains "CLIENT TRACKINGINFO flags" "flags" "$result"
 check_contains "CLIENT TRACKINGINFO redirect" "redirect" "$result"
 
+section "15. BITMAP EDGE"
+$RCLI DEL bf bf2 bf3 >/dev/null
+# BITFIELD #N 为类型宽度索引：u8 #0=byte0, #1=byte1
+$RCLI BITFIELD bf SET u8 '#0' 200 SET u8 '#1' 100 >/dev/null
+result=$($RCLI BITFIELD bf GET u8 '#0' GET u8 '#1')
+check_contains "BITFIELD #0 value 200" "200" "$result"
+check_contains "BITFIELD #1 value 100" "100" "$result"
+# OVERFLOW FAIL 应用于 SET：越界返回 nil 且不写
+result=$($RCLI BITFIELD bf2 OVERFLOW FAIL SET u8 0 300 2>&1 || true)
+check "OVERFLOW FAIL on SET returns nil" "(nil)" "$result"
+# missing 键全部写 FAIL：仍按最大覆盖创建零填充串
+$RCLI BITFIELD bf3 OVERFLOW FAIL SET u8 0 300 >/dev/null
+result=$($RCLI EXISTS bf3)
+check_int "all-FAIL creates missing key" "1" "$result"
+result=$($RCLI BITFIELD bf3 GET u8 0)
+check_int "all-FAIL zero-filled value" "0" "$result"
+$RCLI DEL bf bf2 bf3 >/dev/null
+
+section "16. COMMAND GETKEYSANDFLAGS"
+result=$($RCLI COMMAND GETKEYS SINTERSTORE d a b)
+check_contains "GETKEYS SINTERSTORE has dest" "d" "$result"
+result=$($RCLI COMMAND GETKEYSANDFLAGS SET k v)
+check_contains "GKF SET mode OW" "OW" "$result"
+check_contains "GKF SET behavior update" "update" "$result"
+result=$($RCLI COMMAND GETKEYSANDFLAGS SET k v GET)
+check_contains "GKF SET GET mode RW" "RW" "$result"
+check_contains "GKF SET GET access" "access" "$result"
+result=$($RCLI COMMAND GETKEYSANDFLAGS LMOVE s d LEFT RIGHT)
+check_contains "GKF LMOVE src delete" "delete" "$result"
+check_contains "GKF LMOVE dest insert" "insert" "$result"
+result=$($RCLI COMMAND GETKEYSANDFLAGS STRLEN k)
+check_contains "GKF STRLEN mode RO" "RO" "$result"
+
+section "17. CONFIG / CLUSTER edges"
+$RCLI CONFIG SET slowlog-log-slower-than 100 >/dev/null
+result=$($RCLI CONFIG GET slowlog-log-slower-than)
+check_contains "CONFIG SET/GET runtime" "100" "$result"
+result=$($RCLI CONFIG REWRITE 2>&1 || true)
+check_contains "CONFIG REWRITE without config file errors" "without a config file" "$result"
+result=$($RCLI CLUSTER REPLICAS x 2>&1 || true)
+check_contains "CLUSTER disabled on standalone" "cluster support disabled" "$result"
+
+section "18. ACL"
+result=$($RCLI ACL WHOAMI)
+check "ACL WHOAMI default" "default" "$result"
+result=$($RCLI ACL SETUSER alice on '>pw' '~*' '+@all')
+check "ACL SETUSER alice" "OK" "$result"
+result=$($RCLI ACL USERS)
+check_contains "ACL USERS contains alice" "alice" "$result"
+$RCLI ACL SETUSER bob on '>pw' '~read:*' '+get' '+acl|whoami' >/dev/null
+result=$(redis-cli -p $BOLTDB_PORT --user bob --pass pw --no-auth-warning ACL WHOAMI 2>&1 || true)
+check "bob WHOAMI" "bob" "$result"
+result=$(redis-cli -p $BOLTDB_PORT --user bob --pass pw --no-auth-warning SET read:1 x 2>&1 || true)
+check_contains "bob SET denied (no +set)" "NOPERM" "$result"
+result=$(redis-cli -p $BOLTDB_PORT --user bob --pass pw --no-auth-warning GET other:1 2>&1 || true)
+check_contains "bob key outside pattern denied" "NOPERM" "$result"
+result=$($RCLI ACL DELUSER alice)
+check_int "ACL DELUSER alice" "1" "$result"
+result=$($RCLI ACL DELUSER bob)
+check_int "ACL DELUSER bob" "1" "$result"
+result=$($RCLI ACL DELUSER bob)
+check_int "ACL DELUSER missing" "0" "$result"
+
 # ===================== SUMMARY =====================
 section "SUMMARY"
 
