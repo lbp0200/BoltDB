@@ -23,7 +23,10 @@
 > TD-1～TD-5、nightly-soak 与 MIGRATE 正确性均已收口，118 全量 `-race` 和 nightly baseline 全绿。
 > **今后所有测试固定到 118 编译容器，2.16 只用于部署、不运行任何测试。**
 >
-> **当前未完成项**：无阻塞性待办。TD-6 PGO 暂缓；完整 ACL 与 Vector Set 从「不做」移为按需求立项的候选。
+> **当前未完成项**：**B2 长时 soak（5h，118 后台进行中）→ B1 发版 v8.64.0（soak 绿后执行）**。
+> 待部署提交累积 13 个（`96dfa40`→`8f4419f`：CLUSTER 深度 / B3 ACL 矩阵 / B4 sanitize-payload /
+> B5 Vector Set 原型 / B6 Lua 全三阶段）。TD-6 PGO 暂缓（需生产 profile，依赖发版）。
+> B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
 
 ### 命令族审核覆盖（2026-12-22 统计）
 
@@ -119,11 +122,15 @@
     纠正原理解偏差：`sanitize-payload` 与 Lua/module 无关，是 `RESTORE` payload 深度完整性校验。
   - M4 收口项：**v8.63.0 已发版并部署 118/2.16（2026-12-23，commit `96dfa40`）**；第三波（复制 ACL
     全矩阵/全量 CONFIG REWRITE/元数据差分）已完成。剩余：多用户全场景集成矩阵按需补。
-- **Vector Set（P2 预研/原型）**：官方最新文档已有完整 12 命令、客户端、量化与 FILTER 语义，旧的
-  「实验性 API」否决理由作废。先做精确检索功能原型并明确 O(N) 边界；持久化 HNSW、量化与召回率/
-  延迟兼容作为独立后续阶段，未立项前不宣称支持。
-- **Lua / FUNCTION**：仍不主动实施；只有明确脚本需求时才评估纯 Go 沙箱。完整 EVAL 的原子执行、
-  effects replication、SCRIPT KILL、类型转换与 Cluster 约束必须先设计，不能以「能运行 Lua」冒充兼容。
+- **Vector Set（P2，阶段 1 已完成 2026-12-24）**：方案 `docs/plans/vector-set-prototype.md`，报告
+  `docs/audits/vector-set-prototype-2026-12-24.md`。12 命令端到端 + O(N) 精确余弦检索 + 量化
+  （Q8/BIN/NOQUANT）+ 属性/FILTER + DUMP/RESTORE + 复制。**阶段 2（HNSW 生产级索引）为后续独立立项**，
+  当前 O(N) 原型不宣称生产级向量检索。
+- **Lua / FUNCTION（全三阶段已完成 2026-12-24）**：方案 `docs/plans/lua-eval-function-design.md`，报告
+  `docs/audits/lua-eval-function-2026-12-24.md`。gopher-lua 纯 Go 沙箱；阶段 1（EVAL/EVALSHA/RO + SCRIPT +
+  redis.call + 原子执行 + effects replication + 类型转换）、阶段 2（SCRIPT KILL + 超时 BUSY）、
+  阶段 3（FUNCTION LOAD/LIST/DELETE/FLUSH + FCALL/FCALL_RO）+ redis.* API 补全（log/sha1hex/
+  error_reply/status_reply + LOG_*）。
 
 > 后续技术债仍按“先判别证据、再最小修复、最后压力验证”推进。所有 Go 测试在 118 执行，
 > 全量门禁为 `go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...`；
