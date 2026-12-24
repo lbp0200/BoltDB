@@ -1208,17 +1208,17 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 	if !h.pauseExempt(cmd) {
 		h.waitPauseWindow(state)
 	}
+	// Redis processCommand 早期阶段：先校验命令存在性与 arity（含容器子命令 leaf），
+	// 再认证与 ACL 鉴权。
+	if errResp := validateCommandSyntax(cmd, args); errResp != nil {
+		return h.rejectCommandForTransaction(state, cmd, errResp), func() {}, true
+	}
 	if resp := h.checkAuthentication(state, cmd); resp != nil {
-		return resp, func() {}, true
+		return h.rejectCommandForTransaction(state, cmd, resp), func() {}, true
 	}
 	authzResp := h.authorizeCommand(state, cmd, args)
 	if authzResp != nil {
-		state.mu.Lock()
-		if state.inTransaction && !state.inExec && !isTransactionControlCommand(cmd) {
-			state.txError = true
-		}
-		state.mu.Unlock()
-		return authzResp, func() {}, true
+		return h.rejectCommandForTransaction(state, cmd, authzResp), func() {}, true
 	}
 	principal := h.currentUsername(state)
 	version := h.ensureACL().Generation()
@@ -1229,13 +1229,7 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 			// Redis 事务控制/连接命令不排队（WATCH 在 MULTI 内报错误，见 handleWATCH；
 			// MULTI 嵌套报错）。PING/SELECT/SUBSCRIBE/UNWATCH 等均正常入队。
 		default:
-			// 入队前做 Redis 队列期校验：未知命令 / arity 错误立即报错、置 txError、
-			// 不入队；EXEC 据此回 EXECABORT（T-02）。
-			if errResp := validateQueueCommand(cmd, args); errResp != nil {
-				state.txError = true
-				state.mu.Unlock()
-				return errResp, func() {}, true
-			}
+			// 语法校验已在预执行阶段完成；这里只入队。
 			state.commands = append(state.commands, TransactionCommand{
 				Command:    cmd,
 				Args:       args,
@@ -1253,15 +1247,6 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 		state.currentCmd = ""
 		state.mu.Unlock()
 	}, false
-}
-
-func isTransactionControlCommand(cmd string) bool {
-	switch cmd {
-	case "MULTI", "EXEC", "DISCARD", "WATCH", "RESET", "QUIT":
-		return true
-	default:
-		return false
-	}
 }
 
 func (h *Handler) handleUnknownCommand(state *connState, cmd string, args [][]byte) proto.RESP {

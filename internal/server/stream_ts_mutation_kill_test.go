@@ -455,7 +455,8 @@ func TestXREADGROUP_NoArgs(t *testing.T) {
 	)
 	errResp, ok := resp.(*proto.Error)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*errResp), "syntax error"))
+	// Redis XREADGROUP 无参数报 wrong number of arguments（arity 前置校验）。
+	assert.True(t, strings.Contains(string(*errResp), "wrong number"))
 }
 
 func TestXREADGROUP_InvalidCount(t *testing.T) {

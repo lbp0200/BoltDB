@@ -1,0 +1,83 @@
+# 按需求立项任务列表（Backlog）
+
+> 用途：功能开发已收口（TODO「无阻塞性待办」），本文件登记**按需求启动**的候选任务。
+> 每条含：触发条件（什么需求才启动）、价值、规模、关键技术点/依赖、边界、验收方向。
+> 未立项前**不宣称支持**对应能力；启动时先补独立实施方案（参考
+> `docs/plans/cluster-depth-myshardid-slotstats-failover.md` 的方案格式）。
+> 登记日期 2026-12-23，基线 HEAD `ba9ccde`（线上 v8.63.0=`96dfa40`）。
+
+## P0 — 价值落地，随时可启动
+
+### B1. 发版部署 v8.64.0
+- **触发**：用户决定发版（当前主动暂缓）。
+- **内容**：`96dfa40` 之后 7 个功能提交——TD-7 集群挂起修复、bitmap 3 项修复、ACL 第三波、
+  命令面 4 子命令、GETKEYSANDFLAGS、三套件扩充、CLUSTER 深度（MYSHARDID/SLOT-STATS/FAILOVER）。
+- **规模**：标准发版流程（已知步骤）。
+- **关键**：发版门禁（118 全量 `-race -p=1` + 静态门禁 + govulncheck）→ tag → GHA 绿 →
+  双机部署（118 `/usr/local/bin/bolt`、2.16 `/usr/local/bin/boltDB`，`.prev` 回滚）→
+  PING/DBSIZE/探针/Loki 巡检。版本号在 `internal/server/info.go`。
+- **验收**：双机 v8.64.0 运行、DBSIZE 趋势合理、无 panic/fatal、回滚点可用。
+
+### B2. 长时稳定性 soak（发版前背书）
+- **触发**：发版前，或定期稳定性巡检。
+- **内容**：把 nightly 从 10m 中短时扩到 1h+，覆盖累积改动（TD-7 批量化、bitmap、
+  GETKEYSANDFLAGS、FAILOVER）在持续负载下的稳定性。
+- **规模**：小（配置时长，后台跑）。
+- **关键**：118 直接跑 `scripts/run_nightly_soak.sh`（**勿用默认 remote 脚本，它会探测 2.16**）；
+  关注 degradation/evolution/anomaly、复制 lag 收敛、heap 趋势、ClusterSoak 无挂起。
+- **验收**：Overall PASS，无 degradation，无 goroutine 泄漏。
+
+## P1 — 明确需求即启动
+
+### B3. ACL 多用户全场景集成矩阵
+- **触发**：生产启用多用户 ACL，需覆盖真实业务角色组合。
+- **现状**：核心 ACL 已实现（三波 + 发布前硬化 + 复制矩阵 7 场景）；多用户全场景矩阵为按需补充。
+- **规模**：中（测试工程，非新功能）。
+- **关键**：多用户共存、selector 组合、channel/key 模式交叉、事务/PubSub/复制混合权限；
+  复用 `cmd/integration/acl_replication_test.go` 与 `internal/acl` 测试基建。
+- **验收**：矩阵场景 118 `-race` 全绿。
+
+### B4. sanitize-payload 真实清理语义
+- **触发**：引入 Lua/module 等产生 payload 的能力后才有意义。
+- **现状**：当前仅作兼容 flag 输出；BoltDB 无 Lua/module payload 场景，**无实际需求**。
+- **规模**：小（但依赖前置能力）。
+- **边界**：无 payload 场景下不实现真实清理，仅保留兼容 flag。
+- **依赖**：B6（Lua/module）落地后才评估。
+
+## P2 — 预研/原型，中等工程
+
+### B5. Vector Set（VADD/VSIM 等 12 命令）
+- **触发**：业务需要向量检索（相似度搜索）。
+- **现状**：官方文档已有完整 12 命令、客户端、量化、FILTER 语义，旧「实验性 API」否决理由作废。
+- **规模**：中~大，**分阶段**：
+  1. **精确检索原型**：暴力 O(N) 余弦/欧氏相似度 + FILTER，明确 O(N) 边界与单键规模上限。
+  2. 后续独立阶段：HNSW 索引、量化、召回率/延迟兼容、持久化。
+- **关键**：新数据类型（RDB 类型码 + 序列化 + DUMP/RESTORE + 复制）、命令注册 + ACL catalog、
+  与 Redis 8.x V* 命令差分。先做原型并标注性能边界，**未做 HNSW 前不宣称生产级向量检索**。
+- **验收**：原型命令语义与官方一致 + 明确 O(N) 边界文档。
+
+## P3 — 大工程，需明确需求 + 前置设计
+
+### B6. Lua / EVAL / FUNCTION
+- **触发**：明确的服务端脚本需求（当前主动不做）。
+- **规模**：大（纯 Go 沙箱 + 完整语义）。
+- **必须先设计**（缺一不可立项）：原子执行、effects replication、SCRIPT KILL、
+  Redis↔Lua 类型转换、Cluster 约束（key 同槽）。
+- **边界**：**不能以「能运行 Lua」冒充兼容**；需完整方案评审后才动手。
+- **依赖**：落地后解锁 B4（sanitize-payload）。
+
+## 暂缓 — 需前置条件
+
+### B7. TD-6 PGO（Profile-Guided Optimization）
+- **触发**：取得**生产代表性 profile**（当前内网调试负载不具代表性）。
+- **内容**：同机同二进制参数比较 CPU/p50/p99/内存与核心 benchmark，引入 `default.pgo`。
+- **边界**：收益不稳定或样本不具代表性则不引入，继续记录于 `.modernize`。
+- **现状**：条件不具备，持续暂缓。
+
+---
+
+### 执行约定（所有任务通用）
+- 启动任一任务前，先补独立实施方案（含参考语义、现状、分阶段、测试、边界）。
+- Go 测试固定在 118 编译容器（`-p=1`，测前后清理残留）；2.16 只部署不测试。
+- 静态门禁逐项取真实退出码（警惕管道尾命令 exit 0 掩盖）。
+- 修复类任务遵循「pre-fix 判别红 → 最小修复 → post-fix 定向 + 全量验证」。

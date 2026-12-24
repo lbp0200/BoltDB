@@ -7,6 +7,31 @@ import (
 	"github.com/lbp0200/BoltDB/internal/proto"
 )
 
+// unknownCommandError 构造 Redis 风格未知命令错误（带参数预览，最多 4 个）。
+func unknownCommandError(cmd string, args [][]byte) proto.RESP {
+	var b strings.Builder
+	fmt.Fprintf(&b, "ERR unknown command '%s', with args beginning with: ", cmd)
+	n := min(len(args), 4)
+	for i := range n {
+		fmt.Fprintf(&b, "'%s' ", string(args[i]))
+	}
+	return proto.NewError(b.String())
+}
+
+// checkCommandArity 校验 arity：正数 = 精确参数数（含命令名），负数 = 至少 -arity。
+func checkCommandArity(name string, arity, argc int) proto.RESP {
+	if arity > 0 {
+		if argc != arity {
+			return proto.NewError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", name))
+		}
+		return nil
+	}
+	if arity < 0 && argc < -arity {
+		return proto.NewError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", name))
+	}
+	return nil
+}
+
 // validateQueueCommand 在 MULTI 入队阶段做 Redis 队列期校验：
 //   - 未知命令 → "ERR unknown command 'FOOCMD', with args beginning with: 'a' 'b' "
 //   - arity 不符 → "ERR wrong number of arguments for '<cmd>' command"（小写）
@@ -17,28 +42,53 @@ import (
 func validateQueueCommand(cmd string, args [][]byte) proto.RESP {
 	info, known := commandMap[cmd]
 	if !known {
-		// Redis 未知命令错误带参数预览（最多 4 个，每个加引号）。
-		var b strings.Builder
-		fmt.Fprintf(&b, "ERR unknown command '%s', with args beginning with: ", cmd)
-		n := min(len(args), 4)
-		for i := range n {
-			fmt.Fprintf(&b, "'%s' ", string(args[i]))
-		}
-		return proto.NewError(b.String())
+		return unknownCommandError(cmd, args)
 	}
-	// arity：正数 = 精确参数数（含命令名），负数 = 至少 -arity。
-	// 此处的 argc = len(args)+1（含命令名）。
-	argc := len(args) + 1
-	if info.arity > 0 {
-		if argc != info.arity {
-			return proto.NewError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", strings.ToLower(cmd)))
-		}
-	} else if info.arity < 0 {
-		if argc < -info.arity {
-			return proto.NewError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", strings.ToLower(cmd)))
-		}
+	return checkCommandArity(strings.ToLower(cmd), info.arity, len(args)+1)
+}
+
+// validateCommandSyntax 对齐 Redis processCommand 早期阶段：在认证与 ACL 之前
+// 校验命令存在性与 arity（含容器子命令 leaf，例如 acl|setuser）。
+// 未知子命令留给原有鉴权/handler 路径报告（保持各自子命令错误文案）。
+func validateCommandSyntax(cmd string, args [][]byte) proto.RESP {
+	info, known := commandMap[cmd]
+	if !known {
+		return unknownCommandError(cmd, args)
 	}
-	return nil
+	lowerCmd := strings.ToLower(cmd)
+	if len(args) > 0 && getACLCatalog().containers[lowerCmd] {
+		leaf := lowerCmd + "|" + strings.ToLower(string(args[0]))
+		if arity, ok := aclLeafArity[leaf]; ok {
+			return checkCommandArity(leaf, arity, len(args)+1)
+		}
+		// 未知子命令：交给原有鉴权/handler 路径。
+		return nil
+	}
+	return checkCommandArity(lowerCmd, info.arity, len(args)+1)
+}
+
+// rejectCommandForTransaction 对齐 Redis rejectCommand/execCommandAbort：
+// 事务期内任何预执行拒绝（语法/认证/ACL）都置 dirty exec；若被拒绝的命令是
+// EXEC，则丢弃事务并返回 "EXECABORT Transaction discarded because of: <原错误>"。
+// inExec 为真时（EXEC 逐条执行阶段）不置 dirty，让拒绝作为数组元素返回。
+func (h *Handler) rejectCommandForTransaction(state *connState, cmd string, resp proto.RESP) proto.RESP {
+	state.mu.Lock()
+	inTx := state.inTransaction && !state.inExec
+	if inTx {
+		state.txError = true
+	}
+	state.mu.Unlock()
+	if cmd != "EXEC" {
+		return resp
+	}
+	h.resetTransaction(state)
+	if errResp, ok := resp.(*proto.Error); ok {
+		// Redis rejectCommand 传入的错误以 '-' 开头，execCommandAbort 剥离该前缀；
+		// 我侧 NOPERM 等消息无前缀， arity/未知命令保留 'ERR ' 前缀，需要规范化掉。
+		text := strings.TrimPrefix(string(*errResp), "ERR ")
+		return proto.NewError("EXECABORT Transaction discarded because of: " + text)
+	}
+	return resp
 }
 
 // clearConnWatch 清空连接的 WATCH 集合并从全局 watchMonitors 反注册。
@@ -148,9 +198,6 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 }
 
 func (h *Handler) transactionACLChangedDenial(state *connState, tc TransactionCommand) proto.RESP {
-	if tc.ACLVersion == 0 {
-		return nil
-	}
 	reg := h.ensureACL()
 	if reg.Generation() == tc.ACLVersion {
 		return nil
