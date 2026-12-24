@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"runtime/debug"
@@ -871,19 +872,13 @@ func (h *Handler) writeCommandResponses(
 		case *MultiResponse:
 			for _, subResp := range r.Responses {
 				if err := proto.WriteRESP(writer, subResp); err != nil {
-					logger.Logger.Warn().
-						Str("remote_addr", remoteAddr).
-						Err(err).
-						Msg("写入响应失败")
+					logWriteResponseError(err, remoteAddr)
 					return 0, false
 				}
 			}
 		default:
 			if err := proto.WriteRESP(writer, resp); err != nil {
-				logger.Logger.Warn().
-					Str("remote_addr", remoteAddr).
-					Err(err).
-					Msg("写入响应失败")
+				logWriteResponseError(err, remoteAddr)
 				return 0, false
 			}
 		}
@@ -892,10 +887,7 @@ func (h *Handler) writeCommandResponses(
 	// 一次性刷新所有响应
 	flushBytes := writer.Buffered()
 	if err := writer.Flush(); err != nil {
-		logger.Logger.Warn().
-			Str("remote_addr", remoteAddr).
-			Err(err).
-			Msg("刷新缓冲区失败")
+		logWriteResponseError(err, remoteAddr)
 		return 0, false
 	}
 	return flushBytes, true
@@ -914,6 +906,30 @@ type processRequestOptions struct {
 // processRequest 处理单个请求，返回响应
 // PSYNC特殊处理：如果需要全量同步，会在返回响应后发送RDB数据
 // 返回 nil 表示连接已由复制接管，需要关闭处理循环
+// logWriteResponseError 记录写响应/刷新失败：客户端断开（连接关闭 / broken pipe /
+// connection reset）是预期行为（高并发下客户端超时断开常见），降级 Debug 避免海量 WRN
+// 刷屏（soak 实测 100 分钟产生 727 万行，go test 缓冲 OOM）；其它写错误保留 Warn。
+func logWriteResponseError(err error, remoteAddr string) {
+	if isConnClosedWriteErr(err) {
+		logger.Logger.Debug().Str("remote_addr", remoteAddr).Err(err).Msg("写入响应失败")
+		return
+	}
+	logger.Logger.Warn().Str("remote_addr", remoteAddr).Err(err).Msg("写入响应失败")
+}
+
+func isConnClosedWriteErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "use of closed network connection") ||
+		strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "connection reset by peer")
+}
+
 func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 	req := opts.Req
 	reader := opts.Reader

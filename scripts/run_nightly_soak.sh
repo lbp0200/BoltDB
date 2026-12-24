@@ -65,14 +65,24 @@ run_go_test() {
 
     log "=== RUNNING: $test_match (timeout=$timeout) ==="
 
-    # Inherit CI_NIGHTLY_SOAK and other env vars
+    # 编译测试二进制后直接运行，而非 `go test -v`：go test 会用 os/exec 把子进程输出
+    # 缓冲进内存 bytes.Buffer，长 soak 产生 GB 级日志时 buffer 增长致 OOM（2026-12-24 实测
+    # standalone 100 分钟 1.6GB 日志触发 runtime out of memory）。直接运行 .test 二进制
+    # 输出只经 tee 写文件 + stdout（落 bgrun/终端），不驻留内存。
+    local test_bin="$SOAK_DATA_DIR/soak.test"
     env CI_NIGHTLY_SOAK="$CI_NIGHTLY_SOAK" \
     SOAK_DATA_DIR="$SOAK_DATA_DIR" \
     SOAK_REPORT_DIR="$SOAK_REPORT_DIR" \
     SOAK_JSONL_DIR="$SOAK_JSONL_DIR" \
     "$@" \
-    go test -race -timeout "$timeout" $extra_flags \
-        "$REPO_DIR/cmd/integration/" -run "$test_match" -v \
+    go test -race -c -o "$test_bin" "$REPO_DIR/cmd/integration/" 2>&1 | tee -a "$OUTPUT_LOG"
+
+    env CI_NIGHTLY_SOAK="$CI_NIGHTLY_SOAK" \
+    SOAK_DATA_DIR="$SOAK_DATA_DIR" \
+    SOAK_REPORT_DIR="$SOAK_REPORT_DIR" \
+    SOAK_JSONL_DIR="$SOAK_JSONL_DIR" \
+    "$@" \
+    "$test_bin" -test.run "$test_match" -test.v -test.timeout "$timeout" \
         2>&1 | tee -a "$OUTPUT_LOG"
 
     local exit_code="${PIPESTATUS[0]}"
