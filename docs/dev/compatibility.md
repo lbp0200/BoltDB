@@ -56,7 +56,7 @@ All items below have been verified via automated compatibility test suites
 > `[acl].users` 回写、保留注释；aclfile 模式不写用户）、统一鉴权（含 RESP2 受限 PubSub、
 > 事务队列/EXEC 规则变化、PSYNC/SYNC 门禁）、`MONITOR`/`SLOWLOG` 敏感参数脱敏、
 > `CLIENT INFO/LIST user=` 与 `CLIENT KILL USER`、启动配置 `masteruser/masterauth` 握手 AUTH。
-> 已声明差异/暂缓：`sanitize-payload` 仅兼容 flag；`ACL LOG` 无 Lua/module context；channel 规则变更逐订阅复核——仅
+> 已声明差异/暂缓：`ACL LOG` 无 Lua/module context；channel 规则变更逐订阅复核——仅
 > 断开存在不再被允许订阅的连接（Redis 8.2.1 实测即断开整连接、不做部分退订）。运行时
 > `CONFIG SET/GET masteruser/masterauth` 已支持（ReplicationManager 权威源，握手 AUTH
 > 即时生效，MONITOR/SLOWLOG 对 CONFIG SET 口令脱敏）。**全量 CONFIG REWRITE（2026-12-23）**：
@@ -87,6 +87,15 @@ All items below have been verified via automated compatibility test suites
 
 > Note (geo, 2026-12-21): GEO 搜索语义对齐 Redis 8.2.1 实测：`GEORADIUS`/`GEORADIUSBYMEMBER`/`GEOSEARCH`/`GEOSEARCHSTORE` 的 `ASC`/`DESC` 按距离排序；`COUNT n`（无 `ANY`）返回/存储最近 n 个（先按距离升序再裁剪），`ANY` 保持扫描序仅裁剪。`GEORADIUS ... STORE dst`/`GEOSEARCHSTORE` 为覆盖语义：无条件覆盖任意类型 dest（清扫旧容器数据 + zset rank cache 失效）、空结果整键删除 dest、`dst==src` 时以结果集覆盖。`GEODIST` 缺失键/成员返回 nil（RESP3 Null）而非错误。`GEOPOS` 缺失成员 RESP2 回 nil array 元素（RESP3 Null）；RESP3 下 `GEOPOS`/`WITHCOORD` 坐标为 Double 类型。`GEOADD` 尾随参数非 3 倍数报 `ERR syntax error`；`NX`+`XX` 同报 syntax error；坐标解析失败报 `value is not a valid float`、越界报 `invalid longitude,latitude pair <lon>,<lat>`（`%.6f` 格式）。`BYBOX` 负宽高报 `height or width cannot be negative`（`BYRADIUS` 负半径仍报 `radius cannot be negative`）。`GEOSEARCH`/`GEOSEARCHSTORE` 最小参数形态（无 BY 子句）报 arity；`GEOHASH key`/`GEOPOS key`（无成员）回空数组。距离/`STOREDIST` 分数为 float64 算术（Redis 用 x87 long double），与 Redis 有 ~1e-13 相对量级的尾数差异（`GEODIST` 的 `%.4f` 回复不受影响）。
 
+
+> Note (sanitize-payload, 2026-12-24): `sanitize-payload` 与 Lua/module 无关，是 `RESTORE` 的 RDB payload
+> 深度完整性校验（对齐 Redis `USER_FLAG_SANITIZE_PAYLOAD` / `rdbLoadObject` 的 deep integrity validation）：
+> `CONFIG SET/GET sanitize-dump-payload` 三值 `no`/`yes`/`clients`（`CONFIG REWRITE` 回写 `[server]`、启动
+> 加载恢复）、ACL `skip-sanitize-payload` 用户在 `clients` 模式跳过、`INFO` Stats 段
+> `dump_payload_sanitizations` 计数。`RESTORE` 深度校验在分配/迭代前校验集合声明长度不超过剩余可读字节数，
+> 预分配容量始终钳制（防恶意 length 触发 OOM），尾随垃圾字节在基本校验即拒绝（对齐 Redis 实测）。
+> **已声明偏差**：BoltDB 默认 `sanitize-dump-payload = yes`（Redis 默认 `no`）——默认开启深度校验作为健壮性
+> 基线（安全增强）。`clients` 模式下来自 master 的复制重放 `RESTORE` 跳过校验（对齐 Redis `CLIENT_MASTER`）。
 
 ## Test Coverage
 

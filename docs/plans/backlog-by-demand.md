@@ -37,12 +37,14 @@
   复用 `cmd/integration/acl_replication_test.go` 与 `internal/acl` 测试基建。
 - **验收**：矩阵场景 118 `-race` 全绿。
 
-### B4. sanitize-payload 真实清理语义
-- **触发**：引入 Lua/module 等产生 payload 的能力后才有意义。
-- **现状**：当前仅作兼容 flag 输出；BoltDB 无 Lua/module payload 场景，**无实际需求**。
-- **规模**：小（但依赖前置能力）。
-- **边界**：无 payload 场景下不实现真实清理，仅保留兼容 flag。
-- **依赖**：B6（Lua/module）落地后才评估。
+### B4. sanitize-payload（RESTORE/DUMP payload 深度完整性校验）——**已完成（2026-12-24）**
+- **原触发理解已纠正**：`sanitize-payload` 与 Lua/module 无关（Redis `USER_FLAG_SANITIZE_PAYLOAD` =
+  deep RESTORE payload sanitization），BoltDB 有 RESTORE 存在真实场景，无需依赖 B6。
+- **实施**：方案 `docs/plans/sanitize-payload-restore-integrity.md`，报告
+  `docs/audits/sanitize-payload-restore-integrity-2026-12-24.md`（commit 见 git log）。
+- **交付**：深度完整性校验（防恶意 length OOM + 尾随垃圾拒绝）、`sanitize-dump-payload`
+  三值配置 + `CONFIG REWRITE`、ACL `skip-sanitize-payload` 生效、INFO `dump_payload_sanitizations`。
+- **已声明偏差**：默认 `yes`（Redis 默认 `no`），安全增强基线。
 
 ## P2 — 预研/原型，中等工程
 

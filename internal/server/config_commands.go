@@ -9,13 +9,19 @@ import (
 	"github.com/lbp0200/BoltDB/internal/store"
 )
 
+// sanitizeDumpPayloadDefault 是 BoltDB 的 sanitize-dump-payload 出厂默认值：
+// "yes"（Redis 默认 "no"）。BoltDB 选择默认开启 RESTORE payload 深度完整性校验
+// 作为健壮性基线（声明的安全增强偏差，见 docs/plans/sanitize-payload-restore-integrity.md）。
+const sanitizeDumpPayloadDefault = "yes"
+
 // runtimeConfigDefaults 是无活态存储的 CONFIG 参数出厂默认值（与 Redis 对齐）。
 var runtimeConfigDefaults = map[string]string{
-	"maxmemory":        "0",
-	"maxmemory-policy": "noeviction",
-	"save":             "",
-	"appendonly":       "no",
-	"backlog-size":     "1048576",
+	"maxmemory":             "0",
+	"maxmemory-policy":      "noeviction",
+	"save":                  "",
+	"appendonly":            "no",
+	"backlog-size":          "1048576",
+	"sanitize-dump-payload": sanitizeDumpPayloadDefault,
 }
 
 // ensureRuntimeConfig 懒初始化运行态配置 map（拷贝默认值）。
@@ -38,6 +44,9 @@ func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 		if _, ok := runtimeConfigDefaults[k]; ok && v != "" {
 			rc[k] = v
 		}
+	}
+	if h.Db != nil {
+		h.Db.SetSanitizeDumpPayloadMode(rc["sanitize-dump-payload"])
 	}
 }
 
@@ -66,6 +75,7 @@ func (h *Handler) configGetAll() [][2]string {
 		{"appendonly", h.runtimeConfigValue("appendonly")},
 		{"maxmemory", h.runtimeConfigValue("maxmemory")},
 		{"maxmemory-policy", h.runtimeConfigValue("maxmemory-policy")},
+		{"sanitize-dump-payload", h.runtimeConfigValue("sanitize-dump-payload")},
 		{"masteruser", masterUser},
 		{"masterauth", masterAuth},
 		{"slowlog-log-slower-than", strconv.FormatInt(sl.threshold.Load(), 10)},
@@ -179,6 +189,16 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 				pass = val
 			}
 			h.setMasterAuthConfig(user, pass)
+		case "sanitize-dump-payload":
+			lower := strings.ToLower(val)
+			if lower != "no" && lower != "yes" && lower != "clients" {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'sanitize-dump-payload') - " +
+					"argument(s) must be one of the following: no, yes, clients")
+			}
+			h.setRuntimeConfigValue("sanitize-dump-payload", lower)
+			if h.Db != nil {
+				h.Db.SetSanitizeDumpPayloadMode(lower)
+			}
 		default:
 			return proto.NewError("ERR Unknown option or number of arguments for CONFIG SET - '" + param + "'")
 		}

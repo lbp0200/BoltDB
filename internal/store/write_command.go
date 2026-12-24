@@ -2746,11 +2746,12 @@ func (s *BotreonStore) writeCmdMisc(ctx context.Context, cmd string, args [][]by
 					} else {
 						ttl = time.Duration(ttlMS) * time.Millisecond
 					}
-					err := s.Restore(
+					err := s.RestoreWithOptions(
 						key,
 						[]byte(serializedData),
 						ttl,
 						replace,
+						RestoreOptions{DeepValidation: s.replicationRestoreDeepValidation()},
 					)
 					return err
 				}
@@ -2763,11 +2764,12 @@ func (s *BotreonStore) writeCmdMisc(ctx context.Context, cmd string, args [][]by
 					replace = true
 				}
 			}
-			err := s.Restore(
+			err := s.RestoreWithOptions(
 				key,
 				[]byte(serializedData),
 				0,
 				replace,
+				RestoreOptions{DeepValidation: s.replicationRestoreDeepValidation()},
 			)
 			return err
 		}

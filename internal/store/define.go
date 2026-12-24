@@ -130,6 +130,12 @@ type BotreonStore struct {
 	// queryBudgetTrips counts how many times checkScanBudget returned ErrQueryBudgetExceeded.
 	queryBudgetTrips atomic.Int64
 
+	// dumpPayloadSanitizations 深度 payload 校验成功次数（INFO dump_payload_sanitizations）。
+	dumpPayloadSanitizations atomic.Int64
+	// sanitizeDumpPayloadMode 保存 sanitize-dump-payload 模式（no/yes/clients）；
+	// 仅供无 server 上下文的内部重放路径（复制 apply）使用。未设置 → 默认 yes。
+	sanitizeDumpPayloadMode atomic.Value
+
 	// zsetRankCache 为 ZSet 提供 O(1) ZRANK/ZREVRANK 缓存。
 	// 键为 zset 名，值为 member → rank 映射 + dirty 标记。
 	// lazy build: 首次 ZRANK 时扫描 BadgerDB 构建，写操作标记 dirty。

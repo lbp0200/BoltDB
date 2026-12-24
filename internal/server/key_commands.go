@@ -10,6 +10,7 @@ import (
 
 	"github.com/lbp0200/BoltDB/internal/logger"
 	"github.com/lbp0200/BoltDB/internal/proto"
+	"github.com/lbp0200/BoltDB/internal/store"
 )
 
 // handleUNLINK 实现 UNLINK 命令（异步删除，语义等同 DEL 但立即返回）
@@ -228,7 +229,14 @@ func (h *Handler) handleRESTORE(state *connState, args [][]byte, remoteAddr stri
 
 	// 必须先成功写入才污染 WATCH；BUSYKEY / payload 错误由 store 报出。
 	serializedData := args[2]
-	if err := h.Db.Restore(key, serializedData, ttl, replace); err != nil {
+	deep := h.restoreDeepValidation(state)
+	if err := h.Db.RestoreWithOptions(
+		key,
+		serializedData,
+		ttl,
+		replace,
+		store.RestoreOptions{DeepValidation: deep},
+	); err != nil {
 		return wrapStoreError(err)
 	}
 	h.markDirtyKeys(state, key)
@@ -241,6 +249,26 @@ func (h *Handler) handleRESTORE(state *connState, args [][]byte, remoteAddr stri
 		h.recordExpired()
 	}
 	return proto.OK
+}
+
+// restoreDeepValidation 按 sanitize-dump-payload 配置与当前用户 flag 决定 RESTORE
+// 是否做深度完整性校验（对齐 Redis 8.2.1 语义）：
+//   - "no"：不做；
+//   - "yes"：总是做；
+//   - "clients"：带 skip-sanitize-payload flag 的用户跳过，其余做。
+func (h *Handler) restoreDeepValidation(state *connState) bool {
+	switch h.runtimeConfigValue("sanitize-dump-payload") {
+	case "no":
+		return false
+	case "clients":
+		user := h.currentUser(state)
+		if user != nil && !user.SanitizePayload {
+			return false
+		}
+		return true
+	default:
+		return true
+	}
 }
 
 // maxSupportedDBIndex 是 Redis 默认 databases 数量（0..15 合法）。

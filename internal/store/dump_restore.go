@@ -182,6 +182,60 @@ func readRDBBytes(buf *bytes.Buffer) ([]byte, error) {
 // errDumpPayload 与 Redis RESTORE 对损坏/不兼容 payload 的报错一致。
 var errDumpPayload = errors.New("ERR DUMP payload version or checksum are wrong")
 
+// RestoreOptions 控制 RESTORE 的 payload 校验行为。
+type RestoreOptions struct {
+	// DeepValidation 开启深度完整性校验：在分配/迭代前校验集合声明长度
+	// 不超过剩余可读字节数，防恶意 payload 触发巨额内存分配。
+	DeepValidation bool
+}
+
+// 默认 sanitize-dump-payload 模式（BoltDB 默认开启深度校验作为健壮性基线）。
+const sanitizeDumpPayloadDefault = "yes"
+
+// SetSanitizeDumpPayloadMode 设置 sanitize-dump-payload 模式（no/yes/clients）。
+// 用于无 server 上下文的内部重放路径（复制 apply）。
+func (s *BotreonStore) SetSanitizeDumpPayloadMode(mode string) {
+	s.sanitizeDumpPayloadMode.Store(mode)
+}
+
+// GetDumpPayloadSanitizations 返回深度 payload 校验成功次数（INFO 统计）。
+func (s *BotreonStore) GetDumpPayloadSanitizations() int64 {
+	return s.dumpPayloadSanitizations.Load()
+}
+
+func (s *BotreonStore) sanitizeDumpPayloadModeValue() string {
+	if v := s.sanitizeDumpPayloadMode.Load(); v != nil {
+		if mode, ok := v.(string); ok {
+			return mode
+		}
+	}
+	return sanitizeDumpPayloadDefault
+}
+
+// replicationRestoreDeepValidation 对齐 Redis sanitize-dump-payload 语义：
+// yes 总是校验；clients 模式下来自 master 的命令（复制重放）跳过；no 不校验。
+func (s *BotreonStore) replicationRestoreDeepValidation() bool {
+	return s.sanitizeDumpPayloadModeValue() == "yes"
+}
+
+// rdbExceedsRemaining 深度校验：声明元素数不得超过剩余可读字节数（每元素至少 1 字节）。
+func rdbExceedsRemaining(deep bool, count uint64, buf *bytes.Buffer) bool {
+	return deep && count > uint64(buf.Len())
+}
+
+// rdbPreallocHint 把不可信的长度钳制为安全预分配容量：即使非深度模式也不做
+// 巨额预分配（防恶意 payload 以巨大 length 触发 OOM）。
+func rdbPreallocHint(count uint64, buf *bytes.Buffer) int {
+	const maxPrealloc = 4096
+	if count > uint64(buf.Len()) {
+		count = uint64(buf.Len())
+	}
+	if count > maxPrealloc {
+		count = maxPrealloc
+	}
+	return int(count)
+}
+
 // readRDBExpireTime 读取 RDB 过期时间
 func readRDBExpireTime(buf *bytes.Buffer) (int64, bool) {
 	if buf.Len() == 0 {
@@ -213,8 +267,26 @@ func readRDBExpireTime(buf *bytes.Buffer) (int64, bool) {
 	}
 }
 
-// Restore 实现 Redis RESTORE 命令，使用 RDB 格式反序列化键值
+// Restore 实现 Redis RESTORE 命令，使用 RDB 格式反序列化键值。
+// 默认开启深度完整性校验（见 RestoreWithOptions）。
 func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Duration, replace bool) error {
+	return s.RestoreWithOptions(
+		key,
+		serializedData,
+		ttl,
+		replace,
+		RestoreOptions{DeepValidation: true},
+	)
+}
+
+// RestoreWithOptions 是带校验选项的 RESTORE 实现。
+func (s *BotreonStore) RestoreWithOptions(
+	key string,
+	serializedData []byte,
+	ttl time.Duration,
+	replace bool,
+	opts RestoreOptions,
+) error {
 	// 检查键是否已存在
 	exists, err := s.Exists(key)
 	if err != nil {
@@ -303,8 +375,16 @@ func (s *BotreonStore) Restore(key string, serializedData []byte, ttl time.Durat
 		key,
 		finalTTL,
 		buf,
+		opts.DeepValidation,
 	); err != nil {
 		return err
+	}
+	// Redis 对尾随垃圾字节（合法 CRC 但 payload 多余数据）在基本校验即拒绝。
+	if buf.Len() != 0 {
+		return errDumpPayload
+	}
+	if opts.DeepValidation {
+		s.dumpPayloadSanitizations.Add(1)
 	}
 	return nil
 }
@@ -621,7 +701,13 @@ func (s *BotreonStore) dumpComplexKeyValue(txn *badger.Txn, key, keyType string,
 	return nil
 }
 
-func (s *BotreonStore) restoreValueByType(typeByte byte, key string, finalTTL time.Duration, buf *bytes.Buffer) error {
+func (s *BotreonStore) restoreValueByType(
+	typeByte byte,
+	key string,
+	finalTTL time.Duration,
+	buf *bytes.Buffer,
+	deep bool,
+) error {
 	switch typeByte {
 	case 0, 1, 2, 3, 4:
 		return s.restorePrimitiveValue(
@@ -629,6 +715,7 @@ func (s *BotreonStore) restoreValueByType(typeByte byte, key string, finalTTL ti
 			key,
 			finalTTL,
 			buf,
+			deep,
 		)
 	case 15, 5:
 		return s.restoreStreamValue(
@@ -636,6 +723,7 @@ func (s *BotreonStore) restoreValueByType(typeByte byte, key string, finalTTL ti
 			key,
 			finalTTL,
 			buf,
+			deep,
 		)
 	case 6, 7, 9, 8, 16:
 		return s.restoreOtherValue(
@@ -643,6 +731,7 @@ func (s *BotreonStore) restoreValueByType(typeByte byte, key string, finalTTL ti
 			key,
 			finalTTL,
 			buf,
+			deep,
 		)
 	default:
 		return fmt.Errorf("ERR unsupported RDB type: %d", typeByte)
@@ -653,6 +742,7 @@ func (s *BotreonStore) restorePrimitiveValue(
 	key string,
 	finalTTL time.Duration,
 	buf *bytes.Buffer,
+	deep bool,
 ) error {
 	switch typeByte {
 	case 0: // STRING
@@ -676,6 +766,9 @@ func (s *BotreonStore) restorePrimitiveValue(
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
+			return errDumpPayload
+		}
+		if rdbExceedsRemaining(deep, length, buf) {
 			return errDumpPayload
 		}
 		for range length {
@@ -703,7 +796,10 @@ func (s *BotreonStore) restorePrimitiveValue(
 		if err != nil {
 			return errDumpPayload
 		}
-		members := make([]string, 0, length)
+		if rdbExceedsRemaining(deep, length, buf) {
+			return errDumpPayload
+		}
+		members := make([]string, 0, rdbPreallocHint(length, buf))
 		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
@@ -728,6 +824,9 @@ func (s *BotreonStore) restorePrimitiveValue(
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
+			return errDumpPayload
+		}
+		if rdbExceedsRemaining(deep, length, buf) {
 			return errDumpPayload
 		}
 		for range length {
@@ -759,7 +858,10 @@ func (s *BotreonStore) restorePrimitiveValue(
 		if err != nil {
 			return errDumpPayload
 		}
-		members := make([]ZSetMember, 0, length)
+		if rdbExceedsRemaining(deep, length, buf) {
+			return errDumpPayload
+		}
+		members := make([]ZSetMember, 0, rdbPreallocHint(length, buf))
 		for range length {
 			member, err := readRDBString(buf)
 			if err != nil {
@@ -790,7 +892,13 @@ func (s *BotreonStore) restorePrimitiveValue(
 	}
 	return nil
 }
-func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL time.Duration, buf *bytes.Buffer) error {
+func (s *BotreonStore) restoreStreamValue(
+	typeByte byte,
+	key string,
+	finalTTL time.Duration,
+	buf *bytes.Buffer,
+	deep bool,
+) error {
 	switch typeByte {
 	case 15, 5: // STREAM
 		_, err := readRDBString(buf)
@@ -799,6 +907,9 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
+			return errDumpPayload
+		}
+		if rdbExceedsRemaining(deep, length, buf) {
 			return errDumpPayload
 		}
 		var firstID, lastID string
@@ -826,6 +937,9 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 		if err != nil {
 			return errDumpPayload
 		}
+		if rdbExceedsRemaining(deep, numEntries, buf) {
+			return errDumpPayload
+		}
 		for range numEntries {
 			entryID, err := readRDBString(buf)
 			if err != nil {
@@ -835,7 +949,10 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 			if err != nil {
 				return errDumpPayload
 			}
-			fields := make(map[string]string, numFields)
+			if rdbExceedsRemaining(deep, numFields, buf) {
+				return errDumpPayload
+			}
+			fields := make(map[string]string, rdbPreallocHint(numFields, buf))
 			for range numFields {
 				fk, err := readRDBString(buf)
 				if err != nil {
@@ -862,6 +979,9 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 			if err != nil {
 				return errDumpPayload
 			}
+			if rdbExceedsRemaining(deep, numGroups, buf) {
+				return errDumpPayload
+			}
 			for range numGroups {
 				gName, err := readRDBString(buf)
 				if err != nil {
@@ -881,6 +1001,9 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 				if err != nil {
 					return errDumpPayload
 				}
+				if rdbExceedsRemaining(deep, nCons, buf) {
+					return errDumpPayload
+				}
 				for range nCons {
 					cName, err := readRDBString(buf)
 					if err != nil {
@@ -894,6 +1017,9 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 				}
 				nPend, err := readRDBLength(buf)
 				if err != nil {
+					return errDumpPayload
+				}
+				if rdbExceedsRemaining(deep, nPend, buf) {
 					return errDumpPayload
 				}
 				for range nPend {
@@ -929,7 +1055,13 @@ func (s *BotreonStore) restoreStreamValue(typeByte byte, key string, finalTTL ti
 	}
 	return nil
 }
-func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL time.Duration, buf *bytes.Buffer) error {
+func (s *BotreonStore) restoreOtherValue(
+	typeByte byte,
+	key string,
+	finalTTL time.Duration,
+	buf *bytes.Buffer,
+	deep bool,
+) error {
 	switch typeByte {
 	case 6: // GEO
 		_, err := readRDBString(buf)
@@ -938,6 +1070,9 @@ func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL tim
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
+			return errDumpPayload
+		}
+		if rdbExceedsRemaining(deep, length, buf) {
 			return errDumpPayload
 		}
 		geoMembers := []GeoMember{}
@@ -1028,7 +1163,10 @@ func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL tim
 		if err != nil {
 			return errDumpPayload
 		}
-		points := make([]TimeSeriesDataPoint, 0, length)
+		if rdbExceedsRemaining(deep, length, buf) {
+			return errDumpPayload
+		}
+		points := make([]TimeSeriesDataPoint, 0, rdbPreallocHint(length, buf))
 		for range length {
 			var ts int64
 			var value float64
@@ -1057,6 +1195,9 @@ func (s *BotreonStore) restoreOtherValue(typeByte byte, key string, finalTTL tim
 		}
 		length, err := readRDBLength(buf)
 		if err != nil {
+			return errDumpPayload
+		}
+		if rdbExceedsRemaining(deep, length, buf) {
 			return errDumpPayload
 		}
 		for range length {

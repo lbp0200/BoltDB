@@ -253,10 +253,11 @@ func main() {
 			loadedConfig.Server.SlowlogMaxLen,
 		)
 		handler.InitRuntimeConfig(map[string]string{
-			"maxmemory":        loadedConfig.Server.MaxMemory,
-			"maxmemory-policy": loadedConfig.Server.MaxMemoryPolicy,
-			"save":             loadedConfig.Server.Save,
-			"appendonly":       loadedConfig.Server.AppendOnly,
+			"maxmemory":             loadedConfig.Server.MaxMemory,
+			"maxmemory-policy":      loadedConfig.Server.MaxMemoryPolicy,
+			"save":                  loadedConfig.Server.Save,
+			"appendonly":            loadedConfig.Server.AppendOnly,
+			"sanitize-dump-payload": loadedConfig.Server.SanitizeDumpPayload,
 		})
 	}
 	handler.EnsureStartTime()

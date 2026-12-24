@@ -41,6 +41,9 @@ type ServerConfig struct {
 	MaxMemoryPolicy      string `toml:"maxmemory-policy"`
 	Save                 string `toml:"save"`
 	AppendOnly           string `toml:"appendonly"`
+	// SanitizeDumpPayload 控制 RESTORE payload 深度完整性校验（no|yes|clients）。
+	// 空值 → 出厂默认 "yes"（BoltDB 默认开启，高于 Redis 默认 no）。
+	SanitizeDumpPayload string `toml:"sanitize-dump-payload"`
 }
 
 type MemoryConfig struct {

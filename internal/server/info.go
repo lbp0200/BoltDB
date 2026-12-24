@@ -198,6 +198,10 @@ func (h *Handler) writeInfoStats(builder *strings.Builder) {
 	builder.WriteString("expired_keys:" + strconv.FormatInt(h.expiredKeys.Load(), 10) + "\n")
 	builder.WriteString("evicted_keys:" + strconv.FormatInt(h.evictedKeys.Load(), 10) + "\n")
 	if h.Db != nil {
+		builder.WriteString(
+			"dump_payload_sanitizations:" +
+				strconv.FormatInt(h.Db.GetDumpPayloadSanitizations(), 10) + "\n",
+		)
 		// 写路径健康（阶段 0 观测——1c-complete-fix-design.md §6）：store
 		// 写路径的冲突/背压/慢写计数（GetRetryMetrics——零开销计数器）。
 		rm := h.Db.GetRetryMetrics()
