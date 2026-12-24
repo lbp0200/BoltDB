@@ -233,6 +233,12 @@ func overrideBoltOnlyACLMeta(cat *commandCatalog) {
 	setMeta("vismember", []string{"vectorset", "read", "fast"}, readKey)
 	setMeta("vlinks", []string{"vectorset", "read", "fast"}, readKey)
 	setMeta("vrandmember", []string{"vectorset", "read", "fast"}, readKey)
+	// Lua 脚本（@scripting；key 权限由脚本内 redis.call 继承调用者身份）。
+	setMeta("eval", []string{"scripting", "write", "slow"}, nil)
+	setMeta("evalsha", []string{"scripting", "write", "slow"}, nil)
+	setMeta("eval_ro", []string{"scripting", "read", "slow"}, nil)
+	setMeta("evalsha_ro", []string{"scripting", "read", "slow"}, nil)
+	setMeta("script", []string{"scripting", "slow"}, nil)
 }
 
 func (c *commandCatalog) CommandExists(leaf string) bool {

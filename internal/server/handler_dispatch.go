@@ -1726,6 +1726,8 @@ func (h *Handler) dispatchCommandGroupC(
 			args,
 			remoteAddr,
 		), true
+	case "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO", "SCRIPT":
+		return h.dispatchLua(state, cmd, args, remoteAddr)
 	}
 	return nil, false
 }

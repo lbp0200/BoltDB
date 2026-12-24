@@ -137,6 +137,12 @@ type Handler struct {
 	monitorCount   atomic.Int32 // fast-path：无 MONITOR 客户端时广播直接返回
 	monitorMu      sync.Mutex
 
+	// Lua 脚本：scriptMu 保证脚本原子执行（对齐 Redis 单线程语义），
+	// scriptCache 为 EVALSHA/SCRIPT 的 SHA→脚本缓存。
+	scriptMu      sync.Mutex
+	scriptCacheMu sync.RWMutex
+	scriptCache   map[string]string
+
 	// OutputBufferLimit 是每个连接输出缓冲区的硬限制（字节）
 	// 当连接的待发送数据超过此值时，服务器断开该连接（slow client protection）
 	// 0 表示不限制

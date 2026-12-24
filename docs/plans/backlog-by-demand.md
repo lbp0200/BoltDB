@@ -58,13 +58,13 @@
 
 ## P3 — 大工程，需明确需求 + 前置设计
 
-### B6. Lua / EVAL / FUNCTION
-- **触发**：明确的服务端脚本需求（当前主动不做）。
-- **规模**：大（纯 Go 沙箱 + 完整语义）。
-- **必须先设计**（缺一不可立项）：原子执行、effects replication、SCRIPT KILL、
-  Redis↔Lua 类型转换、Cluster 约束（key 同槽）。
-- **边界**：**不能以「能运行 Lua」冒充兼容**；需完整方案评审后才动手。
-- **依赖**：落地后解锁 B4（sanitize-payload）。
+### B6. Lua / EVAL / FUNCTION——**阶段 1 已完成（2026-12-24）**
+- **阶段 1（EVAL/EVALSHA/RO + SCRIPT + redis.call）**：已实现，方案 `docs/plans/lua-eval-function-design.md`，
+  报告 `docs/audits/lua-eval-function-2026-12-24.md`。gopher-lua 纯 Go 沙箱 + 原子执行（scriptMu）+
+  effects replication + 完整类型转换 + Cluster 同槽。
+- **阶段 2（后续）**：SCRIPT KILL + lua-time-limit 超时中断。
+- **阶段 3（后续）**：FUNCTION/FCALL/FCALL_RO。
+- **redis.* API 子集**：当前 call/pcall + KEYS/ARGV；log/sha1hex/error_reply/status_reply 待补。
 
 ## 暂缓 — 需前置条件
 

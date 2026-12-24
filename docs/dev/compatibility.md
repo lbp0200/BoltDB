@@ -108,6 +108,16 @@ All items below have been verified via automated compatibility test suites
 > EF/M/FILTER-EF/CAS 接受但无索引效果（TRUTH 语义天然成立）。审核报告：
 > `docs/audits/vector-set-prototype-2026-12-24.md`。
 
+> Note (lua, 2026-12-24): Lua 脚本阶段 1（EVAL/EVALSHA/EVAL_RO/EVALSHA_RO + SCRIPT LOAD/EXISTS/FLUSH）
+> 基于 gopher-lua（纯 Go，Lua 5.1）。`redis.call`/`redis.pcall` 走真实写路径（**effects replication**：
+> 写命令效果复制到 replica），脚本经全局互斥锁**原子执行**（对齐 Redis 单线程），EVAL 的 KEYS 做
+> Cluster 同槽校验。类型转换对齐 Redis 实测：status reply→`{ok=...}` 表、error→`{err=...}` 表、
+> nil bulk/Null→`false`、Array→table、`return true`→Integer 1、`return false/nil`→Null。
+> 错误格式对齐（`ERR <msg> script: <sha>, on @user_script:<line>.`）。EVAL_RO 拒绝写命令。
+> **阶段边界**：SCRIPT KILL/lua-time-limit（阶段 2）、FUNCTION/FCALL（阶段 3）未做；
+> `redis.log`/`redis.sha1hex`/`redis.error_reply`/`redis.status_reply` 待补。审核报告：
+> `docs/audits/lua-eval-function-2026-12-24.md`。
+
 ## Test Coverage
 
 Compatibility is verified by three independent test suites:

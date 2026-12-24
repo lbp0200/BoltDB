@@ -95,6 +95,7 @@ var allDispatchCommands = map[string]bool{
 	"VADD": true, "VREM": true, "VSIM": true, "VDIM": true, "VCARD": true,
 	"VEMB": true, "VLINKS": true, "VINFO": true, "VSETATTR": true, "VGETATTR": true,
 	"VRANDMEMBER": true, "VISMEMBER": true,
+	"EVAL": true, "EVALSHA": true, "EVAL_RO": true, "EVALSHA_RO": true, "SCRIPT": true,
 	"MIGRATE": true, "DEBUG": true, "MONITOR": true,
 }
 
