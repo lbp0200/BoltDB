@@ -13,8 +13,8 @@ import (
 
 func TestCommandRegistryCount(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, 277, len(commandRegistry))
-	assert.Equal(t, 277, len(commandMap))
+	assert.Equal(t, 289, len(commandRegistry))
+	assert.Equal(t, 289, len(commandMap))
 }
 
 func TestCommandMapKeysMatchRegistry(t *testing.T) {
@@ -47,7 +47,7 @@ func TestHandleCommandNoArgs(t *testing.T) {
 	resp := handleCommand(nil, nil)
 	na, ok := resp.(*proto.NestedArray)
 	assert.True(t, ok)
-	assert.Equal(t, 277, len(na.Elems))
+	assert.Equal(t, 289, len(na.Elems))
 
 	for _, elem := range na.Elems {
 		cmdInfo, ok := elem.(*proto.NestedArray)
@@ -67,7 +67,7 @@ func TestHandleCommandCount(t *testing.T) {
 	resp := handleCommand(nil, [][]byte{[]byte("COUNT")})
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
-	assert.Equal(t, int64(277), int64(*integer))
+	assert.Equal(t, int64(289), int64(*integer))
 }
 
 func TestHandleCommandInfoExisting(t *testing.T) {
@@ -195,12 +195,12 @@ func TestHandleCommandCaseInsensitive(t *testing.T) {
 	resp := handleCommand(nil, [][]byte{[]byte("count")})
 	integer, ok := resp.(*proto.Integer)
 	assert.True(t, ok)
-	assert.Equal(t, int64(277), int64(*integer))
+	assert.Equal(t, int64(289), int64(*integer))
 
 	resp = handleCommand(nil, [][]byte{[]byte("Count")})
 	integer, ok = resp.(*proto.Integer)
 	assert.True(t, ok)
-	assert.Equal(t, int64(277), int64(*integer))
+	assert.Equal(t, int64(289), int64(*integer))
 }
 
 func TestHandleCommandInfoCaseInsensitive(t *testing.T) {

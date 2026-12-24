@@ -292,6 +292,33 @@ func (enc *RDBEncoder) WriteTimeSeriesExtendedKeyValueWithTTL(
 	return nil
 }
 
+// WriteVectorSetKeyValueWithTTL 写入 Vector Set（RDB 类型 17）：
+// key → dim → quantType → 元素数 → 每元素(name, elemJSON, attr)。
+func (enc *RDBEncoder) WriteVectorSetKeyValueWithTTL(
+	key string,
+	dim int,
+	quantType string,
+	entries []store.VectorSetRDBEntry,
+	expireTimeUnix int64,
+) error {
+	if expireTimeUnix > 0 {
+		enc.buf.WriteByte(0xFD)
+		// #nosec G115
+		enc.writeUint32(uint32(expireTimeUnix))
+	}
+	enc.buf.WriteByte(17) // VECTORSET
+	enc.writeString(key)
+	enc.writeLength(uint64(dim))
+	enc.writeString(quantType)
+	enc.writeLength(uint64(len(entries)))
+	for _, e := range entries {
+		enc.writeString(e.Element)
+		enc.writeString(e.ElemJSON)
+		enc.writeString(e.Attr)
+	}
+	return nil
+}
+
 // WriteGeoKeyValue 写入 geo 键值对（expireTimeUnix = 0 表示无过期）
 func (enc *RDBEncoder) WriteGeoKeyValue(key string, members []store.GeoMember, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
@@ -646,6 +673,15 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 				}
 				if err := enc.WriteHLLKeyValueWithTTL(key, data, ttl); err != nil {
 					return fmt.Errorf("写入HLL值到RDB失败 key=%s: %w", key, err)
+				}
+
+			case store.KeyTypeVectorSet:
+				dim, quantType, entries, err := s.VectorSetRDBEntries(key)
+				if err != nil {
+					return fmt.Errorf("获取vectorset值失败 key=%s: %w", key, err)
+				}
+				if err := enc.WriteVectorSetKeyValueWithTTL(key, dim, quantType, entries, ttl); err != nil {
+					return fmt.Errorf("写入vectorset值到RDB失败 key=%s: %w", key, err)
 				}
 
 			default:

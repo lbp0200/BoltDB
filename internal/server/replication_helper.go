@@ -92,6 +92,9 @@ var allDispatchCommands = map[string]bool{
 	"TS.MGET": true, "TS.REVRANGE": true, "TS.MRANGE": true, "TS.MREVRANGE": true,
 	"TS.QUERYINDEX": true, "TS.MADD": true, "TS.INCRBY": true,
 	"TS.CREATERULE": true, "TS.DELETERULE": true,
+	"VADD": true, "VREM": true, "VSIM": true, "VDIM": true, "VCARD": true,
+	"VEMB": true, "VLINKS": true, "VINFO": true, "VSETATTR": true, "VGETATTR": true,
+	"VRANDMEMBER": true, "VISMEMBER": true,
 	"MIGRATE": true, "DEBUG": true, "MONITOR": true,
 }
 
@@ -209,6 +212,7 @@ var writeCommandSet = map[string]bool{
 	"RESTORE": true, "RESTORE-ASKING": true, "MIGRATE": true, "FLUSHDB": true, "FLUSHALL": true,
 	"XAUTOCLAIM": true, "SORT": true,
 	"BZPOPMAX": true, "BZPOPMIN": true,
+	"VADD": true, "VREM": true, "VSETATTR": true,
 }
 
 // getWriteCommandSet 返回写命令集合（与 isWriteCommand 相同）。

@@ -220,6 +220,19 @@ func overrideBoltOnlyACLMeta(cat *commandCatalog) {
 	setMeta("xnack", []string{"stream", "write"}, writeKey)
 	setMeta("xackdel", []string{"stream", "write"}, writeKey)
 	setMeta("xdelex", []string{"stream", "write"}, writeKey)
+	// Vector Set（模块命令，aclRedisLeafMeta 未含，fallback 已建条目，此处对齐 @vectorset 类别）。
+	setMeta("vadd", []string{"vectorset", "write", "fast"}, writeKey)
+	setMeta("vrem", []string{"vectorset", "write", "fast"}, writeKey)
+	setMeta("vsetattr", []string{"vectorset", "write", "fast"}, writeKey)
+	setMeta("vsim", []string{"vectorset", "read", "slow"}, readKey)
+	setMeta("vcard", []string{"vectorset", "read", "fast"}, readKey)
+	setMeta("vdim", []string{"vectorset", "read", "fast"}, readKey)
+	setMeta("vemb", []string{"vectorset", "read", "fast"}, readKey)
+	setMeta("vgetattr", []string{"vectorset", "read", "fast"}, readKey)
+	setMeta("vinfo", []string{"vectorset", "read", "fast"}, readKey)
+	setMeta("vismember", []string{"vectorset", "read", "fast"}, readKey)
+	setMeta("vlinks", []string{"vectorset", "read", "fast"}, readKey)
+	setMeta("vrandmember", []string{"vectorset", "read", "fast"}, readKey)
 }
 
 func (c *commandCatalog) CommandExists(leaf string) bool {

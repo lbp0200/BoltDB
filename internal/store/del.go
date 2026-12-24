@@ -129,6 +129,15 @@ func (s *BotreonStore) delLocked(key string) (int64, error) {
 			if err := txn.Delete(typeKey); err != nil {
 				return err
 			}
+		case KeyTypeVectorSet:
+			// VSET|<len>|<key>| 前缀覆盖 meta + 元素 + 属性。
+			prefix := []byte(fmt.Sprintf("VSET|%d|%s|", len(key), key))
+			if err := deleteByPrefix(txn, prefix); err != nil {
+				return err
+			}
+			if err := txn.Delete(typeKey); err != nil {
+				return err
+			}
 		case KeyTypeHyperLogLog:
 			if err := txn.Delete([]byte("hll:" + key)); err != nil {
 				return err
@@ -191,6 +200,8 @@ func purgeContainerDataInTxn(txn *badger.Txn, s *BotreonStore, key, keyType stri
 		return deleteByPrefix(txn, []byte("stream:"+key+":"))
 	case KeyTypeTimeSeries:
 		return deleteByPrefix(txn, []byte(fmt.Sprintf("%s%s:", prefixTS, key)))
+	case KeyTypeVectorSet:
+		return deleteByPrefix(txn, []byte(fmt.Sprintf("VSET|%d|%s|", len(key), key)))
 	case KeyTypeJSON:
 		return txn.Delete([]byte(s.jsonKey(key)))
 	case KeyTypeHyperLogLog:

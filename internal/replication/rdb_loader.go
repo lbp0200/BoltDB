@@ -663,6 +663,40 @@ func loadRDBComplexValue(dec *RDBDecoder, s *store.BotreonStore, typeByte byte, 
 			}
 		}
 
+	case 17: // VECTORSET
+		if _, err := dec.readLength(); err != nil { // dim（元素自校验，无需单独使用）
+			return fmt.Errorf("读取vectorset维度失败 key=%s: %w", key, err)
+		}
+		if _, err := dec.readString(); err != nil { // quantType（元素自带，冗余）
+			return fmt.Errorf("读取vectorset量化类型失败 key=%s: %w", key, err)
+		}
+		count, err := dec.readLength()
+		if err != nil {
+			return fmt.Errorf("读取vectorset元素数失败 key=%s: %w", key, err)
+		}
+		for range count {
+			name, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf("读取vectorset元素名失败 key=%s: %w", key, err)
+			}
+			elemJSON, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf("读取vectorset元素失败 key=%s: %w", key, err)
+			}
+			attr, err := dec.readString()
+			if err != nil {
+				return fmt.Errorf("读取vectorset属性失败 key=%s: %w", key, err)
+			}
+			if err := s.LoadVectorSetEntry(key, name, elemJSON, attr); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("存储vectorset元素失败")
+			}
+		}
+		if ttl > 0 {
+			if _, err := s.PExpire(key, int64(ttl.Milliseconds())); err != nil {
+				logger.Logger.Warn().Str("key", key).Err(err).Msg("RDB: 设置vectorset TTL失败")
+			}
+		}
+
 	case 8: // TIMESERIES
 		length, err := dec.readLength()
 		if err != nil {

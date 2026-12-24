@@ -97,6 +97,17 @@ All items below have been verified via automated compatibility test suites
 > **已声明偏差**：BoltDB 默认 `sanitize-dump-payload = yes`（Redis 默认 `no`）——默认开启深度校验作为健壮性
 > 基线（安全增强）。`clients` 模式下来自 master 的复制重放 `RESTORE` 跳过校验（对齐 Redis `CLIENT_MASTER`）。
 
+> Note (vectorset, 2026-12-24): Vector Set 12 命令（VADD/VREM/VSIM/VDIM/VCARD/VEMB/VLINKS/
+> VINFO/VSETATTR/VGETATTR/VRANDMEMBER/VISMEMBER）以 Redis 8.2.1 `modules/vector-sets` 为基线，
+> 阶段 1 为 **O(N) 精确检索原型**（无 HNSW，**不宣称生产级向量检索**）。量化真实生效
+> （默认 Q8=int8、BIN=符号、NOQUANT=FP32），`VEMB` 返回量化近似值；`VALUES <dim>` 必须带维度前缀、
+> `FP32` 为二进制、`ELE` 为元素名；`VSIM` 余弦相似度映射 [0,1]（同向=1/正交=0.5），查询向量同样
+> 量化（相同向量 score=1）。属性 JSON + `FILTER '.field == v'` 等表达式子集。RDB 类型 17 自回环，
+> 复制经 live-push + FULLRESYNC。**已声明偏差**：无 HNSW（VSIM 全量扫描）、VLINKS/VINFO 图字段为占位、
+> 量化/距离分数浮点精度级差异（排序一致）、同分元素 tie-break 按字典序、VEMB RAW 为简化格式、
+> EF/M/FILTER-EF/CAS 接受但无索引效果（TRUTH 语义天然成立）。审核报告：
+> `docs/audits/vector-set-prototype-2026-12-24.md`。
+
 ## Test Coverage
 
 Compatibility is verified by three independent test suites:

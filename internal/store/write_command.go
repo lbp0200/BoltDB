@@ -3,8 +3,10 @@ package store
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -93,6 +95,8 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 		return s.writeCmdXAutoClaim(ctx, cmd, args)
 	case "SORT":
 		return s.writeCmdSort(ctx, cmd, args)
+	case "VADD", "VREM", "VSETATTR":
+		return s.writeCmdVector(ctx, cmd, args)
 	default:
 		// If the command is a numeric value (e.g. ":9" or "9"), it's likely
 		// corrupted replication data (truncated / misaligned RESP stream).
@@ -107,6 +111,52 @@ func WriteCommand(ctx context.Context, s *BotreonStore, args [][]byte) error {
 			Msg("收到未处理的复制命令，触发重新同步")
 		return fmt.Errorf("unknown replicated command: %s", cmd)
 	}
+}
+
+// writeCmdVector 处理 Vector Set 的复制重放（VADD/VREM/VSETATTR）。
+// VADD 传播帧：VADD key FP32 <blob> element <quantType>。
+func (s *BotreonStore) writeCmdVector(ctx context.Context, cmd string, args [][]byte) error {
+	switch cmd {
+	case "VADD":
+		if len(args) < 5 {
+			return nil
+		}
+		key := string(args[1])
+		element := string(args[4])
+		quantType := VectorQuantQ8
+		if len(args) >= 6 {
+			quantType = string(args[5])
+		}
+		// args[2] 应为 "FP32"，args[3] 为 FP32 blob。
+		blob := args[3]
+		if len(blob)%4 != 0 || len(blob) == 0 {
+			return nil
+		}
+		values := make([]float32, 0, len(blob)/4)
+		for off := 0; off < len(blob); off += 4 {
+			bits := binary.LittleEndian.Uint32(blob[off:])
+			values = append(values, math.Float32frombits(bits))
+		}
+		_, err := s.VAdd(key, element, values, quantType)
+		return err
+	case "VREM":
+		if len(args) < 3 {
+			return nil
+		}
+		elems := make([]string, 0, len(args)-2)
+		for _, a := range args[2:] {
+			elems = append(elems, string(a))
+		}
+		_, err := s.VRem(string(args[1]), elems)
+		return err
+	case "VSETATTR":
+		if len(args) < 4 {
+			return nil
+		}
+		_, err := s.VSetAttr(string(args[1]), string(args[2]), string(args[3]))
+		return err
+	}
+	return nil
 }
 
 // writeCmdSet handles a group of replicated write commands.

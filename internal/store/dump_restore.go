@@ -536,6 +536,11 @@ func (s *BotreonStore) dumpKeyValue(txn *badger.Txn, key, keyType string, buf *b
 			keyType,
 			buf,
 		)
+	case KeyTypeVectorSet:
+		return s.dumpVectorSetValue(
+			key,
+			buf,
+		)
 	default:
 		return fmt.Errorf("ERR unsupported key type: %s", keyType)
 	}
@@ -621,6 +626,84 @@ func (s *BotreonStore) dumpSimpleKeyValue(txn *badger.Txn, key, keyType string, 
 	}
 	return nil
 }
+
+// dumpVectorSetValue 序列化 Vector Set（RDB 类型 17）：
+// key → dim → quantType → 元素数 → 每元素(name, elementJSON, attr)。
+func (s *BotreonStore) dumpVectorSetValue(key string, buf *bytes.Buffer) error {
+	meta, entries, err := s.vectorSetDump(key)
+	if err != nil {
+		return err
+	}
+	buf.WriteByte(17) // VECTORSET
+	writeRDBString(buf, key)
+	writeRDBLength(buf, uint64(meta.Dim))
+	writeRDBString(buf, meta.QuantType)
+	writeRDBLength(buf, uint64(len(entries)))
+	for _, e := range entries {
+		eb, err := json.Marshal(e.Elem)
+		if err != nil {
+			return err
+		}
+		writeRDBString(buf, e.Element)
+		writeRDBString(buf, string(eb))
+		writeRDBString(buf, e.Attr)
+	}
+	return nil
+}
+
+// restoreVectorSetValue 反序列化 Vector Set（RDB 类型 17）。
+func (s *BotreonStore) restoreVectorSetValue(key string, finalTTL time.Duration, buf *bytes.Buffer, deep bool) error {
+	if _, err := readRDBString(buf); err != nil { // key
+		return errDumpPayload
+	}
+	dim, err := readRDBLength(buf)
+	if err != nil {
+		return errDumpPayload
+	}
+	quantType, err := readRDBString(buf)
+	if err != nil {
+		return errDumpPayload
+	}
+	count, err := readRDBLength(buf)
+	if err != nil {
+		return errDumpPayload
+	}
+	if rdbExceedsRemaining(deep, count, buf) {
+		return errDumpPayload
+	}
+	for range count {
+		name, err := readRDBString(buf)
+		if err != nil {
+			return errDumpPayload
+		}
+		ebJSON, err := readRDBString(buf)
+		if err != nil {
+			return errDumpPayload
+		}
+		attr, err := readRDBString(buf)
+		if err != nil {
+			return errDumpPayload
+		}
+		var el vectorSetElement
+		if err := json.Unmarshal([]byte(ebJSON), &el); err != nil {
+			return errDumpPayload
+		}
+		if len(el.dequantize()) != int(dim) {
+			return errDumpPayload
+		}
+		if err := s.vAddElementDirect(key, name, &el, attr); err != nil {
+			return err
+		}
+	}
+	_ = quantType
+	if finalTTL > 0 {
+		if _, err := s.PExpire(key, int64(finalTTL.Milliseconds())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *BotreonStore) dumpComplexKeyValue(txn *badger.Txn, key, keyType string, buf *bytes.Buffer) error {
 	switch keyType {
 	case KeyTypeStream:
@@ -720,6 +803,13 @@ func (s *BotreonStore) restoreValueByType(
 	case 15, 5:
 		return s.restoreStreamValue(
 			typeByte,
+			key,
+			finalTTL,
+			buf,
+			deep,
+		)
+	case 17:
+		return s.restoreVectorSetValue(
 			key,
 			finalTTL,
 			buf,

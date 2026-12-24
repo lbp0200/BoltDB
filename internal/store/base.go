@@ -38,6 +38,9 @@ func (s *BotreonStore) getKeyValueKey(key string, keyType string) ([]byte, error
 		return tsMetaKey(key), nil
 	case KeyTypeStream:
 		return streamKey(key), nil
+	case KeyTypeVectorSet:
+		// VectorSet 的主键是 meta 键
+		return vectorSetMetaKey(key), nil
 	case KeyTypeHyperLogLog:
 		return []byte("hll:" + key), nil
 	default:
@@ -128,6 +131,8 @@ func (s *BotreonStore) Type(key string) (string, error) {
 		return "ts", nil
 	case KeyTypeStream:
 		return "stream", nil
+	case KeyTypeVectorSet:
+		return "vectorset", nil
 	default:
 		return "none", nil
 	}

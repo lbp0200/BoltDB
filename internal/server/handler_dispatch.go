@@ -1123,6 +1123,37 @@ func (h *Handler) dispatchJSON(state *connState, cmd string, args [][]byte, remo
 	return nil
 }
 
+// dispatchVector dispatches the Vector Set command family (V*).
+func (h *Handler) dispatchVector(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	switch cmd {
+	case "VADD":
+		return h.handleVADD(state, args, remoteAddr)
+	case "VREM":
+		return h.handleVREM(state, args, remoteAddr)
+	case "VSIM":
+		return h.handleVSIM(state, args, remoteAddr)
+	case "VDIM":
+		return h.handleVDIM(state, args, remoteAddr)
+	case "VCARD":
+		return h.handleVCARD(state, args, remoteAddr)
+	case "VEMB":
+		return h.handleVEMB(state, args, remoteAddr)
+	case "VLINKS":
+		return h.handleVLINKS(state, args, remoteAddr)
+	case "VINFO":
+		return h.handleVINFO(state, args, remoteAddr)
+	case "VSETATTR":
+		return h.handleVSETATTR(state, args, remoteAddr)
+	case "VGETATTR":
+		return h.handleVGETATTR(state, args, remoteAddr)
+	case "VRANDMEMBER":
+		return h.handleVRANDMEMBER(state, args, remoteAddr)
+	case "VISMEMBER":
+		return h.handleVISMEMBER(state, args, remoteAddr)
+	}
+	return nil
+}
+
 // dispatchTS dispatches a family of client commands.
 func (h *Handler) dispatchTS(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
 	switch cmd {
@@ -1672,6 +1703,24 @@ func (h *Handler) dispatchCommandGroupC(
 		"TS.CREATERULE",
 		"TS.DELETERULE":
 		return h.dispatchTS(
+			state,
+			cmd,
+			args,
+			remoteAddr,
+		), true
+	case "VADD",
+		"VREM",
+		"VSIM",
+		"VDIM",
+		"VCARD",
+		"VEMB",
+		"VLINKS",
+		"VINFO",
+		"VSETATTR",
+		"VGETATTR",
+		"VRANDMEMBER",
+		"VISMEMBER":
+		return h.dispatchVector(
 			state,
 			cmd,
 			args,
