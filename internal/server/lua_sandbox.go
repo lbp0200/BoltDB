@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"math"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lbp0200/BoltDB/internal/logger"
@@ -15,8 +16,10 @@ import (
 
 // runningScriptState 跟踪当前运行的脚本（SCRIPT KILL / 超时 BUSY 用）。
 type runningScriptState struct {
-	cancel    context.CancelFunc
-	dirty     bool // 是否已执行写命令（有写则 SCRIPT KILL 拒绝 UNKILLABLE）
+	cancel context.CancelFunc
+	// dirty 是否已执行写命令（有写则 SCRIPT KILL 拒绝 UNKILLABLE）。
+	// 脚本 goroutine 写、SCRIPT KILL 并发读 → atomic。
+	dirty     atomic.Bool
 	startTime time.Time
 }
 
@@ -173,7 +176,7 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 		return raiseLuaError(l, "ERR Write commands are not allowed from read-only scripts.")
 	}
 	if isWriteCommand(cmd) && sb.running != nil {
-		sb.running.dirty = true // SCRIPT KILL 据此拒绝 UNKILLABLE
+		sb.running.dirty.Store(true) // SCRIPT KILL 据此拒绝 UNKILLABLE
 	}
 	state := sb.newScriptConnState()
 	resp := sb.handler.executeCommand(state, cmd, args, sb.remoteAddr)

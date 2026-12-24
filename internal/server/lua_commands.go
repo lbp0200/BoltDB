@@ -191,7 +191,7 @@ func (h *Handler) handleScriptKill() proto.RESP {
 	if rs == nil {
 		return proto.NewError("NOTBUSY No scripts in execution right now.")
 	}
-	if rs.dirty {
+	if rs.dirty.Load() {
 		return proto.NewError("UNKILLABLE Sorry the script already executed write commands against the dataset. " +
 			"You can either wait the script termination or kill the server in a hard way using the SHUTDOWN NOSAVE command.")
 	}
