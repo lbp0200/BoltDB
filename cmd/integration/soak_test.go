@@ -344,10 +344,11 @@ func runSoakClient(ctx context.Context, addr string, id int, errCh chan<- error)
 			)
 		}
 
-		// small random pause between iterations
-		if rng.IntN(100) < 30 {
-			time.Sleep(time.Duration(rng.IntN(50)) * time.Millisecond)
-		}
+		// 每个场景迭代都新建连接（dialSoak）：50 并发无限速下 ~460 conn/s，60s TIME_WAIT
+		// 会打满本机临时端口段 32768-60999（28k 个），dial 失败后场景静默 return，soak 退化为
+		// 空转（2026-12-24 5h soak 实测 3 分钟即 port exhaustion）。按迭代节流到
+		// ≤ ~160 conn/s，TIME_WAIT 稳定在 ~9k 留出余量，同时保持持续负载。
+		time.Sleep(time.Duration(150+rng.IntN(150)) * time.Millisecond)
 	}
 }
 
