@@ -56,6 +56,10 @@ func NewCluster(ctx context.Context, store *store.BotreonStore, nodeID, addr str
 	myself := NewNode(nodeID, addr)
 	myself.SetMyself()
 	myself.EnsureMasterFlag()
+	// shardID 首启生成（40 hex，独立于 nodeID）；若存在持久化配置，LoadConfig 会恢复覆盖。
+	if sid, err := generateNodeID(); err == nil {
+		myself.SetShardID(sid)
+	}
 
 	cluster := &Cluster{
 		Myself:       myself,
@@ -106,6 +110,55 @@ func generateNodeID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(bytes), nil
+}
+
+// GetMyShardID 返回当前节点所属 shard 的 ID。
+// replica 继承其 master 的 shardID（若已知）；否则返回自身 shardID。
+func (c *Cluster) GetMyShardID() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.Myself.IsSlave() {
+		if mid := c.Myself.GetMasterID(); mid != "" {
+			if m := c.Nodes[mid]; m != nil {
+				if sid := m.GetShardID(); sid != "" {
+					return sid
+				}
+			}
+		}
+	}
+	return c.Myself.GetShardID()
+}
+
+// FailoverToMaster 在当前节点（replica）上执行 CLUSTER FAILOVER 的拓扑切换：
+// 接管其 master 的全部槽、本节点提升为 master、旧 master 降级为本节点 replica，
+// epoch+1 并持久化。
+// 边界：这是**拓扑层**切换，不做数据 offset 对齐（数据层主从由独立 server 层
+// REPLICAOF 承担，见 docs/plans/cluster-depth-myshardid-slotstats-failover.md §6）。
+func (c *Cluster) FailoverToMaster() error {
+	masterID := c.Myself.GetMasterID()
+	c.mu.Lock()
+	master := c.Nodes[masterID]
+	if master == nil {
+		c.mu.Unlock()
+		return fmt.Errorf("ERR Unknown master node %s", masterID)
+	}
+	newEpoch := c.Epoch + 1
+	c.Epoch = newEpoch
+	for i := range uint32(SlotCount) {
+		if c.Slots[i] == master {
+			c.setSlotOwnerLocked(i, c.Myself, newEpoch)
+		}
+	}
+	c.Myself.SetRoleAsMaster()
+	c.Myself.SetEpoch(newEpoch)
+	master.DemoteToReplicaOf(c.Myself.ID)
+	master.SetEpoch(newEpoch)
+	c.mu.Unlock()
+
+	if err := c.SaveConfig(); err != nil {
+		logger.Logger.Warn().Err(err).Msg("CLUSTER FAILOVER: failed to persist config")
+	}
+	return nil
 }
 
 // GetNodeBySlot 根据槽位获取负责该槽位的节点

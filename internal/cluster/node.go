@@ -25,6 +25,7 @@ type Node struct {
 	BusAddr  string      // 集群总线地址；为空时按 Addr 端口 + BusPortOffset 推导
 	Flags    []string    // 节点标志，如: FlagMaster, FlagSlave, FlagMyself, FlagFail
 	MasterID string      // 如果是slave，指向master的ID
+	ShardID  string      // 节点所属 shard 的 40 hex ID；master 自生成，replica 继承 master
 	PingSent int64       // 最后一次ping发送时间（Unix时间戳，毫秒）
 	PongRecv int64       // 最后一次pong接收时间（Unix时间戳，毫秒）
 	Epoch    int64       // 配置纪元（config epoch）
@@ -214,6 +215,20 @@ func (n *Node) GetMasterID() string {
 	return n.MasterID
 }
 
+// GetShardID returns the shard ID this node belongs to.
+func (n *Node) GetShardID() string {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.ShardID
+}
+
+// SetShardID sets the shard ID this node belongs to.
+func (n *Node) SetShardID(id string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.ShardID = id
+}
+
 // SetEpoch sets the node config epoch.
 func (n *Node) SetEpoch(epoch int64) {
 	n.mu.Lock()
@@ -227,6 +242,25 @@ func (n *Node) SetRoleAsSlave(masterID string) {
 	defer n.mu.Unlock()
 	n.MasterID = masterID
 	n.Flags = []string{FlagSlave, FlagMyself}
+}
+
+// DemoteToReplicaOf 将节点标记为 masterID 的 replica（FAILOVER 时旧 master 降级）。
+// 与 SetRoleAsSlave 不同：不改写 myself flag，仅去 master、加 slave、设 MasterID。
+func (n *Node) DemoteToReplicaOf(masterID string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.MasterID = masterID
+	flags := make([]string, 0, len(n.Flags)+1)
+	for _, f := range n.Flags {
+		if f == FlagMaster {
+			continue
+		}
+		flags = append(flags, f)
+	}
+	if !slices.Contains(flags, FlagSlave) {
+		flags = append(flags, FlagSlave)
+	}
+	n.Flags = flags
 }
 
 // SetRoleAsMaster clears replica state and marks the node as master.

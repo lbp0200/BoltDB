@@ -18,6 +18,7 @@ type persistedClusterState struct {
 	Slots          []persistedSlotOwner      `json:"slots"`
 	SlotEpochs     []int64                   `json:"slot_epochs,omitempty"`
 	NodeID         string                    `json:"node_id"`
+	ShardID        string                    `json:"shard_id,omitempty"`
 	Addr           string                    `json:"addr"`
 	MigratingSlots []persistedSlotMigration  `json:"migrating_slots,omitempty"`
 	ImportingSlots []persistedSlotMigration  `json:"importing_slots,omitempty"`
@@ -36,6 +37,7 @@ type persistedNode struct {
 	BusAddr  string   `json:"bus_addr,omitempty"`
 	Flags    []string `json:"flags"`
 	MasterID string   `json:"master_id,omitempty"`
+	ShardID  string   `json:"shard_id,omitempty"`
 	Epoch    int64    `json:"epoch"`
 }
 
@@ -50,6 +52,7 @@ type persistedSlotOwner struct {
 func (c *Cluster) saveConfigLocked() error {
 	state := persistedClusterState{
 		NodeID:     c.Myself.ID,
+		ShardID:    c.Myself.GetShardID(),
 		Addr:       c.Myself.Addr,
 		Epoch:      c.Epoch,
 		Nodes:      make(map[string]*persistedNode),
@@ -65,6 +68,7 @@ func (c *Cluster) saveConfigLocked() error {
 			BusAddr:  node.GetBusAddr(),
 			Flags:    flags,
 			MasterID: masterID,
+			ShardID:  node.GetShardID(),
 			Epoch:    epoch,
 		}
 	}
@@ -206,6 +210,11 @@ func (c *Cluster) loadState(state persistedClusterState) {
 
 	c.Epoch = state.Epoch
 
+	// 恢复本节点 shardID（首启生成的随机值被持久化值覆盖；旧版无 shard_id 时保留生成值）。
+	if state.ShardID != "" {
+		c.Myself.SetShardID(state.ShardID)
+	}
+
 	// 若配置使用旧版随机节点 ID，按持久化地址匹配当前节点，
 	// 保证 Myself 的 BusAddr 等扩展字段能正确恢复。
 	if c.Myself != nil && state.Addr != "" && c.Myself.Addr == state.Addr {
@@ -215,13 +224,20 @@ func (c *Cluster) loadState(state persistedClusterState) {
 	}
 
 	for id, pn := range state.Nodes {
+		// shardID 仅在持久化值非空时恢复，避免旧版 config（无 shard_id）覆盖首启生成值。
 		if node, exists := c.Nodes[id]; exists {
 			node.LoadFromPersisted(pn.Flags, pn.MasterID, pn.Epoch)
 			node.SetBusAddr(pn.BusAddr)
+			if pn.ShardID != "" {
+				node.SetShardID(pn.ShardID)
+			}
 		} else {
 			n := NewNode(pn.ID, pn.Addr)
 			n.SetBusAddr(pn.BusAddr)
 			n.LoadFromPersisted(pn.Flags, pn.MasterID, pn.Epoch)
+			if pn.ShardID != "" {
+				n.SetShardID(pn.ShardID)
+			}
 			c.Nodes[id] = n
 		}
 	}

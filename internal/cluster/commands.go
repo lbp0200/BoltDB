@@ -37,6 +37,8 @@ func (cc *ClusterCommands) HandleCommand(args []string) (any, error) {
 		return cc.handleNodes(subArgs)
 	case "SLOTS":
 		return cc.handleSlots(subArgs)
+	case "SLOT-STATS":
+		return cc.handleSlotStats(subArgs)
 	case "SHARDS":
 		return cc.handleShards(subArgs)
 	case "INFO":
@@ -53,6 +55,8 @@ func (cc *ClusterCommands) HandleCommand(args []string) (any, error) {
 		return cc.handleForget(subArgs)
 	case "REPLICATE":
 		return cc.handleReplicate(subArgs)
+	case "FAILOVER":
+		return cc.handleFailover(subArgs)
 	case "SAVECONFIG":
 		return cc.handleSaveConfig(subArgs)
 	case "ADDSLOTS":
@@ -69,6 +73,8 @@ func (cc *ClusterCommands) HandleCommand(args []string) (any, error) {
 		return cc.handleCountKeysInSlot(subArgs)
 	case "MYID":
 		return cc.handleMyID(subArgs)
+	case "MYSHARDID":
+		return cc.handleMyShardID(subArgs)
 	case "EPOCH":
 		return cc.handleEpoch(subArgs)
 	case "SLAVES", "REPLICAS":
@@ -691,6 +697,7 @@ func clusterHelpLines() []string {
 		"MEET <ip> <port> [cluster-bus-port]",
 		"MIGRATESLOT <slot> <target-node-id> [COPY]",
 		"MYID",
+		"MYSHARDID",
 		"NODES",
 		"REPLICAS <node-id>",
 		"REPLICATE <node-id>",
@@ -700,6 +707,7 @@ func clusterHelpLines() []string {
 		"SETSLOT <slot> IMPORTING|MIGRATING|STABLE|NODE <node-id>",
 		"SHARDS",
 		"SLAVES <node-id>",
+		"SLOT-STATS SLOTSRANGE <start-slot> <end-slot>",
 		"SLOTS",
 	}
 }
@@ -771,12 +779,68 @@ func (cc *ClusterCommands) handleCountKeysInSlot(args []string) (int64, error) {
 	return count, nil
 }
 
+// handleSlotStats 处理CLUSTER SLOT-STATS SLOTSRANGE <start> <end>：
+// 返回本节点负责的、落在 [start,end] 内各槽的使用统计（当前仅 key-count），
+// 格式 [[slot, ["key-count", n]], ...]（含 0 key 的负责槽，与 Redis 一致）。
+func (cc *ClusterCommands) handleSlotStats(args []string) (any, error) {
+	if len(args) != 3 || !strings.EqualFold(args[0], "SLOTSRANGE") {
+		return nil, errors.New("ERR wrong number of arguments for 'cluster|slot-stats' command")
+	}
+	start, err1 := strconv.ParseUint(args[1], 10, 32)
+	end, err2 := strconv.ParseUint(args[2], 10, 32)
+	if err1 != nil || err2 != nil {
+		return nil, errors.New("ERR value is not an integer or out of range")
+	}
+	if start > end || end >= uint64(SlotCount) {
+		return nil, errors.New("ERR Invalid slot range")
+	}
+
+	cc.cluster.mu.RLock()
+	owned := make(map[uint32]bool)
+	for i := start; i <= end; i++ {
+		if cc.cluster.Slots[i] == cc.cluster.Myself {
+			owned[uint32(i)] = true
+		}
+	}
+	cc.cluster.mu.RUnlock()
+
+	counts := make(map[uint32]int64)
+	err := cc.cluster.Store.IterateRawKeys(func(rawKey string) bool {
+		s := Slot(rawKey)
+		if owned[s] {
+			counts[s]++
+		}
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]any, 0, len(owned))
+	for i := start; i <= end; i++ {
+		s := uint32(i)
+		if owned[s] {
+			result = append(result, []any{int64(s), []any{"key-count", counts[s]}})
+		}
+	}
+	return result, nil
+}
+
 // handleMyID 处理CLUSTER MYID命令
 func (cc *ClusterCommands) handleMyID(args []string) (string, error) {
 	if len(args) != 0 {
 		return "", errors.New("ERR wrong number of arguments for 'cluster|myid' command")
 	}
 	return cc.cluster.Myself.ID, nil
+}
+
+// handleMyShardID 处理CLUSTER MYSHARDID命令：返回本节点所属 shard 的 40 hex ID。
+// replica 继承其 master 的 shardID（Cluster.GetMyShardID）。
+func (cc *ClusterCommands) handleMyShardID(args []string) (string, error) {
+	if len(args) != 0 {
+		return "", errors.New("ERR wrong number of arguments for 'cluster|myshardid' command")
+	}
+	return cc.cluster.GetMyShardID(), nil
 }
 
 // handleEpoch 处理CLUSTER EPOCH命令
@@ -943,6 +1007,29 @@ func (cc *ClusterCommands) handleBumpEpoch(args []string) (string, error) {
 }
 
 // handleCountFailureReports 处理CLUSTER COUNT-FAILURE-REPORTS命令
+// handleFailover 处理CLUSTER FAILOVER [FORCE|TAKEOVER]：在 replica 上手动提升为 master。
+// master 上执行报错（与 Redis 一致）。FORCE/TAKEOVER 在本简化拓扑模型下仅作参数接受。
+func (cc *ClusterCommands) handleFailover(args []string) (string, error) {
+	if len(args) > 1 {
+		return "", errors.New("ERR wrong number of arguments for 'cluster|failover' command")
+	}
+	if len(args) == 1 {
+		switch strings.ToUpper(args[0]) {
+		case "FORCE", "TAKEOVER":
+			// 简化拓扑模型下仅接受参数；是否要求 master 在线不在本模型强制。
+		default:
+			return "", errors.New("ERR unknown option for CLUSTER FAILOVER")
+		}
+	}
+	if !cc.cluster.Myself.IsSlave() || cc.cluster.Myself.GetMasterID() == "" {
+		return "", errors.New("ERR You should send CLUSTER FAILOVER to a replica")
+	}
+	if err := cc.cluster.FailoverToMaster(); err != nil {
+		return "", err
+	}
+	return "OK", nil
+}
+
 func (cc *ClusterCommands) handleCountFailureReports(args []string) (int64, error) {
 	if len(args) != 1 {
 		return 0, errors.New("ERR wrong number of arguments for 'cluster|count-failure-reports' command")
