@@ -23,7 +23,13 @@
 > TD-1～TD-5、nightly-soak 与 MIGRATE 正确性均已收口，118 全量 `-race` 和 nightly baseline 全绿。
 > **今后所有测试固定到 118 编译容器，2.16 只用于部署、不运行任何测试。**
 >
-> **当前未完成项**：**B2 长时 soak（5h，118 后台进行中）→ B1 发版 v8.64.0（soak 绿后执行）**。
+> **当前未完成项**：**B2 长时 soak（5h，118 后台进行中，第 2 次）→ B1 发版 v8.64.0（soak 绿后执行）**。
+> **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
+> 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
+> 累积到 1.6GB，`bytes.growSlice` 请求 3GB 时 `fatal error: runtime: out of memory`（OOM 时仅
+> 27 goroutine）。修复：①连接关闭类写失败（net.ErrClosed/broken pipe/reset）降级 Debug
+> （`logWriteResponseError`）；②soak 脚本改 `go test -race -c` 编译后直接跑 .test 二进制
+> （输出经 tee 落文件，不驻留内存）。短 soak 验证 PASS（4192 行 vs 7.29M 行，无 OOM）。
 > 待部署提交累积 13 个（`96dfa40`→`8f4419f`：CLUSTER 深度 / B3 ACL 矩阵 / B4 sanitize-payload /
 > B5 Vector Set 原型 / B6 Lua 全三阶段）。TD-6 PGO 暂缓（需生产 profile，依赖发版）。
 > B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
