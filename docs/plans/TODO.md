@@ -28,8 +28,12 @@
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
 > 累积到 1.6GB，`bytes.growSlice` 请求 3GB 时 `fatal error: runtime: out of memory`（OOM 时仅
 > 27 goroutine）。修复：①连接关闭类写失败（net.ErrClosed/broken pipe/reset）降级 Debug
-> （`logWriteResponseError`）；②soak 脚本改 `go test -race -c` 编译后直接跑 .test 二进制
-> （输出经 tee 落文件，不驻留内存）。短 soak 验证 PASS（4192 行 vs 7.29M 行，无 OOM）。
+> （`logWriteResponseError`，`ae6e615`）；②soak 脚本改 `go test -race -c` 编译后直接跑 .test 二进制
+> （输出经 tee 落文件，不驻留内存）；③`TestLuaScriptKill` -race 暴露 `runningScriptState.dirty`
+> 数据竞争 → 改 `atomic.Bool`（`d0637af`）；④**第 2 次 soak 暴露临时端口耗尽**：每场景迭代新建连接
+> （50 客户端 ~460 conn/s）60s 内打满容器 28k 端口段（CentOS 7 `/proc/sys` 只读不可调），dial 失败
+> 被静默吞掉致 soak 空转 → client loop 节流 150-300ms/迭代（~160 conn/s，TIME_WAIT 稳定 ~11k，
+> `0e33f8f`）。3m 验证 PASS（无 dial 错误/无 DATA RACE/goroutine delta -20）。**第 3 次 5h soak 进行中**。
 > 待部署提交累积 13 个（`96dfa40`→`8f4419f`：CLUSTER 深度 / B3 ACL 矩阵 / B4 sanitize-payload /
 > B5 Vector Set 原型 / B6 Lua 全三阶段）。TD-6 PGO 暂缓（需生产 profile，依赖发版）。
 > B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
