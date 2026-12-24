@@ -114,8 +114,11 @@ All items below have been verified via automated compatibility test suites
 > Cluster 同槽校验。类型转换对齐 Redis 实测：status reply→`{ok=...}` 表、error→`{err=...}` 表、
 > nil bulk/Null→`false`、Array→table、`return true`→Integer 1、`return false/nil`→Null。
 > 错误格式对齐（`ERR <msg> script: <sha>, on @user_script:<line>.`）。EVAL_RO 拒绝写命令。
-> **阶段边界**：SCRIPT KILL/lua-time-limit（阶段 2）、FUNCTION/FCALL（阶段 3）未做；
-> `redis.log`/`redis.sha1hex`/`redis.error_reply`/`redis.status_reply` 待补。审核报告：
+> **阶段 2+3+API 已补齐**：SCRIPT KILL（无写可杀/有写 UNKILLABLE/NOTBUSY）+ 超时 BUSY
+> （lua-time-limit=5000ms，白名单 SCRIPT KILL/SHUTDOWN/连接管理）+ FUNCTION LOAD/LIST/DELETE/FLUSH +
+> FCALL/FCALL_RO（`function(keys,args)` 参数传递）+ redis.log/sha1hex/error_reply/status_reply + LOG_*。
+> 声明偏差：Redis 未超时时其他命令因单线程阻塞，BoltDB 并发架构下未超时时普通命令正常并发执行
+> （仅超时后 BUSY）；FUNCTION 每次 FCALL 重建 LState（语义一致）。审核报告：
 > `docs/audits/lua-eval-function-2026-12-24.md`。
 
 ## Test Coverage

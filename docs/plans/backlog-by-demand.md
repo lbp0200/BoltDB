@@ -62,9 +62,9 @@
 - **阶段 1（EVAL/EVALSHA/RO + SCRIPT + redis.call）**：已实现，方案 `docs/plans/lua-eval-function-design.md`，
   报告 `docs/audits/lua-eval-function-2026-12-24.md`。gopher-lua 纯 Go 沙箱 + 原子执行（scriptMu）+
   effects replication + 完整类型转换 + Cluster 同槽。
-- **阶段 2（后续）**：SCRIPT KILL + lua-time-limit 超时中断。
-- **阶段 3（后续）**：FUNCTION/FCALL/FCALL_RO。
-- **redis.* API 子集**：当前 call/pcall + KEYS/ARGV；log/sha1hex/error_reply/status_reply 待补。
+- **阶段 2（已完成 2026-12-24）**：SCRIPT KILL + lua-time-limit 超时 BUSY（无写可杀/有写 UNKILLABLE/NOTBUSY）。
+- **阶段 3（已完成 2026-12-24）**：FUNCTION LOAD/LIST/DELETE/FLUSH + FCALL/FCALL_RO。
+- **redis.* API（已补全）**：call/pcall + KEYS/ARGV + log/sha1hex/error_reply/status_reply + LOG_* 常量。
 
 ## 暂缓 — 需前置条件
 

@@ -142,6 +142,12 @@ type Handler struct {
 	scriptMu      sync.Mutex
 	scriptCacheMu sync.RWMutex
 	scriptCache   map[string]string
+	// runningScript 跟踪当前运行的脚本（SCRIPT KILL 中断 / 超时 BUSY 判定）。
+	scriptRunMu   sync.Mutex
+	runningScript *runningScriptState
+	// functionLibs 为 FUNCTION 库（库名 → 库）。
+	functionMu   sync.RWMutex
+	functionLibs map[string]*luaFunctionLibrary
 
 	// OutputBufferLimit 是每个连接输出缓冲区的硬限制（字节）
 	// 当连接的待发送数据超过此值时，服务器断开该连接（slow client protection）
@@ -921,6 +927,7 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 		return proto.NewError("ERR no command")
 	}
 	cmd := strings.ToUpper(string(args[0]))
+
 	logger.Logger.Debug().
 		Str("remote_addr", remoteAddr).
 		Str("command", cmd).

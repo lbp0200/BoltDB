@@ -2,12 +2,23 @@ package server
 
 import (
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"math"
 	"strings"
+	"time"
 
+	"github.com/lbp0200/BoltDB/internal/logger"
 	"github.com/lbp0200/BoltDB/internal/proto"
 	lua "github.com/yuin/gopher-lua"
 )
+
+// runningScriptState 跟踪当前运行的脚本（SCRIPT KILL / 超时 BUSY 用）。
+type runningScriptState struct {
+	cancel    context.CancelFunc
+	dirty     bool // 是否已执行写命令（有写则 SCRIPT KILL 拒绝 UNKILLABLE）
+	startTime time.Time
+}
 
 // luaSandbox 封装一次脚本执行：gopher-lua LState + redis.* API + 调用者身份。
 // redis.call 经 executeCommand 走真实写路径（产生 REPLLOG_ 帧 + backlog = effects replication），
@@ -20,6 +31,7 @@ type luaSandbox struct {
 	clientInfo  *ClientInfo
 	remoteAddr  string
 	readOnly    bool // EVAL_RO/EVALSHA_RO：拒绝写命令
+	running     *runningScriptState
 }
 
 // newScriptConnState 构造脚本内 redis.call 用的内部连接状态：
@@ -160,6 +172,9 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 	if sb.readOnly && isWriteCommand(cmd) {
 		return raiseLuaError(l, "ERR Write commands are not allowed from read-only scripts.")
 	}
+	if isWriteCommand(cmd) && sb.running != nil {
+		sb.running.dirty = true // SCRIPT KILL 据此拒绝 UNKILLABLE
+	}
 	state := sb.newScriptConnState()
 	resp := sb.handler.executeCommand(state, cmd, args, sb.remoteAddr)
 	// effects replication：processRequest 在 executeCommand 外层做传播，redis.call 绕过
@@ -179,11 +194,54 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 	return 1
 }
 
+// luaRedisLog 实现 redis.log(level, msg)（DEBUG=0/VERBOSE=1/NOTICE=2/WARNING=3）。
+func luaRedisLog(l *lua.LState) int {
+	level := l.CheckInt(1)
+	msg := l.CheckString(2)
+	switch level {
+	case 0, 1: // LOG_DEBUG / LOG_VERBOSE
+		logger.Logger.Debug().Str("source", "lua").Msg(msg)
+	case 2: // LOG_NOTICE
+		logger.Logger.Info().Str("source", "lua").Msg(msg)
+	case 3: // LOG_WARNING
+		logger.Logger.Warn().Str("source", "lua").Msg(msg)
+	default:
+		logger.Logger.Info().Str("source", "lua").Msg(msg)
+	}
+	return 0
+}
+
 // registerRedisAPI 注册 redis 表（call/pcall）与 KEYS/ARGV 全局变量。
 func (sb *luaSandbox) registerRedisAPI(l *lua.LState, keys []string, args [][]byte) {
 	redis := l.NewTable()
 	redis.RawSetString("call", l.NewFunction(sb.redisCall))
 	redis.RawSetString("pcall", l.NewFunction(sb.redisPcall))
+	// redis.sha1hex(str)：SHA1 hex（EVALSHA/脚本内计算）。
+	redis.RawSetString("sha1hex", l.NewFunction(func(l *lua.LState) int {
+		s := l.CheckString(1)
+		sum := sha1.Sum([]byte(s)) // #nosec G401 -- Redis sha1hex 非安全用途
+		l.Push(lua.LString(hex.EncodeToString(sum[:])))
+		return 1
+	}))
+	// redis.error_reply(msg) → {err="ERR "+msg}；status_reply(msg) → {ok=msg}。
+	redis.RawSetString("error_reply", l.NewFunction(func(l *lua.LState) int {
+		t := l.NewTable()
+		t.RawSetString("err", lua.LString("ERR "+l.CheckString(1)))
+		l.Push(t)
+		return 1
+	}))
+	redis.RawSetString("status_reply", l.NewFunction(func(l *lua.LState) int {
+		t := l.NewTable()
+		t.RawSetString("ok", lua.LString(l.CheckString(1)))
+		l.Push(t)
+		return 1
+	}))
+	// redis.log(level, msg) + LOG_* 常量（DEBUG=0/VERBOSE=1/NOTICE=2/WARNING=3）。
+	redis.RawSetString("log", l.NewFunction(luaRedisLog))
+	redis.RawSetString("LOG_DEBUG", lua.LNumber(0))
+	redis.RawSetString("LOG_VERBOSE", lua.LNumber(1))
+	redis.RawSetString("LOG_NOTICE", lua.LNumber(2))
+	redis.RawSetString("LOG_WARNING", lua.LNumber(3))
 	l.SetGlobal("redis", redis)
 
 	keysT := l.NewTable()

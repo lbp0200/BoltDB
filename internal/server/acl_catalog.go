@@ -239,6 +239,9 @@ func overrideBoltOnlyACLMeta(cat *commandCatalog) {
 	setMeta("eval_ro", []string{"scripting", "read", "slow"}, nil)
 	setMeta("evalsha_ro", []string{"scripting", "read", "slow"}, nil)
 	setMeta("script", []string{"scripting", "slow"}, nil)
+	setMeta("function", []string{"scripting", "slow"}, nil)
+	setMeta("fcall", []string{"scripting", "write", "slow"}, nil)
+	setMeta("fcall_ro", []string{"scripting", "read", "slow"}, nil)
 }
 
 func (c *commandCatalog) CommandExists(leaf string) bool {

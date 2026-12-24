@@ -52,6 +52,11 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	if state == nil {
 		return proto.NewError("ERR internal error: nil connState")
 	}
+	// 脚本超时 BUSY：仅外部客户端命令检查（inExec=true 的 EXEC 内 / 脚本内 redis.call 跳过，
+	// 由外层 EXEC/EVAL 命令判定）；SCRIPT KILL / SHUTDOWN / 连接管理命令放行。
+	if !state.inExec && h.scriptTimedOut() && !isScriptBusyWhitelist(cmd, args) {
+		return proto.NewError("BUSY Redis is busy running a script. You can only call SCRIPT KILL or SHUTDOWN NOSAVE.")
+	}
 	start := time.Now()
 	finish := h.trackCommandExecution(
 		cmd,
@@ -1728,6 +1733,8 @@ func (h *Handler) dispatchCommandGroupC(
 		), true
 	case "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO", "SCRIPT":
 		return h.dispatchLua(state, cmd, args, remoteAddr)
+	case "FUNCTION", "FCALL", "FCALL_RO":
+		return h.dispatchFunction(state, cmd, args, remoteAddr)
 	}
 	return nil, false
 }

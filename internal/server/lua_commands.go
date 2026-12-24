@@ -1,14 +1,20 @@
 package server
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
 	lua "github.com/yuin/gopher-lua"
 )
+
+// luaTimeLimitMs 为 lua-time-limit（默认 5000ms），超时脚本触发 BUSY 且可被 SCRIPT KILL。
+var luaTimeLimitMs = atomic.Int64{}
 
 // dispatchLua 分发 Lua 脚本命令。
 func (h *Handler) dispatchLua(state *connState, cmd string, args [][]byte, remoteAddr string) (proto.RESP, bool) {
@@ -115,19 +121,35 @@ func (h *Handler) runScriptCommand(
 	h.scriptMu.Lock()
 	defer h.scriptMu.Unlock()
 
+	// 注册 runningScript（可取消 ctx 供 SCRIPT KILL 中断；startTime 供超时 BUSY 判定）。
+	ctx := state.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	scriptCtx, cancel := context.WithCancel(ctx)
+	rs := &runningScriptState{cancel: cancel, startTime: time.Now()}
+	h.scriptRunMu.Lock()
+	h.runningScript = rs
+	h.scriptRunMu.Unlock()
+	defer func() {
+		h.scriptRunMu.Lock()
+		h.runningScript = nil
+		h.scriptRunMu.Unlock()
+		cancel()
+	}()
+
 	l := lua.NewState()
 	defer l.Close()
-	if state.ctx != nil {
-		l.SetContext(state.ctx)
-	}
+	l.SetContext(scriptCtx)
 	sb := &luaSandbox{
 		handler:     h,
-		ctx:         state.ctx,
+		ctx:         scriptCtx,
 		principal:   state.principal,
 		respVersion: state.respVersion,
 		clientInfo:  state.clientInfo,
 		remoteAddr:  remoteAddr,
 		readOnly:    readOnly,
+		running:     rs,
 	}
 	sb.registerRedisAPI(l, keys, argv)
 
@@ -137,9 +159,55 @@ func (h *Handler) runScriptCommand(
 	}
 	l.Push(fn)
 	if err := l.PCall(0, 1, nil); err != nil {
+		// SCRIPT KILL 触发 context 取消 → 对齐 Redis 的 Script killed 错误。
+		if scriptCtx.Err() == context.Canceled {
+			return proto.NewError("ERR Script killed by user with SCRIPT KILL... script: " + sha + ", on @user_script:1.")
+		}
 		return proto.NewError(formatLuaRuntimeError(err, sha))
 	}
 	return luaToRESP(l, l.Get(-1))
+}
+
+// isScriptBusyWhitelist 报告命令在脚本超时 BUSY 时是否放行（SCRIPT KILL / SHUTDOWN / 连接管理）。
+// args 为命令参数（不含命令名），故 SCRIPT 的子命令在 args[0]。
+func isScriptBusyWhitelist(cmd string, args [][]byte) bool {
+	switch cmd {
+	case "SHUTDOWN", "AUTH", "HELLO", "QUIT", "RESET":
+		return true
+	case "SCRIPT":
+		return len(args) > 0 && strings.ToUpper(string(args[0])) == "KILL"
+	}
+	return false
+}
+
+// handleScriptKill 实现 SCRIPT KILL（对齐 Redis 实测）：
+//   - 无脚本运行：NOTBUSY。
+//   - 脚本已执行写命令：UNKILLABLE（只能等结束或 SHUTDOWN NOSAVE）。
+//   - 无写脚本运行：cancel 中断，返回 OK。
+func (h *Handler) handleScriptKill() proto.RESP {
+	h.scriptRunMu.Lock()
+	rs := h.runningScript
+	h.scriptRunMu.Unlock()
+	if rs == nil {
+		return proto.NewError("NOTBUSY No scripts in execution right now.")
+	}
+	if rs.dirty {
+		return proto.NewError("UNKILLABLE Sorry the script already executed write commands against the dataset. " +
+			"You can either wait the script termination or kill the server in a hard way using the SHUTDOWN NOSAVE command.")
+	}
+	rs.cancel()
+	return proto.NewSimpleString("OK")
+}
+
+// scriptTimedOut 报告当前脚本是否运行超过 lua-time-limit（BUSY 判定）。
+func (h *Handler) scriptTimedOut() bool {
+	h.scriptRunMu.Lock()
+	rs := h.runningScript
+	h.scriptRunMu.Unlock()
+	if rs == nil {
+		return false
+	}
+	return time.Since(rs.startTime) > time.Duration(luaTimeLimitMs.Load())*time.Millisecond
 }
 
 func luaErrText(err error) string {
@@ -208,6 +276,8 @@ func (h *Handler) handleSCRIPT(state *connState, args [][]byte) proto.RESP {
 		h.scriptCache = map[string]string{}
 		h.scriptCacheMu.Unlock()
 		return proto.NewSimpleString("OK")
+	case "KILL":
+		return h.handleScriptKill()
 	default:
 		return proto.NewError("ERR Unknown SCRIPT subcommand '" + string(args[0]) + "'")
 	}
