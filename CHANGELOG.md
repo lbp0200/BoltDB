@@ -1,5 +1,58 @@
 # Changelog
 
+## v8.64.0 (2026-12-25) — Lua/FUNCTION 全阶段 + Vector Set 原型 + sanitize-payload + CLUSTER 深度 + 长时 soak 背书
+
+> **本轮主体**：B6 Lua 全三阶段（EVAL/EVALSHA/RO + SCRIPT + SCRIPT KILL/超时 BUSY + FUNCTION/FCALL + redis.* API）、
+> B5 Vector Set 原型（12 个 V* 命令，O(N) 精确余弦检索，**声明非生产级**）、B4 RESTORE 深度完整性校验
+> （`sanitize-dump-payload` 默认 yes 为已声明安全增强偏差）、B3 ACL 多用户集成矩阵、CLUSTER 深度
+> （MYSHARDID/SLOT-STATS/FAILOVER）、GETKEYSANDFLAGS 元数据层、TD-7 批量 ADDSLOTS 修复、bitmap 3 项修复。
+> **稳定性背书**：118 standalone 5h soak PASS（18004s，degradation OK、goroutine 60-183、heap 173-802MB 锯齿、
+> 0 dial 错误）+ replication 30m PASS + evolution gate 通过；期间修复 3 个测试基建问题（write-response 日志
+> 刷屏 OOM、soak 客户端临时端口耗尽、soak 依赖 SSH 会话存活）与 2 个真实缺陷（Lua `runningScriptState.dirty`
+> 数据竞争、master feed 写失败不移除死 slave 的僵尸副本）。发版门禁：118 全量 `-race -p=1` + 静态门禁绿。
+
+### 新增
+
+- **B6 Lua / EVAL / FUNCTION**（`33a373d`、`8f4419f`）：gopher-lua 纯 Go 沙箱（Lua 5.1）+ `scriptMu` 全局互斥
+  原子执行 + effects replication；EVAL/EVALSHA/EVAL_RO/EVALSHA_RO、SCRIPT LOAD/EXISTS/FLUSH/KILL、
+  FUNCTION LOAD/LIST/DELETE/FLUSH + FCALL/FCALL_RO；`redis.call/pcall` 类型转换与错误文案对齐；
+  超时 BUSY（`lua-time-limit` 默认 5000ms，无写可杀/有写 UNKILLABLE/NOTBUSY）；redis.* API
+  （log/sha1hex/error_reply/status_reply/LOG_*）；Cluster 同槽校验；复制 live-push 验证。
+- **B5 Vector Set 原型**（`5bd5b90`）：VADD/VREM/VSIM/VDIM/VCARD/VEMB/VLINKS/VINFO/VSETATTR/VGETATTR/
+  VRANDMEMBER/VISMEMBER 12 命令；量化（Q8/BIN/NOQUANT）+ 属性 FILTER；DUMP/RESTORE + 复制（类型 17，
+  live-push + FULLRESYNC）。**已声明边界**：O(N) 无 HNSW 不宣称生产级；VLINKS/VINFO 占位；同分按字典序。
+- **B4 RESTORE 深度完整性校验**（`afff3df`）：`RestoreOptions{DeepValidation}` + `sanitize-dump-payload`
+  no/yes/clients（**默认 yes**，Redis 默认 no，已声明为安全增强偏差）、`skip-sanitize-payload`、
+  恶意 length 防 OOM、尾随垃圾拒绝、INFO `dump_payload_sanitizations`。
+- **B3 ACL 多用户全场景集成矩阵**（`adb58c4`）：5 集成 + 2 单元；修复 4 个缺陷（语法先于认证、
+  `acl_leaf_arity_generated.go` 109 leaf、EXEC 内 ACL 拒绝语义与 EXECABORT、`tc.ACLVersion==0` 守卫误删、
+  9 个 registry arity 与 handler 不一致）。
+- **CLUSTER 集群深度**（`ba9ccde`）：MYSHARDID（独立 40 hex shardID + 持久化 + replica 继承）、
+  SLOT-STATS（SLOTSRANGE + owned 槽 key-count）、FAILOVER（master 报错对齐、replica 拓扑切换/降级）。
+- **命令面/元数据**（`8a97e9b`、`34b43fa`）：CLUSTER REPLICAS/HELP/DELSLOTSRANGE/SET-CONFIG-EPOCH；
+  COMMAND GETKEYSANDFLAGS 独立访问模式元数据层（不从 ACL 权限推导）；三语言兼容套件扩充（`a77bc49`）。
+- **TD-7 / bitmap**（`d418bfa`、`0ceb647`）：批量 ADDSLOTS 单次持久化（O(N²)→O(N)，修复 ClusterSoak 挂起）；
+  BITFIELD `#` offset、`OVERFLOW FAIL` on SET、missing-key all-FAIL 创建。
+
+### 修复
+
+- **Lua 数据竞争**（`d0637af`）：`runningScriptState.dirty` 改 `atomic.Bool`（脚本 goroutine 写 vs SCRIPT KILL 读）。
+- **复制失效 slave 残留**（`df76239`、`fff10ab`）：master `PropagateCommand` 写失败时此前只计数不移除——
+  `CLIENT KILL TYPE slave` 后僵尸副本永久残留且每条写命令重试死连接；现 `Ready` CAS 翻转 + 释放 `propMu`
+  后 `RemoveSlave`；回归守卫 `feed_dead_slave_test.go`。
+- **soak 基建**（`ae6e615`、`0e33f8f`）：连接关闭类写失败降级 Debug（避免 700 万行 WRN 刷屏 OOM）；
+  soak 脚本编译 .test 直接运行（不经 `go test -v` 内存缓冲）；standalone soak 客户端节流
+  （避免 50 并发 × 逐迭代建连打满 28k 临时端口导致空转）；lifecycle 检查改 15s 轮询收敛
+  （固定 500ms 落在 1s 重连 backoff 窗口内 → 19/19 pending）。
+
+### 已声明偏差（详见 `docs/dev/compatibility.md`）
+
+- `sanitize-dump-payload` 默认 `yes`；Vector Set 无 HNSW / 图字段占位；Lua 未超时并发语义（Redis 单线程阻塞）；
+  FUNCTION 每次 FCALL 重建 LState；FAILOVER 为拓扑切换不做 offset 对齐。
+- 后续候选见 `docs/plans/backlog-by-demand.md`（C1 CLIENT TRACKING 失效通知方案已写，C2 maxmemory 淘汰、
+  C3 save/AOF、C5 HNSW、C6 Lua 硬化、B7 PGO 待需求/生产 profile）。
+
+
 ## v8.63.0 (2026-12-23) — 完整 ACL 多用户授权 + 发布前硬化
 
 > **本轮主体：完整 ACL（Redis 8.2.1 兼容）**——多用户/口令 SHA-256/`nopass`/`on/off`、命令与类别规则、
