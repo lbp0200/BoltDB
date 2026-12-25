@@ -254,6 +254,7 @@ func main() {
 		)
 		handler.InitRuntimeConfig(map[string]string{
 			"maxmemory":             loadedConfig.Server.MaxMemory,
+			"maxmemory-clients":     loadedConfig.Server.MaxMemoryClients,
 			"maxmemory-policy":      loadedConfig.Server.MaxMemoryPolicy,
 			"save":                  loadedConfig.Server.Save,
 			"appendonly":            loadedConfig.Server.AppendOnly,

@@ -360,6 +360,33 @@ func trackingPrefixMatch(prefixes []string, key string) bool {
 }
 
 // setMaxKeys 在 CONFIG SET tracking-table-max-keys 时更新上限。
+// snapshotClientMemory 返回各 tracking 客户端的追踪结构近似内存（按 connState）。
+// 供 maxmemory-clients 客户端内存估算使用（一次读锁内采集，不依赖连接私有字段）。
+func (tr *trackingRegistry) snapshotClientMemory() map[*connState]int64 {
+	if tr == nil {
+		return nil
+	}
+	tr.mu.RLock()
+	defer tr.mu.RUnlock()
+	if len(tr.byClient) == 0 {
+		return nil
+	}
+	out := make(map[*connState]int64, len(tr.byClient))
+	for tc, keys := range tr.byClient {
+		if tc.state == nil {
+			continue
+		}
+		mem := int64(clientTrackingItemBytes)
+		for _, p := range tc.bcastPrefixes {
+			mem += int64(len(p)) + clientTrackingItemBytes
+		}
+		mem += int64(len(keys)) * clientTrackedKeyBytes
+		mem += int64(len(tc.out)) * clientTrackingItemBytes
+		out[tc.state] += mem
+	}
+	return out
+}
+
 func (tr *trackingRegistry) setMaxKeys(n int) {
 	if n <= 0 {
 		return

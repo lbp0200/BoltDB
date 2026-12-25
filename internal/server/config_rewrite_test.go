@@ -153,6 +153,7 @@ users = ["user default on nopass ~* &* +@all"]
 	}
 	h := newACLTestHandler(t, "", nil)
 	defer h.Db.Close()
+	defer h.Shutdown()
 	h.ConfigPath = path
 	if err := h.InitACL(); err != nil {
 		t.Fatal(err)
@@ -162,6 +163,7 @@ users = ["user default on nopass ~* &* +@all"]
 		{"slowlog-log-slower-than", "5000"},
 		{"slowlog-max-len", "256"},
 		{"maxmemory", "104857600"},
+		{"maxmemory-clients", "200mb"},
 		{"maxmemory-policy", "noeviction"},
 		{"save", "3600 1"},
 		{"appendonly", "yes"},
@@ -192,6 +194,7 @@ users = ["user default on nopass ~* &* +@all"]
 	// 字符串值 pelletier edit 可能用单引号（字面量）或双引号，两者 TOML 等价。
 	for _, kv := range [][2]string{
 		{"maxmemory", "104857600"},
+		{"maxmemory-clients", "209715200"},
 		{"maxmemory-policy", "noeviction"},
 		{"save", "3600 1"},
 		{"appendonly", "yes"},
@@ -210,6 +213,7 @@ users = ["user default on nopass ~* &* +@all"]
 			SlowlogLogSlowerThan *int64 `toml:"slowlog-log-slower-than"`
 			SlowlogMaxLen        *int64 `toml:"slowlog-max-len"`
 			MaxMemory            string `toml:"maxmemory"`
+			MaxMemoryClients     string `toml:"maxmemory-clients"`
 			MaxMemoryPolicy      string `toml:"maxmemory-policy"`
 			Save                 string `toml:"save"`
 			AppendOnly           string `toml:"appendonly"`
@@ -224,12 +228,14 @@ users = ["user default on nopass ~* &* +@all"]
 	}
 	h2 := newACLTestHandler(t, "", nil)
 	defer h2.Db.Close()
+	defer h2.Shutdown()
 	h2.ApplySlowlogConfig(cfg.Server.SlowlogLogSlowerThan, cfg.Server.SlowlogMaxLen)
 	h2.InitRuntimeConfig(map[string]string{
-		"maxmemory":        cfg.Server.MaxMemory,
-		"maxmemory-policy": cfg.Server.MaxMemoryPolicy,
-		"save":             cfg.Server.Save,
-		"appendonly":       cfg.Server.AppendOnly,
+		"maxmemory":         cfg.Server.MaxMemory,
+		"maxmemory-clients": cfg.Server.MaxMemoryClients,
+		"maxmemory-policy":  cfg.Server.MaxMemoryPolicy,
+		"save":              cfg.Server.Save,
+		"appendonly":        cfg.Server.AppendOnly,
 	})
 	h2.setMasterAuthConfig(cfg.Replication.MasterUser, cfg.Replication.MasterAuth)
 	admin2 := &connState{}
@@ -237,6 +243,7 @@ users = ["user default on nopass ~* &* +@all"]
 		{"slowlog-log-slower-than", "5000"},
 		{"slowlog-max-len", "256"},
 		{"maxmemory", "104857600"},
+		{"maxmemory-clients", "209715200"},
 		{"maxmemory-policy", "noeviction"},
 		{"save", "3600 1"},
 		{"appendonly", "yes"},
@@ -259,6 +266,7 @@ func TestConfigRewriteRuntimeReplicaOf(t *testing.T) {
 	}
 	h := newACLTestHandler(t, "", nil)
 	defer h.Db.Close()
+	defer h.Shutdown()
 	h.ConfigPath = path
 	h.Replication = replication.NewReplicationManager(h.Db)
 	h.Replication.SetRole(replication.RoleSlave)

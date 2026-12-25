@@ -205,6 +205,7 @@ func (h *Handler) writeInfoStats(builder *strings.Builder) {
 	builder.WriteString("keyspace_misses:" + strconv.FormatInt(h.keyspaceMisses.Load(), 10) + "\n")
 	builder.WriteString("expired_keys:" + strconv.FormatInt(h.expiredKeys.Load(), 10) + "\n")
 	builder.WriteString("evicted_keys:" + strconv.FormatInt(h.evictedKeys.Load(), 10) + "\n")
+	builder.WriteString("evicted_clients:" + strconv.FormatInt(h.evictedClients.Load(), 10) + "\n")
 	if h.Db != nil {
 		builder.WriteString(
 			"dump_payload_sanitizations:" +
@@ -269,6 +270,9 @@ func (h *Handler) writeInfoMemory(builder *strings.Builder) {
 	builder.WriteString("maxmemory:" + strconv.FormatInt(limit, 10) + "\n")
 	builder.WriteString("maxmemory_human:" + formatBytes(uint64(limit)) + "\n")
 	builder.WriteString("maxmemory_policy:" + h.runtimeConfigValue("maxmemory-policy") + "\n")
+	normalMem, slaveMem := h.clientMemoryTotals()
+	builder.WriteString("mem_clients_normal:" + strconv.FormatInt(normalMem, 10) + "\n")
+	builder.WriteString("mem_clients_slaves:" + strconv.FormatInt(slaveMem, 10) + "\n")
 	builder.WriteString("\n")
 }
 

@@ -648,6 +648,7 @@ func (h *Handler) handleRESET(state *connState, args [][]byte, remoteAddr string
 	state.mu.Lock()
 	state.inTransaction = false
 	state.commands = nil
+	state.multiMemBytes.Store(0)
 	state.transaction = nil
 	state.txError = false
 	state.principal = ""

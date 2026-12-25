@@ -142,6 +142,18 @@ All items below have been verified via automated compatibility test suites
 > 改期重排，FLUSHDB/FLUSHALL 清理，§3）；NO-EVICT 语义见下方 Note。
 > 方案：`docs/plans/client-tracking-invalidation.md`。
 
+> Note (maxmemory-clients, 2026-12-25): **C2 P1 maxmemory-clients + CLIENT NO-EVICT
+> 运行期语义**（方案 `docs/plans/maxmemory-clients.md`）：`CONFIG SET maxmemory-clients`
+> 支持字节值（规范化存储）与 `N%`（`0%`–`100%`；`>100%` 专用错误，非法值
+> `argument must be a memory or percent value`）；百分比分母 = `maxmemory`（`maxmemory=0`
+> 时禁用），生效限额钳制下限 128KiB（对齐 Redis 8.2.1 `getClientEvictionLimit` 源码 + 实测）。
+> 客户端内存按近似估算（每连接 ≈16KB + 当前命令参数 + MULTI 排队参数 + 订阅条数 +
+> tracking 结构），总量超限时按内存**从大到小驱逐普通连接**（100ms 周期 + CONFIG 变更
+> 唤醒），跳过 `CLIENT NO-EVICT ON`（至此该标志获得运行期语义）；`evicted_clients`
+> （INFO stats）递增，`mem_clients_normal` / `mem_clients_slaves`（INFO memory，副本连接
+> 在复制接管后不进入连接表 → slaves 恒 0，已声明）。与 `maxmemory` OOM 写拒绝完全独立，
+> `NO-EVICT` 不是 OOM/输出缓冲断连豁免。
+>
 > Note (maxmemory-noeviction, 2026-12-25): **C2.1 maxmemory + noeviction 对齐 Redis 8.2.1**：
 > `CONFIG SET maxmemory <n>`（k/m/g/t 可带 b，字段存规范化字节数）生效；`used_memory`
 > （Go `MemStats.Alloc`，对齐 INFO memory 口径，非 RSS）> maxmemory 时，非豁免写命令返回

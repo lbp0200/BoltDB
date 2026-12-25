@@ -52,6 +52,11 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	if state == nil {
 		return proto.NewError("ERR internal error: nil connState")
 	}
+	if h.maxMemClientsEnabled.Load() {
+		// C2 P1：命令执行期间记录参数字节，供 maxmemory-clients 客户端内存估算。
+		state.argBytes.Store(commandMemoryBytes(cmd, args))
+		defer state.argBytes.Store(0)
+	}
 	// 脚本超时 BUSY：仅外部客户端命令检查（inExec=true 的 EXEC 内 / 脚本内 redis.call 跳过，
 	// 由外层 EXEC/EVAL 命令判定）；SCRIPT KILL / SHUTDOWN / 连接管理命令放行。
 	if !state.inExec && h.scriptTimedOut() && !isScriptBusyWhitelist(cmd, args) {
@@ -1277,6 +1282,7 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 				ACLUser:    principal,
 				ACLVersion: version,
 			})
+			state.multiMemBytes.Add(commandMemoryBytes(cmd, args))
 			state.mu.Unlock()
 			return proto.NewSimpleString("QUEUED"), func() {}, true
 		}
@@ -1298,6 +1304,7 @@ func (h *Handler) handleUnknownCommand(state *connState, cmd string, args [][]by
 			Command: cmd,
 			Args:    args,
 		})
+		state.multiMemBytes.Add(commandMemoryBytes(cmd, args))
 	}
 	state.mu.Unlock()
 	if inTx {

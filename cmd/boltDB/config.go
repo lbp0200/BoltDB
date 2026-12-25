@@ -38,6 +38,7 @@ type ServerConfig struct {
 	SlowlogLogSlowerThan *int64 `toml:"slowlog-log-slower-than"`
 	SlowlogMaxLen        *int64 `toml:"slowlog-max-len"`
 	MaxMemory            string `toml:"maxmemory"`
+	MaxMemoryClients     string `toml:"maxmemory-clients"`
 	MaxMemoryPolicy      string `toml:"maxmemory-policy"`
 	Save                 string `toml:"save"`
 	AppendOnly           string `toml:"appendonly"`

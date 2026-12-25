@@ -123,6 +123,7 @@ func (h *Handler) handleMULTI(state *connState, args [][]byte, remoteAddr string
 	state.inTransaction = true
 	state.txError = false
 	state.commands = make([]TransactionCommand, 0)
+	state.multiMemBytes.Store(0)
 	return proto.NewSimpleString("OK")
 }
 
@@ -252,6 +253,7 @@ func (h *Handler) resetTransaction(state *connState) {
 	state.inExec = false
 	state.txError = false
 	state.commands = nil
+	state.multiMemBytes.Store(0)
 	h.clearConnWatch(state)
 }
 

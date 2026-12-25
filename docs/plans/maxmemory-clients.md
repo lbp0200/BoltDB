@@ -1,6 +1,7 @@
-# maxmemory-clients + CLIENT NO-EVICT 运行期语义（规划，待确认后开工）
+# maxmemory-clients + CLIENT NO-EVICT 运行期语义（已实现）
 
-> 日期：2026-12-25　状态：**方案评审通过、尚未开工**（排在 C2 阶段 2 的第一优先，见
+> 日期：2026-12-25　状态：**已实现并验证**（C2 阶段 2 P1 完成，见下方 §8「实现与验证记录」；
+> 排在 C2 阶段 2 的第一优先，见
 > `docs/plans/backlog-by-demand.md` C2；C2.1 maxmemory/noeviction 已完成，见
 > `docs/plans/maxmemory-noeviction.md`）
 > 关联：C1b-C `docs/plans/client-tracking-expiry-replication.md` §4（已确认 Redis 8.2.1
@@ -148,3 +149,80 @@
 - 风险：①驱逐触发延迟 vs `maxmemory-clients` 需要即时保护的期望（用增长触发标志缓解，
   实测对齐 Redis 周期行为）；②误杀正常连接（只按内存降序 + 阈值上限，测试覆盖）；
   ③ticker goroutine 生命周期（复用 `Handler.wg` / `Ctx`，生命周期测试覆盖）。
+
+## 8. 实现与验证记录（2026-12-25，完成）
+
+### 8.1 Redis 8.2.1 源码 + 实测结论（已落锤）
+
+源码（`src/networking.c` / `src/server.c` / `src/config.c` / `src/server.h`，8.2.1）：
+
+- `getClientEvictionLimit`：百分比 = `maxmemory * pct / 100`，**仅在 `maxmemory > 0` 时生效**；
+  限额钳制下限 `128KiB`（过小配置会钳到 128KiB）。
+- `clientEvictionAllowed`：只驱逐 `CLIENT_TYPE_NORMAL / PUBSUB`，跳过 `CLIENT_NO_EVICT`、
+  master/replica 连接。
+- `getClientMemoryUsage`：输出缓冲 + 查询缓冲 + client 结构 + `argv_len_sum` + multi +
+  pubsub 订阅开销 + tracking 前缀（近似）。
+- 触发：`beforeSleep`（事件循环每次写后）与 `processCommandAndResetClient`（命令处理后）即时
+  `evictClients()`，从最大 bucket 开始，超限直到回落或无可驱逐连接时告警
+  "Over client maxmemory after evicting all evictable clients"。
+
+本机运行时实测（新实例 `redis-server --port 6400`，Redis 8.2.1）：
+
+- `mem_clients_normal` 每个空闲连接 ≈ 1.8KB；无 replica 时 `mem_clients_slaves:0`。
+- `CONFIG SET maxmemory-clients 150kb` + 40 个 100KB GET 未读 → 客户端被关闭（EOF），
+  `evicted_clients:1`，日志 `Evicting client: ... tot-mem=230823 ... cmd=get`。
+- `maxmemory=0` + `maxmemory-clients=10%` → **不驱逐**（百分比禁用）。
+- `maxmemory=10mb` + `10%`（=1MiB）下 ~600KB 客户端存活；`maxmemory=5mb` + `10%`（=512KiB）
+  下被驱逐 → **分母是 maxmemory**（不是 used_memory）。
+- `maxmemory-clients 1`（1 字节）钳制 128KiB：~100KB 客户端存活、~1MB 客户端被驱逐。
+- NO-EVICT 客户端不被驱逐，其余普通客户端按内存降序被关闭；仅剩 NO-EVICT 客户端时持续
+  超限并记录 `Over client maxmemory after evicting all evictable clients`。
+- 配置校验：`101%` 专用错误 `percentage argument must be less or equal to 100`；
+  `5.5%`/`05%`/`5 %`/`-5%`/`abc`/`1.5kb`/空串 均为
+  `argument must be a memory or percent value`（与实现一致）。
+
+### 8.2 实现（`internal/server`）
+
+- `maxmemory_clients.go`：`canonicalMaxMemoryClientsValue`（字节规范化 + `N%` 保留，
+  专用/通用错误文案）、`clientEvictionLimit`（百分比分母 = maxmemory、128KiB 钳制）、
+  `commandMemoryBytes`、`snapshotClientMemory`（每连接：固定 ≈16KB + 当前命令参数字节 +
+  MULTI 排队参数字节 + 订阅条数 + tracking 结构近似，锁内快照后锁外排序/驱逐）、
+  `clientMemoryTotals`（INFO memory normal/slaves）、`evictClientsIfNeeded`（降序驱逐、
+  跳过 `noEvict`、`markConnEvicted` 原子标记 + `state.closingFlag` 即时终止）、
+  100ms ticker + CONFIG 变更唤醒 goroutine（纳入 `Handler.wg`，`stopClientEviction`）。
+- 接线：`connState.argBytes`/`multiMemBytes`（atomic，连接写/驱逐器读）、`executeCommand`
+  期间参数记账、MULTI 入队累加 + `resetTransaction`/`RESET` 清零；`CONFIG SET
+  maxmemory-clients` 与 `InitRuntimeConfig` 生效并启动/唤醒驱逐器；`Shutdown` 停驱逐器；
+  `INFO stats.evicted_clients`、`INFO memory.mem_clients_normal/mem_clients_slaves`；
+  `CONFIG GET`/`REWRITE`/`[server] maxmemory-clients` TOML 字段。
+- **重要语义修正**（端到端暴露）：仅 `conn.Close()` 不会中断已从 bufio 缓冲读取的
+  pipeline 命令（Redis 行为是驱逐后不再处理该客户端）→ 增加 `state.closingFlag`，
+  连接循环入口检查后立即退出（已生成的本轮响应可刷出，未处理的管道数据不再执行）。
+
+### 8.3 判别测试（pre-fix 红 → post-fix 绿）
+
+`internal/server/maxmemory_clients_test.go`（8 例，全部 pre-fix 红，后绿）：
+配置 SET/GET（规范化/百分比/错误文案）、按内存降序驱逐大客户端（真实 net.Pipe 关闭）、
+跳过 NO-EVICT、128KiB 钳制、百分比语义（maxmemory=0 禁用 + 分母为 maxmemory）、
+默认禁用、启动配置生效、Shutdown 生命周期无泄漏。
+
+`cmd/integration/maxmemory_clients_test.go`（真实 TCP 端到端）：大缓冲 MULTI 排队客户端
+被关闭（排空响应后 EOF）、普通客户端 `DISCARD` 后 `PING` 正常、`evicted_clients:1`、
+`mem_clients_normal/slaves` 可见。
+
+### 8.4 验证
+
+- 118 编译容器 `go test -race ./internal/server/` 全包 PASS；
+  `cmd/integration` 配置/服务端用例 PASS；`cmd/boltDB` PASS；端到端驱逐集成用例 PASS。
+- 静态门禁全 0：`gofmt -l .` 空、`golangci-lint run ./...` 0 issues、
+  `golangci-lint run -c .golangci-test.yml ./...` 0 issues、`go fix -diff ./...` 空、
+  `go vet ./...` 0。
+- 兼容性文档见 `docs/dev/compatibility.md` `Note (maxmemory-clients, 2026-12-25)`。
+
+### 8.5 与 Redis 的近似/声明差异
+
+- 客户端内存为近似估算（每连接 ≈16KB + 参数/订阅/tracking 近似），非 Redis `zmalloc`
+  精确记账；以「大内存客户端优先被驱逐」的行为一致性为目标。
+- 副本连接在 BoltDB 复制接管后不进入 `h.conns`，`mem_clients_slaves` 恒 0（与 Redis 独立
+  统计不同，已声明）；普通/PubSub 连接均计入并参与驱逐。
+- 参数记账只在启用限额时进行（`maxMemClientsEnabled`），禁用时零开销。

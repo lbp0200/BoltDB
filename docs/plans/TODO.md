@@ -127,10 +127,13 @@ BoltDB 既有偏离——`exceedsOutputBufferLimit` 不再因 noEvict 放行、`
 
 **C2 阶段 2 方案（已评审，待确认后开工；逐 key 精确记账不做，用淘汰后 GC/压缩 + cgroup 文档替代）**：
 
-1. **P1 `docs/plans/maxmemory-clients.md`**：`maxmemory-clients` 客户端内存上限 + 驱逐器
-   （普通客户端按内存降序、跳过 `CLIENT NO-EVICT` 与副本）、`evicted_clients` /
-   `mem_clients_normal` / `mem_clients_slaves`、CONFIG/REWRITE/启动配置；完成后 `CLIENT
-   NO-EVICT` 获得运行期语义。开工前置：实测百分比分母/驱逐对象/内存口径（Redis 8.2.1）。
+1. **P1 `docs/plans/maxmemory-clients.md`（已完成 2026-12-25）**：`maxmemory-clients`
+   字节/百分比（分母 = maxmemory，maxmemory=0 禁用）、128KiB 钳制；按内存降序驱逐普通
+   连接（100ms ticker + 配置唤醒），跳过 `CLIENT NO-EVICT`（标志获得运行期语义）；
+   `evicted_clients` / `mem_clients_normal` / `mem_clients_slaves`（副本恒 0 声明）；
+   CONFIG/REWRITE/启动配置。8 单测 + 1 端到端集成（pre-fix 红 → post-fix 绿）；118
+   `internal/server` 全包 `-race` + 集成 PASS。实现发现并修正：仅 `conn.Close()` 不能中断
+   已缓冲 pipeline 命令 → `state.closingFlag` 即时终止。
 2. **P2 `docs/plans/maxmemory-eviction.md`**：`allkeys/volatile × lru/random + volatile-ttl`
    淘汰（近似采样；有界热键环近似 LRU，不建全量 key map；LFU 明确不做）、store 低成本
    `SampleKeys`、写前同步淘汰 + `evictMu` 串行 + 锁顺序（`SnapshotMuRLock` 之前）、淘汰 DEL

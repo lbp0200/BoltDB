@@ -18,6 +18,7 @@ const sanitizeDumpPayloadDefault = "yes"
 // runtimeConfigDefaults 是无活态存储的 CONFIG 参数出厂默认值（与 Redis 对齐）。
 var runtimeConfigDefaults = map[string]string{
 	"maxmemory":               "0",
+	"maxmemory-clients":       "0",
 	"tracking-table-max-keys": "1000000",
 	"maxmemory-policy":        "noeviction",
 	"save":                    "",
@@ -41,7 +42,6 @@ func (h *Handler) ensureRuntimeConfig() map[string]string {
 func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 	rc := h.ensureRuntimeConfig()
 	h.configMu.Lock()
-	defer h.configMu.Unlock()
 	for k, v := range vals {
 		if _, ok := runtimeConfigDefaults[k]; ok && v != "" {
 			rc[k] = v
@@ -60,6 +60,12 @@ func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 			Msg("maxmemory-policy 仅支持 noeviction，已回退 noeviction")
 		rc["maxmemory-policy"] = "noeviction"
 	}
+	if canon, _, ok := canonicalMaxMemoryClientsValue(rc["maxmemory-clients"]); ok {
+		rc["maxmemory-clients"] = canon
+	}
+	h.configMu.Unlock()
+	// 需在释放 configMu 后调用（内部读取 runtimeConfigValue）。
+	h.clientMemoryConfigChanged()
 }
 
 func (h *Handler) runtimeConfigValue(key string) string {
@@ -86,6 +92,7 @@ func (h *Handler) configGetAll() [][2]string {
 		{"save", h.runtimeConfigValue("save")},
 		{"appendonly", h.runtimeConfigValue("appendonly")},
 		{"maxmemory", h.runtimeConfigValue("maxmemory")},
+		{"maxmemory-clients", h.runtimeConfigValue("maxmemory-clients")},
 		{"maxmemory-policy", h.runtimeConfigValue("maxmemory-policy")},
 		{"tracking-table-max-keys", h.runtimeConfigValue("tracking-table-max-keys")},
 		{"sanitize-dump-payload", h.runtimeConfigValue("sanitize-dump-payload")},
@@ -170,6 +177,18 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			// C2.1：生效上限（noeviction），CONFIG GET/REWRITE 存 Redis 规范化字节数。
 			h.setRuntimeConfigValue("maxmemory", strconv.FormatInt(bytes, 10))
 			h.maxMemoryBytes.Store(bytes)
+			// C2 P1：maxmemory 变化会影响百分比形式 maxmemory-clients 的限额。
+			h.clientMemoryConfigChanged()
+		case "maxmemory-clients":
+			canon, pctErr, ok := canonicalMaxMemoryClientsValue(val)
+			if !ok {
+				if pctErr {
+					return proto.NewError(maxMemoryClientsErrPct)
+				}
+				return proto.NewError(maxMemoryClientsErrMemPct)
+			}
+			h.setRuntimeConfigValue("maxmemory-clients", canon)
+			h.clientMemoryConfigChanged()
 		case "tracking-table-max-keys":
 			n, err := strconv.Atoi(val)
 			if err != nil || n <= 0 {

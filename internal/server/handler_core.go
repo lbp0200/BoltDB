@@ -86,6 +86,13 @@ type connState struct {
 	// currentCmd is set for the duration of executeCommand so redirect/fence
 	// helpers know whether the access is a write (IMPORTING write fence).
 	currentCmd string
+
+	// C2 P1 maxmemory-clients：当前命令参数内存近似与 MULTI 排队命令参数内存
+	// （atomic：连接 goroutine 写，驱逐器/INFO 读）。
+	argBytes      atomic.Int64
+	multiMemBytes atomic.Int64
+	// closingFlag：被驱逐器标记后立即退出（atomic；避免每次循环查表）。
+	closingFlag atomic.Bool
 }
 
 // blockCtx 返回当前阻塞操作使用的 context：从连接生命周期 ctx 派生，
@@ -140,6 +147,15 @@ type Handler struct {
 	// C2.1 maxmemory（noeviction）：生效上限字节数（0=不限），由 CONFIG SET /
 	// InitRuntimeConfig 更新；写命令经 checkOOMCommand 判 used_memory > 上限。
 	maxMemoryBytes atomic.Int64
+
+	// C2 P1 maxmemory-clients：驱逐器状态（evictorMu 保护启动/停止）、
+	// evicted_clients 计数、参数记账开关与超限告警去重。
+	evictorMu            sync.Mutex
+	evictorStop          chan struct{}
+	evictorWake          chan struct{}
+	evictedClients       atomic.Int64
+	maxMemClientsEnabled atomic.Bool
+	evictOverLogged      atomic.Bool
 
 	// 用于 MONITOR 命令的客户端注册表
 	monitorClients map[*connState]chan []byte
@@ -298,6 +314,10 @@ type connMeta struct {
 	outputBytes int64
 	lastRead    time.Time
 	lastWrite   time.Time
+	// C2 P1：已被 maxmemory-clients 驱逐器标记关闭（防重复驱逐/重复计数），connsMu 保护。
+	// 驱逐标记同步到 connState.closingFlag：连接循环即时终止，
+	// 不再从 bufio 缓冲管道里继续执行命令（Close 对缓冲数据不会中断读取）。
+	evicted bool
 	// limitReader 累计该连接读取的字节数（供 CLUSTER CALLS 统计输入量）
 	limitReader *CumulativeLimitReader
 }
@@ -524,6 +544,7 @@ func (h *Handler) Shutdown() {
 	}
 
 	h.stopTrackingExpiry()
+	h.stopClientEviction()
 	h.wg.Wait()
 	logger.Logger.Info().Msg("handler 所有 goroutine 已退出")
 }
@@ -736,6 +757,14 @@ func (h *Handler) runConnectionLoop(
 		if !ok {
 			return false
 		}
+		// C2 P1：连接被 maxmemory-clients 驱逐后不再处理命令（即使 bufio 里
+		// 还有已缓冲的 pipeline 数据）——本轮已生成的响应可继续刷出。
+		if state.closingFlag.Load() {
+			if len(responses) > 0 {
+				_, _ = h.writeCommandResponses(state, writer, remoteAddr, responses)
+			}
+			return false
+		}
 		flushBytes, ok := h.writeCommandResponses(
 			state,
 			writer,
@@ -807,6 +836,10 @@ func (h *Handler) readCommandBatch(
 	state *connState,
 	remoteAddr string,
 ) ([]proto.RESP, int, bool, bool) {
+	// C2 P1：被 maxmemory-clients 驱逐的连接立即终止，不再读取/处理命令。
+	if state.closingFlag.Load() {
+		return nil, 0, false, false
+	}
 	// 空闲超时：在 ReadRESP 前设置读取 deadline
 	if h.Timeout > 0 {
 		_ = conn.SetReadDeadline(time.Now().Add(h.Timeout))

@@ -81,6 +81,7 @@ func (h *Handler) gatherEffectiveConfigWrites() []configWrite {
 		{[]string{"server", "slowlog-log-slower-than"}, sl.threshold.Load()},
 		{[]string{"server", "slowlog-max-len"}, sl.maxLen.Load()},
 		{[]string{"server", "maxmemory"}, h.runtimeConfigValue("maxmemory")},
+		{[]string{"server", "maxmemory-clients"}, h.runtimeConfigValue("maxmemory-clients")},
 		{[]string{"server", "maxmemory-policy"}, h.runtimeConfigValue("maxmemory-policy")},
 		{[]string{"server", "save"}, h.runtimeConfigValue("save")},
 		{[]string{"server", "appendonly"}, h.runtimeConfigValue("appendonly")},
