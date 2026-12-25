@@ -610,6 +610,85 @@ check_int "ACL DELUSER bob" "1" "$result"
 result=$($RCLI ACL DELUSER bob)
 check_int "ACL DELUSER missing" "0" "$result"
 
+section "19. R2A MAXMEMORY / SAVE / APPENDONLY / LUA"
+
+# save 默认值/规范化/校验
+result=$($RCLI CONFIG GET save)
+check_contains "default save" "3600 1 300 100 60 10000" "$result"
+result=$($RCLI CONFIG SET save "900 1")
+check "CONFIG SET save canonical" "OK" "$result"
+result=$($RCLI CONFIG GET save)
+check_contains "CONFIG GET save canonical" "900 1" "$result"
+result=$($RCLI CONFIG SET save bad 2>&1 || true)
+check_contains "CONFIG SET save invalid" "Invalid save parameters" "$result"
+$RCLI CONFIG SET save "3600 1 300 100 60 10000" >/dev/null
+
+# appendonly：AOF 未实现，yes 明确拒绝
+result=$($RCLI CONFIG SET appendonly yes 2>&1 || true)
+check_contains "appendonly yes rejected" "not supported" "$result"
+result=$($RCLI CONFIG GET appendonly)
+check_contains "appendonly remains no" "no" "$result"
+
+# SAVE/BGSAVE/LASTSAVE/INFO persistence
+$RCLI SET cli:r2:save v >/dev/null
+result=$($RCLI SAVE)
+check "SAVE" "OK" "$result"
+result=$($RCLI LASTSAVE)
+check_int "LASTSAVE positive" "1" "$([ "$result" -gt 0 ] 2>/dev/null && echo 1 || echo 0)"
+result=$($RCLI BGSAVE)
+check "BGSAVE" "Background saving started" "$result"
+sleep 0.3
+result=$($RCLI INFO persistence)
+for field in rdb_changes_since_last_save rdb_bgsave_in_progress rdb_last_save_time \
+             rdb_last_bgsave_status rdb_last_bgsave_time_sec \
+             rdb_current_bgsave_time_sec rdb_saves; do
+  check_contains "INFO persistence has $field" "${field}:" "$result"
+done
+result=$($RCLI BGSAVE FOO 2>&1 || true)
+check_contains "BGSAVE invalid arg" "syntax error" "$result"
+$RCLI DEL cli:r2:save >/dev/null
+
+# maxmemory/noeviction
+$RCLI SET cli:r2:oom kept >/dev/null
+$RCLI CONFIG SET maxmemory 1 >/dev/null
+result=$($RCLI SET cli:r2:oom2 v 2>&1 || true)
+check_contains "OOM SET rejected" "OOM command not allowed" "$result"
+result=$($RCLI GET cli:r2:oom)
+check "GET allowed under OOM" "kept" "$result"
+result=$($RCLI DEL cli:r2:oom)
+check_int "DEL allowed under OOM" "1" "$result"
+$RCLI CONFIG SET maxmemory 0 >/dev/null
+result=$($RCLI SET cli:r2:oom3 v)
+check "SET works after OOM reset" "OK" "$result"
+$RCLI DEL cli:r2:oom3 >/dev/null
+
+# Lua / SCRIPT / FUNCTION
+result=$($RCLI EVAL "return 1" 0)
+check_int "EVAL integer" "1" "$result"
+result=$($RCLI EVAL "return 'hello'" 0)
+check "EVAL string" "hello" "$result"
+result=$($RCLI EVAL "return false" 0)
+check "EVAL false RESP2 nil" "(nil)" "$result"
+result=$($RCLI EVAL "return nil" 0)
+check "EVAL nil RESP2 nil" "(nil)" "$result"
+result=$($RCLI EVAL "return redis.call('GET','cli:r2:missing')" 0)
+check "EVAL missing GET nil" "(nil)" "$result"
+$RCLI SET cli:r2:lua lv >/dev/null
+sha=$($RCLI SCRIPT LOAD "return redis.call('GET', KEYS[1])")
+result=$($RCLI EVALSHA "$sha" 1 cli:r2:lua)
+check "EVALSHA" "lv" "$result"
+result=$($RCLI SCRIPT EXISTS "$sha")
+check_contains "SCRIPT EXISTS" "1" "$result"
+lib=$'#!lua name=cli_r2_lib\nredis.register_function(\'cli_r2_echo\', function(keys, args) return {keys[1], args[1]} end)'
+result=$($RCLI FUNCTION LOAD "$lib")
+check "FUNCTION LOAD" "cli_r2_lib" "$result"
+result=$($RCLI FCALL cli_r2_echo 1 cli:r2:fc arg)
+check_contains "FCALL list key" "cli:r2:fc" "$result"
+check_contains "FCALL list arg" "arg" "$result"
+result=$($RCLI FUNCTION LIST)
+check_contains "FUNCTION LIST" "cli_r2_echo" "$result"
+$RCLI DEL cli:r2:lua >/dev/null
+
 # ===================== SUMMARY =====================
 section "SUMMARY"
 

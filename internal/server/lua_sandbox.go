@@ -112,15 +112,17 @@ func (sb *luaSandbox) respToLua(l *lua.LState, resp proto.RESP) lua.LValue {
 }
 
 // luaToRESP 把脚本 return 的 Lua 值映射为 RESP 响应。
-func luaToRESP(l *lua.LState, v lua.LValue) proto.RESP {
+// respVersion 控制 nil/false 的编码：RESP2 为 nil bulk ($-1)，RESP3 为 Null (_)
+// （对齐 Redis 8.2.1 实测；无条件 Null 会让 redis-py RESP2 报协议错误）。
+func luaToRESP(l *lua.LState, v lua.LValue, respVersion int) proto.RESP {
 	switch val := v.(type) {
 	case *lua.LNilType:
-		return &proto.Null{}
+		return nilBulkString(respVersion)
 	case lua.LBool:
 		if bool(val) {
 			return proto.NewInteger(1)
 		}
-		return &proto.Null{}
+		return nilBulkString(respVersion)
 	case lua.LNumber:
 		f := float64(val)
 		if f == math.Trunc(f) && f >= math.MinInt64 && f <= math.MaxInt64 {
@@ -140,11 +142,11 @@ func luaToRESP(l *lua.LState, v lua.LValue) proto.RESP {
 		n := val.Len()
 		elems := make([]proto.RESP, 0, n)
 		for i := 1; i <= n; i++ {
-			elems = append(elems, luaToRESP(l, val.RawGetInt(i)))
+			elems = append(elems, luaToRESP(l, val.RawGetInt(i), respVersion))
 		}
 		return &proto.NestedArray{Elems: elems}
 	default:
-		return &proto.Null{}
+		return nilBulkString(respVersion)
 	}
 }
 

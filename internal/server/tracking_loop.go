@@ -100,20 +100,18 @@ func (h *Handler) runTrackingLoop(
 			if _, isTakeover := resp.(ReplicationTakeoverSignal); isTakeover {
 				return
 			}
-			// 本批命令响应 + 期间积累的失效 push 一起写出（顺序：命令响应在前）。
-			if err := proto.WriteRESP(writer, resp); err != nil {
-				logWriteResponseError(err, remoteAddr)
+			// 命令响应写出（复用主循环的 NoReplySignal/MultiResponse/REPLY OFF 语义）。
+			// 注意：TRACKING OFF 不得退出本循环——本循环已持有独立 reader goroutine，
+			// 返回主循环会让孤儿 reader 与主循环同时抢读同一 bufio.Reader，吞掉后续命令。
+			// 因此 OFF 后继续由本循环处理命令（仅进入 pubsub/monitor 时退出）。
+			_, ok := h.writeCommandResponses(state, writer, remoteAddr, []proto.RESP{resp})
+			if !ok {
 				return
 			}
-			// TRACKING OFF / 进入 pubsub / monitor 后退出本循环（交还主循环处理）。
-			if !state.tracking.Load() || state.subscriber != nil || state.monitoring {
-				if err := writer.Flush(); err != nil {
-					logWriteResponseError(err, remoteAddr)
-				}
+			if state.closingFlag.Load() {
 				return
 			}
-			if err := writer.Flush(); err != nil {
-				logWriteResponseError(err, remoteAddr)
+			if state.subscriber != nil || state.monitoring {
 				return
 			}
 		}

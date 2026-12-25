@@ -664,10 +664,13 @@ def test_timeseries(r):
 
     try:
         r.execute_command("TS.CREATE", "py:ts", "RETENTION", "86400000")
-        r.execute_command("TS.ADD", "py:ts", "*", "42.5")
-        r.execute_command("TS.ADD", "py:ts", "*", "43.0")
+        # 显式递增时间戳，避免同毫秒 * 触发 BLOCK duplicate 使 TS.INFO 被跳过
+        r.execute_command("TS.ADD", "py:ts", "1000", "42.5")
+        r.execute_command("TS.ADD", "py:ts", "2000", "43.0")
         info = r.execute_command("TS.INFO", "py:ts")
         check("TS.INFO", True, isinstance(info, list) and len(info) > 0)
+        # RESP2 下 duplicatePolicy/sourceKey 为 nil bulk（不得回 RESP3 _）
+        check("TS.INFO RESP2 nil fields", True, any(info[i:i+2] == [b"duplicatePolicy", None] for i in range(0, len(info), 2)))
         r.delete("py:ts")
     except redis.ResponseError as e:
         if "not supported" in str(e).lower() or "unknown command" in str(e).lower():
@@ -1126,6 +1129,8 @@ def run_all(host="127.0.0.1", port=6379):
     test_command_keyflags(r)
     test_config_cluster(r)
     test_acl(r)
+    test_r2a_maxmemory_save_lua(r)
+    test_r2b_tracking_resp3(r)
 
     print()
     print("=" * 60)
@@ -1312,6 +1317,232 @@ def test_acl(r):
     check("DELUSER alice", 1, r.execute_command("ACL", "DELUSER", "alice"))
     check("DELUSER bob", 1, r.execute_command("ACL", "DELUSER", "bob"))
     check("DELUSER missing", 0, r.execute_command("ACL", "DELUSER", "bob"))
+
+
+def test_r2a_maxmemory_save_lua(r):
+    """R2a：maxmemory/noeviction、save/BGSAVE/appendonly、Lua/EVALSHA/FUNCTION 基础链路。"""
+    section("R2A MAXMEMORY / SAVE / APPENDONLY / LUA")
+
+    # save 默认值与规范化/校验（对齐 Redis 8.2.1）
+    cfg = r.execute_command("CONFIG", "GET", "save")
+    check("default save", b"3600 1 300 100 60 10000", cfg[1])
+    check("CONFIG SET save canonical", b"OK", r.execute_command("CONFIG", "SET", "save", "900 1"))
+    check("CONFIG GET save canonical", b"900 1", r.execute_command("CONFIG", "GET", "save")[1])
+    check_err("CONFIG SET save invalid", "Invalid save parameters",
+              lambda: r.execute_command("CONFIG", "SET", "save", "bad"))
+    check("save value unchanged after invalid", b"900 1", r.execute_command("CONFIG", "GET", "save")[1])
+    r.execute_command("CONFIG", "SET", "save", "3600 1 300 100 60 10000")
+
+    # appendonly：AOF 未实现，yes 必须明确报错，不得伪装
+    check_err("CONFIG SET appendonly yes rejected", "not supported",
+              lambda: r.execute_command("CONFIG", "SET", "appendonly", "yes"))
+    check("appendonly remains no", b"no", r.execute_command("CONFIG", "GET", "appendonly")[1])
+    check("CONFIG SET appendonly no", b"OK", r.execute_command("CONFIG", "SET", "appendonly", "no"))
+
+    # SAVE/BGSAVE/LASTSAVE + INFO persistence 全字段
+    r.set("py:r2:save", "v")
+    before = r.info("persistence")
+    check("SAVE", True, r.save())
+    info = r.info("persistence")
+    check("INFO persistence rdb_saves", True, info.get("rdb_saves", 0) >= before.get("rdb_saves", 0) + 1)
+    for field in (
+        "rdb_changes_since_last_save",
+        "rdb_bgsave_in_progress",
+        "rdb_last_save_time",
+        "rdb_last_bgsave_status",
+        "rdb_last_bgsave_time_sec",
+        "rdb_current_bgsave_time_sec",
+        "rdb_saves",
+    ):
+        check(f"INFO persistence has {field}", True, field in info)
+    check("SAVE clears dirty", 0, info.get("rdb_changes_since_last_save"))
+    last_dt = r.lastsave()
+    check("LASTSAVE valid", True, last_dt is not None and int(last_dt.timestamp()) > 0)
+    saves_before = info.get("rdb_saves", 0)
+    check("BGSAVE", True, r.bgsave())
+    deadline = time.time() + 5
+    bg_info = None
+    while time.time() < deadline:
+        bg_info = r.info("persistence")
+        if bg_info.get("rdb_bgsave_in_progress") == 0 and bg_info.get("rdb_saves", 0) >= saves_before + 1:
+            break
+        time.sleep(0.05)
+    check("BGSAVE completed (INFO)", True, bg_info is not None and bg_info.get("rdb_bgsave_in_progress") == 0)
+    check("BGSAVE increments rdb_saves", True, bg_info.get("rdb_saves", 0) >= saves_before + 1)
+    check("BGSAVE status ok", "ok", bg_info.get("rdb_last_bgsave_status"))
+    check_err("BGSAVE invalid arg", "syntax error", lambda: r.execute_command("BGSAVE", "FOO"))
+    r.delete("py:r2:save")
+
+    # maxmemory/noeviction：OOM 写拒绝，读取/DEL 放行
+    r.set("py:r2:oom", "kept")
+    check("CONFIG SET maxmemory 1", b"OK", r.execute_command("CONFIG", "SET", "maxmemory", "1"))
+    try:
+        r.set("py:r2:oom2", "v")
+        check("OOM SET rejected", False, True)
+    except redis.exceptions.OutOfMemoryError as e:
+        check("OOM SET rejected", True, "command not allowed when used memory" in str(e))
+    check("GET allowed under OOM", b"kept", r.get("py:r2:oom"))
+    check("DEL allowed under OOM", 1, r.delete("py:r2:oom"))
+    check("CONFIG SET maxmemory 0", b"OK", r.execute_command("CONFIG", "SET", "maxmemory", "0"))
+    check("SET works after OOM reset", True, r.set("py:r2:oom3", "v"))
+    r.delete("py:r2:oom3")
+
+    # Lua：类型转换（含 RESP2 nil）、KEYS/ARGV、effects、SCRIPT/EVALSHA、FUNCTION/FCALL
+    key = "py:r2:lua"
+    check("EVAL integer", 1, r.eval("return 1", 0))
+    check("EVAL string", b"hello", r.eval("return 'hello'", 0))
+    check("EVAL false RESP2 nil", None, r.eval("return false", 0))
+    check("EVAL nil RESP2 nil", None, r.eval("return nil", 0))
+    check("EVAL redis.call missing GET", None, r.eval("return redis.call('GET','py:r2:missing')", 0))
+    check("EVAL KEYS/ARGV", [b"mykey", b"myarg"], r.eval("return {KEYS[1],ARGV[1]}", 1, "mykey", "myarg"))
+    check("EVAL redis.call SET", b"OK", r.eval("return redis.call('SET',KEYS[1],ARGV[1])", 1, key, "lv"))
+    check("EVAL redis.call GET", b"lv", r.eval("return redis.call('GET',KEYS[1])", 1, key))
+    sha = r.script_load("return redis.call('GET', KEYS[1])")
+    check("SCRIPT LOAD sha length", 40, len(sha))
+    check("SCRIPT EXISTS", [True], r.script_exists(sha))
+    check("EVALSHA", b"lv", r.evalsha(sha, 1, key))
+    lib = "#!lua name=py_r2_lib\nredis.register_function('py_r2_echo', function(keys, args) return {keys[1], args[1]} end)"
+    check("FUNCTION LOAD", "py_r2_lib", r.execute_command("FUNCTION", "LOAD", lib))
+    check("FCALL", [b"py:r2:fc", b"arg"], r.execute_command("FCALL", "py_r2_echo", 1, "py:r2:fc", "arg"))
+    check("FUNCTION LIST", True, "py_r2_echo" in str(r.execute_command("FUNCTION", "LIST")))
+    r.delete(key)
+
+
+def _resp3_tracker(host, port):
+    """用 redis-py RESP3 Connection/解析器建立显式 tracking 连接，返回 (conn, events, cmd)。"""
+    from redis.connection import Connection
+
+    conn = Connection(host=host, port=port, protocol=3, socket_timeout=0.25)
+    conn.connect()
+    events = []
+    conn._parser.set_invalidation_push_handler(lambda msg: (events.append(msg[1]), True)[1])
+
+    def cmd(*args):
+        conn.send_command(*args)
+        return conn.read_response()
+
+    return conn, events, cmd
+
+
+def _wait_invalidate(conn, events, key, timeout=3.0):
+    want = key.encode()
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if any(isinstance(ks, list) and want in ks for ks in events):
+            return True
+        try:
+            conn.read_response(push_request=True, disconnect_on_error=False)
+        except redis.TimeoutError:
+            pass
+        except redis.RedisError:
+            return False
+    return any(isinstance(ks, list) and want in ks for ks in events)
+
+
+def _wait_no_invalidate(conn, events, key, duration=0.35):
+    want = key.encode()
+    deadline = time.time() + duration
+    while time.time() < deadline:
+        if any(isinstance(ks, list) and want in ks for ks in events):
+            return False
+        try:
+            conn.read_response(push_request=True, disconnect_on_error=False)
+        except redis.TimeoutError:
+            pass
+        except redis.RedisError:
+            return False
+    return not any(isinstance(ks, list) and want in ks for ks in events)
+
+
+def test_r2b_tracking_resp3(r):
+    """R2b：真实 RESP3 CLIENT TRACKING 推送（模式切换/OPTIN/BCAST NOLOOP/REDIRECT/TTL）。"""
+    section("R2B CLIENT TRACKING (RESP3 PUSH)")
+    kw = r.connection_pool.connection_kwargs
+    host, port = kw.get("host"), kw.get("port")
+
+    conn, events, tcmd = _resp3_tracker(host, port)
+    target = None
+    try:
+        # ON → OFF → ON/PING 模式切换回归（不得被旧 reader 吞命令）
+        for _ in range(2):
+            check("TRACKING ON", b"OK", tcmd("CLIENT", "TRACKING", "ON"))
+            check("TRACKING OFF", b"OK", tcmd("CLIENT", "TRACKING", "OFF"))
+            check("PING after TRACKING OFF", b"PONG", tcmd("PING"))
+
+        # 默认 tracking：读写失效推送 + TTL 自然过期推送
+        check("TRACKING ON after toggle cycle", b"OK", tcmd("CLIENT", "TRACKING", "ON"))
+        key = "py:r2:tr:key"
+        ttl_key = "py:r2:tr:ttl"
+        r.set(key, "v1")
+        check("tracked GET", b"v1", tcmd("GET", key))
+        clients_info = r.info("clients")
+        check("INFO clients tracking_clients>0", True,
+              int(clients_info.get("tracking_clients", 0)) > 0)
+        stats_info = r.info("stats")
+        for field in ("tracking_total_keys", "tracking_total_items", "tracking_total_prefixes",
+                      "tracking_backpressure_closed", "tracking_table_evictions"):
+            check(f"INFO stats has {field}", True, field in stats_info)
+
+        r.set(key, "v2")
+        check("invalidate push on SET", True, _wait_invalidate(conn, events, key))
+
+        r.set(ttl_key, "v", px=1000)
+        check("tracked TTL GET", b"v", tcmd("GET", ttl_key))
+        check("invalidate push on TTL expiry", True, _wait_invalidate(conn, events, ttl_key, timeout=4.0))
+
+        # BCAST + NOLOOP：自己的写不推，他人的写推
+        events.clear()
+        check("TRACKING OFF (for BCAST)", b"OK", tcmd("CLIENT", "TRACKING", "OFF"))
+        check("TRACKING ON BCAST NOLOOP", b"OK", tcmd("CLIENT", "TRACKING", "ON", "BCAST", "NOLOOP"))
+        info = tcmd("CLIENT", "TRACKINGINFO")
+        flags = info.get("flags", info.get(b"flags", [])) if isinstance(info, dict) else []
+        check("TRACKINGINFO bcast flag", True, any(str(f) in ("bcast", "b'bcast'") for f in flags))
+        self_key = "py:r2:tr:self"
+        check("BCAST NOLOOP self SET", b"OK", tcmd("SET", self_key, "self"))
+        check("BCAST NOLOOP no self invalidate", True, _wait_no_invalidate(conn, events, self_key))
+        r.set(self_key, "other")
+        check("BCAST NOLOOP other invalidate", True, _wait_invalidate(conn, events, self_key))
+
+        # OPTIN：未 CACHING YES 不追踪；CACHING YES 后的读追踪
+        events.clear()
+        check("TRACKING OFF (for OPTIN)", b"OK", tcmd("CLIENT", "TRACKING", "OFF"))
+        check("TRACKING ON OPTIN", b"OK", tcmd("CLIENT", "TRACKING", "ON", "OPTIN"))
+        opt_no = "py:r2:tr:opt:no"
+        opt_yes = "py:r2:tr:opt:yes"
+        r.set(opt_no, "v1")
+        check("OPTIN GET without CACHING YES", b"v1", tcmd("GET", opt_no))
+        r.set(opt_no, "v2")
+        check("OPTIN without CACHING YES no push", True, _wait_no_invalidate(conn, events, opt_no))
+        check("CLIENT CACHING YES", b"OK", tcmd("CLIENT", "CACHING", "YES"))
+        r.set(opt_yes, "v1")
+        check("OPTIN GET with CACHING YES", b"v1", tcmd("GET", opt_yes))
+        r.set(opt_yes, "v2")
+        check("OPTIN CACHING YES push", True, _wait_invalidate(conn, events, opt_yes))
+
+        # REDIRECT：失效推送重定向到目标客户端（目标须为 registered RESP3）
+        target, target_events, tcmd2 = _resp3_tracker(host, port)
+        check("target TRACKING ON", b"OK", tcmd2("CLIENT", "TRACKING", "ON"))
+        target_id = tcmd2("CLIENT", "ID")
+        check("target CLIENT ID", True, isinstance(target_id, int) and target_id > 0)
+        events.clear()
+        check("TRACKING OFF (for REDIRECT)", b"OK", tcmd("CLIENT", "TRACKING", "OFF"))
+        check("TRACKING ON REDIRECT", b"OK", tcmd("CLIENT", "TRACKING", "ON", "REDIRECT", str(target_id)))
+        check("CLIENT GETREDIR", target_id, tcmd("CLIENT", "GETREDIR"))
+        redir_key = "py:r2:tr:redir"
+        r.set(redir_key, "v1")
+        check("redirect reader GET", b"v1", tcmd("GET", redir_key))
+        r.set(redir_key, "v2")
+        check("redirected invalidate reaches target", True,
+              _wait_invalidate(target, target_events, redir_key))
+        check("redirect source does not receive", True, _wait_no_invalidate(conn, events, redir_key, 0.2))
+
+        check("TRACKING OFF cleanup", b"OK", tcmd("CLIENT", "TRACKING", "OFF"))
+    finally:
+        conn.disconnect()
+        if target is not None:
+            target.disconnect()
+        r.delete("py:r2:tr:key", "py:r2:tr:ttl", "py:r2:tr:self",
+                 "py:r2:tr:opt:no", "py:r2:tr:opt:yes", "py:r2:tr:redir")
 
 
 def main():

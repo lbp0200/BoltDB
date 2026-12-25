@@ -167,7 +167,7 @@ func (h *Handler) runScriptCommand(
 		}
 		return proto.NewError(formatLuaRuntimeError(err, sha))
 	}
-	return luaToRESP(l, l.Get(-1))
+	return luaToRESP(l, l.Get(-1), state.respVersion)
 }
 
 // isScriptBusyWhitelist 报告命令在脚本超时 BUSY 时是否放行（SCRIPT KILL / SHUTDOWN / 连接管理）。

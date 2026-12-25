@@ -71,7 +71,7 @@ func tsLabels(labels map[string]string, selected []string, resp3 bool, order ...
 			if exists {
 				elems = append(elems, proto.NewBulkString([]byte(value)))
 			} else {
-				elems = append(elems, &proto.Null{})
+				elems = append(elems, nilBulkString(3))
 			}
 		}
 		return &proto.Map{Elems: elems}
@@ -91,7 +91,7 @@ func tsLabels(labels map[string]string, selected []string, resp3 bool, order ...
 	}
 	for _, key := range selected {
 		value, exists := labels[key]
-		var valueRESP proto.RESP = &proto.Null{}
+		valueRESP := nilBulkString(2)
 		if exists {
 			valueRESP = proto.NewBulkString([]byte(value))
 		}
@@ -427,7 +427,11 @@ func tsInfoRESP(info *store.TimeSeriesInfo, resp3 bool) proto.RESP {
 	add("chunkSize", proto.NewInteger(4096))
 	add("chunkType", proto.NewSimpleString(info.Encoding))
 	if info.DuplicatePolicy == "" {
-		add("duplicatePolicy", &proto.Null{})
+		if resp3 {
+			add("duplicatePolicy", &proto.Null{})
+		} else {
+			add("duplicatePolicy", proto.NewBulkString(nil))
+		}
 	} else {
 		add("duplicatePolicy", proto.NewSimpleString(info.DuplicatePolicy))
 	}
@@ -437,7 +441,11 @@ func tsInfoRESP(info *store.TimeSeriesInfo, resp3 bool) proto.RESP {
 		add("labels", tsLabels(info.Labels, nil, false, info.LabelOrder))
 	}
 	if info.SourceKey == "" {
-		add("sourceKey", &proto.Null{})
+		if resp3 {
+			add("sourceKey", &proto.Null{})
+		} else {
+			add("sourceKey", proto.NewBulkString(nil))
+		}
 	} else {
 		add("sourceKey", proto.NewBulkString([]byte(info.SourceKey)))
 	}

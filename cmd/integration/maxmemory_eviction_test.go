@@ -65,6 +65,12 @@ func TestMaxmemoryEvictionReplicaPropagation(t *testing.T) {
 		_ = master.Do(ctx, "CONFIG", "SET", "maxmemory-policy", "noeviction").Err()
 	}()
 
+	statsM, err := master.Info(ctx, "stats").Result()
+	assert.NoError(t, err)
+	evictedM, err := strconv.ParseInt(saveIntegrationInfoField(t, statsM, "evicted_keys"), 10, 64)
+	assert.NoError(t, err)
+	assert.True(t, evictedM > 0)
+
 	// 主节点至少淘汰一个 key（主节点 evicted_keys > 0）；等待副本应用 DEL 后
 	// key 集一致且副本未自行淘汰。
 	ok := testutil.Poll(ctx, 5*time.Second, func() bool {

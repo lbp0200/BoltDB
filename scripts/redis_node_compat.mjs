@@ -501,6 +501,245 @@ async function test_acl(r, port) {
   check("DELUSER missing", 0, await r.sendCommand(["ACL", "DELUSER", "bob"]));
 }
 
+function nodeInfoField(info, field) {
+  for (const line of info.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith(field + ":")) {
+      return trimmed.slice(field.length + 1);
+    }
+  }
+  return null;
+}
+
+async function expectNodeReject(name, substr, fn) {
+  TOTAL++;
+  try {
+    await fn();
+    console.log(`  ${RED}FAIL${NC} ${name} — expected error, got none`);
+    FAIL++;
+  } catch (e) {
+    const msg = String(e.message || e);
+    if (msg.includes(substr)) {
+      console.log(`  ${GREEN}PASS${NC} ${name}`);
+      PASS++;
+    } else {
+      console.log(`  ${RED}FAIL${NC} ${name}`);
+      console.log(`    Expected error containing: ${substr}`);
+      console.log(`    Got: ${msg}`);
+      FAIL++;
+    }
+  }
+}
+
+async function test_r2a_maxmemory_save_lua(r) {
+  section("R2A MAXMEMORY / SAVE / APPENDONLY / LUA");
+
+  // save 默认值/规范化/校验
+  let cfg = await r.sendCommand(["CONFIG", "GET", "save"]);
+  check("default save", "3600 1 300 100 60 10000", cfg[1]);
+  check("CONFIG SET save canonical", "OK", await r.sendCommand(["CONFIG", "SET", "save", "900 1"]));
+  cfg = await r.sendCommand(["CONFIG", "GET", "save"]);
+  check("CONFIG GET save canonical", "900 1", cfg[1]);
+  await expectNodeReject("CONFIG SET save invalid", "Invalid save parameters",
+    () => r.sendCommand(["CONFIG", "SET", "save", "bad"]));
+  cfg = await r.sendCommand(["CONFIG", "GET", "save"]);
+  check("save unchanged after invalid", "900 1", cfg[1]);
+  await r.sendCommand(["CONFIG", "SET", "save", "3600 1 300 100 60 10000"]);
+
+  // appendonly：AOF 未实现，yes 明确报错
+  await expectNodeReject("CONFIG SET appendonly yes rejected", "not supported",
+    () => r.sendCommand(["CONFIG", "SET", "appendonly", "yes"]));
+  let appendOnly = await r.sendCommand(["CONFIG", "GET", "appendonly"]);
+  check("appendonly remains no", "no", appendOnly[1]);
+  check("CONFIG SET appendonly no", "OK", await r.sendCommand(["CONFIG", "SET", "appendonly", "no"]));
+
+  // SAVE/BGSAVE/LASTSAVE + INFO persistence
+  await r.set("nd:r2:save", "v");
+  const beforeInfo = await r.info("persistence");
+  const savesBefore = Number(nodeInfoField(beforeInfo, "rdb_saves"));
+  check("SAVE", "OK", await r.sendCommand(["SAVE"]));
+  const info = await r.info("persistence");
+  for (const field of [
+    "rdb_changes_since_last_save", "rdb_bgsave_in_progress", "rdb_last_save_time",
+    "rdb_last_bgsave_status", "rdb_last_bgsave_time_sec", "rdb_current_bgsave_time_sec",
+    "rdb_saves",
+  ]) {
+    check(`INFO persistence has ${field}`, true, nodeInfoField(info, field) !== null);
+  }
+  check("SAVE clears dirty", "0", nodeInfoField(info, "rdb_changes_since_last_save"));
+  check("SAVE increments rdb_saves", true, Number(nodeInfoField(info, "rdb_saves")) >= savesBefore + 1);
+  check("LASTSAVE valid", true, Number(await r.sendCommand(["LASTSAVE"])) > 0);
+  const savesBeforeBg = Number(nodeInfoField(info, "rdb_saves"));
+  check("BGSAVE", "Background saving started", await r.sendCommand(["BGSAVE"]));
+  let bgInfo = "";
+  let bgOk = false;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 5000) {
+    bgInfo = await r.info("persistence");
+    if (nodeInfoField(bgInfo, "rdb_bgsave_in_progress") === "0" &&
+        Number(nodeInfoField(bgInfo, "rdb_saves")) >= savesBeforeBg + 1) {
+      bgOk = true;
+      break;
+    }
+    await new Promise(res => setTimeout(res, 50));
+  }
+  check("BGSAVE completed (INFO)", true, bgOk);
+  check("BGSAVE status ok", "ok", nodeInfoField(bgInfo, "rdb_last_bgsave_status"));
+  await expectNodeReject("BGSAVE invalid arg", "syntax error",
+    () => r.sendCommand(["BGSAVE", "FOO"]));
+  await r.del("nd:r2:save");
+
+  // maxmemory/noeviction
+  await r.set("nd:r2:oom", "kept");
+  check("CONFIG SET maxmemory 1", "OK", await r.sendCommand(["CONFIG", "SET", "maxmemory", "1"]));
+  await expectNodeReject("OOM SET rejected", "OOM command not allowed",
+    () => r.set("nd:r2:oom2", "v"));
+  checkBulk("GET allowed under OOM", "kept", await r.get("nd:r2:oom"));
+  check("DEL allowed under OOM", 1, await r.del("nd:r2:oom"));
+  check("CONFIG SET maxmemory 0", "OK", await r.sendCommand(["CONFIG", "SET", "maxmemory", "0"]));
+  check("SET works after OOM reset", "OK", await r.set("nd:r2:oom3", "v"));
+  await r.del("nd:r2:oom3");
+
+  // Lua / SCRIPT / FUNCTION
+  const key = "nd:r2:lua";
+  check("EVAL integer", 1, await r.sendCommand(["EVAL", "return 1", "0"]));
+  checkBulk("EVAL string", "hello", await r.sendCommand(["EVAL", "return 'hello'", "0"]));
+  checkNil("EVAL false RESP2 nil", await r.sendCommand(["EVAL", "return false", "0"]));
+  checkNil("EVAL nil RESP2 nil", await r.sendCommand(["EVAL", "return nil", "0"]));
+  checkNil("EVAL redis.call missing GET", await r.sendCommand(["EVAL", "return redis.call('GET','nd:r2:missing')", "0"]));
+  check("EVAL KEYS/ARGV", '["mykey","myarg"]',
+    JSON.stringify(await r.sendCommand(["EVAL", "return {KEYS[1],ARGV[1]}", "1", "mykey", "myarg"])));
+  check("EVAL redis.call SET", "OK",
+    await r.sendCommand(["EVAL", "return redis.call('SET',KEYS[1],ARGV[1])", "1", key, "lv"]));
+  checkBulk("EVAL redis.call GET", "lv",
+    await r.sendCommand(["EVAL", "return redis.call('GET',KEYS[1])", "1", key]));
+  const sha = await r.sendCommand(["SCRIPT", "LOAD", "return redis.call('GET', KEYS[1])"]);
+  check("SCRIPT LOAD sha length", 40, sha.length);
+  check("SCRIPT EXISTS", "[1]", JSON.stringify(await r.sendCommand(["SCRIPT", "EXISTS", sha])));
+  checkBulk("EVALSHA", "lv", await r.sendCommand(["EVALSHA", sha, "1", key]));
+  const lib = "#!lua name=nd_r2_lib\nredis.register_function('nd_r2_echo', function(keys, args) return {keys[1], args[1]} end)";
+  check("FUNCTION LOAD", "nd_r2_lib", await r.sendCommand(["FUNCTION", "LOAD", lib]));
+  check("FCALL", '["nd:r2:fc","arg"]',
+    JSON.stringify(await r.sendCommand(["FCALL", "nd_r2_echo", "1", "nd:r2:fc", "arg"])));
+  const fnList = JSON.stringify(await r.sendCommand(["FUNCTION", "LIST"]));
+  check("FUNCTION LIST contains function", true, fnList.includes("nd_r2_echo"));
+  await r.del(key);
+}
+
+async function test_r2b_tracking_resp3(r, port) {
+  section("R2B CLIENT TRACKING (RESP3 PUSH)");
+  const sleep = ms => new Promise(res => setTimeout(res, ms));
+  const waitEvent = async (events, key, timeoutMs) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeoutMs) {
+      if (events.includes(key)) return true;
+      await sleep(20);
+    }
+    return events.includes(key);
+  };
+
+  const tracker = createClient({
+    socket: { host: "127.0.0.1", port },
+    RESP: 3,
+    emitInvalidate: true,
+  });
+  const events = [];
+  tracker.on("invalidate", k => events.push(k === null ? null : String(k)));
+  await tracker.connect();
+  let target = null;
+  try {
+    // ON → OFF → PING 模式切换
+    for (let i = 0; i < 2; i++) {
+      check("TRACKING OFF", "OK", await tracker.sendCommand(["CLIENT", "TRACKING", "OFF"]));
+      check("TRACKING ON", "OK", await tracker.sendCommand(["CLIENT", "TRACKING", "ON"]));
+      check("PING after TRACKING OFF", "PONG", await tracker.ping());
+    }
+
+    const key = "nd:r2:tr:key";
+    const ttlKey = "nd:r2:tr:ttl";
+    await r.set(key, "v1");
+    checkBulk("tracked GET", "v1", await tracker.get(key));
+    const clientsInfo = await r.info("clients");
+    check("INFO clients tracking_clients>0", true,
+      /tracking_clients:[1-9][0-9]*/.test(clientsInfo));
+    const statsInfo = await r.info("stats");
+    for (const field of [
+      "tracking_total_keys", "tracking_total_items", "tracking_total_prefixes",
+      "tracking_backpressure_closed", "tracking_table_evictions",
+    ]) {
+      check(`INFO stats has ${field}`, true, statsInfo.includes(field + ":"));
+    }
+    events.length = 0;
+    await r.set(key, "v2");
+    check("invalidate push on SET", true, await waitEvent(events, key, 2000));
+
+    await r.set(ttlKey, "v", { PX: 1000 });
+    checkBulk("tracked TTL GET", "v", await tracker.get(ttlKey));
+    check("invalidate push on TTL expiry", true, await waitEvent(events, ttlKey, 4000));
+
+    // BCAST NOLOOP
+    events.length = 0;
+    check("TRACKING ON BCAST NOLOOP", "OK",
+      await tracker.sendCommand(["CLIENT", "TRACKING", "ON", "BCAST", "NOLOOP"]));
+    const ti = await tracker.sendCommand(["CLIENT", "TRACKINGINFO"]);
+    check("TRACKINGINFO bcast flag", true, Array.isArray(ti.flags) && ti.flags.includes("bcast"));
+    const selfKey = "nd:r2:tr:self";
+    await tracker.set(selfKey, "self");
+    await sleep(200);
+    check("BCAST NOLOOP no self invalidate", false, events.includes(selfKey));
+    await r.set(selfKey, "other");
+    check("BCAST NOLOOP other invalidate", true, await waitEvent(events, selfKey, 2000));
+
+    // OPTIN
+    events.length = 0;
+    check("TRACKING OFF (for OPTIN)", "OK", await tracker.sendCommand(["CLIENT", "TRACKING", "OFF"]));
+    check("TRACKING ON OPTIN", "OK", await tracker.sendCommand(["CLIENT", "TRACKING", "ON", "OPTIN"]));
+    const optNo = "nd:r2:tr:opt:no";
+    const optYes = "nd:r2:tr:opt:yes";
+    await r.set(optNo, "v1");
+    checkBulk("OPTIN GET without CACHING YES", "v1", await tracker.get(optNo));
+    await r.set(optNo, "v2");
+    await sleep(200);
+    check("OPTIN without CACHING YES no push", false, events.includes(optNo));
+    check("CLIENT CACHING YES", "OK", await tracker.sendCommand(["CLIENT", "CACHING", "YES"]));
+    await r.set(optYes, "v1");
+    checkBulk("OPTIN GET with CACHING YES", "v1", await tracker.get(optYes));
+    await r.set(optYes, "v2");
+    check("OPTIN CACHING YES push", true, await waitEvent(events, optYes, 2000));
+
+    // REDIRECT
+    target = createClient({
+      socket: { host: "127.0.0.1", port },
+      RESP: 3,
+      emitInvalidate: true,
+    });
+    const targetEvents = [];
+    target.on("invalidate", k => targetEvents.push(k === null ? null : String(k)));
+    await target.connect();
+    const targetId = await target.sendCommand(["CLIENT", "ID"]);
+    check("target CLIENT ID", true, typeof targetId === "number" && targetId > 0);
+    events.length = 0;
+    check("TRACKING OFF (for REDIRECT)", "OK", await tracker.sendCommand(["CLIENT", "TRACKING", "OFF"]));
+    check("TRACKING ON REDIRECT", "OK",
+      await tracker.sendCommand(["CLIENT", "TRACKING", "ON", "REDIRECT", String(targetId)]));
+    check("CLIENT GETREDIR", targetId, await tracker.sendCommand(["CLIENT", "GETREDIR"]));
+    const redirKey = "nd:r2:tr:redir";
+    await r.set(redirKey, "v1");
+    checkBulk("redirect reader GET", "v1", await tracker.get(redirKey));
+    await r.set(redirKey, "v2");
+    check("redirected invalidate reaches target", true,
+      await waitEvent(targetEvents, redirKey, 2000));
+    await sleep(150);
+    check("redirect source does not receive", false, events.includes(redirKey));
+    check("TRACKING OFF cleanup", "OK", await tracker.sendCommand(["CLIENT", "TRACKING", "OFF"]));
+  } finally {
+    try { await tracker.quit(); } catch {}
+    if (target) { try { await target.quit(); } catch {} }
+    await r.del(["nd:r2:tr:key", "nd:r2:tr:ttl", "nd:r2:tr:self",
+      "nd:r2:tr:opt:no", "nd:r2:tr:opt:yes", "nd:r2:tr:redir"]);
+  }
+}
+
 async function run_all(port) {
   const r = createClient({ url: `redis://127.0.0.1:${port}` });
   await r.connect();
@@ -522,6 +761,8 @@ async function run_all(port) {
     await test_command_keyflags(r);
     await test_config_cluster(r);
     await test_acl(r, port);
+    await test_r2a_maxmemory_save_lua(r);
+    await test_r2b_tracking_resp3(r, port);
   } finally {
     try { await r.quit(); } catch (e) { /* ignore quit errors */ }
   }

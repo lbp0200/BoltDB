@@ -142,6 +142,23 @@ All items below have been verified via automated compatibility test suites
 > 改期重排，FLUSHDB/FLUSHALL 清理，§3）；NO-EVICT 语义见下方 Note。
 > 方案：`docs/plans/client-tracking-invalidation.md`。
 
+> Note (r2-client-suites, 2026-12-25): **R2 三语言客户端端到端回归**（报告
+> `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`）：redis-py 355 / node-redis 222 /
+> redis-cli 150 全绿，覆盖 save 默认值/规范化/SAVE/BGSAVE/LASTSAVE/INFO persistence、
+> `appendonly yes` 明确拒绝、maxmemory/noeviction OOM 与 GET/DEL 放行、Lua EVAL/SCRIPT/EVALSHA/
+> FUNCTION/FCALL、以及真实 RESP3 CLIENT TRACKING 推送（模式切换、TTL 过期、BCAST NOLOOP、
+> OPTIN CACHING YES、REDIRECT、TRACKINGINFO/INFO 指标；副本 apply 由 Go 集成覆盖）。
+> **顺带修复两处真实协议缺陷**：① Lua `luaToRESP` 的 false/nil（含数组元素与 FUNCTION LIST
+> description）原先无条件返回 RESP3 Null `_`，RESP2 驱动解析报错 → 现按 `respVersion` 返回
+> RESP2 nil bulk `$-1` / RESP3 `_`；② `CLIENT TRACKING OFF` 后 tracking loop 返回主循环时遗留
+> reader goroutine 与主循环抢读同一 `bufio.Reader` 吞命令（OFF 后下一条命令超时）→ 现在 OFF
+> 后继续在 tracking loop 处理（统一走 `writeCommandResponses`），仅 pubsub/monitor/关闭退出。
+> 此外 `TS.INFO` 的空 `duplicatePolicy`/`sourceKey` 在 RESP2 改回 nil bulk（RESP3 仍 Null），
+> 修复 redis-py RESP2 解析 `_` 失败。**声明边界**：redis-py 6.4 原生客户端缓存要求 HELLO
+> `server=redis` 且版本≥7.4，BoltDB HELLO 保持 `server=boltdb`，故用 redis-py RESP3 解析器显式
+> 断言 push（node-redis 用 `emitInvalidate` 事件），不冒充 Redis 身份；tracking 连接进入
+> pubsub/monitor 的退出路径沿用原实现，未在本轮改动。
+>
 > Note (save-autosave, 2026-12-25): **C3 `save` 规则自动 BGSAVE**（方案
 > `docs/plans/save-auto-bgsave.md`）：默认 `save = "3600 1 300 100 60 10000"`（对齐 Redis 8.2.1）；
 > `CONFIG SET save` 按 Redis 规则校验/规范化（成对 `seconds>=1 changes>=0`、字面单空格切分、空串

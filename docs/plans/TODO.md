@@ -25,7 +25,10 @@
 > TD-1～TD-5、nightly-soak 与 MIGRATE 正确性均已收口，118 全量 `-race` 和 nightly baseline 全绿。
 > **今后所有测试固定到 118 编译容器，2.16 只用于部署、不运行任何测试。**
 >
-> **当前路线（2026-12-25；C3 完成）**：B1 发版 v8.64.0 与 B2 5h soak 已完成；
+> **当前路线（2026-12-25；R2 完成）**：R2 三语言端到端回归已完成（redis-py 355/node 222/
+> cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF reader 抢读、TS.INFO RESP2 Null）——报告
+> `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`；下一项 **R1 发版部署 C1–C3**
+> 待用户决定时机。B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
 > BGSAVE** 均已完成；剩余任务见 `docs/plans/remaining-roadmap.md`；
@@ -57,9 +60,9 @@
 
 ### 下一步实施路线（2026-12-25 规划）
 
-> **剩余任务权威列表：`docs/plans/remaining-roadmap.md`**（R1 发版部署 C1–C3、R2 新能力
-> 端到端回归、R3 Lua 阶段 4、R4 C2 收尾、R5 RDB 保留/恢复、R6–R9 暂缓/不做）。以下为
-> 已完成 C1–C3 的历史路线与验证记录；新工作包按该路线图经用户指派启动。
+> **剩余任务权威列表：`docs/plans/remaining-roadmap.md`**（R1 发版部署 C1–C3、**R2 新能力
+> 端到端回归已完成 2026-12-25**、R3 Lua 阶段 4、R4 C2 收尾、R5 RDB 保留/恢复、R6–R9
+> 暂缓/不做）。以下为已完成 C1–C3 的历史路线与验证记录；新工作包按该路线图经用户指派启动。
 
 | 顺序 | 工作包 | 优先级 | 边界 |
 |---|---|---|---|

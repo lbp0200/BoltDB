@@ -44,11 +44,12 @@ func TestLuaEvalTypes(t *testing.T) {
 	if n, ok := luaExec(t, h, state, "EVAL", "return true", "0").(*proto.Integer); !ok || int64(*n) != 1 {
 		t.Fatal("return true should be Integer 1")
 	}
-	if _, ok := luaExec(t, h, state, "EVAL", "return false", "0").(*proto.Null); !ok {
-		t.Fatal("return false should be Null")
-	}
-	if _, ok := luaExec(t, h, state, "EVAL", "return nil", "0").(*proto.Null); !ok {
-		t.Fatal("return nil should be Null")
+	// 默认 state 为 RESP2：nil/false 编码为 nil bulk（RESP3 Null 见 lua_resp2_test.go）。
+	for _, script := range []string{"return false", "return nil"} {
+		bs, ok := luaExec(t, h, state, "EVAL", script, "0").(*proto.BulkString)
+		if !ok || (bs != nil && len(*bs) != 0) {
+			t.Fatal(script + " should be RESP2 nil bulk")
+		}
 	}
 	if d, ok := luaExec(t, h, state, "EVAL", "return 1.5", "0").(*proto.Double); !ok || d.Value != 1.5 {
 		t.Fatal("return 1.5 should be Double 1.5")

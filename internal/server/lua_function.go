@@ -79,7 +79,11 @@ func (h *Handler) handleFUNCTION(state *connState, args [][]byte, remoteAddr str
 		h.functionMu.Unlock()
 		return proto.NewSimpleString("OK")
 	case "LIST":
-		return h.functionList()
+		respVersion := 0
+		if state != nil {
+			respVersion = state.respVersion
+		}
+		return h.functionList(respVersion)
 	default:
 		return proto.NewError("ERR Unknown FUNCTION subcommand '" + string(args[0]) + "'")
 	}
@@ -144,7 +148,7 @@ func (h *Handler) functionLoad(state *connState, args [][]byte, remoteAddr strin
 }
 
 // functionList 实现 FUNCTION LIST（library_name/engine/functions/name/description/flags）。
-func (h *Handler) functionList() proto.RESP {
+func (h *Handler) functionList(respVersion int) proto.RESP {
 	h.functionMu.RLock()
 	defer h.functionMu.RUnlock()
 	libs := make([]proto.RESP, 0, len(h.functionLibs))
@@ -155,7 +159,7 @@ func (h *Handler) functionList() proto.RESP {
 				proto.NewBulkString([]byte("name")),
 				proto.NewBulkString([]byte(f)),
 				proto.NewBulkString([]byte("description")),
-				&proto.Null{},
+				nilBulkString(respVersion),
 				proto.NewBulkString([]byte("flags")),
 				&proto.NestedArray{Elems: []proto.RESP{}},
 			}})
@@ -275,5 +279,5 @@ func (h *Handler) handleFCALL(state *connState, args [][]byte, remoteAddr string
 		}
 		return proto.NewError(formatLuaRuntimeError(err, luaSHA1(lib.script)))
 	}
-	return luaToRESP(l, l.Get(-1))
+	return luaToRESP(l, l.Get(-1), state.respVersion)
 }

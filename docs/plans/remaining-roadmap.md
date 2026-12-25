@@ -11,7 +11,7 @@
 | 编号 | 任务 | 建议优先级 | 性质 | 前置条件 |
 |---|---|---|---|---|
 | R1 | 发版部署 C1–C3（v8.65.0 候选） | 高（由用户决定） | 标准发版 | 用户决定发版；C1–C3 全套门禁/soak |
-| R2 | 新能力端到端场景回归（tracking/maxmemory/save/Lua） | 高（随 R1） | 测试工程 | 无（可与 R1 并行） |
+| R2 | 新能力端到端场景回归（tracking/maxmemory/save/Lua） | **已完成（2026-12-25）** | 测试工程 | 报告 `docs/audits/r2-client-end-to-end-regression-2026-12-25.md` |
 | R3 | C6 Lua 阶段 4：ACL / REPLICATE / 白名单 | 中 | 中等工程 | 生产重度脚本或兼容性实测驱动 |
 | R4 | C2 收尾：LFU、内存硬上限/RSS 口径 | 中低 | 中等工程 | 明确兼容需求；必须声明 Alloc 边界 |
 | R5 | RDB 保留策略与启动恢复（save 后续） | 中低 | 小-中工程 | 快照实际被运维依赖时 |
@@ -48,7 +48,11 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
 **风险/注意**：默认 save 规则上线后会自动产生 RDB 快照（新行为）；`appendonly yes` 现在明确报错，
 可能打断依赖旧“no-op 接受 yes”的部署配置——CHANGELOG/巡检必须显式说明。
 
-## 3. R2：新能力端到端场景回归（建议随 R1 完成）
+## 3. R2：新能力端到端场景回归（**已完成 2026-12-25**）
+
+> 结果：redis-py 355 / node-redis 222 / redis-cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF
+> reader 抢读、TS.INFO RESP2 Null 三处真实客户端缺陷；118 `-race` server/integration/
+> replication/复制回归 PASS。详见 `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`。
 
 **价值**：C1–C3 目前主要靠 Go 单测/集成覆盖，三语言客户端套件还没有这些新能力的用例；
 防止“单元语义正确但真实客户端/驱动组合失败”。

@@ -6,8 +6,9 @@
 > `docs/plans/cluster-depth-myshardid-slotstats-failover.md` 的方案格式）。
 > 登记日期 2026-12-23，基线 HEAD `ba9ccde`（线上 v8.63.0=`96dfa40`）。
 > **2026-12-25 更新**：C1/C1b、C2 全部、C3 已完成（当前 HEAD `21ff382`）；剩余任务与建议
-> 顺序已单独规划到 `docs/plans/remaining-roadmap.md`（R1 发版部署、R2 端到端回归、R3 Lua 阶段 4、
-> R4 C2 收尾、R5 RDB 保留/恢复、R6–R9 暂缓/不做），以该文件为剩余任务权威列表。
+> 顺序已单独规划到 `docs/plans/remaining-roadmap.md`（R1 发版部署、**R2 端到端回归已完成
+> 2026-12-25**、R3 Lua 阶段 4、R4 C2 收尾、R5 RDB 保留/恢复、R6–R9 暂缓/不做），以该文件为
+> 剩余任务权威列表。
 
 ## P0 — 价值落地，随时可启动
 
