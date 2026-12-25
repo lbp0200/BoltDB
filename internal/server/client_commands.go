@@ -614,6 +614,7 @@ func (h *Handler) handleClientTracking(
 		}
 		if mode == "OFF" {
 			resetClientTracking(state)
+			h.trackingUnregisterOff(state)
 			return proto.OK
 		}
 		if bcast && len(prefixes) == 0 {
@@ -628,6 +629,10 @@ func (h *Handler) handleClientTracking(
 		state.trackingPrefixes = prefixes
 		state.trackingRedirect.Store(redirect)
 		state.tracking.Store(true)
+		if !h.trackingRegisterOn(state, redirect, bcast, prefixes) {
+			resetClientTracking(state)
+			return proto.NewError("ERR tracking registration failed (too many prefixes or prefix too long)")
+		}
 		return proto.OK
 	case "SETINFO":
 		// CLIENT SETINFO [LIB-NAME name] [LIB-VER ver]

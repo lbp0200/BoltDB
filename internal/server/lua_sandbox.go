@@ -35,6 +35,9 @@ type luaSandbox struct {
 	remoteAddr  string
 	readOnly    bool // EVAL_RO/EVALSHA_RO：拒绝写命令
 	running     *runningScriptState
+	// C1：脚本内 redis.call 的写 key（脚本结束合并为一条失效）。
+	writeKeys   []string
+	callerState *connState // 发起 EVAL/FCALL 的连接（NOLOOP origin）
 }
 
 // newScriptConnState 构造脚本内 redis.call 用的内部连接状态：
@@ -180,6 +183,9 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 	}
 	state := sb.newScriptConnState()
 	resp := sb.handler.executeCommand(state, cmd, args, sb.remoteAddr)
+	if !isErrorResponse(resp) && isWriteCommand(cmd) {
+		sb.writeKeys = append(sb.writeKeys, writeKeysForTracking(cmd, args)...)
+	}
 	// effects replication：processRequest 在 executeCommand 外层做传播，redis.call 绕过
 	// processRequest，需自行对写命令传播（propagateCommandResult 内部过滤非 master/非写/失败）。
 	fullArgs := make([][]byte, 0, len(args)+1)
@@ -195,6 +201,15 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 	}
 	l.Push(sb.respToLua(l, resp))
 	return 1
+}
+
+// flushTracking 在脚本结束时合并发出失效（对齐 Redis 实测：脚本内多个写合并一条 push）。
+func (sb *luaSandbox) flushTracking() {
+	if len(sb.writeKeys) == 0 || sb.handler == nil {
+		return
+	}
+	sb.handler.trackingInvalidateWrite(sb.callerState, sb.writeKeys)
+	sb.writeKeys = nil
 }
 
 // luaRedisLog 实现 redis.log(level, msg)（DEBUG=0/VERBOSE=1/NOTICE=2/WARNING=3）。

@@ -65,8 +65,7 @@ type connState struct {
 	// 该连接（Redis 语义：客户端声明自身可以承受大输出缓冲）。
 	noEvict atomic.Bool
 	// tracking 由 CLIENT TRACKING ON/OFF 设置：客户端缓存跟踪开关。
-	// BoltDB 不推送 RESP3 失效通知，但状态必须真实存储（CLIENT INFO /
-	// GETREDIR 可见），而非 no-op。
+	// key 被修改时向 RESP3 接收方推送 `invalidate`（C1）。
 	tracking atomic.Bool
 	// trackingRedirect 是 CLIENT TRACKING ... REDIRECT <id> 的重定向目标
 	// 客户端 ID（GETREDIR 返回；0 = 无重定向）。
@@ -79,6 +78,11 @@ type connState struct {
 	trackingNoLoop   bool
 	trackingCaching  int // 0=未设置，1=caching-yes，-1=caching-no
 	trackingPrefixes []string
+	// C1 失效推送：trackingClient 注册句柄与接收队列（tracking loop 消费）。
+	trackingClient   *trackingClient
+	trackingOut      chan *proto.Push
+	trackingTargetOf atomic.Bool // 本连接是其他连接的 REDIRECT 目标
+	trackingMu       sync.Mutex  // 保护 trackingClient 注册/注销与 dirtyByOther
 	// currentCmd is set for the duration of executeCommand so redirect/fence
 	// helpers know whether the access is a write (IMPORTING write fence).
 	currentCmd string
@@ -589,6 +593,7 @@ func (h *Handler) handleConnection(conn net.Conn) {
 			h.PubSub.RemoveSubscriber(sub)
 		}
 		h.unregisterMonitorClient(state)
+		h.trackingUnregisterOff(state)
 		if len(state.watchedKeys) > 0 {
 			h.watchMu.Lock()
 			for key := range state.watchedKeys {
@@ -676,6 +681,25 @@ func (h *Handler) runConnectionLoop(
 	remoteAddr string,
 ) bool {
 	for {
+		// C1：RESP3 tracking 接收方进入「命令+失效推送」混合循环。
+		// TRACKING OFF / pubsub / monitor 切换后由 tracking loop 返回，
+		// 主循环继续按 pubsub/monitor 分流（保持原有优先级）。
+		if trackingIsReceiver(state) {
+			state.mu.Lock()
+			inPubSubNow := state.subscriber != nil
+			monNow := state.monitoring
+			state.mu.Unlock()
+			if !inPubSubNow && !monNow {
+				h.runTrackingLoop(state.ctx, conn, reader, writer, state, remoteAddr)
+				// tracking loop 返回：可能 OFF（回主循环）或连接结束（返回）。
+				if !state.tracking.Load() && !state.trackingTargetOf.Load() {
+					// 回到主循环处理 OFF 后的普通命令。
+				} else {
+					return false
+				}
+				continue
+			}
+		}
 		responses, processed, takeover, ok := h.readCommandBatch(
 			conn,
 			reader,
@@ -1006,6 +1030,36 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 	// 如果是主节点且是写命令，传播到从节点（规范化 + 条件写/非确定性过滤）。
 	// 该逻辑与 EXEC 内逐命令传播共用 propagateCommandResult，保证主从一致。
 	h.propagateCommandResult(cmd, req.Args, resp)
+
+	// C1 CLIENT TRACKING：成功命令后记录读 key / 广播写失效。
+	// 在 EXEC/Lua 内部（state.inExec 或脚本 redis.call）不逐条处理——
+	// 由 EXEC/Lua 结束时合并为一条失效（对齐 Redis 实测）。
+	// 入队（QUEUED）不算真正执行，不触发失效（否则 EXEC 内命令会推两次：
+	// 入队一次 + EXEC 一次）。
+	isQueued := false
+	if ss, ok := resp.(*proto.SimpleString); ok && string(*ss) == "QUEUED" {
+		isQueued = true
+	}
+	if !isErrorResponse(resp) && !state.inExec && !isQueued {
+		switch {
+		case cmd == "EXEC" || cmd == "EVAL" || cmd == "EVALSHA" ||
+			cmd == "EVAL_RO" || cmd == "EVALSHA_RO" || cmd == "FCALL" || cmd == "FCALL_RO":
+			// 合并失效由 handleEXEC / Lua 沙箱在结束时统一发出（对齐 Redis 实测
+			// EXEC 两条 SET → 一条 push）。此处不逐条处理。
+		case cmd == "FLUSHDB" || cmd == "FLUSHALL":
+			h.trackingFlushAll() // invalidate + null（全库失效）
+		case isWriteCommand(cmd):
+			if keys := writeKeysForTracking(cmd, args[1:]); len(keys) > 0 {
+				h.trackingInvalidateWrite(state, keys)
+			}
+		default:
+			h.trackingReadKeys(state, cmd, args[1:])
+		}
+	}
+	// CLIENT CACHING YES/NO 的一次性语义：下一条命令消费后清零。
+	if cmd != "CLIENT" {
+		state.trackingCaching = 0
+	}
 
 	// 广播到 MONITOR 客户端（不广播 MONITOR 自身的请求）
 	if cmd != "MONITOR" {

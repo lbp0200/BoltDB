@@ -659,6 +659,7 @@ func (h *Handler) handleRESET(state *connState, args [][]byte, remoteAddr string
 		state.clientInfo.Name = ""
 	}
 	resetClientTracking(state)
+	h.trackingUnregisterOff(state)
 	state.mu.Unlock()
 
 	if state.watchedKeys != nil {

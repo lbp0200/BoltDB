@@ -150,7 +150,9 @@ func (h *Handler) runScriptCommand(
 		remoteAddr:  remoteAddr,
 		readOnly:    readOnly,
 		running:     rs,
+		callerState: state,
 	}
+	defer sb.flushTracking()
 	sb.registerRedisAPI(l, keys, argv)
 
 	fn, err := l.Load(strings.NewReader(script), "@user_script")

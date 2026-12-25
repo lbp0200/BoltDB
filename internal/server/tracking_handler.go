@@ -1,0 +1,162 @@
+package server
+
+import (
+	"strconv"
+	"sync"
+	"unsafe"
+
+	"github.com/lbp0200/BoltDB/internal/proto"
+)
+
+// trackingRegistry 的 lazy 初始化（兼容手写 &Handler{} 的测试与 main 构造，
+// 与 ensureSlowlog 同一模式）。
+var trackingRegistryInit sync.Map // *Handler → *trackingRegistry
+
+func (h *Handler) trackingReg() *trackingRegistry {
+	if v, ok := trackingRegistryInit.Load(h); ok {
+		return v.(*trackingRegistry)
+	}
+	tr := newTrackingRegistry(h.trackingTableMaxKeys())
+	actual, _ := trackingRegistryInit.LoadOrStore(h, tr)
+	return actual.(*trackingRegistry)
+}
+
+func (h *Handler) trackingTableMaxKeys() int {
+	if v := h.runtimeConfigValue("tracking-table-max-keys"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 1_000_000
+}
+
+// trackingRegisterOn 在 CLIENT TRACKING ON 成功后注册本连接到 registry。
+// 每次 ON 重建 trackingClient（覆盖旧模式），由 registry.register 负责先注销旧的。
+func (h *Handler) trackingRegisterOn(state *connState, redirectID int64, bcast bool, prefixes []string) bool {
+	tr := h.trackingReg()
+	state.trackingMu.Lock()
+	defer state.trackingMu.Unlock()
+	if state.trackingOut == nil {
+		state.trackingOut = make(chan *proto.Push, trackingOutQueueSize)
+	}
+	// clientInfo 在真实连接上由 initConnection 设置；测试手写 connState 时
+	// 为 nil——用 state 指针地址作为唯一 ID，保证注册可用（不影响 REDIRECT，
+	// 因为 REDIRECT 需要显式 client id）。
+	var id int64
+	if state.clientInfo != nil {
+		id = state.clientInfo.ID
+	} else {
+		id = int64(uintptr(unsafe.Pointer(state)))
+	}
+	var bcastPrefixes []string
+	if bcast {
+		bcastPrefixes = prefixes
+		if bcastPrefixes == nil {
+			bcastPrefixes = []string{}
+		}
+	}
+	c := &trackingClient{
+		id:            id,
+		state:         state,
+		out:           state.trackingOut,
+		redirectID:    redirectID,
+		bcastPrefixes: bcastPrefixes,
+		dirtyByOther:  map[string]struct{}{},
+	}
+	if !tr.register(c) {
+		return false
+	}
+	state.trackingClient = c
+	return true
+}
+
+// trackingUnregisterOff 在 TRACKING OFF / 连接关闭 / RESET 时注销。
+func (h *Handler) trackingUnregisterOff(state *connState) {
+	state.trackingMu.Lock()
+	c := state.trackingClient
+	state.trackingClient = nil
+	state.trackingMu.Unlock()
+	if c == nil {
+		return
+	}
+	tr := h.trackingReg()
+	tr.unregister(c)
+}
+
+// trackingReadKeys 在成功读命令后记录 key（默认/OPTIN/OPTOUT）。
+// cachingOnce 是「上一条 CLIENT CACHING YES/NO 的一次性标志」。
+func (h *Handler) trackingReadKeys(state *connState, cmd string, args [][]byte) {
+	if !state.tracking.Load() || state.trackingBcast {
+		return
+	}
+	// OPTIN：仅当 cachingOnce=yes；OPTOUT：排除 cachingOnce=no。
+	if state.trackingOptIn && state.trackingCaching <= 0 {
+		return
+	}
+	if state.trackingOptOut && state.trackingCaching < 0 {
+		return
+	}
+	c := state.currentTrackingClient()
+	if c == nil {
+		return
+	}
+	keys := readKeysForTracking(cmd, args)
+	if len(keys) == 0 {
+		return
+	}
+	h.trackingReg().trackRead(c, keys)
+}
+
+// trackingInvalidateWrite 在成功写命令后使 keys 失效。
+func (h *Handler) trackingInvalidateWrite(state *connState, keys []string) {
+	if len(keys) == 0 {
+		return
+	}
+	h.trackingReg().invalidate(keys, state, false)
+}
+
+// trackingFlushAll 在 FLUSHDB/FLUSHALL 后推送全库失效。
+func (h *Handler) trackingFlushAll() {
+	h.trackingReg().invalidate(nil, nil, true)
+}
+
+func (s *connState) currentTrackingClient() *trackingClient {
+	s.trackingMu.Lock()
+	defer s.trackingMu.Unlock()
+	return s.trackingClient
+}
+
+// readKeysForTracking 复用 ACL 唯一命令目录提取读 key（与 GETKEYSANDFLAGS 同源）。
+func readKeysForTracking(cmd string, args [][]byte) []string {
+	catalog := getACLCatalog()
+	leaf, recognized, unknownSub := catalog.resolveACLLeaf(cmd, args)
+	if !recognized || unknownSub {
+		return nil
+	}
+	reqs := catalog.keyRequirements(leaf, args)
+	keys := make([]string, 0, len(reqs))
+	for _, r := range reqs {
+		if r.NeedWrite && !r.NeedRead {
+			continue // 只追踪读 key（写 key 由写路径失效处理）
+		}
+		keys = append(keys, r.Key)
+	}
+	return keys
+}
+
+// writeKeysForTracking 复用同一目录提取写 key（RENAME 源+目标、DEL 多 key、COPY 目标等）。
+func writeKeysForTracking(cmd string, args [][]byte) []string {
+	catalog := getACLCatalog()
+	leaf, recognized, unknownSub := catalog.resolveACLLeaf(cmd, args)
+	if !recognized || unknownSub {
+		return nil
+	}
+	reqs := catalog.keyRequirements(leaf, args)
+	keys := make([]string, 0, len(reqs))
+	for _, r := range reqs {
+		if r.NeedWrite || r.NeedRead {
+			keys = append(keys, r.Key)
+		}
+	}
+	return keys
+}

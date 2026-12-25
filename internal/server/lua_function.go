@@ -191,7 +191,9 @@ func (h *Handler) setupFunctionEnv(
 		remoteAddr:  remoteAddr,
 		readOnly:    readOnly,
 		running:     running,
+		callerState: state,
 	}
+	defer sb.flushTracking()
 	sb.registerRedisAPI(l, nil, nil)
 	// redis.register_function(name, func)：把函数存到全局注册表供 FCALL 取回。
 	l.SetGlobal("__fn_registry", l.NewTable())

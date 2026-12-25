@@ -174,14 +174,22 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 	// inExec 置位使 prepareCommandExecution 不再入队、blocking 命令非阻塞。
 	state.inExec = true
 	results := make([]proto.RESP, len(state.commands))
+	// C1：收集事务内写 key，EXEC 结束合并为一条失效（Redis 实测）。
+	var txWriteKeys []string
 	for i, tc := range state.commands {
 		if denied := h.transactionACLChangedDenial(state, tc); denied != nil {
 			results[i] = denied
 			continue
 		}
 		results[i] = h.executeCommand(state, tc.Command, tc.Args, remoteAddr)
+		if !isErrorResponse(results[i]) && isWriteCommand(tc.Command) {
+			txWriteKeys = append(txWriteKeys, writeKeysForTracking(tc.Command, tc.Args)...)
+		}
 	}
 	state.inExec = false
+	if len(txWriteKeys) > 0 {
+		h.trackingInvalidateWrite(state, txWriteKeys)
+	}
 
 	// 复制传播：逐命令经 propagateCommandResult（与单命令 processRequest 路径
 	// 完全一致的规范化与条件写过滤），保证主从一致。store 层 REPLLOG_ 帧已由

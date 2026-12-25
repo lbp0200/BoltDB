@@ -16,12 +16,13 @@ const sanitizeDumpPayloadDefault = "yes"
 
 // runtimeConfigDefaults 是无活态存储的 CONFIG 参数出厂默认值（与 Redis 对齐）。
 var runtimeConfigDefaults = map[string]string{
-	"maxmemory":             "0",
-	"maxmemory-policy":      "noeviction",
-	"save":                  "",
-	"appendonly":            "no",
-	"backlog-size":          "1048576",
-	"sanitize-dump-payload": sanitizeDumpPayloadDefault,
+	"maxmemory":               "0",
+	"tracking-table-max-keys": "1000000",
+	"maxmemory-policy":        "noeviction",
+	"save":                    "",
+	"appendonly":              "no",
+	"backlog-size":            "1048576",
+	"sanitize-dump-payload":   sanitizeDumpPayloadDefault,
 }
 
 // ensureRuntimeConfig 懒初始化运行态配置 map（拷贝默认值）。
@@ -75,6 +76,7 @@ func (h *Handler) configGetAll() [][2]string {
 		{"appendonly", h.runtimeConfigValue("appendonly")},
 		{"maxmemory", h.runtimeConfigValue("maxmemory")},
 		{"maxmemory-policy", h.runtimeConfigValue("maxmemory-policy")},
+		{"tracking-table-max-keys", h.runtimeConfigValue("tracking-table-max-keys")},
 		{"sanitize-dump-payload", h.runtimeConfigValue("sanitize-dump-payload")},
 		{"masteruser", masterUser},
 		{"masterauth", masterAuth},
@@ -175,6 +177,13 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			}
 			// 接受但不强制（BoltDB 由 BadgerDB 管理内存）；记录生效值供 REWRITE 回写。
 			h.setRuntimeConfigValue("maxmemory", val)
+		case "tracking-table-max-keys":
+			n, err := strconv.Atoi(val)
+			if err != nil || n <= 0 {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'tracking-table-max-keys') - argument must be a positive integer")
+			}
+			h.setRuntimeConfigValue(param, val)
+			h.trackingReg().setMaxKeys(n)
 		case "maxmemory-policy", "backlog-size", "save", "appendonly":
 			// Known no-op configs: accepted for client compatibility.
 			// backlog-size 曾控制复制环大小——S2 backlog 退役后无实际存储，保留为 no-op。
