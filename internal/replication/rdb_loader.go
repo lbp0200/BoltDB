@@ -151,7 +151,12 @@ func (rm *ReplicationManager) LoadRDB(data []byte) error {
 		return fmt.Errorf("failed to decode RDB header: %w", err)
 	}
 
-	return loadRDBEntries(dec, rm.store)
+	if err := loadRDBEntries(dec, rm.store); err != nil {
+		return err
+	}
+	// C1b：FULLRESYNC 整体替换数据集——通知 tracking 客户端清空本地缓存。
+	rm.notifyDatasetReplaced()
+	return nil
 }
 
 // LoadRDBWithStore 使用指定存储加载RDB数据（用于从节点同步）

@@ -1,0 +1,138 @@
+# C1b：CLIENT TRACKING 正确性收口（过期 / 复制 / NO-EVICT）
+
+> 日期：2026-12-25　基线：`ec79b5c`（C1 核心链路 + 资源上限行为对齐 Redis 已实现）
+> 关联：`docs/plans/client-tracking-invalidation.md`（C1 主方案）、
+> `docs/plans/TODO.md` 的「下一步实施路线 / C1b」
+> 参考语义：Redis 8.2.1 本机实测（探针见 `scripts/probes/`）+ Redis 源码
+> `trackingLimitUsedSlots` / `trackingInvalidateKey` 语义。
+
+## 1. 为什么需要 C1b
+
+C1 已实现默认/OPTIN/OPTOUT/BCAST 读追踪、写路径失效广播、NOLOOP、REDIRECT、
+EXEC/Lua 合并失效、FLUSHDB null 失效、上限淘汰+通知、背压断连，且与 Redis 8.2.1
+差分 0/9 场景差异。但仍有两条路径会**绕过 server `processRequest` 钩子**，导致
+客户端本地缓存可能永久陈旧：
+
+1. **副本复制 apply**：`internal/replication/reconnect.go` 的数据命令路径与
+   `handleFeedEntry`（REPLLOG feed）直接 `executeReplicatedCommand` → `store.WriteCommand`，
+   不经过 `processRequest` 的 tracking 钩子；`LoadRDB`（FULLRESYNC）整体替换数据集
+   也没有推送全库失效。
+2. **TTL 自然过期**：Badger TTL 主要依赖判活（读路径检查过期）+ 压缩回收，没有统一的
+   主动过期通知；客户端启用本地缓存后命中缓存根本不会再读服务器，因此即使到期也收不到
+   失效。
+
+此外，C1 的背压断连（队列满 128 → 关闭连接，对齐 Redis 输出缓冲超限）尚未与
+`CLIENT NOEVICT ON`（输出缓冲超限豁免）做交互差分，需要先实测 Redis 行为再定实现。
+
+## 2. 工作包 A：复制 apply 失效（已实现）
+
+### 2.1 设计
+
+复制层不认识 server 层，因此用**回调接口**解耦（`internal/replication/replication.go`）：
+
+```go
+// ApplyObserver 在副本成功应用主节点命令或替换数据集后收到通知。
+// args 为完整命令参数（args[0] 为命令名）；仅在成功 apply 后回调。
+type ApplyObserver interface {
+    OnReplicatedCommand(args [][]byte)
+    OnDatasetReplaced()
+}
+
+func (rm *ReplicationManager) SetApplyObserver(obs ApplyObserver) // nil 清除，并发安全
+```
+
+通知点（**只有成功 apply 才通知**；失败、跳过（transient `key not found`）、
+NOOP 墓碑、PING/REPLCONF/SELECT 都不通知）：
+
+| 路径 | 位置 | 调用 |
+|---|---|---|
+| 普通复制命令 | `reconnect.go` `readCommandLoop` `executeReplicatedCommand` 成功后 | `rm.notifyReplicatedCommand(req.Args)` |
+| REPLLOG feed | `reconnect.go` `handleFeedEntry` 成功后 | `rm.notifyReplicatedCommand(feedCmdBytes)` |
+| FULLRESYNC RDB | `rdb_loader.go` `LoadRDB` 完成 `loadRDBEntries` 后 | `rm.notifyDatasetReplaced()` |
+
+server 层（`internal/server/tracking_handler.go`）：
+
+```go
+type trackingApplyObserver struct{ h *Handler }
+
+func (o trackingApplyObserver) OnReplicatedCommand(args [][]byte) {
+    // cmd = ToUpper(args[0])
+    // FLUSHDB / FLUSHALL → invalidate(null)（全库失效）
+    // 其余 → writeKeysForTracking(cmd, args[1:]) → invalidate(keys, nil, false)
+}
+func (o trackingApplyObserver) OnDatasetReplaced() {
+    // invalidate(nil, nil, true)（invalidate + null）
+}
+```
+
+- **key 提取复用 ACL 唯一命令目录** `writeKeysForTracking`（与主节点写路径同源），
+  不另造规则。
+- **origin = nil**：主节点写入源不是副本上的任何客户端连接；NOLOOP 客户端在副本上
+  也应收到主节点写入的失效（对齐 Redis：副本 apply 的「写者」是主连接，不是 NOLOOP 客户端本人）。
+- 副本不因此再次传播写命令（`executeReplicatedCommand` 直写 store，不经过 `propagateCommandResult`）。
+- **安装时机**：`Handler.handleConnection` 开头调用 `installReplicationApplyObserver()`
+  （`sync.Once` 保护；`Replication == nil` 时不消耗 Once）。`main.go` 与集成测试的
+  `&server.Handler{...}` 字面量构造都能自动覆盖；运行时 `REPLICAOF`/`FAILOVER TO`
+  复用同一 `ReplicationManager`，回调已注册。
+
+### 2.2 验证
+
+- **pre-fix 红**：`cmd/integration/tracking_replication_test.go`
+  `TestClientTrackingReplicaLiveInvalidation` 在 `ec79b5c` + 仅测试提交上失败
+  （`expected invalidate push for "c1b:repl:key", got read error: i/o timeout`）。
+- **post-fix 绿**：
+  - 集成：副本 RESP3 tracking 客户端收到主节点 SET/DEL 的 `invalidate` push；
+    未追踪 key 的写不推送；随后写已追踪 key 仍推送（通道正常）。
+  - 单元（`internal/replication/apply_observer_test.go`）：
+    `TestApplyObserverFeedCommand`（NOOP 不回调 / 成功 SET 回调一次且参数完整 /
+    失败命令不回调）、`TestApplyObserverDatasetReplaced`（`LoadRDB` → 只回调
+    `OnDatasetReplaced`）。
+  - 全包：`internal/replication` `-race` PASS、`internal/server` `-race` PASS；
+    复制回归三件套 + 复制集成用例（见提交记录）。
+- **附带清理**：删除 `tracking.go` 中遗留的调试 `println`（ec79b5c 引入）。
+
+### 2.3 已知边界
+
+- 副本 apply 失效的 `dirtyByOther` 不标记（origin=nil），NOLOOP 语义只有主节点写
+  路径的「自己写不推」这一层；副本上 NOLOOP 客户端收到主节点失效已对齐。
+- **FULLRESYNC 全库失效** 的实现已在 `LoadRDB` 通知，本轮集成测试未覆盖真实断线
+  重连触发 FULLRESYNC 后收 `invalidate null` 的场景（后续补，或由阶段 B 的集成测试一并覆盖）。
+
+## 3. 工作包 B：TTL 自然过期失效（待实施）
+
+目标：客户端追踪一个带 TTL 的 key 后**不再访问服务器**，到期时仍收到一次
+`invalidate <key>`。
+
+设计草案：
+
+- 只在有 tracking 客户端时维护「被追踪 key 的过期调度」：不扫描全库。
+- 读路径 `trackRead` 时若 key 有 TTL，记录 `(key → deadline, generation)`；
+  SET 覆盖 / PERSIST / EXPIRE 改期更新 generation，旧定时器失效。
+- 到期回调：重新判活（key 是否确实不存在）→ 确认后才 `invalidate([key], nil, false)`；
+  DEL 已立即推送的，后续到期事件不得重复推送。
+- FLUSHDB/FLUSHALL 清理调度状态；调度 goroutine 纳入 Handler 生命周期（Shutdown 后无泄漏）。
+- 无 tracking 客户端时零开销（不启动调度）。
+
+验收（pre-fix 红 → post-fix 绿）：
+- GET 追踪带 TTL key 后不再访问，到期收到一次 push（BCAST 也覆盖）。
+- 到期前覆写为无 TTL / PERSIST / 改短 TTL / DEL 后重建同名 key，不得误推。
+- INFO 计数准确。
+
+## 4. 工作包 C：NO-EVICT 背压交互（待实施，先实测）
+
+现状：`CLIENT NOEVICT ON` 已用于抑制输出缓冲超限断连（`exceedsOutputBufferLimit`），
+但 tracking 推送队列（128）满时 `deliver` 无条件关连接（C1 对齐 Redis 输出缓冲超限的
+实现）。需要先实测 Redis 8.2.1：
+
+- `CLIENT TRACKING ON` + `CLIENT NOEVICT ON` + 客户端不读 → 服务器是否仍断连？
+- 若 Redis 不断连：BoltDB 也不能丢弃或断连，需要为 NO-EVICT 客户端提供可增长 outbox
+  与字节统计，且不得阻塞其他客户端写路径；普通客户端保留有界快路径。
+- **边界**：CLIENT NO-EVICT 是输出缓冲断连豁免，**不是** maxmemory 写入 OOM 豁免
+  （C2.1 不得复用此标志）。
+
+## 5. 测试与门禁（每个工作包）
+
+- Go 测试固定在 118 编译容器：`GOTOOLCHAIN=go1.27.5 GOTMPDIR=/root/tmp/BoltDB GOGC=100 GOMEMLIMIT=4GiB`。
+- 至少覆盖 `internal/server`、`internal/replication`（包 A）与相应集成回归。
+- 静态门禁逐项真实退出码：GOFMT / PROD_LINT / TEST_LINT / GOFIX / VET。
+- 不自动发版；发版由用户决定。

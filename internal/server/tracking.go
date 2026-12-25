@@ -247,7 +247,6 @@ func (tr *trackingRegistry) invalidate(keys []string, origin *connState, flushAl
 	}
 	var out []outMsg
 	for c, ks := range deliveries {
-		println("invalidate delivery: client", c.id, "keys", len(ks), ks)
 		if !flushAll && origin != nil && c.state == origin && c.state.trackingNoLoop {
 			// NOLOOP：自己的写不通知自己，但这些 key 若此前被他人改过仍要收到。
 			remaining := ks[:0]

@@ -555,6 +555,8 @@ func (sr *SlaveReconnector) readCommandLoop(mc *MasterConnection) error {
 
 		sr.lastOffset.Add(int64(len(cmdBytes)))
 		sr.lastApplyTime.Store(time.Now().UnixNano())
+		// C1b：成功 apply 后才通知 tracking 失效（失败/跳过不推）。
+		sr.rm.notifyReplicatedCommand(req.Args)
 	}
 }
 
@@ -802,6 +804,8 @@ func (sr *SlaveReconnector) handleFeedEntry(replCtx context.Context, req *proto.
 	sr.lastAppliedTS.Store(ts)
 	sr.lastOffset.Add(int64(len(cmdBytes)))
 	sr.lastApplyTime.Store(time.Now().UnixNano())
+	// C1b：成功 apply 后才通知 tracking 失效（失败/跳过不推）。
+	sr.rm.notifyReplicatedCommand(feedCmdBytes)
 	return nil
 
 }

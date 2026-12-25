@@ -18,6 +18,18 @@ const (
 	RoleSlave  = "slave"
 )
 
+// ApplyObserver 在副本成功应用主节点命令或替换数据集后收到通知。
+//
+// 复制 apply 直接写 store（executeReplicatedCommand），绕过 server 的
+// processRequest 钩子——由 server 注入此回调补发 CLIENT TRACKING 失效。
+// 用接口避免 replication 包依赖 server 包。
+//
+// args 为完整命令参数（args[0] 为命令名）；仅在成功 apply 后回调，失败/跳过不回调。
+type ApplyObserver interface {
+	OnReplicatedCommand(args [][]byte)
+	OnDatasetReplaced()
+}
+
 // ReplicationManager 管理主从复制
 type ReplicationManager struct {
 	mu               sync.RWMutex
@@ -39,6 +51,10 @@ type ReplicationManager struct {
 	// catch-up / FULLRESYNC recover from the store.
 	sendDropCount  atomic.Int64
 	applySkipCount atomic.Int64
+
+	// observer 副本 apply 后的回调（server 注入 tracking 失效；nil = 无）。
+	observerMu sync.RWMutex
+	observer   ApplyObserver
 }
 
 // NewReplicationManager 创建新的复制管理器。
@@ -69,6 +85,33 @@ func (rm *ReplicationManager) SetTLSConfig(cfg *tls.Config) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 	rm.tlsConfig = cfg
+}
+
+// SetApplyObserver 注册副本 apply 回调（nil 清除）。并发安全，可在任意时刻调用。
+func (rm *ReplicationManager) SetApplyObserver(obs ApplyObserver) {
+	rm.observerMu.Lock()
+	rm.observer = obs
+	rm.observerMu.Unlock()
+}
+
+// notifyReplicatedCommand 通知 observer 一条复制命令已成功应用。
+func (rm *ReplicationManager) notifyReplicatedCommand(args [][]byte) {
+	rm.observerMu.RLock()
+	obs := rm.observer
+	rm.observerMu.RUnlock()
+	if obs != nil {
+		obs.OnReplicatedCommand(args)
+	}
+}
+
+// notifyDatasetReplaced 通知 observer 数据集已被 FULLRESYNC RDB 整体替换。
+func (rm *ReplicationManager) notifyDatasetReplaced() {
+	rm.observerMu.RLock()
+	obs := rm.observer
+	rm.observerMu.RUnlock()
+	if obs != nil {
+		obs.OnDatasetReplaced()
+	}
 }
 
 // SetMasterAuth 设置从节点向主节点认证的用户名/口令。

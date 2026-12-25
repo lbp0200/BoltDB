@@ -3,11 +3,57 @@ package server
 import (
 	"net"
 	"strconv"
+	"strings"
 	"unsafe"
 
 	"github.com/lbp0200/BoltDB/internal/logger"
 	"github.com/lbp0200/BoltDB/internal/proto"
 )
+
+// installReplicationApplyObserver 在 handler 开始服务连接时注册副本 apply 回调。
+//
+// C1b：副本经复制流执行主节点命令走 internal/replication 的 executeReplicatedCommand
+// 直写 store，绕过 processRequest 的 tracking 钩子——必须由回调补发失效。
+// 仅在 handler 开始服务连接时安装一次；Replication 为 nil 时不消耗 Once。
+func (h *Handler) installReplicationApplyObserver() {
+	if h.Replication == nil {
+		return
+	}
+	h.replObserverOnce.Do(func() {
+		h.Replication.SetApplyObserver(trackingApplyObserver{h: h})
+	})
+}
+
+// trackingApplyObserver 是 replication.ApplyObserver 的 server 实现：
+// 复用唯一命令目录（writeKeysForTracking）提取写 key，origin=nil（主节点写入源，
+// NOLOOP 语义与 Redis 副本一致：副本上的 tracking 客户端全部收到失效）。
+type trackingApplyObserver struct{ h *Handler }
+
+func (o trackingApplyObserver) OnReplicatedCommand(args [][]byte) {
+	h := o.h
+	tr := h.trackingReg()
+	if !tr.hasClients() || len(args) == 0 {
+		return
+	}
+	cmd := strings.ToUpper(string(args[0]))
+	switch cmd {
+	case "FLUSHDB", "FLUSHALL":
+		tr.invalidate(nil, nil, true)
+		return
+	}
+	if keys := writeKeysForTracking(cmd, args[1:]); len(keys) > 0 {
+		tr.invalidate(keys, nil, false)
+	}
+}
+
+// OnDatasetReplaced：FULLRESYNC 整体替换数据集 → 全库失效（invalidate + null）。
+func (o trackingApplyObserver) OnDatasetReplaced() {
+	tr := o.h.trackingReg()
+	if !tr.hasClients() {
+		return
+	}
+	tr.invalidate(nil, nil, true)
+}
 
 // trackingReg 懒初始化 registry（Handler.trackingOnce，零值 &Handler{} 也可用，
 // 无需改 main/测试的构造点，也避免早先 sync.Map 方案在测试里泄漏 Handler 引用）。

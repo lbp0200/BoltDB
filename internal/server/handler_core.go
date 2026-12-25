@@ -145,11 +145,13 @@ type Handler struct {
 	// Lua 脚本：scriptMu 保证脚本原子执行（对齐 Redis 单线程语义），
 	// scriptCache 为 EVALSHA/SCRIPT 的 SHA→脚本缓存。
 	// C1 CLIENT TRACKING：registry 与懒初始化（sync.Once，零值可用）。
-	trackingOnce  sync.Once
-	tracking      *trackingRegistry
-	scriptMu      sync.Mutex
-	scriptCacheMu sync.RWMutex
-	scriptCache   map[string]string
+	trackingOnce sync.Once
+	tracking     *trackingRegistry
+	// C1b：副本 apply 失效回调用（见 installReplicationApplyObserver）。
+	replObserverOnce sync.Once
+	scriptMu         sync.Mutex
+	scriptCacheMu    sync.RWMutex
+	scriptCache      map[string]string
 	// runningScript 跟踪当前运行的脚本（SCRIPT KILL 中断 / 超时 BUSY 判定）。
 	scriptRunMu   sync.Mutex
 	runningScript *runningScriptState
@@ -541,6 +543,9 @@ func (h *Handler) handleConnection(conn net.Conn) {
 	}()
 	remoteAddr := conn.RemoteAddr().String()
 	logger.Logger.Debug().Str("remote_addr", remoteAddr).Msg("新连接建立")
+
+	// C1b：副本 apply 失效回调（Replication 非 nil 时安装一次，避免每次连接重复）。
+	h.installReplicationApplyObserver()
 
 	// 标记连接是否已由复制处理接管
 	// 如果为true，主handler不关闭连接，由复制处理的goroutine负责关闭

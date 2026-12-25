@@ -135,8 +135,10 @@ All items below have been verified via automated compatibility test suites
 > 追踪者推 `invalidate`**（Redis `trackingLimitUsedSlots` → `trackingInvalidateKey(NULL,key,0)`，
 > "like if the key was modified"），再为新 key 腾位；② 失效推送队列（128）满时**断开该客户端连接**
 > （Redis 输出缓冲超限 "scheduled to be closed ASAP"，客户端重连后本地缓存干净），不做静默丢弃。
-> 未接线（后续按需）：过期删除触发的失效、slave apply 路径的失效。方案：
-> `docs/plans/client-tracking-invalidation.md`。
+> **C1b 正确性收口**：副本 apply（普通数据命令与 REPLLOG feed）成功后按写 key 推失效（origin=nil，
+> NOLOOP 客户端也收到）、FULLRESYNC `LoadRDB` 整体替换数据集推 `invalidate` + null（方案
+> `docs/plans/client-tracking-expiry-replication.md` §2）。仍未接线（阶段 B/C，按需）：TTL 自然过期
+> 删除触发的失效、NO-EVICT 背压交互。方案：`docs/plans/client-tracking-invalidation.md`。
 
 ## Test Coverage
 

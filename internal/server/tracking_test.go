@@ -252,7 +252,7 @@ func TestTrackingBackpressureClosesClient(t *testing.T) {
 	h.trackingReadKeys(reader, "GET", [][]byte{[]byte("k")})
 
 	// 写超过队列容量 → 队列满时关闭连接（不是静默丢弃）。
-	for i := 0; i < trackingOutQueueSize+10; i++ {
+	for range trackingOutQueueSize + 10 {
 		h.trackingInvalidateWrite(writer, []string{"k"})
 	}
 	_, _, _, _, closed, _ := h.trackingReg().stats()

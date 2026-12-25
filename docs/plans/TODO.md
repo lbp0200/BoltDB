@@ -25,8 +25,10 @@
 > TD-1～TD-5、nightly-soak 与 MIGRATE 正确性均已收口，118 全量 `-race` 和 nightly baseline 全绿。
 > **今后所有测试固定到 118 编译容器，2.16 只用于部署、不运行任何测试。**
 >
-> **当前未完成项**：无阻塞项。B1 发版 v8.64.0 与 B2 5h soak 已完成；后续候选见
-> `docs/plans/backlog-by-demand.md`（C1 CLIENT TRACKING 方案已写待实施；C2 maxmemory / C3 save / C5 HNSW / B7 PGO 按需）。
+> **当前路线（2026-12-25；HEAD `ec79b5c`）**：B1 发版 v8.64.0 与 B2 5h soak 已完成；
+> C1 CLIENT TRACKING 核心链路与资源上限行为已实现（`9f8b139`、`ec79b5c`），下一项为 **C1b
+> 缓存正确性收口**，其后依次为 C2.1 maxmemory/noeviction、C3 自动 BGSAVE；C5 HNSW、C4 多 DB、
+> C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件。线上仍为 v8.64.0，C1 系列提交尚未部署，发版由用户决定。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
 > 累积到 1.6GB，`bytes.growSlice` 请求 3GB 时 `fatal error: runtime: out of memory`（OOM 时仅
@@ -47,9 +49,83 @@
 > `RemoveSlave`（`feed_dead_slave_test.go` pre-fix 红 → post-fix 绿）；并发写用 CAS 翻转 Ready
 > 避免计数放大；lifecycle 检查由固定 500ms sleep（必落重连窗口→19/19 pending）改 15s 轮询收敛。
 > 验证：15m ShortStrict PASS（`df76239`）+ 4m 复测（4/4 lifecycle passed、send_drop_count 1:1）。
-> 待部署提交累积 13 个（`96dfa40`→`8f4419f`：CLUSTER 深度 / B3 ACL 矩阵 / B4 sanitize-payload /
-> B5 Vector Set 原型 / B6 Lua 全三阶段）。TD-6 PGO 暂缓（需生产 profile，依赖发版）。
+> v8.64.0 已部署 118/2.16；其后的 C1 实现与文档提交（`9f8b139`→`ec79b5c`）为下一版候选。
+> TD-6 PGO 暂缓（需生产代表性 profile）。
 > B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
+
+### 下一步实施路线（2026-12-25 规划）
+
+| 顺序 | 工作包 | 优先级 | 边界 |
+|---|---|---|---|
+| 1 | **C1b：TRACKING 过期/复制/NO-EVICT 正确性收口** | P0 | 解决本地缓存可能永久陈旧；不新增命令 |
+| 2 | **C2.1：maxmemory + noeviction** | P1 | 只做内存上限与 OOM 拒绝，不做 LRU/LFU |
+| 3 | **C3：save 规则自动 BGSAVE** | P2 | 自动快照与状态；AOF 继续明确不做 |
+| 暂缓 | C5 HNSW、C4 多 DB、C6 Lua 阶段 4、B7 PGO | — | 大工程、低需求或缺少生产 profile |
+
+#### C1b：CLIENT TRACKING 正确性收口（进行中：A 已做，B/C 待启动）
+
+方案：`docs/plans/client-tracking-expiry-replication.md`。
+
+**现状证据**：普通 backlog 命令与 `REPLLOG` feed 在 `internal/replication/reconnect.go`
+直接经 `executeReplicatedCommand` 写 store，绕过 server `processRequest`，所以副本 tracking 客户端
+收不到失效；Badger TTL 主要依赖判活/压缩，没有统一的主动过期通知；tracking 固定推送队列溢出
+当前无条件断连，尚未差分 `CLIENT NOEVICT ON` 对输出缓冲超限断连的抑制语义。
+
+**工作包 A——复制 apply 失效（已完成，见方案 §2）**：`replication.ApplyObserver`
+（`SetApplyObserver`）+ 成功 apply 后回调（普通命令 / REPLLOG feed / `LoadRDB` 数据集替换）；
+server `trackingApplyObserver` 复用 `writeKeysForTracking`，origin=nil；`handleConnection` 安装一次。
+pre-fix 红（`TestClientTrackingReplicaLiveInvalidation` 2s 超时）→ post-fix 绿（SET/DEL 推送、
+未追踪 key 不推）；单测 `TestApplyObserverFeedCommand`/`TestApplyObserverDatasetReplaced`。
+
+原方案记录：
+
+- 在复制层增加**成功 apply 后回调**，由 server 注册失效监听器，避免 `replication → server` 包依赖。
+- 同时覆盖普通数据命令与 `REPLLOG` feed；成功才逐 key 推送，apply 失败/跳过不得提前推送。
+- 副本不得因此再次传播写命令；FULLRESYNC 替换数据集时发 `invalidate null`，避免逐键遗漏。
+- 验收：客户端连副本 TRACKING，主节点 SET/DEL/EXPIRE 后收到失效；覆盖 live push、PSYNC 补发、
+  FULLRESYNC；同一重放只推一次，主副本客户端互不串扰。
+
+**工作包 B——TTL 自然过期失效（第二提交）**
+
+- 只在有 tracking 客户端时，为被追踪 key 维护过期截止时间与代际；不做全库周期扫描。
+- GET 追踪已有 TTL 的 key 时也要登记；SET 覆盖、PERSIST、EXPIRE 改期更新代际，旧定时器失效。
+- 到期重新判活，确认 key 已不存在才推送一次；DEL 已立即推送的不得到期重推；FLUSHDB/FLUSHALL
+  清理调度状态；无 tracking 客户端保持零开销，调度 goroutine 纳入 Handler 关闭生命周期。
+- 验收：GET 后不再访问仍能在 TTL 到期收到 push；覆写无 TTL、PERSIST、改短 TTL、DEL 后重建同名
+  key 均无误推；BCAST/OPTIN/OPTOUT/NOLOOP 形态正确，过期失效只发一次。
+
+**工作包 C——NO-EVICT 背压交互（先实测再定数据结构，独立提交）**
+
+- 先用 Redis 8.2.1 实测 `TRACKING + CLIENT NOEVICT ON + 输出缓冲超限`，不得凭配置名推断。
+- 若 Redis 不断连，BoltDB 也不能在队列满时静默丢弃或断连，更不能阻塞其他客户端写路径；为此类
+  客户端设计可增长 outbox 与字节统计，普通客户端保留有界快路径。
+- **边界**：CLIENT NO-EVICT 是输出缓冲断连豁免，不是 maxmemory 写入 OOM 豁免，禁止混入 C2。
+
+**C1b 启动顺序（严格按此执行）**
+
+1. 新建 `docs/plans/client-tracking-expiry-replication.md`：记录 Redis 8.2.1 探针结果、事件时序、
+   回调接口、过期代际模型、NO-EVICT 队列背压模型与 shutdown 顺序；方案未定前不改主链路。
+2. 先写 pre-fix 判别测试/差分探针并确认红：副本收不到 SET/DEL 失效、TTL 到期无 push、NO-EVICT
+   背压与 Redis 不一致；同时固定「成功一次只推一次 / apply 失败不推 / 旧定时器不推」判据。
+3. 按 A → B → C 分提交实现；每个工作包先定向转绿，再跑相关全包，不把三个并发改动混成一次排障。
+4. 在 118 执行 `go test -race -p=1`，至少覆盖 `internal/server`、`internal/replication`、复制集成
+   回归；静态门禁逐项检查 GOFMT/PROD_LINT/TEST_LINT/GOFIX/VET，补 tracking 并发与 TTL/复制混合
+   soak。完成后更新审计报告、`compatibility.md`、TODO 与 backlog；不自动发版。
+
+#### C2.1：maxmemory + noeviction（C1b 后启动）
+
+- 先实测 Go heap、runtime 保留内存、Badger cache 与进程 RSS，确定不重复计算且可稳定强制执行的
+  内存口径；`maxmemory=0` 继续表示无限制。
+- 超限新增写返回 `OOM command not allowed when used memory > 'maxmemory'.`；GET/DEL/UNLINK 等读取
+  或释放内存路径仍允许；覆盖 MULTI/EXEC、Lua、RESTORE、阻塞写和副本 apply 边界。
+- `INFO memory` 的 `used_memory/maxmemory/maxmemory_policy` 返回真实生效值；LRU/LFU 留待后续独立
+  立项，不支持的淘汰策略不得继续静默伪装为已生效。
+
+#### C3：save 自动 BGSAVE（C2.1 后按需启动）
+
+- 实现 save 规则解析、变更计数与调度、BGSAVE 互斥、LASTSAVE/INFO 状态、运行时 CONFIG SET 与
+  REWRITE 的一致语义；覆盖 shutdown 等待与失败重试。
+- `appendonly` 不接受静默伪装：AOF 未实现前明确声明边界，不借 BGSAVE 冒充 AOF。
 
 ### 命令族审核覆盖（2026-12-22 统计）
 
