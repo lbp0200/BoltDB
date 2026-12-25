@@ -33,7 +33,10 @@
 > 数据竞争 → 改 `atomic.Bool`（`d0637af`）；④**第 2 次 soak 暴露临时端口耗尽**：每场景迭代新建连接
 > （50 客户端 ~460 conn/s）60s 内打满容器 28k 端口段（CentOS 7 `/proc/sys` 只读不可调），dial 失败
 > 被静默吞掉致 soak 空转 → client loop 节流 150-300ms/迭代（~160 conn/s，TIME_WAIT 稳定 ~11k，
-> `0e33f8f`）。3m 验证 PASS（无 dial 错误/无 DATA RACE/goroutine delta -20）。**第 3 次 5h soak 进行中**。
+> `0e33f8f`）。3m 验证 PASS（无 dial 错误/无 DATA RACE/goroutine delta -20）。第 3 次 5h soak 跑到 2h43m
+> 时 **SSH 断线（broken pipe）连带杀掉远端 soak 进程**（前 2h43m 数据健康：0 告警、goroutine 92-182、
+> heap 173-802MB 锯齿）。改为 `setsid nohup` 后台 detach 启动（不受 SSH 断线影响）+ 本地轮询任务等完成。
+> **第 4 次 5h soak 进行中（detached）**。
 > 待部署提交累积 13 个（`96dfa40`→`8f4419f`：CLUSTER 深度 / B3 ACL 矩阵 / B4 sanitize-payload /
 > B5 Vector Set 原型 / B6 Lua 全三阶段）。TD-6 PGO 暂缓（需生产 profile，依赖发版）。
 > B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
