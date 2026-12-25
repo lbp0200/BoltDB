@@ -13,9 +13,11 @@
 > 默认连接 2.16 的 `remote-test.sh` / `release-check.sh`。
 > Nightly Soak 的 GHA cron 已移除，固定在同一代码工作区手动运行 `scripts/run_nightly_soak.sh`
 > （不配 cron；`nightly-soak.yml` 仅保留手动 `workflow_dispatch`）。
+> **v8.64.0 已发版并部署 118/2.16（2026-12-25）**：GHA release 绿（2m8s）、checksum 匹配、两台均
+> `redis_version:boltdb-v8.64.0`（297 命令）、DBSIZE 稳定（118=63 / 2.16=3862）、Loki 0 错误。
 > 2026-07-21 的「测试跳过根因与恢复计划」随之作废：跳过根因就是 GHA 资源不足；
 > `-short` 现在只用于本地/日常轻量检查。
-> **最近发版**：v8.62.0（2026-12-16）——见 `CHANGELOG.md` + 下方已收口索引。
+> **最近发版**：v8.64.0（2026-12-25，commit `b2b836c`）已部署 118/2.16——见 `CHANGELOG.md`。
 
 ## 待办
 
@@ -23,7 +25,8 @@
 > TD-1～TD-5、nightly-soak 与 MIGRATE 正确性均已收口，118 全量 `-race` 和 nightly baseline 全绿。
 > **今后所有测试固定到 118 编译容器，2.16 只用于部署、不运行任何测试。**
 >
-> **当前未完成项**：**B1 发版 v8.64.0 进行中**（B2 5h soak 已绿背书）。
+> **当前未完成项**：无阻塞项。B1 发版 v8.64.0 与 B2 5h soak 已完成；后续候选见
+> `docs/plans/backlog-by-demand.md`（C1 CLIENT TRACKING 方案已写待实施；C2 maxmemory / C3 save / C5 HNSW / B7 PGO 按需）。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
 > 累积到 1.6GB，`bytes.growSlice` 请求 3GB 时 `fatal error: runtime: out of memory`（OOM 时仅
