@@ -48,6 +48,46 @@
 
 ## P2 — 预研/原型，中等工程
 
+### C1. CLIENT TRACKING 缓存失效通知——**方案已编写（2026-12-25），待实施**
+- **触发**：go-redis/Lettuce/Redisson 等客户端启用本地缓存时——当前 `TRACKING ON` 仅存标志、
+  key 被修改**不推送失效**，`tracking_clients` 硬编码 0，客户端会**读到陈旧数据且永不失效**（静默错误）。
+- **方案**：`docs/plans/client-tracking-invalidation.md`（含 Redis 8.2.1 实测语义锚点 §1）。
+- **内容**：key→clients 追踪表 + BCAST 前缀表 + 读路径追踪（默认/OPTIN/OPTOUT + CACHING 一次性）+
+  写路径失效广播（含 EXEC/Lua 合并单条、FLUSHDB null、过期删除、slave apply）+ RESP3 push /
+  REDIRECT + NOLOOP + INFO tracking_* 指标 + 上限/背压。
+- **规模**：中（3 阶段）。**关键**：复用 `commandCatalog.keyRequirements` 提取 key（不新造轮子）；
+  推送通道复用 pubsub「单 writer + select」范式，无 tracking 连接零开销。
+- **已声明偏差（方案拟定）**：超限拒绝新增（Redis 随机淘汰）、背压丢弃+计数（Redis 断连）。
+- **验收**：差分探针（`scripts/probes/client_tracking_*.py`）帧级一致+ 118 `-race` 全量 +
+  go-redis 本地缓存端到端「写后读不到旧值」。
+
+### C2. maxmemory 上限 + 淘汰策略（未立项）
+- **触发**：生产需要内存上限保护时。
+- **现状**：`CONFIG SET maxmemory` 接受但不强制（`config_commands.go:175` 注释「由 BadgerDB 管理内存」），
+  `maxmemory-policy` 同样 no-op，`CLIENT NO-EVICT` 仅展示标志。
+- **建议分阶段**：阶段 1 只做「达到上限写命令回 OOM 错误 + NO-EVICT 生效」（小）；阶段 2 淘汰策略
+  （allkeys/volatile × lru/lfu/random/ttl，需 key 访问元数据，中到大）。
+- **关键**：内存口径（Badger 统计 + runtime MemStats）要先实测选准，否则误杀/失控。
+
+### C3. `save` 自动快照 / `appendonly` 语义（未立项）
+- **触发**：需要「写多少自动落盘」的持久化保障时。
+- **现状**：`save`/`appendonly` 是「接受但 no-op」；RDB 仅手动 BGSAVE/复制触发。
+- **内容**：save 规则调度（如 `900 1`）自动 BGSAVE + lastsave/bgsave 状态；AOF 建议维持不做并明确声明。
+- **规模**：中。
+
+### C4. 多 DB / SELECT 真实语义（未立项，低优先）
+- **触发**：真实业务依赖多库隔离时（单库是明确架构选择）。
+- **规模**：大（键空间隔离 + RDB/复制/SCAN 全路径），不建议主动做。
+
+### C5. Vector Set 阶段 2：HNSW（未立项，同 B5 阶段 2）
+- **触发**：真实向量检索需求（当前 O(N) 原型已声明不生产级）。
+- **规模**：大（持久化图 + 召回率/延迟对标）。
+
+### C6. Lua 硬化阶段 4（未立项）
+- **触发**：生产重度使用脚本时。
+- **内容**：脚本 ACL 细粒度规则类别、`redis.set_repl`/`REPLICATE` 精确语义差分、脚本内命令白名单对齐。
+- **规模**：中。
+
 ### B5. Vector Set（VADD/VSIM 等 12 命令）——**阶段 1 已完成（2026-12-24）**
 - **阶段 1（O(N) 精确检索原型）**：已实现，方案 `docs/plans/vector-set-prototype.md`，报告
   `docs/audits/vector-set-prototype-2026-12-24.md`。12 命令端到端 + O(N) 余弦检索 +
