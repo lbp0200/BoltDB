@@ -38,11 +38,12 @@ func (o trackingApplyObserver) OnReplicatedCommand(args [][]byte) {
 	cmd := strings.ToUpper(string(args[0]))
 	switch cmd {
 	case "FLUSHDB", "FLUSHALL":
-		tr.invalidate(nil, nil, true)
+		h.trackingFlushAll()
 		return
 	}
 	if keys := writeKeysForTracking(cmd, args[1:]); len(keys) > 0 {
 		tr.invalidate(keys, nil, false)
+		h.refreshTrackingExpiry(keys)
 	}
 }
 
@@ -52,7 +53,7 @@ func (o trackingApplyObserver) OnDatasetReplaced() {
 	if !tr.hasClients() {
 		return
 	}
-	tr.invalidate(nil, nil, true)
+	o.h.trackingFlushAll()
 }
 
 // trackingReg 懒初始化 registry（Handler.trackingOnce，零值 &Handler{} 也可用，
@@ -154,6 +155,10 @@ func (h *Handler) trackingUnregisterOff(state *connState) {
 	}
 	tr := h.trackingReg()
 	tr.unregister(c)
+	if !tr.hasClients() {
+		// 最后一个 tracking 客户端注销：清理全部过期调度（无 tracking 零开销）。
+		h.clearTrackingExpiry()
+	}
 }
 
 // trackingReadKeys 在成功读命令后记录 key（默认/OPTIN/OPTOUT）。
@@ -178,6 +183,8 @@ func (h *Handler) trackingReadKeys(state *connState, cmd string, args [][]byte) 
 		return
 	}
 	h.trackingReg().trackRead(c, keys)
+	// C1b-B：被追踪 key 若带 TTL，登记过期调度（到期推 invalidate）。
+	h.refreshTrackingExpiry(keys)
 }
 
 // trackingInvalidateWrite 在成功写命令后使 keys 失效。
@@ -186,11 +193,16 @@ func (h *Handler) trackingInvalidateWrite(state *connState, keys []string) {
 		return
 	}
 	h.trackingReg().invalidate(keys, state, false)
+	// C1b-B：写后刷新过期调度（SET 带 TTL / EXPIRE 改期 → 重排；
+	// SET 无 TTL / PERSIST / DEL → 取消旧定时器，避免到期误推）。
+	h.refreshTrackingExpiry(keys)
 }
 
 // trackingFlushAll 在 FLUSHDB/FLUSHALL 后推送全库失效。
 func (h *Handler) trackingFlushAll() {
 	h.trackingReg().invalidate(nil, nil, true)
+	// C1b-B：全库失效同时清理过期调度。
+	h.clearTrackingExpiry()
 }
 
 func (s *connState) currentTrackingClient() *trackingClient {

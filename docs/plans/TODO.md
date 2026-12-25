@@ -62,7 +62,7 @@
 | 3 | **C3：save 规则自动 BGSAVE** | P2 | 自动快照与状态；AOF 继续明确不做 |
 | 暂缓 | C5 HNSW、C4 多 DB、C6 Lua 阶段 4、B7 PGO | — | 大工程、低需求或缺少生产 profile |
 
-#### C1b：CLIENT TRACKING 正确性收口（进行中：A 已做，B/C 待启动）
+#### C1b：CLIENT TRACKING 正确性收口（进行中：A/B 已完成，C 待启动）
 
 方案：`docs/plans/client-tracking-expiry-replication.md`。
 
@@ -85,14 +85,13 @@ pre-fix 红（`TestClientTrackingReplicaLiveInvalidation` 2s 超时）→ post-f
 - 验收：客户端连副本 TRACKING，主节点 SET/DEL/EXPIRE 后收到失效；覆盖 live push、PSYNC 补发、
   FULLRESYNC；同一重放只推一次，主副本客户端互不串扰。
 
-**工作包 B——TTL 自然过期失效（第二提交）**
-
-- 只在有 tracking 客户端时，为被追踪 key 维护过期截止时间与代际；不做全库周期扫描。
-- GET 追踪已有 TTL 的 key 时也要登记；SET 覆盖、PERSIST、EXPIRE 改期更新代际，旧定时器失效。
-- 到期重新判活，确认 key 已不存在才推送一次；DEL 已立即推送的不得到期重推；FLUSHDB/FLUSHALL
-  清理调度状态；无 tracking 客户端保持零开销，调度 goroutine 纳入 Handler 关闭生命周期。
-- 验收：GET 后不再访问仍能在 TTL 到期收到 push；覆写无 TTL、PERSIST、改短 TTL、DEL 后重建同名
-  key 均无误推；BCAST/OPTIN/OPTOUT/NOLOOP 形态正确，过期失效只发一次。
+**工作包 B——TTL 自然过期失效（已完成，见方案 §3）**：`tracking_expiry.go` 按 key
+`time.AfterFunc` + seq 代际（无常驻 goroutine、不扫全库）；读写钩子与副本 observer 调
+`refreshTrackingExpiry`（只对有追踪兴趣 key：byKey 或 BCAST 前缀匹配）；到期 `Exists` 判活 →
+`invalidate([key], nil, false)`（仍存活按剩余 TTL 重排）；覆写无 TTL/PERSIST/DEL/改期 → 取消/重排；
+FLUSHDB/FLUSHALL/OnDatasetReplaced 与最后客户端注销 clear；Handler.Shutdown stop。
+pre-fix 红（到期测试 3 个超时）→ post-fix 7 测试绿（含 NOLOOP/BCAST/改期/不重复/FLUSH）；
+`internal/server` 全包 `-race` PASS。
 
 **工作包 C——NO-EVICT 背压交互（先实测再定数据结构，独立提交）**
 

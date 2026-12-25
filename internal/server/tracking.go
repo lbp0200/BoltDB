@@ -111,6 +111,25 @@ func (tr *trackingRegistry) hasClients() bool {
 	return tr != nil && tr.clientCount.Load() > 0
 }
 
+// keyHasTrackingInterest 报告 key 是否被任何 tracking 客户端关注
+// （byKey 中有追踪者，或匹配某个 BCAST 客户端前缀）。过期调度只针对此类 key。
+func (tr *trackingRegistry) keyHasTrackingInterest(key string) bool {
+	if !tr.hasClients() {
+		return false
+	}
+	tr.mu.RLock()
+	defer tr.mu.RUnlock()
+	if len(tr.byKey[key]) > 0 {
+		return true
+	}
+	for c := range tr.byClient {
+		if c.bcastPrefixes != nil && trackingPrefixMatch(c.bcastPrefixes, key) {
+			return true
+		}
+	}
+	return false
+}
+
 func (tr *trackingRegistry) removeLocked(c *trackingClient) {
 	keys, ok := tr.byClient[c]
 	if !ok {

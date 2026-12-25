@@ -137,8 +137,10 @@ All items below have been verified via automated compatibility test suites
 > （Redis 输出缓冲超限 "scheduled to be closed ASAP"，客户端重连后本地缓存干净），不做静默丢弃。
 > **C1b 正确性收口**：副本 apply（普通数据命令与 REPLLOG feed）成功后按写 key 推失效（origin=nil，
 > NOLOOP 客户端也收到）、FULLRESYNC `LoadRDB` 整体替换数据集推 `invalidate` + null（方案
-> `docs/plans/client-tracking-expiry-replication.md` §2）。仍未接线（阶段 B/C，按需）：TTL 自然过期
-> 删除触发的失效、NO-EVICT 背压交互。方案：`docs/plans/client-tracking-invalidation.md`。
+> `docs/plans/client-tracking-expiry-replication.md` §2）；**被追踪 key 的 TTL 自然过期**按 key 定时器
+> （只在有 tracking 客户端/追踪兴趣时登记，无全库扫描）到期判活后推 `invalidate`（覆写/PERSIST/DEL/
+> 改期重排，FLUSHDB/FLUSHALL 清理，§3）；未接线：NO-EVICT 背压交互（阶段 C）。
+> 方案：`docs/plans/client-tracking-invalidation.md`。
 
 ## Test Coverage
 

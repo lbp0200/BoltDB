@@ -149,9 +149,12 @@ type Handler struct {
 	tracking     *trackingRegistry
 	// C1b：副本 apply 失效回调用（见 installReplicationApplyObserver）。
 	replObserverOnce sync.Once
-	scriptMu         sync.Mutex
-	scriptCacheMu    sync.RWMutex
-	scriptCache      map[string]string
+	// C1b-B：被追踪 key 的 TTL 过期调度器（懒初始化，Shutdown 时 stop）。
+	trackingExpiryOnce sync.Once
+	trackingExpiryInst *trackingExpiry
+	scriptMu           sync.Mutex
+	scriptCacheMu      sync.RWMutex
+	scriptCache        map[string]string
 	// runningScript 跟踪当前运行的脚本（SCRIPT KILL 中断 / 超时 BUSY 判定）。
 	scriptRunMu   sync.Mutex
 	runningScript *runningScriptState
@@ -516,6 +519,7 @@ func (h *Handler) Shutdown() {
 		}
 	}
 
+	h.stopTrackingExpiry()
 	h.wg.Wait()
 	logger.Logger.Info().Msg("handler 所有 goroutine 已退出")
 }

@@ -98,25 +98,42 @@ func (o trackingApplyObserver) OnDatasetReplaced() {
 - **FULLRESYNC 全库失效** 的实现已在 `LoadRDB` 通知，本轮集成测试未覆盖真实断线
   重连触发 FULLRESYNC 后收 `invalidate null` 的场景（后续补，或由阶段 B 的集成测试一并覆盖）。
 
-## 3. 工作包 B：TTL 自然过期失效（待实施）
+## 3. 工作包 B：TTL 自然过期失效（已实现）
 
 目标：客户端追踪一个带 TTL 的 key 后**不再访问服务器**，到期时仍收到一次
-`invalidate <key>`。
+`invalidate <key>`（对齐 Redis 过期删除触发 `invalidate` 的语义）。
 
-设计草案：
+实现（`internal/server/tracking_expiry.go`）：
 
-- 只在有 tracking 客户端时维护「被追踪 key 的过期调度」：不扫描全库。
-- 读路径 `trackRead` 时若 key 有 TTL，记录 `(key → deadline, generation)`；
-  SET 覆盖 / PERSIST / EXPIRE 改期更新 generation，旧定时器失效。
-- 到期回调：重新判活（key 是否确实不存在）→ 确认后才 `invalidate([key], nil, false)`；
-  DEL 已立即推送的，后续到期事件不得重复推送。
-- FLUSHDB/FLUSHALL 清理调度状态；调度 goroutine 纳入 Handler 生命周期（Shutdown 后无泄漏）。
-- 无 tracking 客户端时零开销（不启动调度）。
+- **按 key 定时器**（`time.AfterFunc` + seq 代际），无常驻 goroutine、不扫描全库。
+- **只在有 tracking 客户端时**由读写钩子登记：
+  - 读路径 `trackingReadKeys` 追踪 key 后 `refreshTrackingExpiry(keys)`；
+  - 写路径 `trackingInvalidateWrite` 推失效后 `refreshTrackingExpiry(keys)`
+    （SET 带 TTL / EXPIRE 改期 → 按新 TTL 重排；SET 无 TTL / PERSIST / DEL → 取消）；
+  - 副本 apply observer 同样刷新（副本被追踪 key 过期也推失效）。
+- **只对有追踪兴趣的 key 调度**（`keyHasTrackingInterest`：byKey 有追踪者，或匹配某个
+  BCAST 客户端前缀）；无追踪兴趣的 key 取消旧定时器。
+- **到期回调 `fire`**：代际校验 → 重新 `Exists(key)` 判活：
+  - key 已不存在 → `invalidate([key], nil, false)`（origin=nil → NOLOOP 客户端也收到，
+    过期不是它自己的写）；
+  - 仍存活（秒级粒度/时钟边界）→ 按剩余 TTL 重排；无 TTL 不再跟踪。
+- **清理**：`FLUSHDB`/`FLUSHALL`/`OnDatasetReplaced` → `clearTrackingExpiry()`；
+  最后一个 tracking 客户端注销 → clear；`Handler.Shutdown` → `stopTrackingExpiry()`
+  （取消全部定时器并拒绝后续登记）。
+- 无 tracking 客户端时读写钩子不调用（`hasClients` 快速路径），零开销。
 
-验收（pre-fix 红 → post-fix 绿）：
-- GET 追踪带 TTL key 后不再访问，到期收到一次 push（BCAST 也覆盖）。
-- 到期前覆写为无 TTL / PERSIST / 改短 TTL / DEL 后重建同名 key，不得误推。
-- INFO 计数准确。
+边界：
+- BCAST 客户端的过期调度来自「其活跃期间发生/读取过的 key」；开启 BCAST 之前就存在且
+  从未被访问的 TTL key 不扫描（不做主动过期全库扫描，Badger 过期仍由判活/压缩承担）。
+- 未接线的剩余项：NO-EVICT 背压交互（工作包 C）。
+
+验证（pre-fix 红 → post-fix 绿，`internal/server/tracking_expiry_test.go`）：
+- pre-fix 红：`TestTrackingTTLExpiryInvalidates`、`TestTrackingTTLExpiryReschedule`、
+  `TestTrackingTTLExpiryBCAST` 均在到期后等不到 push。
+- post-fix 绿（7 测试 `-race`）：到期推一次且 NOLOOP 收到；覆写无 TTL / PERSIST 取消旧定时器；
+  DEL 立即推送后到期不重复；改长 TTL 旧到期点不推、新 TTL 到期推一次；FLUSHDB 清空调度。
+- 全包：`internal/server` `-race` PASS（28s）；复制 tracking 集成 +
+  复制回归/PASS 不受影响；静态门禁 GOFMT/PROD_LINT/TEST_LINT/GOFIX/VET 全 0。
 
 ## 4. 工作包 C：NO-EVICT 背压交互（待实施，先实测）
 
