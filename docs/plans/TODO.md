@@ -28,7 +28,8 @@
 > **当前路线（2026-12-25；C3 完成）**：B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
-> BGSAVE** 均已实现；C5 HNSW、C4 多 DB、C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件
+> BGSAVE** 均已完成；剩余任务见 `docs/plans/remaining-roadmap.md`；
+> C5 HNSW、C4 多 DB、C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件
 > （AOF 明确不做）。线上仍为 v8.64.0，C1/C2/C3 系列提交尚未部署，发版由用户决定。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
@@ -55,6 +56,10 @@
 > B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
 
 ### 下一步实施路线（2026-12-25 规划）
+
+> **剩余任务权威列表：`docs/plans/remaining-roadmap.md`**（R1 发版部署 C1–C3、R2 新能力
+> 端到端回归、R3 Lua 阶段 4、R4 C2 收尾、R5 RDB 保留/恢复、R6–R9 暂缓/不做）。以下为
+> 已完成 C1–C3 的历史路线与验证记录；新工作包按该路线图经用户指派启动。
 
 | 顺序 | 工作包 | 优先级 | 边界 |
 |---|---|---|---|

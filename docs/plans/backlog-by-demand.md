@@ -5,6 +5,9 @@
 > 未立项前**不宣称支持**对应能力；启动时先补独立实施方案（参考
 > `docs/plans/cluster-depth-myshardid-slotstats-failover.md` 的方案格式）。
 > 登记日期 2026-12-23，基线 HEAD `ba9ccde`（线上 v8.63.0=`96dfa40`）。
+> **2026-12-25 更新**：C1/C1b、C2 全部、C3 已完成（当前 HEAD `21ff382`）；剩余任务与建议
+> 顺序已单独规划到 `docs/plans/remaining-roadmap.md`（R1 发版部署、R2 端到端回归、R3 Lua 阶段 4、
+> R4 C2 收尾、R5 RDB 保留/恢复、R6–R9 暂缓/不做），以该文件为剩余任务权威列表。
 
 ## P0 — 价值落地，随时可启动
 
@@ -29,8 +32,9 @@
 
 ## P1 — 明确需求即启动
 
-### B3. ACL 多用户全场景集成矩阵
+### B3. ACL 多用户全场景集成矩阵——**已完成（2026-12-24，`adb58c4`）**
 - **触发**：生产启用多用户 ACL，需覆盖真实业务角色组合。
+- **报告**：`docs/audits/acl-multiuser-matrix-2026-12-24.md`（5 集成 + 2 单测，修复 4 真实缺陷）。
 - **现状**：核心 ACL 已实现（三波 + 发布前硬化 + 复制矩阵 7 场景）；多用户全场景矩阵为按需补充。
 - **规模**：中（测试工程，非新功能）。
 - **关键**：多用户共存、selector 组合、channel/key 模式交叉、事务/PubSub/复制混合权限；
@@ -65,12 +69,12 @@
 - **验收**：差分探针（`scripts/probes/client_tracking_*.py`）帧级一致+ 118 `-race` 全量 +
   go-redis 本地缓存端到端「写后读不到旧值」。
 
-### C2. maxmemory 上限 + 淘汰策略（阶段 1 已完成 2026-12-25；阶段 2 未立项）
+### C2. maxmemory 上限 + 淘汰策略（全部已完成 2026-12-25）
 - **阶段 1 已完成（C2.1，`docs/plans/maxmemory-noeviction.md`）**：`maxmemory` 生效（`MemStats.Alloc`
   口径），超限非豁免写命令 `-OOM command not allowed when used memory > 'maxmemory'.`，读取与
   Redis 无 denyoom 写命令放行；MULTI/EXEC、Lua、RESTORE、副本 apply、INFO memory 边界已覆盖；
   `maxmemory-policy` 仅支持 `noeviction`（其余明确报错）。判别测试 `maxmemory_test.go` 10 例。
-- **阶段 2（方案已评审，待确认开工）**：
+- **阶段 2（P1/P2 均已完成 2026-12-25）**：
   - P1 `docs/plans/maxmemory-clients.md`：**已完成（2026-12-25）**——`maxmemory-clients`
     字节/百分比配置生效（百分比分母 = maxmemory，maxmemory=0 禁用），128KiB 钳制，按内存
     降序驱逐普通连接、跳过 `CLIENT NO-EVICT`（标志获得运行期语义）、`evicted_clients` /
