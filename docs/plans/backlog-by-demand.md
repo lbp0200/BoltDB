@@ -48,7 +48,7 @@
 
 ## P2 — 预研/原型，中等工程
 
-### C1. CLIENT TRACKING 缓存失效通知——**方案已编写（2026-12-25），待实施**
+### C1. CLIENT TRACKING 缓存失效通知——**已完成（2026-12-25，`9f8b139`）**
 - **触发**：go-redis/Lettuce/Redisson 等客户端启用本地缓存时——当前 `TRACKING ON` 仅存标志、
   key 被修改**不推送失效**，`tracking_clients` 硬编码 0，客户端会**读到陈旧数据且永不失效**（静默错误）。
 - **方案**：`docs/plans/client-tracking-invalidation.md`（含 Redis 8.2.1 实测语义锚点 §1）。
