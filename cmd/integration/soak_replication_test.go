@@ -19,6 +19,7 @@ import (
 	"github.com/lbp0200/BoltDB/internal/replication"
 	"github.com/lbp0200/BoltDB/internal/server"
 	"github.com/lbp0200/BoltDB/internal/store"
+	"github.com/lbp0200/BoltDB/internal/testutil"
 	"github.com/redis/go-redis/v9"
 	"github.com/zeebo/assert"
 )
@@ -960,17 +961,23 @@ func runSoakReplLifecycle(
 			continue
 		}
 
-		time.Sleep(500 * time.Millisecond)
-
-		// Check on the slave (non-fatal — replication may still be syncing)
+		// 轮询等待 slave 重连并收敛：reconnect backoff 为 1s，固定 sleep 500ms 必落在
+		// 断连窗口内（只能读到 nil/旧值，无法区分「同步中」与「丢数据」——2026-12-25
+		// soak 曾因此报 1 次陈旧值假 mismatch，收敛屏障却证明数据完全一致）。
+		converged := testutil.Poll(ctx, 15*time.Second, func() bool {
+			v, err := slaveClient.Get(ctx, checkKey).Result()
+			return err == nil && v == checkVal
+		})
+		if converged {
+			t.Log("soak-repl: lifecycle check passed — slave reconnected and synced")
+			continue
+		}
 		slaveVal, err := slaveClient.Get(ctx, checkKey).Result()
 		if err != nil {
 			// This can happen if slave is still reconnecting
 			t.Logf("soak-repl: lifecycle check pending (slave may be reconnecting): %v", err)
-		} else if slaveVal != checkVal {
-			errCh <- fmt.Errorf("lifecycle check value mismatch: master=%q slave=%q", checkVal, slaveVal)
 		} else {
-			t.Log("soak-repl: lifecycle check passed — slave reconnected and synced")
+			errCh <- fmt.Errorf("lifecycle check value mismatch: master=%q slave=%q", checkVal, slaveVal)
 		}
 	}
 }

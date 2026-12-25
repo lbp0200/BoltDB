@@ -312,7 +312,13 @@ func (rm *ReplicationManager) PropagateCommand(cmd [][]byte) {
 	var dead []*SlaveConnection
 	for _, slave := range slaves {
 		if slave.IsReady() {
+			// 并发写命令可能同时对同一 slave 触发失败：只有把 Ready 从 true 翻到
+			// false 的那一个 goroutine 负责计数/日志/移除，其余静默跳过（避免
+			// send_drop_count 被并发放大：4 writer 下 19 次 kill 曾产生 60 条失败日志）。
 			if err := rm.FeedSlave(slave); err != nil {
+				if !slave.Ready.CompareAndSwap(true, false) {
+					continue
+				}
 				rm.sendDropCount.Add(1)
 				logger.Logger.Warn().
 					Str("slave_id", slave.ID).
@@ -326,7 +332,6 @@ func (rm *ReplicationManager) PropagateCommand(cmd [][]byte) {
 				// 先标记非 Ready 阻止后续传播，再在释放 propMu 后统一 RemoveSlave
 				// （RemoveSlave → Close 需要 writeMu，而 FeedSlave 已返回释放，
 				// 不会死锁；但不能在 propMu 读锁内做阻塞清理以免拖住写路径）。
-				slave.SetReady(false)
 				dead = append(dead, slave)
 			}
 		}
