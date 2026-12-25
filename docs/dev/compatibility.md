@@ -142,6 +142,19 @@ All items below have been verified via automated compatibility test suites
 > 改期重排，FLUSHDB/FLUSHALL 清理，§3）；NO-EVICT 语义见下方 Note。
 > 方案：`docs/plans/client-tracking-invalidation.md`。
 
+> Note (maxmemory-eviction, 2026-12-25): **C2 P2 maxmemory 淘汰策略**（方案
+> `docs/plans/maxmemory-eviction.md`）：`CONFIG SET maxmemory-policy` 支持 `noeviction` +
+> `allkeys-lru` / `volatile-lru` / `allkeys-random` / `volatile-random` / `volatile-ttl`
+> （`allkeys-lfu` / `volatile-lfu` 明确未实现并拒绝）。超限在 CONFIG SET maxmemory 与写
+> 命令/EXEC/Lua 入口同步淘汰（`keyEvictMu` 串行，单次 ≤4096 key，`SnapshotMuRLock` 屏障
+> 之前触发）；候选由 `store.SampleKeys` 有界近似采样（随机前缀 Seek，避免 O(N) 全库扫描）。
+> LRU 用有界热键访问时钟环（16 分片 × 6250 条，近似 CLOCK，非精确 LRU）；`volatile-*`
+> 仅淘汰带 TTL 的 key（无可淘时仍 OOM）；`volatile-ttl` 优先剩余 TTL 最短。淘汰删除向
+> CLIENT TRACKING 客户端推 invalidate、主节点以 DEL 传播副本（副本 evicted_keys 不递增，
+> 对齐 Redis 8.2.1 实测）；`evicted_keys`（INFO stats）递增；`maxmemory-samples`（1–64，
+> 默认 5）支持 CONFIG/REWRITE/启动配置。淘汰路径主动 `runtime.GC()` 使 Alloc 反映释放
+> （常规写路径不触发）；`Alloc` 口径非进程硬上限，仍建议 cgroup/GOMEMLIMIT。
+>
 > Note (maxmemory-clients, 2026-12-25): **C2 P1 maxmemory-clients + CLIENT NO-EVICT
 > 运行期语义**（方案 `docs/plans/maxmemory-clients.md`）：`CONFIG SET maxmemory-clients`
 > 支持字节值（规范化存储）与 `N%`（`0%`–`100%`；`>100%` 专用错误，非法值

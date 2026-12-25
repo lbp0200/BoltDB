@@ -157,6 +157,15 @@ type Handler struct {
 	maxMemClientsEnabled atomic.Bool
 	evictOverLogged      atomic.Bool
 
+	// C2 P2 maxmemory 淘汰策略：策略枚举/采样数缓存、淘汰串行锁、
+	// 有界 LRU 访问时钟环（固定容量近似，不建全量 key 元数据 map）。
+	evictionPolicy  atomic.Int32
+	evictionSamples atomic.Int64
+	keyEvictMu      sync.Mutex
+	lruOnce         sync.Once
+	lruRing         *lruRing
+	lruClock        atomic.Uint32
+
 	// 用于 MONITOR 命令的客户端注册表
 	monitorClients map[*connState]chan []byte
 	monitorCount   atomic.Int32 // fast-path：无 MONITOR 客户端时广播直接返回
@@ -1055,6 +1064,10 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 		}
 		return resp
 	}
+
+	// C2 P2 淘汰策略：写命令/EXEC/脚本入口在获取 SnapshotMuRLock 之前尝试按 maxmemory
+	// 淘汰（淘汰删除自带 SnapshotMuRLock，不能嵌套在本锁内）。
+	h.maybeEvictForCommand(cmd)
 
 	// Issue #3：读锁跨越 executeCommand（badger 提交）与下面的
 	// PropagateCommand（offset = backlog.Append）。FULLRESYNC 持写锁

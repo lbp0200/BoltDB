@@ -19,6 +19,7 @@ const sanitizeDumpPayloadDefault = "yes"
 var runtimeConfigDefaults = map[string]string{
 	"maxmemory":               "0",
 	"maxmemory-clients":       "0",
+	"maxmemory-samples":       "5",
 	"tracking-table-max-keys": "1000000",
 	"maxmemory-policy":        "noeviction",
 	"save":                    "",
@@ -54,11 +55,18 @@ func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 		rc["maxmemory"] = strconv.FormatInt(bytes, 10)
 		h.maxMemoryBytes.Store(bytes)
 	}
-	if pol := strings.ToLower(rc["maxmemory-policy"]); pol != "noeviction" {
-		// C2.1：启动配置里的非 noeviction 策略未实现——显式告警并回退，INFO 报告实际生效值。
+	if pol, ok := parseEvictionPolicy(strings.ToLower(rc["maxmemory-policy"])); ok {
+		rc["maxmemory-policy"] = pol.name()
+	} else {
+		// C2 P2：启动配置里的不支持策略（含 LFU/未知）——告警并回退 noeviction。
 		logger.Logger.Warn().Str("maxmemory_policy", rc["maxmemory-policy"]).
-			Msg("maxmemory-policy 仅支持 noeviction，已回退 noeviction")
+			Msg("maxmemory-policy 不支持（LFU 未实现），已回退 noeviction")
 		rc["maxmemory-policy"] = "noeviction"
+	}
+	if n, err := strconv.Atoi(rc["maxmemory-samples"]); err != nil || n < 1 || n > 64 {
+		logger.Logger.Warn().Str("maxmemory_samples", rc["maxmemory-samples"]).
+			Msg("maxmemory-samples 非法（需 1..64），已回退 5")
+		rc["maxmemory-samples"] = "5"
 	}
 	if canon, _, ok := canonicalMaxMemoryClientsValue(rc["maxmemory-clients"]); ok {
 		rc["maxmemory-clients"] = canon
@@ -66,6 +74,7 @@ func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 	h.configMu.Unlock()
 	// 需在释放 configMu 后调用（内部读取 runtimeConfigValue）。
 	h.clientMemoryConfigChanged()
+	h.applyMaxMemoryPolicyConfig()
 }
 
 func (h *Handler) runtimeConfigValue(key string) string {
@@ -94,6 +103,7 @@ func (h *Handler) configGetAll() [][2]string {
 		{"maxmemory", h.runtimeConfigValue("maxmemory")},
 		{"maxmemory-clients", h.runtimeConfigValue("maxmemory-clients")},
 		{"maxmemory-policy", h.runtimeConfigValue("maxmemory-policy")},
+		{"maxmemory-samples", h.runtimeConfigValue("maxmemory-samples")},
 		{"tracking-table-max-keys", h.runtimeConfigValue("tracking-table-max-keys")},
 		{"sanitize-dump-payload", h.runtimeConfigValue("sanitize-dump-payload")},
 		{"masteruser", masterUser},
@@ -179,6 +189,8 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			h.maxMemoryBytes.Store(bytes)
 			// C2 P1：maxmemory 变化会影响百分比形式 maxmemory-clients 的限额。
 			h.clientMemoryConfigChanged()
+			// C2 P2：淘汰策略下限额下调立即淘汰（对齐 Redis CONFIG SET maxmemory）。
+			h.maybeEvictForMemory()
 		case "maxmemory-clients":
 			canon, pctErr, ok := canonicalMaxMemoryClientsValue(val)
 			if !ok {
@@ -197,11 +209,23 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			h.setRuntimeConfigValue(param, val)
 			h.trackingReg().setMaxKeys(n)
 		case "maxmemory-policy":
-			// C2.1：只实现 noeviction；不支持的淘汰策略明确拒绝，不得静默伪装为已生效。
-			if strings.ToLower(val) != "noeviction" {
-				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'maxmemory-policy') - only 'noeviction' is supported")
+			// C2 P2：支持 noeviction + lru/random/ttl 五种淘汰策略；LFU 明确未实现并拒绝。
+			pol, ok := parseEvictionPolicy(strings.ToLower(val))
+			if !ok {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'maxmemory-policy') - argument must be one of: noeviction, allkeys-lru, volatile-lru, allkeys-random, volatile-random, volatile-ttl")
 			}
-			h.setRuntimeConfigValue(param, "noeviction")
+			h.setRuntimeConfigValue(param, pol.name())
+			h.applyMaxMemoryPolicyConfig()
+		case "maxmemory-samples":
+			n, err := strconv.Atoi(val)
+			if err != nil {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'maxmemory-samples') - argument couldn't be parsed into an integer")
+			}
+			if n < 1 || n > 64 {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'maxmemory-samples') - argument must be between 1 and 64 inclusive")
+			}
+			h.setRuntimeConfigValue(param, strconv.Itoa(n))
+			h.evictionSamples.Store(int64(n))
 		case "backlog-size", "save", "appendonly":
 			// Known no-op configs: accepted for client compatibility.
 			// backlog-size 曾控制复制环大小——S2 backlog 退役后无实际存储，保留为 no-op。

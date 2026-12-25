@@ -76,9 +76,12 @@
     降序驱逐普通连接、跳过 `CLIENT NO-EVICT`（标志获得运行期语义）、`evicted_clients` /
     `mem_clients_normal` / `mem_clients_slaves`（副本恒 0 已声明）、CONFIG/REWRITE/启动
     配置；8 单测 + 1 端到端集成（pre-fix 红 → post-fix 绿），118 `-race` 全绿。
-  - P2 `docs/plans/maxmemory-eviction.md`：`allkeys/volatile × lru/random + volatile-ttl`
-    近似淘汰（LFU 明确不做）；有界热键环近似 LRU，store 低成本 `SampleKeys`，写前淘汰 +
-    锁顺序/副本传播/防风暴。
+  - P2 `docs/plans/maxmemory-eviction.md`：**已完成（2026-12-25）**——5 种淘汰策略
+    （allkeys/volatile × lru/random + volatile-ttl，LFU 明确不做）生效；store 低成本
+    `SampleKeys` 有界近似采样、有界热键环近似 LRU、CONFIG SET maxmemory 与写入口同步
+    淘汰（锁顺序正确）、淘汰 DEL 传播副本 + tracking invalidate + 单次上限防风暴 +
+    超限路径主动 GC。8 server 测试 + 2 store 采样测试 + 1 主从集成（pre-fix 红 → 绿），
+    118 全量 `-race`（store/server/replication/cmd）+ 复制回归三件套 PASS。
   - **不做**：逐 key 精确内存记账（替代：淘汰后触发 GC/压缩 + `maxmemory` 口径文档 +
     cgroup/`GOMEMLIMIT` 引导）。
 

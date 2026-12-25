@@ -256,6 +256,7 @@ func main() {
 			"maxmemory":             loadedConfig.Server.MaxMemory,
 			"maxmemory-clients":     loadedConfig.Server.MaxMemoryClients,
 			"maxmemory-policy":      loadedConfig.Server.MaxMemoryPolicy,
+			"maxmemory-samples":     loadedConfig.Server.MaxMemorySamples,
 			"save":                  loadedConfig.Server.Save,
 			"appendonly":            loadedConfig.Server.AppendOnly,
 			"sanitize-dump-payload": loadedConfig.Server.SanitizeDumpPayload,

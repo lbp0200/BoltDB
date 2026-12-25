@@ -164,7 +164,8 @@ users = ["user default on nopass ~* &* +@all"]
 		{"slowlog-max-len", "256"},
 		{"maxmemory", "104857600"},
 		{"maxmemory-clients", "200mb"},
-		{"maxmemory-policy", "noeviction"},
+		{"maxmemory-policy", "allkeys-lru"},
+		{"maxmemory-samples", "10"},
 		{"save", "3600 1"},
 		{"appendonly", "yes"},
 		{"masteruser", "repluser"},
@@ -195,7 +196,8 @@ users = ["user default on nopass ~* &* +@all"]
 	for _, kv := range [][2]string{
 		{"maxmemory", "104857600"},
 		{"maxmemory-clients", "209715200"},
-		{"maxmemory-policy", "noeviction"},
+		{"maxmemory-policy", "allkeys-lru"},
+		{"maxmemory-samples", "10"},
 		{"save", "3600 1"},
 		{"appendonly", "yes"},
 		{"masteruser", "repluser"},
@@ -215,6 +217,7 @@ users = ["user default on nopass ~* &* +@all"]
 			MaxMemory            string `toml:"maxmemory"`
 			MaxMemoryClients     string `toml:"maxmemory-clients"`
 			MaxMemoryPolicy      string `toml:"maxmemory-policy"`
+			MaxMemorySamples     string `toml:"maxmemory-samples"`
 			Save                 string `toml:"save"`
 			AppendOnly           string `toml:"appendonly"`
 		} `toml:"server"`
@@ -234,6 +237,7 @@ users = ["user default on nopass ~* &* +@all"]
 		"maxmemory":         cfg.Server.MaxMemory,
 		"maxmemory-clients": cfg.Server.MaxMemoryClients,
 		"maxmemory-policy":  cfg.Server.MaxMemoryPolicy,
+		"maxmemory-samples": cfg.Server.MaxMemorySamples,
 		"save":              cfg.Server.Save,
 		"appendonly":        cfg.Server.AppendOnly,
 	})
@@ -244,7 +248,8 @@ users = ["user default on nopass ~* &* +@all"]
 		{"slowlog-max-len", "256"},
 		{"maxmemory", "104857600"},
 		{"maxmemory-clients", "209715200"},
-		{"maxmemory-policy", "noeviction"},
+		{"maxmemory-policy", "allkeys-lru"},
+		{"maxmemory-samples", "10"},
 		{"save", "3600 1"},
 		{"appendonly", "yes"},
 		{"masteruser", "repluser"},

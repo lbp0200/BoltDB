@@ -1,6 +1,7 @@
-# maxmemory 淘汰策略（LRU/random/TTL，规划，待确认后开工）
+# maxmemory 淘汰策略（LRU/random/TTL，已实现）
 
-> 日期：2026-12-25　状态：**方案评审通过、尚未开工**（C2 阶段 2 第二优先，排在
+> 日期：2026-12-25　状态：**已实现并验证**（C2 阶段 2 P2 完成，见 §8「实现与验证记录」；
+> C2 阶段 2 第二优先，排在
 > `docs/plans/maxmemory-clients.md` 之后；见 `docs/plans/backlog-by-demand.md` C2）
 > 关联：C2.1 `docs/plans/maxmemory-noeviction.md`（已完成：`maxmemory` 生效 + `noeviction`
 > OOM 判定 + `oomExemptWriteCommands` + MULTI/EXEC/Lua/副本边界）
@@ -190,3 +191,82 @@ C2.1 的 OOM 判定在 `prepareCommandExecution`（`executeCommand` 内），而
   回归测试）；②淘汰传播到副本的路径需与 REPLLOG feed/backlog 一致（先实测 Redis 行为再定）；
   ③`Alloc` 口径下删 key 后内存不立即下降导致淘汰循环空转（用单次上限 + 实测阈值调参）；
   ④volatile 候选采样命中率低（TTL 无索引；本期用采样+跳过，观察后再决定是否加索引）。
+
+
+## 8. 实现与验证记录（2026-12-25，完成）
+
+### 8.1 Redis 8.2.1 实测结论（已落锤）
+
+本机 Redis 8.2.1（6400/6401 master + 6402 replica）：
+
+- **策略校验**：`allkeys-lfu` / `volatile-lfu` 有效但 BoltDB 不实现；未知值报
+  `argument(s) must be one of the following: volatile-lru, volatile-lfu, ...`（BoltDB 用
+  `argument must be one of: noeviction, allkeys-lru, volatile-lru, allkeys-random,
+  volatile-random, volatile-ttl`，只列支持的）。
+- **maxmemory-samples**：默认 5，范围 1–64，越界/非整数分别报错（已对齐）。
+- **CONFIG SET maxmemory 立即淘汰**（不是等下一条写命令）：`allkeys-lru` 下限额从
+  used 下调 ~1MB → evicted_keys=8（随机/采样数量），最近 GET 过的 key 全部保留。
+- **写命令入口也淘汰**：写入把内存推高超限后，下一条写命令先淘汰后成功（SET OK）。
+- **volatile-lru 无可淘汰 key** → `OOM command not allowed when used memory > 'maxmemory'.`；
+  有 volatile 时只淘汰带 TTL 的 key，persistent key 全保留。
+- **volatile-ttl** 优先淘汰剩余 TTL 最短的 key（采样覆盖全部候选时最短者必被淘汰）。
+- **限额低于运行时底噪**：`maxmemory=1` 时淘汰所有可淘汰 key（evicted_keys=全部、DBSIZE=0），
+  之后写命令仍 OOM。
+- **MULTI 交互**：超限且无可淘汰时入队期 `SET` 直接 OOM（EXECABORT），GET 正常入队。
+- **副本传播**：主节点 allkeys-lru 淘汰删除的 key 在副本上同步消失（master keys 20→8，
+  replica keys 20→8、key 集一致，副本 evicted_keys=0）。**与实现一致（DEL 传播）**。
+- **过期不计淘汰**：`expired_keys` 与 `evicted_keys` 分开计数。
+
+### 8.2 实现
+
+- `internal/store/sample.go`：`SampleKeys(n, volatileOnly)` 有界近似采样（随机 8 字节前缀
+  Seek + 顺序读，最多 4 个起点、每轮检查 ≤ max(8n,256) 个候选、尾部回绕；过期/已删除
+  key 跳过；volatileOnly 经值键 `ExpiresAt` 过滤）。避免 RANDOMKEY 的全库 O(N) 蓄水池。
+- `internal/server/maxmemory_eviction.go`：
+  - `evictionPolicy` 枚举（noeviction + 5 策略）与缓存原子字段；`parseEvictionPolicy`。
+  - **近似 LRU 有界热键环**（16 分片 × 6250 条，不建全量 key map）：`touch` 记录 uint32
+    访问时钟（`executeCommand` 成功命令后经 `writeKeysForTracking` 唯一目录提取读/写 key，
+    QUEUED/错误不记录），环满任意淘汰一条旧记录（近似 CLOCK，声明偏差）。
+  - `evictForMemoryLocked`：keyEvictMu 串行、单次淘汰 ≤4096 key；每轮采样
+    `max(samples,batch)`、batch 指数增长至 64；按策略选 victim（random 打散取前 batch /
+    LRU clock 最小 / TTL 最小）；删除后 `runtime.GC()` 使 `MemStats.Alloc` 反映释放
+    （C2.1 口径边界下必需，否则淘汰循环空转），仅在该超限路径触发（不在常规写路径）。
+  - `deleteEvictedKeys`：`SnapshotMuRLock` 内 `store.Del`（与写命令同级的 FULLRESYNC
+    快照屏障，入口在 `processRequest` 取锁之前调用，无嵌套）；tracking 失效（含过期
+    调度清理）、主节点 `DEL` 传播副本、`evicted_keys` 计数。
+  - `applyMaxMemoryPolicyConfig`：策略/采样数变更后刷新缓存，淘汰策略且已超限时立即淘汰
+    （对齐 Redis CONFIG SET maxmemory 行为）。
+  - `maybeEvictForCommand`：`processRequest` 写命令/EXEC/Lua 入口（取 SnapshotMuRLock 之前）。
+- 配置：`CONFIG SET/GET maxmemory-policy`（5 策略 + noeviction，LFU/未知报错）、
+  `maxmemory-samples`（1–64，默认 5）、`CONFIG REWRITE` 与 `[server] maxmemory-samples`
+  TOML 字段、`InitRuntimeConfig` 生效（非法策略/采样数告警回退）。
+
+### 8.3 判别测试（pre-fix 红 → post-fix 绿）
+
+- `internal/server/maxmemory_eviction_test.go`（8 例全 pre-fix 红 → 绿）：
+  allkeys-lru 冷淘汰 + 最近访问保留 + 写成功、写命令入口触发、volatile-lru 只淘 volatile +
+  无可淘 OOM、volatile-ttl 最短 TTL 优先、allkeys/volatile-random、配置校验（策略 +
+  samples）、CLIENT TRACKING 失效、低于底噪 OOM。
+- `internal/store/sample_keys_test.go`：空库/n<=0/全量覆盖/去重/数量上限/删除排除/
+  volatileOnly（含 list 带 TTL）。
+- `cmd/integration/maxmemory_eviction_test.go`：主从集成——主节点 allkeys-lru 淘汰删除
+  的 key 在副本同步消失（key 集一致、副本 evicted_keys=0），对齐 Redis 实测。
+
+### 8.4 验证
+
+- 118 编译容器：`go test -race ./internal/store/`、`./internal/server/`、
+  `./internal/replication/`、`./cmd/boltDB/` 全包 PASS；`cmd/integration` 配置/服务端/
+  maxmemory 相关用例 PASS；复制集成（MasterSlaveBasic/DEL/tracking）PASS；
+  `cmd/integration/regressions/` 复制回归三件套 PASS（87.7s）。
+- 静态门禁全 0：`gofmt -l .`、`golangci-lint run ./...`、
+  `golangci-lint run -c .golangci-test.yml ./...`、`go fix -diff ./...`、`go vet ./...`。
+- 兼容性文档：`docs/dev/compatibility.md` `Note (maxmemory-eviction, 2026-12-25)`。
+
+### 8.5 声明偏差与后续
+
+- **LFU 不实现**（`allkeys-lfu`/`volatile-lfu` 明确报错）。
+- **近似 LRU**：有界热键环 + 采样候选，非精确 LRU/全量对象时钟；环满近似 CLOCK 淘汰。
+- **淘汰后内存回落依赖 Go GC**：`evictForMemoryLocked` 在超限路径主动 `runtime.GC()`，
+  常规写路径不触发；`Alloc` 口径不含 Badger mmap/内核页缓存，非进程硬上限（仍建议
+  cgroup / GOMEMLIMIT 兜底）。
+- **副本自身 evicted_keys 不递增**（对齐 Redis，淘汰由主节点发起并 DEL 传播）。

@@ -83,6 +83,7 @@ func (h *Handler) gatherEffectiveConfigWrites() []configWrite {
 		{[]string{"server", "maxmemory"}, h.runtimeConfigValue("maxmemory")},
 		{[]string{"server", "maxmemory-clients"}, h.runtimeConfigValue("maxmemory-clients")},
 		{[]string{"server", "maxmemory-policy"}, h.runtimeConfigValue("maxmemory-policy")},
+		{[]string{"server", "maxmemory-samples"}, h.runtimeConfigValue("maxmemory-samples")},
 		{[]string{"server", "save"}, h.runtimeConfigValue("save")},
 		{[]string{"server", "appendonly"}, h.runtimeConfigValue("appendonly")},
 		{[]string{"server", "sanitize-dump-payload"}, h.runtimeConfigValue("sanitize-dump-payload")},

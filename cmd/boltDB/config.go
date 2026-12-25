@@ -40,6 +40,7 @@ type ServerConfig struct {
 	MaxMemory            string `toml:"maxmemory"`
 	MaxMemoryClients     string `toml:"maxmemory-clients"`
 	MaxMemoryPolicy      string `toml:"maxmemory-policy"`
+	MaxMemorySamples     string `toml:"maxmemory-samples"`
 	Save                 string `toml:"save"`
 	AppendOnly           string `toml:"appendonly"`
 	// SanitizeDumpPayload 控制 RESTORE payload 深度完整性校验（no|yes|clients）。

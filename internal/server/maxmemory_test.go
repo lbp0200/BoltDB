@@ -242,7 +242,7 @@ func TestMaxmemoryStartupConfigApplied(t *testing.T) {
 
 	h.InitRuntimeConfig(map[string]string{
 		"maxmemory":        "10mb",
-		"maxmemory-policy": "allkeys-lru",
+		"maxmemory-policy": "allkeys-lfu",
 	})
 	assert.Equal(t, int64(10*1024*1024), h.maxMemoryBytes.Load())
 	assert.Equal(t, "noeviction", h.runtimeConfigValue("maxmemory-policy"))

@@ -559,22 +559,28 @@ func TestCONFIG_SET_UnknownParam(t *testing.T) {
 		assert.Equal(t, proto.OK, resp)
 	}
 
-	// C2.1：maxmemory-policy 仅支持 noeviction；其余明确拒绝。
+	// C2 P2：淘汰策略（lru/random/ttl）已支持；LFU/未知策略明确拒绝。
+	assert.Equal(t, proto.OK, handler.executeCommand(
+		state,
+		"CONFIG",
+		[][]byte{[]byte("SET"), []byte("maxmemory-policy"), []byte("allkeys-lru")},
+		"127.0.0.1:12345",
+	))
+	oomResp := handler.executeCommand(
+		state,
+		"CONFIG",
+		[][]byte{[]byte("SET"), []byte("maxmemory-policy"), []byte("allkeys-lfu")},
+		"127.0.0.1:12345",
+	)
+	oomErr, ok := oomResp.(*proto.Error)
+	assert.True(t, ok)
+	assert.True(t, strings.Contains(string(*oomErr), "must be one of"))
 	assert.Equal(t, proto.OK, handler.executeCommand(
 		state,
 		"CONFIG",
 		[][]byte{[]byte("SET"), []byte("maxmemory-policy"), []byte("noeviction")},
 		"127.0.0.1:12345",
 	))
-	oomResp := handler.executeCommand(
-		state,
-		"CONFIG",
-		[][]byte{[]byte("SET"), []byte("maxmemory-policy"), []byte("allkeys-lru")},
-		"127.0.0.1:12345",
-	)
-	oomErr, ok := oomResp.(*proto.Error)
-	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*oomErr), "only 'noeviction' is supported"))
 
 	// Unknown param must error
 	resp := handler.executeCommand(

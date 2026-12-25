@@ -77,6 +77,18 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 	}
 	defer reset()
 
+	resp = h.dispatchCommandGroups(state, cmd, args, remoteAddr)
+	h.recordEvictionAccess(cmd, args, resp)
+	return resp
+}
+
+// dispatchCommandGroups 按 A→D 分发命令，未命中走未知命令处理。
+func (h *Handler) dispatchCommandGroups(
+	state *connState,
+	cmd string,
+	args [][]byte,
+	remoteAddr string,
+) proto.RESP {
 	if resp, ok := h.dispatchCommandGroupA(
 		state,
 		cmd,
@@ -110,6 +122,20 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 		return resp
 	}
 	return h.handleUnknownCommand(state, cmd, args)
+}
+
+// recordEvictionAccess 在 LRU 淘汰策略下记录成功命令访问的 key（读与写 key 均
+// 经唯一命令目录提取；QUEUED 入队不算执行；错误响应不记录）。
+func (h *Handler) recordEvictionAccess(cmd string, args [][]byte, resp proto.RESP) {
+	if !h.evictionLRUActive() || isErrorResponse(resp) {
+		return
+	}
+	if ss, ok := resp.(*proto.SimpleString); ok && string(*ss) == "QUEUED" {
+		return
+	}
+	if keys := writeKeysForTracking(cmd, args); len(keys) > 0 {
+		h.touchEvictionKeys(keys)
+	}
 }
 
 // dispatchConnection dispatches a family of client commands.

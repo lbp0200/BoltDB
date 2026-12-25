@@ -27,8 +27,8 @@
 >
 > **当前路线（2026-12-25；HEAD `ec79b5c`）**：B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）
-> 与 C2.1 maxmemory/noeviction 均已实现；C2 阶段 2 方案已评审（`docs/plans/maxmemory-clients.md`
-> P1、`docs/plans/maxmemory-eviction.md` P2，待确认后开工）；其后为 **C3 自动 BGSAVE**；C5 HNSW、C4 多 DB、
+> 与 C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略，均已完成）
+> 均已实现，下一项为 **C3 自动 BGSAVE**；C5 HNSW、C4 多 DB、
 > C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件。线上仍为 v8.64.0，C1 系列提交尚未部署，发版由用户决定。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
@@ -134,11 +134,13 @@ BoltDB 既有偏离——`exceedsOutputBufferLimit` 不再因 noEvict 放行、`
    CONFIG/REWRITE/启动配置。8 单测 + 1 端到端集成（pre-fix 红 → post-fix 绿）；118
    `internal/server` 全包 `-race` + 集成 PASS。实现发现并修正：仅 `conn.Close()` 不能中断
    已缓冲 pipeline 命令 → `state.closingFlag` 即时终止。
-2. **P2 `docs/plans/maxmemory-eviction.md`**：`allkeys/volatile × lru/random + volatile-ttl`
-   淘汰（近似采样；有界热键环近似 LRU，不建全量 key map；LFU 明确不做）、store 低成本
-   `SampleKeys`、写前同步淘汰 + `evictMu` 串行 + 锁顺序（`SnapshotMuRLock` 之前）、淘汰 DEL
-   传播副本 + tracking invalidate、单次淘汰上限防风暴；开工前置：实测剪枝后语义（写成功/
-   volatile 无键 OOM/副本传播/多键事务行为）。
+2. **P2 `docs/plans/maxmemory-eviction.md`（已完成 2026-12-25）**：5 种淘汰策略
+   （allkeys/volatile × lru/random + volatile-ttl；LFU 明确不做）生效；store
+   `SampleKeys` 有界近似采样、有界热键环近似 LRU（不建全量 key map）、CONFIG SET
+   maxmemory 与写/EXEC/Lua 入口同步淘汰（`keyEvictMu` 串行，`SnapshotMuRLock` 之前）、
+   淘汰 DEL 传播副本 + tracking invalidate + 单次上限防风暴 + 超限路径主动 GC。
+   8 server 测试 + 2 store 采样测试 + 1 主从集成（pre-fix 红 → post-fix 绿）；118
+   store/server/replication/cmd 全包 `-race` + 复制回归三件套 PASS。
 
 #### C3：save 自动 BGSAVE（C2.1 后按需启动）
 
