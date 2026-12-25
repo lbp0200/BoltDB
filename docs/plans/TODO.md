@@ -41,7 +41,9 @@
 > **ShortStrict 15m 报 1 个 lifecycle mismatch 并暴露真实复制缺陷**：master 的 `PropagateCommand` 在
 > `FeedSlave` 写失败后**只计数不移除**失效 slave——`CLIENT KILL TYPE slave` 后旧连接永久残留，
 > send_drop_count 累积到 28、每条写命令向死连接重试。修复：写失败 → `SetReady(false)` + 释放 propMu 后
-> `RemoveSlave`（`feed_dead_slave_test.go` pre-fix 红 → post-fix 绿）。
+> `RemoveSlave`（`feed_dead_slave_test.go` pre-fix 红 → post-fix 绿）；并发写用 CAS 翻转 Ready
+> 避免计数放大；lifecycle 检查由固定 500ms sleep（必落重连窗口→19/19 pending）改 15s 轮询收敛。
+> 验证：15m ShortStrict PASS（`df76239`）+ 4m 复测（4/4 lifecycle passed、send_drop_count 1:1）。
 > 待部署提交累积 13 个（`96dfa40`→`8f4419f`：CLUSTER 深度 / B3 ACL 矩阵 / B4 sanitize-payload /
 > B5 Vector Set 原型 / B6 Lua 全三阶段）。TD-6 PGO 暂缓（需生产 profile，依赖发版）。
 > B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
