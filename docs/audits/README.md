@@ -1,0 +1,52 @@
+# 审计与验证报告索引
+
+> 本目录记录已完成的命令族审计、功能验证与端到端回归；当前任务路线以
+> `docs/plans/remaining-roadmap.md` 为准，兼容性声明以 `docs/dev/compatibility.md` 为准。
+
+## 最新报告（2026-12-25）
+
+| 报告 | 主题 | 结果 |
+|---|---|---|
+| `r2-client-end-to-end-regression-2026-12-25.md` | R2 三语言客户端端到端回归 | redis-py 355 / node-redis 222 / redis-cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF reader 抢读、TS.INFO RESP2 Null |
+| `acl-multiuser-matrix-2026-12-24.md` | B3 ACL 多用户全场景矩阵 | 5 集成 + 2 单测 PASS，修复 4 缺陷 |
+| `lua-eval-function-2026-12-24.md` | B6 Lua 全三阶段 | EVAL/EVALSHA/SCRIPT/FUNCTION/FCALL + 原子执行 + effects replication + redis.* API |
+| `vector-set-prototype-2026-12-24.md` | B5 Vector Set 原型 | 12 命令 + O(N) 余弦检索（无 HNSW，非生产级声明） |
+| `sanitize-payload-restore-integrity-2026-12-24.md` | B4 RESTORE 深度完整性 | 默认 yes（安全增强偏差）、CONFIG/ACL/INFO 生效 |
+| `cluster-depth-myshardid-slotstats-failover-2026-12-23.md` | CLUSTER 深度 | MYSHARDID / SLOT-STATS / FAILOVER 三阶段完成 |
+| `getkeysandflags-metadata-2026-12-23.md` | COMMAND GETKEYSANDFLAGS | 独立 key-spec 元数据层，205 命令语料零差异（声明扩展除外） |
+| `client-suites-expansion-2026-12-23.md` | 三套件扩充 | ACL/bitmap/CONFIG REWRITE/GETKEYSANDFLAGS 回归固化 |
+| `command-surface-differential-2026-12-23.md` | 命令面完整性 | 顶层+子命令差分，CLUSTER 4 子命令补齐 |
+| `bitmap-code-audit-2026-12-23.md` | bitmap 增量审计 | BM-01/02/03 修复 |
+| `resp-code-audit-2026-12-22.md` | RESP 双协议终审 | 311 场景，嵌套/RESP2/RESP3 形态与错误路径 |
+| `replication-code-audit-2026-12-22.md` | 复制协议命令面 | PSYNC/SYNC/REPLCONF/FAILOVER/ROLE 等差分收口 |
+| `acl-metadata-differential-2026-12-23.md` | ACL/COMMAND key 元数据 | COMMAND GETKEYS 唯一 ACL 目录 |
+
+## C1–C3 方案与验证记录（方案文档在 `docs/plans/`）
+
+| 文档 | 主题 |
+|---|---|
+| `plans/client-tracking-invalidation.md` | C1 CLIENT TRACKING 缓存失效 |
+| `plans/client-tracking-expiry-replication.md` | C1b 复制 apply/TTL 过期/NO-EVICT 收口 |
+| `plans/maxmemory-noeviction.md` | C2.1 maxmemory/noeviction |
+| `plans/maxmemory-clients.md` | C2 P1 maxmemory-clients + NO-EVICT |
+| `plans/maxmemory-eviction.md` | C2 P2 淘汰策略（lru/random/ttl；LFU 不做） |
+| `plans/save-auto-bgsave.md` | C3 save 规则自动 BGSAVE（AOF 明确不做） |
+
+## 核心命令族报告（2026-12-19 ～ 12-21）
+
+| 族 | 报告 |
+|---|---|
+| zset | `zset-code-audit-2026-12-19.md` |
+| hash（含字段 TTL） | `hash-code-audit-2026-12-20.md` |
+| list | `list-code-audit-2026-12-20.md` |
+| string + bitmap | `string-code-audit-2026-12-20.md` |
+| set | `set-code-audit-2026-12-21.md` |
+| geo | `geo-code-audit-2026-12-21.md` |
+| stream | `stream-code-audit-2026-12-21.md` |
+| 通用键命令 | `key-code-audit-2026-12-21.md` |
+| 事务 | `tx-code-audit-2026-12-21.md` |
+| HyperLogLog | `hll-code-audit-2026-12-21.md` |
+| Pub/Sub | `pubsub-code-audit-2026-12-21.md` |
+| 管理/可观测 | `admin-code-audit-2026-12-21.md` |
+| JSON / TimeSeries | `json-code-audit-2026-12-22.md` / `timeseries-code-audit-2026-12-22.md` |
+| Cluster | `cluster-code-audit-2026-12-22.md` |

@@ -31,10 +31,17 @@ Scope: validates the exact `proto.RESP` type (`NestedArray` vs `Array` vs `Integ
 
 - **New commands:** if response structure is not simple integer/simple string, must add shape test.
 - **Changes to** `[]interface{}` / nested array / stream / geo / cluster / scan: must pass this suite.
+- **Nil 编码按协议版本**：RESP2 nil bulk `$-1`、RESP3 Null `_`（含数组元素/TS.INFO/Lua
+  false/nil）；不要返回与协商版本不符的 `_`（真实 redis-py RESP2 曾因此报协议错误）。
+- **2026-12-25 R2 增量**：`TestLuaNilRESP2RESP3`、`TestTSInfoRESP2NullFields` 纳入本族；
+  tracking loop 的 ON/OFF/OPTIN/BCAST/REDIRECT 真实客户端断言见 R2 报告。
 - redis-py/node-redis compat = external validation; RESP shape suite = internal structural contract.
 
 ## Run
 
 ```bash
-bash scripts/remote-test.sh -race -timeout 30s -run TestRESPShape ./internal/server/...
+# 在 118 编译容器工作区执行（2.16 不跑测试；不要直接用 remote-test.sh 默认主机）
+ssh -p 2222 -i ~/.ssh/id_rsa root@10.1.4.118 \
+  'cd /root/agent-workspaces/BoltDB && export GOTOOLCHAIN=go1.27.5 GOTMPDIR=/root/tmp/BoltDB GOGC=100 GOMEMLIMIT=4GiB && \
+   go test -race -timeout 30s -run TestRESPShape ./internal/server/...'
 ```

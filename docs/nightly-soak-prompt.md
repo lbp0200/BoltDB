@@ -1,18 +1,27 @@
 # Nightly Soak 运行提示词
 
+> **执行环境（强制）**：本文件的 `go test` 命令必须在 **118 编译容器**运行
+>（`ssh -p 2222 -i ~/.ssh/id_rsa root@10.1.4.118`，工作区 `/root/agent-workspaces/BoltDB`）。
+> 本机只 rsync，**2.16 只部署不测试**。不要直接运行默认探测 2.16 的
+> `scripts/remote-nightly-soak.sh`；在 118 执行 `scripts/run_nightly_soak.sh`。
+> 长任务必须 `setsid nohup` detach（SSH 断线不能杀 soak），bgrun 只负责轮询/取真实退出码，
+> 不要给命令尾接 `| tail`。测试前后清理 `/root/tmp/BoltDB` 与遗留 `.test` 进程。
+
 当你收到"晚上运行"或"运行 nightly soak"的指令时，执行以下操作：
 
 ## 步骤 1：运行 standalone soak
 
 ```bash
-cd /Users/lbp/Projects/BoltDB
+cd /root/agent-workspaces/BoltDB
+export GOTOOLCHAIN=go1.27.5 GOTMPDIR=/root/tmp/BoltDB GOGC=100 GOMEMLIMIT=4GiB
 
 CI_NIGHTLY_SOAK=1 \
 SOAK_DURATION=1h \
 SOAK_JSONL_DIR=/tmp/soak-data/jsonl \
 SOAK_REPORT_DIR=/tmp/soak-data/report \
   go test -race -timeout 90m \
-    ./cmd/integration/ -run TestSoak -v 2>&1 | tee /tmp/soak-data/test-output.txt
+    ./cmd/integration/ -run TestSoak -v > /tmp/soak-data/test-output.txt 2>&1
+# 真实退出码：ec=$? 直接取自 go test（勿用管道尾命令判绿）。
 ```
 
 输出的信息（都在 `t.Log` 里）：

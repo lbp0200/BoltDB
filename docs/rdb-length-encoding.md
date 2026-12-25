@@ -19,5 +19,8 @@ Each test: store data → `GenerateRDB` → `LoadRDBWithStore` → verify data i
 ## Run
 
 ```bash
-bash scripts/remote-test.sh -race -timeout 120s -run TestRDBLengthEncoding ./internal/replication/...
+# 在 118 编译容器工作区执行（2.16 不跑测试；不要直接用 remote-test.sh 默认主机）
+ssh -p 2222 -i ~/.ssh/id_rsa root@10.1.4.118 \
+  'cd /root/agent-workspaces/BoltDB && export GOTOOLCHAIN=go1.27.5 GOTMPDIR=/root/tmp/BoltDB GOGC=100 GOMEMLIMIT=4GiB && \
+   go test -race -timeout 120s -run TestRDBLengthEncoding ./internal/replication/...'
 ```

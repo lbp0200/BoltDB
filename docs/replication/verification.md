@@ -89,17 +89,20 @@ Violation means replication entered a positive-feedback collapse:
 
 ## Nightly Pipeline (Replication)
 
-The nightly soak pipeline includes 30 minutes of replication soak. GitHub Actions 的定时 soak 已移除（GHA 不再跑定期测试）；每日在内网 2.16 跑：
+The nightly soak pipeline includes 30 minutes of replication soak. GitHub Actions 的定时 soak 已移除（GHA 不再跑定期测试）。
+**所有 Go 测试与 soak 固定在 118 编译容器（`ssh -p 2222 -i ~/.ssh/id_rsa root@10.1.4.118`），
+2.16 只部署、绝不运行测试**（当前 2026-12-22+ 规则；不要直接调用默认探测 2.16 的
+`remote-nightly-soak.sh`/`remote-test.sh`/`release-check.sh`）。
 
 ```bash
-# 在内网 2.16 上跑 nightly（rsync 代码 + 后台启动，产物在 2.16 ~/soak/）
-bash scripts/remote-nightly-soak.sh
-
-# 本地直接跑（任选一）
+# 在 118 工作区运行（rsync 源码、按 AGENTS 清理残留后）
 ./scripts/run_nightly_soak.sh
 
 # Quick smoke (10min + 5min)
 SOAK_DURATION=10m SOAK_REPL_DURATION=5m ./scripts/run_nightly_soak.sh
+
+# 长时运行必须 detach（setsid nohup）；产物目录 /tmp/bolt-nightly
+#（standalone / replication summary + jsonl，按本次 SOAK_* 环境变量配置）。
 ```
 
 Replication-specific artifacts:

@@ -138,13 +138,33 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
 - **R9 AOF**：保持明确不做。`appendonly yes` 维持明确拒绝（不静默 no-op）；只有用户明确要求
   改变架构边界才另行立项（不是小补丁）。
 
-## 8. 建议执行顺序
+## 8. 连接读模型已知边界（记录：2026-12-25）
+
+- **修复已完成**：`CLIENT TRACKING OFF` 后 tracking loop 不再退出并让独立 reader 与主循环
+  抢读；OFF 后继续由 tracking loop 处理命令（真实客户端验证）。
+- **尚未收口**：已进入 tracking loop 的连接若再执行 `SUBSCRIBE`（进入 Pub/Sub）或
+  `MONITOR`，`runTrackingLoop` 仍退出，原 reader goroutine 可能与后续 `runPubSubLoop`/
+  monitor 循环抢同一个 `bufio.Reader`，存在后续命令被吞的风险。这不是普通
+  tracking-only 客户端的问题（三套件已验证），但**同连接 tracking+pubsub/monitor 混用
+  不能宣称已验证**。
+- **优化方向**：把整条连接的命令读取收口为唯一 reader/命令泵，或显式做 reader 所有权
+  交接；不得在共享 `bufio.Reader` 上并存两个阻塞读 goroutine。改动需覆盖 tracking OFF、
+  SUBSCRIBE/UNSUBSCRIBE、MONITOR、QUIT/RESET 及失效推送混合帧序。
+- 已同步：`docs/audits/README.md`、`docs/dev/compatibility.md`（r2-client-suites Note）、
+  `AGENTS.md`（Common Mistakes）、本路线图 §9 执行顺序。
+
+## 9. 建议执行顺序
 
 1. **R2a/R2b**（小而独立的测试加固，可与 R1 并行）→ **R1**（用户决定发版后）；
 2. 若线上开始使用脚本/自动快照：按需求启动 **R3** 或 **R5**；
-3. R4/R6/R7/R8 仅在各自前置条件满足时启动，避免在没有需求时扩架构。
+3. **连接读模型收口（建议列 R3 前置小项）**：tracking loop 已修复 `TRACKING OFF` 后
+   reader 抢读，但 **tracking 连接进入 Pub/Sub/MONITOR 的退出路径**仍沿用旧实现，可能遗留
+   独立 reader 与后续 loop 抢同一 `bufio.Reader`；需要先做整条连接唯一 reader/命令泵或
+   明确 reader 所有权交接，并补 tracking+pubsub/monitor 混合连接集成测试（非简单打开
+   一个 case 就算收口）。
+4. R4/R6/R7/R8 仅在各自前置条件满足时启动，避免在没有需求时扩架构。
 
-## 9. 通用执行约束
+## 10. 通用执行约束
 
 - 任一工作包：先实测 Redis 8.2.1 → pre-fix 判别测试红 → 最小实现 → post-fix 定向 + 118
   `-race` 相关全包/复制回归 + 静态门禁逐项真实退出码；文档同步 `compatibility.md`、

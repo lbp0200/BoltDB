@@ -74,7 +74,7 @@
 - **阶段 1 已完成（C2.1，`docs/plans/maxmemory-noeviction.md`）**：`maxmemory` 生效（`MemStats.Alloc`
   口径），超限非豁免写命令 `-OOM command not allowed when used memory > 'maxmemory'.`，读取与
   Redis 无 denyoom 写命令放行；MULTI/EXEC、Lua、RESTORE、副本 apply、INFO memory 边界已覆盖；
-  `maxmemory-policy` 仅支持 `noeviction`（其余明确报错）。判别测试 `maxmemory_test.go` 10 例。
+  `maxmemory-policy` 当时仅支持 `noeviction`（后续 P2 已扩为 5 种淘汰策略）。判别测试 `maxmemory_test.go` 10 例。
 - **阶段 2（P1/P2 均已完成 2026-12-25）**：
   - P1 `docs/plans/maxmemory-clients.md`：**已完成（2026-12-25）**——`maxmemory-clients`
     字节/百分比配置生效（百分比分母 = maxmemory，maxmemory=0 禁用），128KiB 钳制，按内存

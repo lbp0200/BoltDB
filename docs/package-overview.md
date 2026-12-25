@@ -17,8 +17,8 @@
 
 | Package | Responsibility |
 |---------|----------------|
-| `internal/server/` | Redis protocol handler — command dispatch, client state, pub/sub, monitor |
-| `internal/store/` | BadgerDB storage layer — all data types (string, list, hash, set, zset, geo, stream, JSON, timeseries, HLL) |
+| `internal/server/` | Redis protocol handler — dispatch/ACL, client state, pub/sub, monitor, RESP3 CLIENT TRACKING, Lua (gopher-lua), maxmemory/eviction/save scheduling |
+| `internal/store/` | BadgerDB storage layer — all data types (string, list, hash, set, zset, geo, stream, JSON, timeseries, HLL, vector set) |
 | `internal/replication/` | PSYNC replication — RDB snapshot, ts-domain `REPLLOG_` feed, watermark tracking |
 | `internal/cluster/` | Redis Cluster — 16384 slots, CRC-16/XModem, gossip, config persistence |
 | `internal/sentinel/` | Built-in sentinel — gossip, failover, master monitoring |
@@ -26,7 +26,8 @@
 | `internal/logger/` | Zerolog structured logging |
 | `internal/metrics/` | Prometheus HTTP endpoint, periodic snapshots |
 | `internal/monitor/` | Pressure/degradation monitoring for soak tests |
-| `internal/backup/` | Live backup — RDB + Badger BGSAVE |
+| `internal/backup/` | Live backup — RDB + Badger BGSAVE, SAVE/BGSAVE 互斥与保存状态统计 |
+| `internal/acl/` | ACL users/rules/selectors/serialization — 由 server 统一鉴权 |
 | `internal/helper/` | Byte/interface conversion helpers used by store |
 | `internal/testutil/` | Test-only helpers (`Poll`, etc.) |
 
@@ -57,3 +58,13 @@ BadgerDB key prefixes, defined in `internal/store/define.go`, `zset_types.go`, `
 - Systemd: `docs/deployment/systemd.md`
 - Docs: `docs/deployment/` — Ubuntu, CentOS, Docker, Homebrew guides
 - Release workflow: `.github/workflows/go.yml` (lint + release; binary assets embed the tag, e.g. `boltDB-v8.62.0-linux-amd64`)
+
+## 持久化 / 运行时能力（2026-12-25 状态）
+
+- BadgerDB 持久化为主；`save` 规则自动 BGSAVE（C3，默认 `3600 1 300 100 60 10000`）写
+  `<dir>/backup/dump_<timestamp>.rdb`；`SAVE/BGSAVE/LASTSAVE` + INFO persistence；AOF 明确不做。
+- `maxmemory`/`maxmemory-policy`（noeviction + lru/random/ttl；LFU 不做）、
+  `maxmemory-clients`、CLIENT TRACKING（RESP3 推送）、Lua/FUNCTION 均已实现；偏差见
+  `docs/dev/compatibility.md` 与 `docs/plans/remaining-roadmap.md`。
+- 任务/发版/部署说明以 `docs/plans/remaining-roadmap.md` 为准；所有 Go 测试固定在 118 容器，
+  2.16 只部署。

@@ -66,8 +66,8 @@
 
 | 顺序 | 工作包 | 优先级 | 边界 |
 |---|---|---|---|
-| 1 | **C1b：TRACKING 过期/复制/NO-EVICT 正确性收口** | P0 | 解决本地缓存可能永久陈旧；不新增命令 |
-| 2 | **C2.1：maxmemory + noeviction** | P1 | 只做内存上限与 OOM 拒绝，不做 LRU/LFU |
+| 1 | **C1b：TRACKING 过期/复制/NO-EVICT 正确性收口**（已完成） | P0 | 解决本地缓存可能永久陈旧；不新增命令 |
+| 2 | **C2.1：maxmemory + noeviction**（已完成） | P1 | 只做内存上限与 OOM 拒绝，不做 LRU/LFU |
 | 3 | **C3：save 规则自动 BGSAVE**（已完成） | P2 | 自动快照与状态；AOF 继续明确不做 |
 | 暂缓 | C5 HNSW、C4 多 DB、C6 Lua 阶段 4、B7 PGO | — | 大工程、低需求或缺少生产 profile |
 
@@ -133,7 +133,7 @@ BoltDB 既有偏离——`exceedsOutputBufferLimit` 不再因 noEvict 放行、`
 - 判别测试 `internal/server/maxmemory_test.go`（pre-fix 红 → post-fix 绿，10 例）；118
   `internal/server` 全包 `-race` + 集成配置用例 PASS；LRU/LFU 淘汰、maxmemory-clients 未实现（声明）。
 
-**C2 阶段 2 方案（已评审，待确认后开工；逐 key 精确记账不做，用淘汰后 GC/压缩 + cgroup 文档替代）**：
+**C2 阶段 2 方案（P1/P2 均已完成；逐 key 精确记账不做，用淘汰后 GC/压缩 + cgroup 文档替代）**：
 
 1. **P1 `docs/plans/maxmemory-clients.md`（已完成 2026-12-25）**：`maxmemory-clients`
    字节/百分比（分母 = maxmemory，maxmemory=0 禁用）、128KiB 钳制；按内存降序驱逐普通
@@ -229,9 +229,12 @@ BoltDB 既有偏离——`exceedsOutputBufferLimit` 不再因 noEvict 放行、`
   验证批量分配清迁移态。**验证**：post-fix soak 8 轮全绿（3×30s/3writer + 3×90s/10writer + 2×60s/10writer，
   含 heavy 负载），无挂起无 GET-nil；cluster 全量单测 + 集成迁移测试绿。
 
-### 后续功能候选（按需求立项，非阻塞）
+### 后续功能候选（已完成主线索引；剩余任务见 remaining-roadmap）
 
-- **完整 ACL（实施中——核心可落地部分已实现）**：设计见 [acl-design.md](acl-design.md)。
+> 主线 C1/C1b、C2.1、C2 P1/P2、C3、R2 已完成；本节保留关键设计索引，最新任务与
+> 暂缓项以 `docs/plans/remaining-roadmap.md` 为准。
+
+- **完整 ACL（已实现，按需补全矩阵）**：设计见 [acl-design.md](acl-design.md)。
   已实现可验证部分：`internal/acl` 用户/规则/selectors/SHA-256/ACL LOG/aclfile、`AUTH/HELLO/RESET`、
   统一请求鉴权（key 读写/channel/事务/受限 PubSub/PSYNC）、ACL 管理命令、`[acl] users/file`、
   `CONFIG REWRITE` inline ACL 回写、`MONITOR/SLOWLOG` 脱敏、`CLIENT user=`/`KILL USER`、
@@ -265,7 +268,8 @@ BoltDB 既有偏离——`exceedsOutputBufferLimit` 不再因 noEvict 放行、`
   - ~~`sanitize-payload` 真实清理语义~~：**已实现（B4，2026-12-24，`docs/audits/sanitize-payload-restore-integrity-2026-12-24.md`）**——
     纠正原理解偏差：`sanitize-payload` 与 Lua/module 无关，是 `RESTORE` payload 深度完整性校验。
   - M4 收口项：**v8.63.0 已发版并部署 118/2.16（2026-12-23，commit `96dfa40`）**；第三波（复制 ACL
-    全矩阵/全量 CONFIG REWRITE/元数据差分）已完成。剩余：多用户全场景集成矩阵按需补。
+    全矩阵/全量 CONFIG REWRITE/元数据差分）已完成。多用户全场景矩阵 B3 已于 2026-12-24 完成
+    （`docs/audits/acl-multiuser-matrix-2026-12-24.md`）。
 - **Vector Set（P2，阶段 1 已完成 2026-12-24）**：方案 `docs/plans/vector-set-prototype.md`，报告
   `docs/audits/vector-set-prototype-2026-12-24.md`。12 命令端到端 + O(N) 精确余弦检索 + 量化
   （Q8/BIN/NOQUANT）+ 属性/FILTER + DUMP/RESTORE + 复制。**阶段 2（HNSW 生产级索引）为后续独立立项**，
@@ -297,11 +301,13 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | 边界 | 原因 |
 |------|------|
 | commit-seq ↔ repl-offset 映射（Issue #3 草案） | 已由 `processRequest` 读锁跨越 commit→Append 实现线性绑定，无需映射表；详见 `docs/failures/snapshot-inconsistency.md` §4 |
-| EVAL / SCRIPT (Lua) | 完整原子执行与 effects replication 成本高；无明确需求，不主动实施 |
-| FUNCTION / FCALL / FCALL_RO | 随 Lua 排除（FUNCTION 是 Lua 引擎的容器命令） |
+| ~~EVAL / SCRIPT (Lua)~~ | **已于 2026-12-24 实现（全三阶段，见 B6 索引）**；仅阶段 4 硬化按需（remaining-roadmap R3） |
+| ~~FUNCTION / FCALL / FCALL_RO~~ | **已随 Lua 实现**（见 B6 索引）；无新需求不再扩展 |
+| AOF / `appendonly yes` | 明确不做；`CONFIG SET appendonly yes` 拒绝（C3）；`BGREWRITEAOF` 保留 Redis no-AOF 响应形态 |
+| allkeys/volatile-LFU | 目前明确拒绝（remaining-roadmap R4a，按需） |
 | PFDEBUG / PFSELFTEST | HyperLogLog 内部调试命令（Redis 标记内部），不做 |
 | Lock Sharding / Lock-Free | 复杂度指数级，有明确瓶颈时再碰 |
-| ACL (partial) / FUNCTION | FUNCTION 随 Lua 排除；ACL 核心已实现（边界/暂缓项见「后续功能候选」）；单隐式 default 模型作为历史边界记录 |
+| ~~ACL (partial) / FUNCTION~~ | 已实现（ACL 全量核心与多用户矩阵、FUNCTION）；单隐式 default 模型作为历史边界记录 |
 | 1TB+ 规模化验证 | 无硬件条件（仅有 256GB HDD 测试环境） |
 
 <a id="closed-index"></a>
@@ -365,4 +371,9 @@ exit 0。判绿必须看 `go test` 自身的退出码（`set -o pipefail`，或�
 | **B3 ACL 多用户全场景集成矩阵** | 2026-12-24 | `docs/audits/acl-multiuser-matrix-2026-12-24.md`——按 backlog B3 补多用户共存/selector 组合/channel-key 交叉/事务-PubSub-复制混合矩阵（5 集成 + 2 单元）。**顺带修复 3 个真实缺陷**：①语法（未知命令/arity 含容器子命令 leaf）先于认证与 ACL——新增 `validateCommandSyntax` + 生成表 `acl_leaf_arity_generated.go`（109 leaf 从 Redis 8.2.1 COMMAND INFO 提取）；②事务期 ACL 拒绝不置 dirty、EXEC 被拒不丢弃事务——新增 `rejectCommandForTransaction`（对齐 Redis rejectCommand/execCommandAbort，EXEC 被拒回 EXECABORT "because of:" 并 resetTransaction）；③`tc.ACLVersion==0` 提前返回误跳 rules-changed 检查（inline 用户初始 generation=0）——删除该守卫。pre-fix 红 → post-fix 绿，本机 30 场景差分对齐 Redis 8.2.1 |
 | **B4 sanitize-payload / RESTORE 深度完整性校验** | 2026-12-24 | `docs/audits/sanitize-payload-restore-integrity-2026-12-24.md` + 方案 `docs/plans/sanitize-payload-restore-integrity.md`——纠正 backlog 理解偏差（与 Lua/module 无关，是 RESTORE/DUMP payload 深度完整性校验）。实现：①深度校验（集合声明长度 ≤ 剩余可读字节 + 预分配钳制，防恶意 length OOM；尾随垃圾在基本校验即拒，对齐 Redis 实测）；②`CONFIG SET/GET sanitize-dump-payload` 三值（no/yes/clients，CONFIG REWRITE 回写/启动恢复，**默认 yes 为已声明安全增强偏差**，Redis 默认 no）+ `skip-sanitize-payload` 在 clients 模式真正生效；③`INFO` Stats 段 `dump_payload_sanitizations` 计数；复制重放路径 clients 模式跳过。pre-fix 红（尾随垃圾被接受、1<<20 长度预分配 16.7MB）→ post-fix 绿，118 `-race` 全量绿 |
 | **B5 Vector Set 原型（V* 命令族 O(N) 精确检索）** | 2026-12-24 | `docs/audits/vector-set-prototype-2026-12-24.md` + 方案 `docs/plans/vector-set-prototype.md`——12 命令端到端 + O(N) 余弦检索 + 量化（Q8/BIN/NOQUANT）+ 属性/FILTER + DUMP/RESTORE + 复制。量化 `quantizeVector`（scale=max_abs/127、Q8 floor+0.5 clamp、BIN 符号、NOQUANT FP32）；`VALUES <dim>` 带 dim 前缀（实测必需）、`FP32 <blob>`、`ELE <element>`；查询向量也量化（`quantizeQuery` 对齐 Redis 相同向量 score=1）；余弦映射 [0,1]（同向=1/正交=0.5）。键空间 `VSET|<len>|<key>|meta/e/a`，RDB 类型 17，复制经 `writeCmdVector` 重放 + FULLRESYNC（`WriteVectorSetKeyValueWithTTL`/loader case 17）。**坑**：①写操作须用 `retryUpdate`（managed DB），误用 `db.Update` 致 panic；②`writeCommandSet`/`allDispatchCommands` 必须加 V* 否则 replica 收不到 + 启动一致性检查 FTL。**已声明偏差**：O(N) 无 HNSW 不宣称生产级、VLINKS/VINFO 图字段占位、量化/距离浮点精度级差异（排序一致）、同分 tie-break 字典序、VEMB RAW 简化格式。server 6 测试 + `TestVectorReplication`，118 `-race` 全 PASS |
+| **C1 CLIENT TRACKING + C1b 正确性收口** | 2026-12-25 | `docs/plans/client-tracking-invalidation.md`（`9f8b139`、`ec79b5c`）+ `docs/plans/client-tracking-expiry-replication.md`（`ac40650`/`602aee6`/`41f8a1d`）——RESP3 默认/OPTIN/OPTOUT/BCAST/REDIRECT/NOLOOP 推送、表超限淘汰通知、队列满断连；副本 apply/TTL 自然过期失效；NO-EVICT 仅豁免客户端驱逐、不豁免输出缓冲。 |
+| **C2 maxmemory 全系列（C2.1/P1/P2）** | 2026-12-25 | `docs/plans/maxmemory-noeviction.md`（`01acb46`）、`maxmemory-clients.md`（`c9befd0`）、`maxmemory-eviction.md`（`b25dd53`）——OOM noeviction（Alloc 口径）、客户端驱逐（百分比/128KiB/NO-EVICT/降序断连）、5 种淘汰策略（LFU 拒绝）+ 有界采样/近似 LRU、淘汰 DEL 传播副本 + tracking。 |
+| **C3 save 规则自动 BGSAVE** | 2026-12-25 | `docs/plans/save-auto-bgsave.md`（`21ff382`）——默认 `3600 1 300 100 60 10000`、规则校验/规范化、自动调度/失败 5s 重试、SAVE/BGSAVE 互斥、INFO persistence 7 字段、Shutdown 等在途保存；AOF 明确不做。 |
+| **R2 三语言客户端端到端回归** | 2026-12-25 | `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`（`91f729e`）——redis-py 355 / node-redis 222 / redis-cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF reader 抢读、TS.INFO RESP2 Null；RESP3 tracking 真实客户端验证。 |
+
 | **B6 阶段 1 Lua/EVAL/EVALSHA（纯 Go 沙箱）** | 2026-12-24 | `docs/audits/lua-eval-function-2026-12-24.md` + 方案 `docs/plans/lua-eval-function-design.md`——EVAL/EVALSHA/EVAL_RO/EVALSHA_RO + SCRIPT LOAD/EXISTS/FLUSH + redis.call/pcall + 原子执行 + effects replication + 完整类型转换，基于 gopher-lua v1.1.2（纯 Go 无 CGO，Lua 5.1）。**关键语义实测对齐**：①status reply 在 Lua 是 `{ok=...}` 表（`type(redis.call SET)==table`、`r.ok=="OK"`，**不是 string**）→ `return redis.call(SET)` 返回 `+OK`；②nil bulk/Null → Lua `false`（`GET 不存在` 时 `v==false` 生效）；③list/hash 命令返回 `*proto.Array`（非 NestedArray）需单独转换；④gopher-lua 错误含 `\nstack traceback` 需清理（RESP 错误不能含换行）+ 区分 redis.call 错误与 error() 格式。**effects replication 坑**：传播在 processRequest（executeCommand 外层），redis.call 绕过需自行调 propagateCommandResult。原子执行 `scriptMu` 全局互斥锁；Cluster 同槽 `checkAndHandleMultiKeyRedirect`。server 6 测试 + `TestLuaEvalReplication`，118 `-race` 全 PASS。**阶段 2+3+API 已补齐**：SCRIPT KILL（runningScript+cancel+dirty，无写可杀/有写 UNKILLABLE/无运行 NOTBUSY）+ 超时 BUSY（executeCommand 检查 + inExec 守卫 + 白名单）+ FUNCTION LOAD/LIST/DELETE/FLUSH + FCALL/FCALL_RO（register_function 经 __fn_registry 收集 + PCall(keys,args)）+ redis.sha1hex/error_reply/status_reply/log。server 10 测试 + TestLuaEvalReplication/TestLuaFunctionReplication，118 全绿 |

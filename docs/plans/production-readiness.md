@@ -3,6 +3,9 @@
 > **Historical assessment (2026-09-11, v8.60.0).** Superseded by v8.62.0
 > (2026-12-16): test-suite hardening, test-only lint gate, CI reduced to
 > lint+release, deployment on 118 / 2.16. Kept as the 2026-09 readiness record.
+> **2026-12-25 更新（C1–C3/R2 完成）**：当前路线见 `remaining-roadmap.md`；ACL/Lua/tracking/
+> maxmemory/save 已实现（本评估里的“无认证体系/EVAL 不做”已过期），R2 三客户端全绿。
+> 所有 Go 测试固定在 **118 编译容器**；2.16 只部署。
 
 
 > 状态：TODO 待办区已清空（§2/§3/§8/§9 收口；§6 记录移除，守卫保留）。
@@ -12,7 +15,7 @@
 
 | 维度 | 证据 | 位置 |
 |---|---|---|
-| 正确性门禁 | GHA 只跑 lint；发版前在内网 2.16 跑全量测试全绿（`scripts/release-check.sh`） | `scripts/release-check.sh` |
+| 正确性门禁 | GHA 只跑 lint；发版前在 **118 编译容器**全量 `-race -p=1` 全绿（不要直接用默认 2.16 的 `release-check.sh`） | `scripts/release-check.sh` |
 | 确定性复制 | SPOP→SREM、EXPIRE→PEXPIREAT、XADD id 固化等规范化 + 常驻守卫 | `deterministic_replay_test.go`、`expire_*_test.go` |
 | 快照/重连 | FULLRESYNC 线性化、PSYNC 重连零丢失、done-前缀读（§9） | 回归守卫 + `drain_done_bounded_test.go` |
 | 浸泡收敛 | strict soak 精确收敛 + Nightly Soak（漂移/退化不变量） | `soak_replication_test.go`、nightly pipeline |

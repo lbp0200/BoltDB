@@ -1,8 +1,9 @@
 # BoltDB Redis Compatibility
 
 This document tracks known behavioral deviations between BoltDB and Redis.
-All items below have been verified via automated compatibility test suites
-(redis-py 153 tests, node-redis 110 tests, redis-cli 77 tests).
+**索引约定**：本文按主题 Note 记录语义与声明偏差；最早两条固定偏差保留为样例。
+当前真实客户端回归数见底部 Test Coverage；C1–C3、R2 与剩余路线见
+`docs/plans/remaining-roadmap.md`，报告索引见 `docs/audits/README.md`。
 
 ## Fixed Deviations (now Redis-compatible)
 
@@ -16,8 +17,6 @@ All items below have been verified via automated compatibility test suites
 
 | Command | BoltDB Behavior | Redis Behavior | Reason |
 |---------|----------------|----------------|--------|
-| `EVAL` / `EVALSHA` | Not implemented | Full Lua scripting | Lua sandbox escape risk + maintenance cost |
-| `FUNCTION` | Not implemented | Full Lua function system | P2, added on demand |
 | `MIGRATE` | Implemented for BoltDB targets: TTL, multi-key, COPY/REPLACE, AUTH/AUTH2 | Cross-instance key migration | DUMP payload is BoltDB-specific; multi-DB is accepted but data remains single-DB |
 | `WAIT` | Bounded poll on replica ACK-ts watermark | Blocks until replicas acknowledge | BoltDB uses its ts-domain replication watermark |
 | `LATENCY` | Returns empty | Hardware-level latency tracking | Not applicable |
@@ -112,7 +111,8 @@ All items below have been verified via automated compatibility test suites
 > 基于 gopher-lua（纯 Go，Lua 5.1）。`redis.call`/`redis.pcall` 走真实写路径（**effects replication**：
 > 写命令效果复制到 replica），脚本经全局互斥锁**原子执行**（对齐 Redis 单线程），EVAL 的 KEYS 做
 > Cluster 同槽校验。类型转换对齐 Redis 实测：status reply→`{ok=...}` 表、error→`{err=...}` 表、
-> nil bulk/Null→`false`、Array→table、`return true`→Integer 1、`return false/nil`→Null。
+> nil bulk/Null→`false`、Array→table、`return true`→Integer 1、`return false/nil`→RESP2 nil bulk
+> / RESP3 Null（R2 修复后按协议版本）。
 > 错误格式对齐（`ERR <msg> script: <sha>, on @user_script:<line>.`）。EVAL_RO 拒绝写命令。
 > **阶段 2+3+API 已补齐**：SCRIPT KILL（无写可杀/有写 UNKILLABLE/NOTBUSY）+ 超时 BUSY
 > （lua-time-limit=5000ms，白名单 SCRIPT KILL/SHUTDOWN/连接管理）+ FUNCTION LOAD/LIST/DELETE/FLUSH +
@@ -148,7 +148,7 @@ All items below have been verified via automated compatibility test suites
 > `appendonly yes` 明确拒绝、maxmemory/noeviction OOM 与 GET/DEL 放行、Lua EVAL/SCRIPT/EVALSHA/
 > FUNCTION/FCALL、以及真实 RESP3 CLIENT TRACKING 推送（模式切换、TTL 过期、BCAST NOLOOP、
 > OPTIN CACHING YES、REDIRECT、TRACKINGINFO/INFO 指标；副本 apply 由 Go 集成覆盖）。
-> **顺带修复两处真实协议缺陷**：① Lua `luaToRESP` 的 false/nil（含数组元素与 FUNCTION LIST
+> **顺带修复三处真实协议缺陷**：① Lua `luaToRESP` 的 false/nil（含数组元素与 FUNCTION LIST
 > description）原先无条件返回 RESP3 Null `_`，RESP2 驱动解析报错 → 现按 `respVersion` 返回
 > RESP2 nil bulk `$-1` / RESP3 `_`；② `CLIENT TRACKING OFF` 后 tracking loop 返回主循环时遗留
 > reader goroutine 与主循环抢读同一 `bufio.Reader` 吞命令（OFF 后下一条命令超时）→ 现在 OFF
@@ -163,7 +163,8 @@ All items below have been verified via automated compatibility test suites
 > `docs/plans/save-auto-bgsave.md`）：默认 `save = "3600 1 300 100 60 10000"`（对齐 Redis 8.2.1）；
 > `CONFIG SET save` 按 Redis 规则校验/规范化（成对 `seconds>=1 changes>=0`、字面单空格切分、空串
 > 禁用、非法值 `... - Invalid save parameters`）；`CONFIG REWRITE`/TOML 单串回写（声明：非 Redis
-> 多行 save 指令）；显式 TOML `save = ""` 可关闭自动保存。自动调度每 100ms 检查，条件为
+> 多行 save 指令）；TOML `[server] save` 为 `*string`：未配置用默认规则，显式
+> `save = ""` 关闭自动保存。自动调度每 100ms 检查，条件为
 > `dirty >= changes && (unixtime-lastsave) > seconds`（多规则 OR；严格大于），失败后 5s 重试；
 > 后台保存成功按启动时 dirty 基线扣减（保留保存期间并发写入）。`SAVE`/`BGSAVE [SCHEDULE]`/`LASTSAVE`：
 > SAVE/BGSAVE 互斥 `ERR Background save already in progress`；BGSAVE 非法参数 `ERR syntax error`，EXEC 内
@@ -208,18 +209,19 @@ All items below have been verified via automated compatibility test suites
 > （`oomExemptWriteCommands`，52 条：DEL/EXPIRE/PERSIST/POP/SREM/ZREM/HDEL/XDEL/PUBLISH/RENAME/
 > FLUSHDB 等）允许；MULTI 入队期 OOM 置 dirty、EXEC 时重检超限整事务 EXECABORT；Lua
 > `redis.call` 写抛 OOM、读正常；副本 apply 忽略上限（store 直写，对齐 Redis）；`INFO memory`
-> 的 `maxmemory/maxmemory_human/maxmemory_policy` 返回生效值。`maxmemory-policy` **仅支持
-> noeviction**，其余策略（LRU/LFU/volatile-*）明确报错未实现；`CLIENT NO-EVICT` 不是 OOM 豁免。
+> 的 `maxmemory/maxmemory_human/maxmemory_policy` 返回生效值。`maxmemory-policy` 当前支持
+> `noeviction` + 5 种 lru/random/ttl 淘汰策略（见下方 maxmemory-eviction Note）；LFU 仍明确
+> 报错未实现；`CLIENT NO-EVICT` 不是 OOM 豁免。
 > 方案：`docs/plans/maxmemory-noeviction.md`。
 >
 > Note (client-no-evict, 2026-12-25): **CLIENT NO-EVICT 对齐 Redis 8.2.1（源码 + 实测）**：
-> NO-EVICT 只豁免 `maxmemory-clients` 的客户端驱逐（BoltDB 尚未实现），**不豁免**
+> NO-EVICT 只豁免 `maxmemory-clients` 的客户端驱逐（**C2 P1 已实现，2026-12-25**），**不豁免**
 > `client-output-buffer-limit` 超限断连——实测 Redis 对 NO-EVICT 客户端（`CLIENT INFO`
 > flags 字母 `e`，TRACKING 时 `te`）输出缓冲超限仍 "scheduled to be closed ASAP" 断开并递增
 > `client_output_buffer_limit_disconnections`。BoltDB 的输出缓冲超限检查（普通写响应 /
 > Pub/Sub / MONITOR 循环）与 tracking 失效推送队列背压断连对 NO-EVICT 客户端一视同仁；
-> `CLIENT LIST` NO-EVICT 标志字母 `O`→`e`（`e` / `Pe`）。NO-EVICT 当前仅记录标志，
-> 待 `maxmemory-clients` 落地后生效；不是 maxmemory 写入 OOM 豁免。
+> `CLIENT LIST` NO-EVICT 标志字母 `O`→`e`（`e` / `Pe`）。NO-EVICT 当前只豁免客户端
+> 驱逐，不是 maxmemory 写入 OOM 豁免。
 
 ## Test Coverage
 
@@ -227,9 +229,9 @@ Compatibility is verified by three independent test suites:
 
 | Suite | Tests | Language | Coverage |
 |-------|-------|----------|----------|
-| `redis_py_compat.py` | 247 | Python (redis-py) | String, Hash, List, Set, SortedSet, PubSub, Transactions, Streams |
-| `redis_node_compat.mjs` | 122 | Node.js (node-redis) | Same scope, client-specific edge cases |
-| `redis_cli_compat.sh` | 93 | redis-cli | RESP wire format, pipeline, inline commands |
+| `redis_py_compat.py` | 355 | Python (redis-py 6.4.0) | 基础命令 + ACL/JSON/TimeSeries + R2 save/maxmemory/Lua/RESP3 tracking |
+| `redis_node_compat.mjs` | 222 | Node.js (node-redis 5.12.1) | 同上 + RESP3 `emitInvalidate` 事件 |
+| `redis_cli_compat.sh` | 150 | redis-cli 8.x | RESP wire format、pipeline、inline commands + R2 |
 
 Run all suites:
 ```bash
