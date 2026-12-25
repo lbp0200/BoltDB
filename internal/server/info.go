@@ -265,9 +265,10 @@ func (h *Handler) writeInfoMemory(builder *strings.Builder) {
 		2,
 		64,
 	) + "\n")
-	builder.WriteString("maxmemory:0\n")
-	builder.WriteString("maxmemory_human:0B\n")
-	builder.WriteString("maxmemory_policy:noeviction\n")
+	limit := max(h.maxMemoryBytes.Load(), 0)
+	builder.WriteString("maxmemory:" + strconv.FormatInt(limit, 10) + "\n")
+	builder.WriteString("maxmemory_human:" + formatBytes(uint64(limit)) + "\n")
+	builder.WriteString("maxmemory_policy:" + h.runtimeConfigValue("maxmemory-policy") + "\n")
 	builder.WriteString("\n")
 }
 

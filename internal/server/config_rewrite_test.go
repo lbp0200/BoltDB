@@ -161,8 +161,8 @@ users = ["user default on nopass ~* &* +@all"]
 	for _, kv := range [][2]string{
 		{"slowlog-log-slower-than", "5000"},
 		{"slowlog-max-len", "256"},
-		{"maxmemory", "100mb"},
-		{"maxmemory-policy", "allkeys-lru"},
+		{"maxmemory", "104857600"},
+		{"maxmemory-policy", "noeviction"},
 		{"save", "3600 1"},
 		{"appendonly", "yes"},
 		{"masteruser", "repluser"},
@@ -191,8 +191,8 @@ users = ["user default on nopass ~* &* +@all"]
 	}
 	// 字符串值 pelletier edit 可能用单引号（字面量）或双引号，两者 TOML 等价。
 	for _, kv := range [][2]string{
-		{"maxmemory", "100mb"},
-		{"maxmemory-policy", "allkeys-lru"},
+		{"maxmemory", "104857600"},
+		{"maxmemory-policy", "noeviction"},
 		{"save", "3600 1"},
 		{"appendonly", "yes"},
 		{"masteruser", "repluser"},
@@ -236,8 +236,8 @@ users = ["user default on nopass ~* &* +@all"]
 	for _, kv := range [][2]string{
 		{"slowlog-log-slower-than", "5000"},
 		{"slowlog-max-len", "256"},
-		{"maxmemory", "100mb"},
-		{"maxmemory-policy", "allkeys-lru"},
+		{"maxmemory", "104857600"},
+		{"maxmemory-policy", "noeviction"},
 		{"save", "3600 1"},
 		{"appendonly", "yes"},
 		{"masteruser", "repluser"},

@@ -547,7 +547,6 @@ func TestCONFIG_SET_UnknownParam(t *testing.T) {
 		"save",
 		"appendonly",
 		"maxmemory",
-		"maxmemory-policy",
 		"slowlog-log-slower-than",
 		"slowlog-max-len",
 	} {
@@ -559,6 +558,23 @@ func TestCONFIG_SET_UnknownParam(t *testing.T) {
 		)
 		assert.Equal(t, proto.OK, resp)
 	}
+
+	// C2.1：maxmemory-policy 仅支持 noeviction；其余明确拒绝。
+	assert.Equal(t, proto.OK, handler.executeCommand(
+		state,
+		"CONFIG",
+		[][]byte{[]byte("SET"), []byte("maxmemory-policy"), []byte("noeviction")},
+		"127.0.0.1:12345",
+	))
+	oomResp := handler.executeCommand(
+		state,
+		"CONFIG",
+		[][]byte{[]byte("SET"), []byte("maxmemory-policy"), []byte("allkeys-lru")},
+		"127.0.0.1:12345",
+	)
+	oomErr, ok := oomResp.(*proto.Error)
+	assert.True(t, ok)
+	assert.True(t, strings.Contains(string(*oomErr), "only 'noeviction' is supported"))
 
 	// Unknown param must error
 	resp := handler.executeCommand(

@@ -137,6 +137,10 @@ type Handler struct {
 
 	nextConnID atomic.Int64
 
+	// C2.1 maxmemory（noeviction）：生效上限字节数（0=不限），由 CONFIG SET /
+	// InitRuntimeConfig 更新；写命令经 checkOOMCommand 判 used_memory > 上限。
+	maxMemoryBytes atomic.Int64
+
 	// 用于 MONITOR 命令的客户端注册表
 	monitorClients map[*connState]chan []byte
 	monitorCount   atomic.Int32 // fast-path：无 MONITOR 客户端时广播直接返回

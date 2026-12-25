@@ -65,13 +65,13 @@
 - **验收**：差分探针（`scripts/probes/client_tracking_*.py`）帧级一致+ 118 `-race` 全量 +
   go-redis 本地缓存端到端「写后读不到旧值」。
 
-### C2. maxmemory 上限 + 淘汰策略（未立项）
-- **触发**：生产需要内存上限保护时。
-- **现状**：`CONFIG SET maxmemory` 接受但不强制（`config_commands.go:175` 注释「由 BadgerDB 管理内存」），
-  `maxmemory-policy` 同样 no-op，`CLIENT NO-EVICT` 仅展示标志。
-- **建议分阶段**：阶段 1 只做「达到上限写命令回 OOM 错误 + NO-EVICT 生效」（小）；阶段 2 淘汰策略
-  （allkeys/volatile × lru/lfu/random/ttl，需 key 访问元数据，中到大）。
-- **关键**：内存口径（Badger 统计 + runtime MemStats）要先实测选准，否则误杀/失控。
+### C2. maxmemory 上限 + 淘汰策略（阶段 1 已完成 2026-12-25；阶段 2 未立项）
+- **阶段 1 已完成（C2.1，`docs/plans/maxmemory-noeviction.md`）**：`maxmemory` 生效（`MemStats.Alloc`
+  口径），超限非豁免写命令 `-OOM command not allowed when used memory > 'maxmemory'.`，读取与
+  Redis 无 denyoom 写命令放行；MULTI/EXEC、Lua、RESTORE、副本 apply、INFO memory 边界已覆盖；
+  `maxmemory-policy` 仅支持 `noeviction`（其余明确报错）。判别测试 `maxmemory_test.go` 10 例。
+- **阶段 2（未立项）**：淘汰策略（allkeys/volatile × lru/lfu/random/ttl，需 key 访问元数据）、
+  `maxmemory-clients` 客户端驱逐（届时 `CLIENT NO-EVICT` 才有运行期效果）。
 
 ### C3. `save` 自动快照 / `appendonly` 语义（未立项）
 - **触发**：需要「写多少自动落盘」的持久化保障时。

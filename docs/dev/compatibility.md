@@ -142,6 +142,17 @@ All items below have been verified via automated compatibility test suites
 > 改期重排，FLUSHDB/FLUSHALL 清理，§3）；NO-EVICT 语义见下方 Note。
 > 方案：`docs/plans/client-tracking-invalidation.md`。
 
+> Note (maxmemory-noeviction, 2026-12-25): **C2.1 maxmemory + noeviction 对齐 Redis 8.2.1**：
+> `CONFIG SET maxmemory <n>`（k/m/g/t 可带 b，字段存规范化字节数）生效；`used_memory`
+> （Go `MemStats.Alloc`，对齐 INFO memory 口径，非 RSS）> maxmemory 时，非豁免写命令返回
+> `OOM command not allowed when used memory > 'maxmemory'.`，读取与 Redis 无 `denyoom` 的写命令
+> （`oomExemptWriteCommands`，52 条：DEL/EXPIRE/PERSIST/POP/SREM/ZREM/HDEL/XDEL/PUBLISH/RENAME/
+> FLUSHDB 等）允许；MULTI 入队期 OOM 置 dirty、EXEC 时重检超限整事务 EXECABORT；Lua
+> `redis.call` 写抛 OOM、读正常；副本 apply 忽略上限（store 直写，对齐 Redis）；`INFO memory`
+> 的 `maxmemory/maxmemory_human/maxmemory_policy` 返回生效值。`maxmemory-policy` **仅支持
+> noeviction**，其余策略（LRU/LFU/volatile-*）明确报错未实现；`CLIENT NO-EVICT` 不是 OOM 豁免。
+> 方案：`docs/plans/maxmemory-noeviction.md`。
+>
 > Note (client-no-evict, 2026-12-25): **CLIENT NO-EVICT 对齐 Redis 8.2.1（源码 + 实测）**：
 > NO-EVICT 只豁免 `maxmemory-clients` 的客户端驱逐（BoltDB 尚未实现），**不豁免**
 > `client-output-buffer-limit` 超限断连——实测 Redis 对 NO-EVICT 客户端（`CLIENT INFO`

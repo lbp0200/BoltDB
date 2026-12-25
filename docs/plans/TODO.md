@@ -27,7 +27,7 @@
 >
 > **当前路线（2026-12-25；HEAD `ec79b5c`）**：B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）
-> 已实现，下一项为 **C2.1 maxmemory/noeviction**，其后为 C3 自动 BGSAVE；C5 HNSW、C4 多 DB、
+> 与 C2.1 maxmemory/noeviction 均已实现，下一项为 **C3 自动 BGSAVE**；C5 HNSW、C4 多 DB、
 > C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件。线上仍为 v8.64.0，C1 系列提交尚未部署，发版由用户决定。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
@@ -111,14 +111,18 @@ BoltDB 既有偏离——`exceedsOutputBufferLimit` 不再因 noEvict 放行、`
    回归；静态门禁逐项检查 GOFMT/PROD_LINT/TEST_LINT/GOFIX/VET，补 tracking 并发与 TTL/复制混合
    soak。完成后更新审计报告、`compatibility.md`、TODO 与 backlog；不自动发版。
 
-#### C2.1：maxmemory + noeviction（C1b 后启动）
+#### C2.1：maxmemory + noeviction（已完成，见 `docs/plans/maxmemory-noeviction.md`）
 
-- 先实测 Go heap、runtime 保留内存、Badger cache 与进程 RSS，确定不重复计算且可稳定强制执行的
-  内存口径；`maxmemory=0` 继续表示无限制。
-- 超限新增写返回 `OOM command not allowed when used memory > 'maxmemory'.`；GET/DEL/UNLINK 等读取
-  或释放内存路径仍允许；覆盖 MULTI/EXEC、Lua、RESTORE、阻塞写和副本 apply 边界。
-- `INFO memory` 的 `used_memory/maxmemory/maxmemory_policy` 返回真实生效值；LRU/LFU 留待后续独立
-  立项，不支持的淘汰策略不得继续静默伪装为已生效。
+- 口径实测选定：`runtime.MemStats.Alloc`（对齐 INFO memory used_memory；空库底噪 ≈90MB，
+  40k×1KB 后 RSS ≈205MB）；`maxmemory=0` 无限制。
+- 超限非豁免写命令返回 `OOM command not allowed when used memory > 'maxmemory'.`；
+  `oomExemptWriteCommands`（Redis COMMAND INFO write 且无 denyoom 的 52 条）与读取命令允许；
+  MULTI 入队期 OOM 置 dirty、EXEC 时重检超限整事务 EXECABORT；Lua `redis.call` 写 OOM/读放行；
+  RESTORE 拒、RENAME/PUBLISH/FLUSHDB 允；副本 apply（store.WriteCommand 路径）忽略上限对齐 Redis。
+- `CONFIG SET maxmemory` 规范化字节数生效（CONFIG GET/REWRITE 返回字节）；`maxmemory-policy`
+  仅接受 `noeviction`（其余明确报错，启动配置非 noeviction 告警回退）；`INFO memory` 返回生效值。
+- 判别测试 `internal/server/maxmemory_test.go`（pre-fix 红 → post-fix 绿，10 例）；118
+  `internal/server` 全包 `-race` + 集成配置用例 PASS；LRU/LFU 淘汰、maxmemory-clients 未实现（声明）。
 
 #### C3：save 自动 BGSAVE（C2.1 后按需启动）
 

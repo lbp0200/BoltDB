@@ -168,6 +168,14 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 		h.resetTransaction(state)
 		return resp
 	}
+	// C2.1 对齐 Redis 8.2.1 实测：入队时未超限、EXEC 时内存已超限 → 整事务
+	// EXECABORT（含任意 OOM 非豁免写命令即中止），不执行任何命令。
+	for _, tc := range state.commands {
+		if h.isOOMCommand(tc.Command) {
+			h.resetTransaction(state)
+			return proto.NewError("EXECABORT Transaction discarded because of: " + oomCommandError)
+		}
+	}
 
 	// 逐条经正常分发路径执行（T-01）：复用 dispatchCommand*Group 全量分发，
 	// 使事务内支持所有命令（XADD/ZRANGE/GETDEL/SORT/COPY/FLUSHDB/... 等）。

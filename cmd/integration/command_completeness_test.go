@@ -4804,7 +4804,7 @@ func TestCommandCompleteness_Server(t *testing.T) {
 		)
 		assert.Equal(t, "OK", r)
 
-		// Supported no-op: maxmemory (accepted for client compat)
+		// Supported: maxmemory (C2.1 enforced limit; 0 = unlimited)
 		r, _ = doAny(
 			t,
 			ctx,

@@ -33,6 +33,9 @@ func TestConfigGet(t *testing.T) {
 	defer teardownTest(t)
 
 	ctx := t.Context()
+	// 共享连接可能被 HELLO(无参) 降级到 RESP2，恢复 RESP3 保证 Map 响应形态。
+	defer func() { _ = sharedClient.Do(ctx, "HELLO", "3").Err() }()
+	_, _ = sharedClient.Do(ctx, "HELLO", "3").Result()
 
 	// CONFIG GET - 获取所有配置（RESP3: Map）
 	result, err := sharedClient.Do(
@@ -59,8 +62,10 @@ func TestConfigGet(t *testing.T) {
 	m, ok = result.(map[any]any)
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(m))
-	_, has := m["maxmemory"]
+	v, has := m["maxmemory"]
 	assert.True(t, has)
+	// C2.1：maxmemory 生效值以 Redis 规范化字节数字符串返回（未设置 = "0"）。
+	assert.Equal(t, "0", v)
 }
 
 // TestConfigSet 测试 CONFIG SET 命令

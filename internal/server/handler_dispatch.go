@@ -1256,6 +1256,11 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 	if authzResp != nil {
 		return h.rejectCommandForTransaction(state, cmd, authzResp), func() {}, true
 	}
+	// C2.1 maxmemory/noeviction：超限时拒绝会增长内存的写命令（对齐 Redis denyoom，
+	// 事务内入队期报错并置 dirty；OOM 文案见 oomCommandError）。
+	if oomResp := h.checkOOMCommand(cmd); oomResp != nil {
+		return h.rejectCommandForTransaction(state, cmd, oomResp), func() {}, true
+	}
 	principal := h.currentUsername(state)
 	version := h.ensureACL().Generation()
 	state.mu.Lock()

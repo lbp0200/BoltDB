@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lbp0200/BoltDB/internal/logger"
 	"github.com/lbp0200/BoltDB/internal/proto"
 	"github.com/lbp0200/BoltDB/internal/store"
 )
@@ -48,6 +49,16 @@ func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 	}
 	if h.Db != nil {
 		h.Db.SetSanitizeDumpPayloadMode(rc["sanitize-dump-payload"])
+	}
+	if bytes, ok := parseMemoryBytes(rc["maxmemory"]); ok {
+		rc["maxmemory"] = strconv.FormatInt(bytes, 10)
+		h.maxMemoryBytes.Store(bytes)
+	}
+	if pol := strings.ToLower(rc["maxmemory-policy"]); pol != "noeviction" {
+		// C2.1：启动配置里的非 noeviction 策略未实现——显式告警并回退，INFO 报告实际生效值。
+		logger.Logger.Warn().Str("maxmemory_policy", rc["maxmemory-policy"]).
+			Msg("maxmemory-policy 仅支持 noeviction，已回退 noeviction")
+		rc["maxmemory-policy"] = "noeviction"
 	}
 }
 
@@ -104,26 +115,6 @@ func (h *Handler) configGetRESP(state *connState, pairs [][2]string) proto.RESP 
 	return &proto.Array{Args: args}
 }
 
-// isMemoryValue 校验 Redis 内存值形式：整数 + 可选单位后缀（k/m/g/t，可带 b）。
-func isMemoryValue(s string) bool {
-	if s == "" {
-		return false
-	}
-	lower := strings.ToLower(s)
-	// 去掉单位后缀
-	for _, suf := range []string{"kb", "mb", "gb", "tb", "k", "m", "g", "t", "b"} {
-		if strings.HasSuffix(lower, suf) {
-			lower = lower[:len(lower)-len(suf)]
-			break
-		}
-	}
-	if lower == "" {
-		return false
-	}
-	_, err := strconv.ParseInt(lower, 10, 64)
-	return err == nil
-}
-
 // handleCONFIG 实现 CONFIG 命令
 func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if len(args) < 1 {
@@ -172,11 +163,13 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			}
 			h.ensureSlowlog().setMaxLen(n)
 		case "maxmemory":
-			if !isMemoryValue(val) {
+			bytes, ok := parseMemoryBytes(val)
+			if !ok {
 				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'maxmemory') - argument must be a memory value")
 			}
-			// 接受但不强制（BoltDB 由 BadgerDB 管理内存）；记录生效值供 REWRITE 回写。
-			h.setRuntimeConfigValue("maxmemory", val)
+			// C2.1：生效上限（noeviction），CONFIG GET/REWRITE 存 Redis 规范化字节数。
+			h.setRuntimeConfigValue("maxmemory", strconv.FormatInt(bytes, 10))
+			h.maxMemoryBytes.Store(bytes)
 		case "tracking-table-max-keys":
 			n, err := strconv.Atoi(val)
 			if err != nil || n <= 0 {
@@ -184,7 +177,13 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			}
 			h.setRuntimeConfigValue(param, val)
 			h.trackingReg().setMaxKeys(n)
-		case "maxmemory-policy", "backlog-size", "save", "appendonly":
+		case "maxmemory-policy":
+			// C2.1：只实现 noeviction；不支持的淘汰策略明确拒绝，不得静默伪装为已生效。
+			if strings.ToLower(val) != "noeviction" {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'maxmemory-policy') - only 'noeviction' is supported")
+			}
+			h.setRuntimeConfigValue(param, "noeviction")
+		case "backlog-size", "save", "appendonly":
 			// Known no-op configs: accepted for client compatibility.
 			// backlog-size 曾控制复制环大小——S2 backlog 退役后无实际存储，保留为 no-op。
 			// 记录生效值供 CONFIG GET / CONFIG REWRITE 持久化（与 Redis 对齐）。
