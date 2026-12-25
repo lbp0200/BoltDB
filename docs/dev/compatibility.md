@@ -23,7 +23,7 @@ All items below have been verified via automated compatibility test suites
 | `LATENCY` | Returns empty | Hardware-level latency tracking | Not applicable |
 | `OBJECT` | Partial | Full internal encoding info | Low priority |
 
-> Note (RESP 终审, 2026-12-22): Redis 8.2.1 raw-RESP 双协议终审共 311 个线上场景，报告见 `docs/audits/resp-code-audit-2026-12-22.md`。`LCS IDX` 在 RESP3 为 Map；`HRANDFIELD ... WITHVALUES` 在 RESP3 为 [field,value] 对数组；`ZADD INCR` 在 RESP3 为 Double，未应用为 Null；`ACL GETUSER` 在 RESP3 为 Map 且 flags 为 Set；`COMMAND INFO` flags 为 SimpleString（RESP3 Set），未知命令为 nil bulk/Null；`LOLWUT` 在 RESP3 为 verbatim string。`MEMORY STATS` 补齐标准字段和 db.0 嵌套 Map/Array，计数为 Integer、浮点字段在 RESP3 为 Double（指标值仍以 0 占位）。`CLIENT TRACKINGINFO` 返回真实 tracking flags/redirect/prefixes，REDIRECT 校验目标客户端，CACHING YES/NO 分别限 OPTIN/OPTOUT。**C1（2026-12-25）**：实现缓存失效通知——读路径追踪（默认/OPTIN/OPTOUT + CACHING 一次性语义）+ 写路径失效广播（逐 key 独立 push，Redis 实测 DEL 多 key 各推一条）+ EXEC/Lua 结束时统一 flush（QUEUED 入队不触发）+ RESP3 push 投递（REDIRECT 目标须 RESP3，RESP2 静默丢弃）+ NOLOOP（自己的写跳过，但 key 被他人改过后仍会收到）+ FLUSHDB null 全库失效 + `tracking-table-max-keys` 上限（默认 1e6，超限拒绝新增并计数）+ 背压丢弃计数（`tracking_dropped`）。**已声明偏差**：超限拒绝新增（Redis 随机淘汰）、背压丢弃+计数（Redis 断连）。`XCLAIM`/`XAUTOCLAIM` 调用即创建消费者，成功认领才刷新 active-time。已声明差异：COMMAND 扩展 key-spec/参数文档仍简化；Redis 内置 vectorset 模块不做；SLOWLOG 条目数由耗时阈值决定（threshold=0 受控形态差分为 0）。
+> Note (RESP 终审, 2026-12-22): Redis 8.2.1 raw-RESP 双协议终审共 311 个线上场景，报告见 `docs/audits/resp-code-audit-2026-12-22.md`。`LCS IDX` 在 RESP3 为 Map；`HRANDFIELD ... WITHVALUES` 在 RESP3 为 [field,value] 对数组；`ZADD INCR` 在 RESP3 为 Double，未应用为 Null；`ACL GETUSER` 在 RESP3 为 Map 且 flags 为 Set；`COMMAND INFO` flags 为 SimpleString（RESP3 Set），未知命令为 nil bulk/Null；`LOLWUT` 在 RESP3 为 verbatim string。`MEMORY STATS` 补齐标准字段和 db.0 嵌套 Map/Array，计数为 Integer、浮点字段在 RESP3 为 Double（指标值仍以 0 占位）。`CLIENT TRACKINGINFO` 返回真实 tracking flags/redirect/prefixes，REDIRECT 校验目标客户端，CACHING YES/NO 分别限 OPTIN/OPTOUT。`XCLAIM`/`XAUTOCLAIM` 调用即创建消费者，成功认领才刷新 active-time。已声明差异：COMMAND 扩展 key-spec/参数文档仍简化；Redis 内置 vectorset 模块不做；SLOWLOG 条目数由耗时阈值决定（threshold=0 受控形态差分为 0）。
 
 > Note (hash, 2026-12-20): hash 键使用长度定界键空间（`HASH|<len(key)>|<key>|f|<field>`，字段名/键名可含冒号等任意字节）；2026-12-20 起不做旧格式（`HASH:<key>:<field>`）历史数据迁移。`HINCRBYFLOAT` 以 64 位尾数（x87 long double 等价）算术与 `%.17Lf`+去尾零格式化，与 Redis 逐位一致（含 `0.1+0.2=0.3`、`1e308+1e308` 的长定点串）。字段级 TTL（`HEXPIRE` 家族）为秒级粒度：`HPEXPIRE`/`HPEXPIREAT` 毫秒值向上取整到秒，`HPTTL`/`HPEXPIRETIME` 返回按秒换算的毫秒。`HGETALL`/`HKEYS` 返回字段名字典序（Redis 顺序未定义）。`HRANDMEMBER`（非 Redis 命令）已移除。`DUMP` 载荷为自有简化 RDB 格式（值不压缩、`DUMP`→`RESTORE` 自回环），不与真实 Redis 互操作。
 
@@ -120,6 +120,20 @@ All items below have been verified via automated compatibility test suites
 > 声明偏差：Redis 未超时时其他命令因单线程阻塞，BoltDB 并发架构下未超时时普通命令正常并发执行
 > （仅超时后 BUSY）；FUNCTION 每次 FCALL 重建 LState（语义一致）。审核报告：
 > `docs/audits/lua-eval-function-2026-12-24.md`。
+
+> Note (client-tracking, 2026-12-25): **CLIENT TRACKING 缓存失效通知（C1）** 按 Redis 8.2.1 实测实现：
+> 读路径追踪（默认按 key：读命令记录 key，含不存在的 key；OPTIN 仅 `CLIENT CACHING YES` 后一次读；
+> OPTOUT 默认追踪、`CACHING NO` 后一次读不追踪）+ 写路径失效广播（**逐 key 独立 push**——Redis 实测
+> `DEL m1 m2 m3` → 3 条 `invalidate [k]`，不合并）+ EXEC/Lua 结束时统一 flush（**QUEUED 入队不触发**，
+> 否则会推两次）+ RESP3 push 投递（REDIRECT 目标须 RESP3，RESP2 无 push 帧静默丢弃；发起方不收）+
+> NOLOOP（自己的写跳过；但 key 先被他人改过后本连接再写仍会收到——本地缓存可能还是旧值）+
+> `FLUSHDB`/`FLUSHALL` 推 `invalidate` + null（全库失效）+ `CLIENT TRACKING OFF` / 断开 / `RESET` 注销。
+> INFO 指标：`tracking_clients`、`tracking_total_keys/items/prefixes`、`tracking_dropped`、
+> `tracking_table_overflows`；配置项 `tracking-table-max-keys`（默认 1000000，CONFIG GET/SET/REWRITE）。
+> 未接线（后续按需）：过期删除触发的失效、slave apply 路径的失效、BCAST 前缀数上限（128/512B 已拒）。
+> **已声明偏差**：① 追踪表超出 `tracking-table-max-keys` 时**拒绝新增 + 计数**
+> （Redis 随机淘汰旧追踪表条目）；② 失效推送队列（128）满时**丢弃 + 计数**
+> （Redis 超 output-buffer-limit 直接断开连接）。方案：`docs/plans/client-tracking-invalidation.md`。
 
 ## Test Coverage
 
