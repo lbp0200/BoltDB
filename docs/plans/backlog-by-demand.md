@@ -59,6 +59,9 @@
   推送通道复用 pubsub「单 writer + select」范式，无 tracking 连接零开销。
 - **上限行为已对齐 Redis（2026-12-25 二次修订）**：追踪表超限淘汰旧条目并通知其追踪者；
   推送队列满断连（对齐 Redis 输出缓冲超限）。
+- **C1b 正确性收口已完成（2026-12-25）**：副本 apply 失效（`ac40650`）、TTL 自然过期失效
+  （`602aee6`）、NO-EVICT 交互实测收口（NO-EVICT 不豁免输出缓冲/背压断连，标志 `O`→`e`）；
+  方案 `docs/plans/client-tracking-expiry-replication.md`。
 - **验收**：差分探针（`scripts/probes/client_tracking_*.py`）帧级一致+ 118 `-race` 全量 +
   go-redis 本地缓存端到端「写后读不到旧值」。
 

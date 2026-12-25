@@ -135,17 +135,40 @@ func (o trackingApplyObserver) OnDatasetReplaced() {
 - 全包：`internal/server` `-race` PASS（28s）；复制 tracking 集成 +
   复制回归/PASS 不受影响；静态门禁 GOFMT/PROD_LINT/TEST_LINT/GOFIX/VET 全 0。
 
-## 4. 工作包 C：NO-EVICT 背压交互（待实施，先实测）
+## 4. 工作包 C：NO-EVICT 背压交互（已实测并收口，无需 outbox）
 
-现状：`CLIENT NOEVICT ON` 已用于抑制输出缓冲超限断连（`exceedsOutputBufferLimit`），
-但 tracking 推送队列（128）满时 `deliver` 无条件关连接（C1 对齐 Redis 输出缓冲超限的
-实现）。需要先实测 Redis 8.2.1：
+**Redis 8.2.1 实测（先测后改）**：
 
-- `CLIENT TRACKING ON` + `CLIENT NOEVICT ON` + 客户端不读 → 服务器是否仍断连？
-- 若 Redis 不断连：BoltDB 也不能丢弃或断连，需要为 NO-EVICT 客户端提供可增长 outbox
-  与字节统计，且不得阻塞其他客户端写路径；普通客户端保留有界快路径。
-- **边界**：CLIENT NO-EVICT 是输出缓冲断连豁免，**不是** maxmemory 写入 OOM 豁免
-  （C2.1 不得复用此标志）。
+- 源码：`checkClientOutputBufferLimits` / `closeClientOnOutputBufferLimitReached`
+  **不检查** `CLIENT_NO_EVICT`；该标志只用于 `maxmemory-clients` 的客户端驱逐
+  （`evictClients`）。
+- 实测：Redis 6399，`client-output-buffer-limit normal 200000 0 0`；BCAST+TRACKING 读方
+  `CLIENT NO-EVICT ON` 后不读，2 万个唯一 key 写（≈7MB）灌失效；结果 noevict 关/开
+  **两次都 EOF**，Redis 日志 `flags=tBe ... scheduled to be closed as ASAP for overcoming
+  of output buffer limits`，`client_output_buffer_limit_disconnections` 递增；
+  `CLIENT INFO` 实测 NO-EVICT 标志字母为 `e`（无 tracking=`e`，有 tracking=`te`）。
+- 结论：tracking 背压断连（队列 128 满 → 关连接）**本来就对齐 Redis**（NO-EVICT 不豁免），
+  不需要可增长 outbox。
+
+**由此发现并修复 BoltDB 既有偏离**：
+
+1. `exceedsOutputBufferLimit(tracked, outputBytes, noEvict)` 此前在 `noEvict=true` 时
+   放行（普通写响应 + Pub/Sub + MONITOR 循环），与 Redis 不符 → 去掉 `noEvict` 参数/豁免，
+   所有客户端一律受 `client-output-buffer-limit` 约束。
+2. `CLIENT LIST` flags 此前把 NO-EVICT 显示为 `O` → 改为 Redis 的 `e`（`e` / `te` / `Pe`）。
+3. `CLIENT NO-EVICT ON/OFF` 仅记录标志（`CLIENT LIST flags=e`），不再声称影响输出缓冲断连；
+   待 `maxmemory-clients`（客户端驱逐）立项后才产生运行期效果。
+
+**边界**：`CLIENT NO-EVICT` 只与 `maxmemory-clients` 客户端驱逐相关，**不是** maxmemory
+写入 OOM 豁免（C2.1 的 OOM 拒绝逻辑不得复用此标志）。
+
+验证（pre-fix 红 → post-fix 绿，`internal/server/noevict_semantics_test.go` +
+`handler_coverage4_test.go`）：
+- pre-fix 红：`TestExceedsOutputBufferLimitNoEvictNotExempt`（noEvict=true 未断连）、
+  `TestClientListRESP_NoEvict_Coverage`（flags=O 非 e）。
+- post-fix 绿：超限对 noEvict 客户端仍断连；flags=e / Pe；新增
+  `TestTrackingBackpressureClosesEvenWithNoEvict`（NO-EVICT ON 的 tracking 客户端队列满仍断连）；
+  `internal/server` 全包 `-race` PASS；静态门禁全 0。
 
 ## 5. 测试与门禁（每个工作包）
 

@@ -26,8 +26,8 @@
 > **今后所有测试固定到 118 编译容器，2.16 只用于部署、不运行任何测试。**
 >
 > **当前路线（2026-12-25；HEAD `ec79b5c`）**：B1 发版 v8.64.0 与 B2 5h soak 已完成；
-> C1 CLIENT TRACKING 核心链路与资源上限行为已实现（`9f8b139`、`ec79b5c`），下一项为 **C1b
-> 缓存正确性收口**，其后依次为 C2.1 maxmemory/noeviction、C3 自动 BGSAVE；C5 HNSW、C4 多 DB、
+> C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、C 提交）
+> 已实现，下一项为 **C2.1 maxmemory/noeviction**，其后为 C3 自动 BGSAVE；C5 HNSW、C4 多 DB、
 > C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件。线上仍为 v8.64.0，C1 系列提交尚未部署，发版由用户决定。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
@@ -62,7 +62,7 @@
 | 3 | **C3：save 规则自动 BGSAVE** | P2 | 自动快照与状态；AOF 继续明确不做 |
 | 暂缓 | C5 HNSW、C4 多 DB、C6 Lua 阶段 4、B7 PGO | — | 大工程、低需求或缺少生产 profile |
 
-#### C1b：CLIENT TRACKING 正确性收口（进行中：A/B 已完成，C 待启动）
+#### C1b：CLIENT TRACKING 正确性收口（已完成：A/B/C 全部收口）
 
 方案：`docs/plans/client-tracking-expiry-replication.md`。
 
@@ -93,12 +93,12 @@ FLUSHDB/FLUSHALL/OnDatasetReplaced 与最后客户端注销 clear；Handler.Shut
 pre-fix 红（到期测试 3 个超时）→ post-fix 7 测试绿（含 NOLOOP/BCAST/改期/不重复/FLUSH）；
 `internal/server` 全包 `-race` PASS。
 
-**工作包 C——NO-EVICT 背压交互（先实测再定数据结构，独立提交）**
-
-- 先用 Redis 8.2.1 实测 `TRACKING + CLIENT NOEVICT ON + 输出缓冲超限`，不得凭配置名推断。
-- 若 Redis 不断连，BoltDB 也不能在队列满时静默丢弃或断连，更不能阻塞其他客户端写路径；为此类
-  客户端设计可增长 outbox 与字节统计，普通客户端保留有界快路径。
-- **边界**：CLIENT NO-EVICT 是输出缓冲断连豁免，不是 maxmemory 写入 OOM 豁免，禁止混入 C2。
+**工作包 C——NO-EVICT 背压交互（已完成，见方案 §4）**：Redis 8.2.1 实测（flags=tBe 仍被
+"scheduled to be closed ASAP" 断开，`client_output_buffer_limit_disconnections` 递增）+ 源码
+（NO_EVICT 只用于 maxmemory-clients 驱逐）证明 tracking 背压断连本就对齐，无需 outbox；顺带修复
+BoltDB 既有偏离——`exceedsOutputBufferLimit` 不再因 noEvict 放行、`CLIENT LIST` 标志 `O`→`e`；
+新增 `TestExceedsOutputBufferLimitNoEvictNotExempt` / `TestTrackingBackpressureClosesEvenWithNoEvict`
+（pre-fix 红 → post-fix 绿）。**边界**：NO-EVICT 不是 maxmemory 写入 OOM 豁免（C2.1 不复用）。
 
 **C1b 启动顺序（严格按此执行）**
 

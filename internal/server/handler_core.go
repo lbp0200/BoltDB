@@ -525,10 +525,14 @@ func (h *Handler) Shutdown() {
 }
 
 // exceedsOutputBufferLimit reports whether a client connection should be
-// disconnected for exceeding the configured output buffer limit. CLIENT
-// NOEVICT ON suppresses the disconnect.
-func (h *Handler) exceedsOutputBufferLimit(tracked bool, outputBytes int64, noEvict bool) bool {
-	if !tracked || h.OutputBufferLimit <= 0 || noEvict {
+// disconnected for exceeding the configured output buffer limit.
+//
+// C1b-C：对齐 Redis 8.2.1（源码 + 实测）——CLIENT NO-EVICT 只豁免
+// maxmemory-clients 的客户端驱逐，不豁免输出缓冲超限断连（实测 NO-EVICT ON
+// 的 tracking 客户端超限仍被 "scheduled to be closed ASAP" 断开）。因此这里
+// 不再因 noEvict 放行。
+func (h *Handler) exceedsOutputBufferLimit(tracked bool, outputBytes int64) bool {
+	if !tracked || h.OutputBufferLimit <= 0 {
 		return false
 	}
 	return outputBytes > h.OutputBufferLimit
@@ -744,8 +748,7 @@ func (h *Handler) runConnectionLoop(
 			m.outputBytes += int64(flushBytes)
 		}
 		h.connsMu.Unlock()
-		// CLIENT NOEVICT ON：输出缓冲区超限不主动断开该连接
-		if h.exceedsOutputBufferLimit(tracked, m.outputBytes, state.noEvict.Load()) {
+		if h.exceedsOutputBufferLimit(tracked, m.outputBytes) {
 			logger.Logger.Warn().
 				Str("remote_addr", remoteAddr).
 				Int64("output_bytes", m.outputBytes).

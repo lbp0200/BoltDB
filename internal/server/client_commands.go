@@ -107,7 +107,8 @@ func (h *Handler) handleCLIENT(state *connState, args [][]byte, remoteAddr strin
 		if mode != "ON" && mode != "OFF" {
 			return proto.NewError("ERR syntax error")
 		}
-		// 真实生效：ON 时输出缓冲区超限不主动断开（Redis 语义）
+		// 对齐 Redis 8.2.1：NO-EVICT 仅豁免 maxmemory-clients 的客户端驱逐
+		// （尚未实现），不豁免输出缓冲超限断连；当前只记录标志（CLIENT LIST flags=e）。
 		state.noEvict.Store(mode == "ON")
 		return proto.OK
 	case "TRACKING", "SETINFO", "NO-TOUCH", "CACHING", "GETREDIR", "TRACKINGINFO", "HELP", "REPLY", "UNBLOCK":

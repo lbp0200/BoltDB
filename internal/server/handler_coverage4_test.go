@@ -129,7 +129,7 @@ func TestClientListRESP_Subscribed_Coverage(t *testing.T) {
 func TestClientListRESP_NoEvict_Coverage(t *testing.T) {
 	t.Parallel()
 
-	// 普通连接 + NOEVICT ON → flags=O（Redis 语义：N 与 O 互斥）
+	// 普通连接 + NO-EVICT ON → flags=e（Redis 8.2.1 实测：NO-EVICT 标志字母为 e）
 	state := &connState{}
 	state.noEvict.Store(true)
 	handler := setupHandlerWithConns(t, []*connState{state})
@@ -138,9 +138,9 @@ func TestClientListRESP_NoEvict_Coverage(t *testing.T) {
 	resp := handler.clientListRESP(nil)
 	bs, ok := resp.(*proto.BulkString)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*bs), "flags=O"))
+	assert.True(t, strings.Contains(string(*bs), "flags=e"))
 
-	// Subscriber + NOEVICT ON → flags=PO（组合标志）
+	// Subscriber + NO-EVICT ON → flags=Pe（组合标志）
 	sub2 := store.NewSubscriber("test2")
 	sub2.Channels["c"] = true
 	state2 := &connState{subscriber: sub2}
@@ -151,7 +151,7 @@ func TestClientListRESP_NoEvict_Coverage(t *testing.T) {
 	resp2 := handler2.clientListRESP(nil)
 	bs2, ok := resp2.(*proto.BulkString)
 	assert.True(t, ok)
-	assert.True(t, strings.Contains(string(*bs2), "flags=PO"))
+	assert.True(t, strings.Contains(string(*bs2), "flags=Pe"))
 }
 
 func TestClientListRESP_InTransaction_Coverage(t *testing.T) {

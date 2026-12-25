@@ -139,8 +139,17 @@ All items below have been verified via automated compatibility test suites
 > NOLOOP 客户端也收到）、FULLRESYNC `LoadRDB` 整体替换数据集推 `invalidate` + null（方案
 > `docs/plans/client-tracking-expiry-replication.md` §2）；**被追踪 key 的 TTL 自然过期**按 key 定时器
 > （只在有 tracking 客户端/追踪兴趣时登记，无全库扫描）到期判活后推 `invalidate`（覆写/PERSIST/DEL/
-> 改期重排，FLUSHDB/FLUSHALL 清理，§3）；未接线：NO-EVICT 背压交互（阶段 C）。
+> 改期重排，FLUSHDB/FLUSHALL 清理，§3）；NO-EVICT 语义见下方 Note。
 > 方案：`docs/plans/client-tracking-invalidation.md`。
+
+> Note (client-no-evict, 2026-12-25): **CLIENT NO-EVICT 对齐 Redis 8.2.1（源码 + 实测）**：
+> NO-EVICT 只豁免 `maxmemory-clients` 的客户端驱逐（BoltDB 尚未实现），**不豁免**
+> `client-output-buffer-limit` 超限断连——实测 Redis 对 NO-EVICT 客户端（`CLIENT INFO`
+> flags 字母 `e`，TRACKING 时 `te`）输出缓冲超限仍 "scheduled to be closed ASAP" 断开并递增
+> `client_output_buffer_limit_disconnections`。BoltDB 的输出缓冲超限检查（普通写响应 /
+> Pub/Sub / MONITOR 循环）与 tracking 失效推送队列背压断连对 NO-EVICT 客户端一视同仁；
+> `CLIENT LIST` NO-EVICT 标志字母 `O`→`e`（`e` / `Pe`）。NO-EVICT 当前仅记录标志，
+> 待 `maxmemory-clients` 落地后生效；不是 maxmemory 写入 OOM 豁免。
 
 ## Test Coverage
 

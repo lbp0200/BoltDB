@@ -103,13 +103,13 @@ func (h *Handler) clientListRESP(state *connState) proto.RESP {
 		} else if state.blocking.Load() {
 			flags = "b"
 		}
-		// CLIENT NOEVICT ON → Redis flags 增加 O（no-evict 模式）；
-		// N（无特殊标志）与 O 互斥，普通连接 noEvict 时显示 O。
+		// CLIENT NO-EVICT ON → Redis flags 字母 e（8.2.1 实测 flags=e / te / Pe）；
+		// 无其他标志时 N 被 e 取代。
 		if state.noEvict.Load() {
 			if flags == "N" {
-				flags = "O"
+				flags = "e"
 			} else {
-				flags += "O"
+				flags += "e"
 			}
 		}
 		if state.inTransaction {

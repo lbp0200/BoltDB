@@ -141,8 +141,7 @@ func (h *Handler) runPubSubLoop(ctx context.Context, opts runPubSubLoopOptions) 
 					m.outputBytes += int64(n)
 				}
 				h.connsMu.Unlock()
-				// CLIENT NOEVICT ON：输出缓冲区超限不主动断开该连接
-				if h.exceedsOutputBufferLimit(tracked, m.outputBytes, state.noEvict.Load()) {
+				if h.exceedsOutputBufferLimit(tracked, m.outputBytes) {
 					logger.Logger.Warn().
 						Str("remote_addr", remoteAddr).
 						Int64("output_bytes", m.outputBytes).
@@ -485,8 +484,7 @@ func (h *Handler) runMonitorLoop(conn net.Conn, writer *bufio.Writer, state *con
 					m.outputBytes += int64(n)
 				}
 				h.connsMu.Unlock()
-				// CLIENT NOEVICT ON：输出缓冲区超限不主动断开该连接
-				if h.exceedsOutputBufferLimit(tracked, m.outputBytes, state.noEvict.Load()) {
+				if h.exceedsOutputBufferLimit(tracked, m.outputBytes) {
 					logger.Logger.Warn().
 						Str("remote_addr", remoteAddr).
 						Int64("output_bytes", m.outputBytes).
