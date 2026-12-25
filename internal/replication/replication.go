@@ -309,7 +309,7 @@ func (rm *ReplicationManager) PropagateCommand(cmd [][]byte) {
 	// flip Ready without overlapping gap-fill for the same ts range
 	// (non-idempotent double apply).
 	rm.propMu.RLock()
-	defer rm.propMu.RUnlock()
+	var dead []*SlaveConnection
 	for _, slave := range slaves {
 		if slave.IsReady() {
 			if err := rm.FeedSlave(slave); err != nil {
@@ -318,9 +318,22 @@ func (rm *ReplicationManager) PropagateCommand(cmd [][]byte) {
 					Str("slave_id", slave.ID).
 					Err(err).
 					Int64("send_drop_count", rm.sendDropCount.Load()).
-					Msg("feed 增量发送到从节点失败")
+					Msg("feed 增量发送到从节点失败，移除失效从节点")
+				// 写失败说明连接已失效（对端关闭 / CLIENT KILL TYPE slave）。
+				// 若只计数不移除，失效 slave 会永久残留：每条写命令都向死连接
+				// 重试（send_drop_count 无限累积、日志刷屏），且重连后的 slave
+				// 与残留旧连接并存（2026-12-25 5h soak 实测累积到 28）。
+				// 先标记非 Ready 阻止后续传播，再在释放 propMu 后统一 RemoveSlave
+				// （RemoveSlave → Close 需要 writeMu，而 FeedSlave 已返回释放，
+				// 不会死锁；但不能在 propMu 读锁内做阻塞清理以免拖住写路径）。
+				slave.SetReady(false)
+				dead = append(dead, slave)
 			}
 		}
+	}
+	rm.propMu.RUnlock()
+	for _, slave := range dead {
+		rm.RemoveSlave(slave.ID)
 	}
 }
 

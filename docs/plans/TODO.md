@@ -36,7 +36,12 @@
 > `0e33f8f`）。3m 验证 PASS（无 dial 错误/无 DATA RACE/goroutine delta -20）。第 3 次 5h soak 跑到 2h43m
 > 时 **SSH 断线（broken pipe）连带杀掉远端 soak 进程**（前 2h43m 数据健康：0 告警、goroutine 92-182、
 > heap 173-802MB 锯齿）。改为 `setsid nohup` 后台 detach 启动（不受 SSH 断线影响）+ 本地轮询任务等完成。
-> **第 4 次 5h soak 进行中（detached）**。
+> **第 4 次 5h soak 完成（2026-12-25 05:52 UTC）**：standalone 5h **PASS**（18004s，degradation OK，
+> goroutine 60-183 稳定、heap 173-802MB 锯齿、0 dial 错误）+ replication 30m **PASS** + evolution gate 通过。
+> **ShortStrict 15m 报 1 个 lifecycle mismatch 并暴露真实复制缺陷**：master 的 `PropagateCommand` 在
+> `FeedSlave` 写失败后**只计数不移除**失效 slave——`CLIENT KILL TYPE slave` 后旧连接永久残留，
+> send_drop_count 累积到 28、每条写命令向死连接重试。修复：写失败 → `SetReady(false)` + 释放 propMu 后
+> `RemoveSlave`（`feed_dead_slave_test.go` pre-fix 红 → post-fix 绿）。
 > 待部署提交累积 13 个（`96dfa40`→`8f4419f`：CLUSTER 深度 / B3 ACL 矩阵 / B4 sanitize-payload /
 > B5 Vector Set 原型 / B6 Lua 全三阶段）。TD-6 PGO 暂缓（需生产 profile，依赖发版）。
 > B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
