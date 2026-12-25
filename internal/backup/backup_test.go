@@ -35,9 +35,9 @@ func TestBackupManager_LastSave(t *testing.T) {
 	testStore := setupTestStore(t)
 	bm := NewBackupManager(testStore, t.TempDir())
 
-	// 初始 LastSave 应该是 0
+	// 初始 LastSave = 启动时刻（对齐 Redis：启动即视为已保存）
 	lastSave := bm.LastSave()
-	assert.Equal(t, int64(0), lastSave)
+	assert.True(t, lastSave > 0)
 }
 
 func TestBackupManager_Save(t *testing.T) {

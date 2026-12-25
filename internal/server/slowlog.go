@@ -148,10 +148,6 @@ func (h *Handler) rdbChangesSinceLastSave() int64 {
 	return h.rdbChanges.Load()
 }
 
-func (h *Handler) bumpRdbChanges() {
-	h.rdbChanges.Add(1)
-}
-
 func (h *Handler) recordKeyspaceHit() {
 	h.keyspaceHits.Add(1)
 }

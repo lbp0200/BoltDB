@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -9,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lbp0200/BoltDB/internal/backup"
+	"github.com/lbp0200/BoltDB/internal/logger"
 	"github.com/lbp0200/BoltDB/internal/proto"
 	"github.com/lbp0200/BoltDB/internal/replication"
 	"github.com/lbp0200/BoltDB/internal/store"
@@ -184,34 +185,62 @@ func (h *Handler) handleHELLO(state *connState, args [][]byte, remoteAddr string
 	return &proto.NestedArray{Elems: elements}
 }
 
-// handleSAVE 实现 SAVE 命令
+// handleSAVE 实现 SAVE 命令（同步 RDB 保存；与 BGSAVE 互斥，对齐 Redis 8.2.1）。
 func (h *Handler) handleSAVE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) != 0 {
+		return arityError("save")
+	}
 	if h.Backup == nil {
 		return proto.NewError("ERR backup not enabled")
 	}
+	base := h.rdbChanges.Load()
 	if err := h.Backup.Save(); err != nil {
-		return wrapLogError(err)
+		if errors.Is(err, backup.ErrBackgroundSaveInProgress) {
+			return proto.NewError("ERR Background save already in progress")
+		}
+		logger.Logger.Error().Err(err).Msg("SAVE failed")
+		return proto.NewError("ERR")
+	}
+	// 成功同步保存：扣减保存前基线（保留并发写入期间的脏计数）。
+	if base > 0 {
+		h.rdbChanges.Add(-base)
 	}
 	return proto.OK
 }
 
-// handleBGSAVE 实现 BGSAVE 命令
+// handleBGSAVE 实现 BGSAVE [SCHEDULE] 命令（对齐 Redis 8.2.1）：
+//   - 仅接受无参或 SCHEDULE；其余语法报 ERR syntax error；
+//   - 已有后台保存进行中报 "Background save already in progress"；
+//   - 事务 EXEC 内（非活动子进程）按 Redis 返回 "Background saving scheduled"。
 func (h *Handler) handleBGSAVE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
 	if h.Backup == nil {
 		return proto.NewError("ERR backup not enabled")
 	}
-	bgCtx := h.Ctx
-	if bgCtx == nil {
-		bgCtx = context.Background()
+	if len(args) > 1 {
+		return proto.NewError("ERR syntax error")
 	}
-	if err := h.Backup.BGSave(bgCtx); err != nil {
-		return wrapLogError(err)
+	if len(args) == 1 && !strings.EqualFold(string(args[0]), "SCHEDULE") {
+		return proto.NewError("ERR syntax error")
+	}
+	if state != nil && state.inExec && !h.Backup.Stats().InProgress {
+		// Redis in_exec：置 rdb_bgsave_scheduled 并立即返回 scheduled；
+		// BoltDB 无子进程 but 立即异步启动，行为等价。
+		if err := h.startBackgroundSave(); err != nil {
+			return handleBGSAVEError(err)
+		}
+		return proto.NewSimpleString("Background saving scheduled")
+	}
+	if err := h.startBackgroundSave(); err != nil {
+		return handleBGSAVEError(err)
 	}
 	return proto.NewSimpleString("Background saving started")
 }
 
 // handleLASTSAVE 实现 LASTSAVE 命令
 func (h *Handler) handleLASTSAVE(state *connState, args [][]byte, remoteAddr string) proto.RESP {
+	if len(args) != 0 {
+		return arityError("lastsave")
+	}
 	if h.Backup == nil {
 		return proto.NewError("ERR backup not enabled")
 	}

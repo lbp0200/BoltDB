@@ -25,11 +25,11 @@
 > TD-1～TD-5、nightly-soak 与 MIGRATE 正确性均已收口，118 全量 `-race` 和 nightly baseline 全绿。
 > **今后所有测试固定到 118 编译容器，2.16 只用于部署、不运行任何测试。**
 >
-> **当前路线（2026-12-25；HEAD `ec79b5c`）**：B1 发版 v8.64.0 与 B2 5h soak 已完成；
-> C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）
-> 与 C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略，均已完成）
-> 均已实现，下一项为 **C3 自动 BGSAVE**；C5 HNSW、C4 多 DB、
-> C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件。线上仍为 v8.64.0，C1 系列提交尚未部署，发版由用户决定。
+> **当前路线（2026-12-25；C3 完成）**：B1 发版 v8.64.0 与 B2 5h soak 已完成；
+> C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
+> C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
+> BGSAVE** 均已实现；C5 HNSW、C4 多 DB、C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件
+> （AOF 明确不做）。线上仍为 v8.64.0，C1/C2/C3 系列提交尚未部署，发版由用户决定。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
 > 累积到 1.6GB，`bytes.growSlice` 请求 3GB 时 `fatal error: runtime: out of memory`（OOM 时仅
@@ -60,7 +60,7 @@
 |---|---|---|---|
 | 1 | **C1b：TRACKING 过期/复制/NO-EVICT 正确性收口** | P0 | 解决本地缓存可能永久陈旧；不新增命令 |
 | 2 | **C2.1：maxmemory + noeviction** | P1 | 只做内存上限与 OOM 拒绝，不做 LRU/LFU |
-| 3 | **C3：save 规则自动 BGSAVE** | P2 | 自动快照与状态；AOF 继续明确不做 |
+| 3 | **C3：save 规则自动 BGSAVE**（已完成） | P2 | 自动快照与状态；AOF 继续明确不做 |
 | 暂缓 | C5 HNSW、C4 多 DB、C6 Lua 阶段 4、B7 PGO | — | 大工程、低需求或缺少生产 profile |
 
 #### C1b：CLIENT TRACKING 正确性收口（已完成：A/B/C 全部收口）
@@ -142,11 +142,27 @@ BoltDB 既有偏离——`exceedsOutputBufferLimit` 不再因 noEvict 放行、`
    8 server 测试 + 2 store 采样测试 + 1 主从集成（pre-fix 红 → post-fix 绿）；118
    store/server/replication/cmd 全包 `-race` + 复制回归三件套 PASS。
 
-#### C3：save 自动 BGSAVE（C2.1 后按需启动）
+#### C3：save 自动 BGSAVE（已完成 2026-12-25）
 
-- 实现 save 规则解析、变更计数与调度、BGSAVE 互斥、LASTSAVE/INFO 状态、运行时 CONFIG SET 与
-  REWRITE 的一致语义；覆盖 shutdown 等待与失败重试。
-- `appendonly` 不接受静默伪装：AOF 未实现前明确声明边界，不借 BGSAVE 冒充 AOF。
+方案与验证记录：`docs/plans/save-auto-bgsave.md`。
+
+- **默认规则对齐 Redis**：`save = "3600 1 300 100 60 10000"`；`CONFIG SET save` 校验/规范化
+  （成对 `seconds>=1 changes>=0`、字面单空格、空串禁用、非法 `Invalid save parameters`）；
+  `CONFIG REWRITE`/TOML 单串；`Save *string` 区分未配置与显式空串。无配置文件启动也
+  `InitRuntimeConfig` 使默认规则生效。
+- **自动调度**：100ms ticker，`dirty >= changes && (unixtime-lastsave) > seconds`（多规则 OR、
+  严格大于）；失败后 5s 重试；成功按启动 dirty 基线扣减（保留并发写入）；Handler.Shutdown
+  停止调度并 `Backup.Wait()` 等待在途保存。
+- **命令/状态**：SAVE/BGSAVE 互斥（`ERR Background save already in progress`）、BGSAVE 参数校验/
+  EXEC scheduled；`rdb_saves` 尝试即递增；INFO persistence 7 字段（含 in_progress/status/
+  duration/current/saves）；初始 lastsave=启动时刻；失败 BGSAVE 置 err 且 lastsave/dirty 不变。
+- **appendonly 明确边界**：`yes` 明确报错（AOF 未实现），启动配置告警回退 `no`，不借 BGSAVE 冒充。
+- **脏计数**：移至命令成功分发后（排队/失败/拒绝不增；命令级近似，MSET 计 1）。
+- **测试**：server 7 测试 pre-fix 全红 → 绿；backup 互斥/Wait/状态单测；集成 save 端到端；
+  TOML save 三态；118 `-race` 全包（backup/server/replication/cmd/boltDB）+ 集成 + 复制回归三件套 PASS；
+  静态门禁全 0。
+- **已声明偏差**：AOF 不做；dirty 命令级近似；重试按实际时间差；EXEC 内 BGSAVE 立即异步启动；
+  CONFIG REWRITE 保存单串（非多行 save 指令）；SHUTDOWN SAVE/NOSAVE 不额外落最终 RDB。
 
 ### 命令族审核覆盖（2026-12-22 统计）
 

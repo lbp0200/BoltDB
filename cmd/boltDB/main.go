@@ -247,21 +247,26 @@ func main() {
 	}
 	handler.SetAuthPassword(os.Getenv("BOLTDB_PASSWORD"))
 	handler.EnsureSlowlog()
+	runtimeVals := map[string]string{}
 	if loadedConfig != nil {
 		handler.ApplySlowlogConfig(
 			loadedConfig.Server.SlowlogLogSlowerThan,
 			loadedConfig.Server.SlowlogMaxLen,
 		)
-		handler.InitRuntimeConfig(map[string]string{
+		runtimeVals = map[string]string{
 			"maxmemory":             loadedConfig.Server.MaxMemory,
 			"maxmemory-clients":     loadedConfig.Server.MaxMemoryClients,
 			"maxmemory-policy":      loadedConfig.Server.MaxMemoryPolicy,
 			"maxmemory-samples":     loadedConfig.Server.MaxMemorySamples,
-			"save":                  loadedConfig.Server.Save,
 			"appendonly":            loadedConfig.Server.AppendOnly,
 			"sanitize-dump-payload": loadedConfig.Server.SanitizeDumpPayload,
-		})
+		}
+		if loadedConfig.Server.Save != nil {
+			runtimeVals["save"] = *loadedConfig.Server.Save
+		}
 	}
+	// 无条件初始化运行态配置：无配置文件时也应用出厂默认（含 save 自动保存调度）。
+	handler.InitRuntimeConfig(runtimeVals)
 	handler.EnsureStartTime()
 	handler.EnsureCmdCounters()
 	// SHUTDOWN 命令 → cancel() → ctx.Done() → ServeTCP 返回 → 走完整关闭序列

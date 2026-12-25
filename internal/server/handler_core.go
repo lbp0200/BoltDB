@@ -264,6 +264,13 @@ type Handler struct {
 	// rdbChangesSinceLastSave for INFO Persistence (read/write via atomic)
 	rdbChanges atomic.Int64
 
+	// C3 save 自动 BGSAVE：调度器状态与规则缓存（autoSaveMu 保护）。
+	autoSaveMu         sync.Mutex
+	autoSaveStop       chan struct{}
+	autoSaveWake       chan struct{}
+	autoSaveRules      []saveRule
+	autoSaveRetryDelay time.Duration
+
 	// keyspace_hits/misses + expired/evicted for INFO Stats
 	keyspaceHits   atomic.Int64
 	keyspaceMisses atomic.Int64
@@ -552,9 +559,15 @@ func (h *Handler) Shutdown() {
 		}
 	}
 
+	h.stopAutoSave()
 	h.stopTrackingExpiry()
 	h.stopClientEviction()
 	h.wg.Wait()
+	// 等待在途后台 RDB 保存完成，保证返回后无 goroutine 再访问 DB
+	// （main 仍会再次 backupMgr.Wait，幂等）。
+	if h.Backup != nil {
+		h.Backup.Wait()
+	}
 	logger.Logger.Info().Msg("handler 所有 goroutine 已退出")
 }
 

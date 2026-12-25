@@ -176,14 +176,34 @@ func (h *Handler) writeInfoReplication(builder *strings.Builder) {
 
 func (h *Handler) writeInfoPersistence(builder *strings.Builder) {
 	builder.WriteString("# Persistence\n")
+	lastSave := int64(0)
+	status := "ok"
+	duration := int64(-1)
+	current := int64(-1)
+	saves := int64(0)
+	inProgress := false
 	if h.Backup != nil {
-		lastSave := h.Backup.LastSave()
-		builder.WriteString("rdb_last_save_time:" + strconv.FormatInt(lastSave, 10) + "\n")
-		builder.WriteString("rdb_changes_since_last_save:" + strconv.FormatInt(h.rdbChangesSinceLastSave(), 10) + "\n")
-	} else {
-		builder.WriteString("rdb_last_save_time:0\n")
-		builder.WriteString("rdb_changes_since_last_save:" + strconv.FormatInt(h.rdbChangesSinceLastSave(), 10) + "\n")
+		st := h.Backup.Stats()
+		lastSave = st.LastSaveTime
+		if !st.LastStatusOK {
+			status = "err"
+		}
+		duration = st.LastDurationSec
+		current = st.CurrentDurationSec
+		saves = st.Saves
+		inProgress = st.InProgress
 	}
+	inProgressInt := 0
+	if inProgress {
+		inProgressInt = 1
+	}
+	builder.WriteString("rdb_changes_since_last_save:" + strconv.FormatInt(h.rdbChangesSinceLastSave(), 10) + "\n")
+	builder.WriteString("rdb_bgsave_in_progress:" + strconv.Itoa(inProgressInt) + "\n")
+	builder.WriteString("rdb_last_save_time:" + strconv.FormatInt(lastSave, 10) + "\n")
+	builder.WriteString("rdb_last_bgsave_status:" + status + "\n")
+	builder.WriteString("rdb_last_bgsave_time_sec:" + strconv.FormatInt(duration, 10) + "\n")
+	builder.WriteString("rdb_current_bgsave_time_sec:" + strconv.FormatInt(current, 10) + "\n")
+	builder.WriteString("rdb_saves:" + strconv.FormatInt(saves, 10) + "\n")
 	builder.WriteString("\n")
 }
 

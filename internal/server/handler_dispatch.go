@@ -79,6 +79,11 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 
 	resp = h.dispatchCommandGroups(state, cmd, args, remoteAddr)
 	h.recordEvictionAccess(cmd, args, resp)
+	// C3：rdb_changes_since_last_save 仅统计实际执行成功的写命令（入队/拒绝/失败不计；
+	// 与 Redis dirty 语义对齐；为命令级近似，MSET 等多键命令仍计 1）。
+	if isWriteCommand(cmd) && !isErrorResponse(resp) {
+		h.rdbChanges.Add(1)
+	}
 	return resp
 }
 
@@ -1255,9 +1260,6 @@ func (h *Handler) trackCommandExecution(
 	return func() {
 		h.recordOps()
 		h.incrementCmdCounter(cmd)
-		if isWriteCommand(cmd) {
-			h.bumpRdbChanges()
-		}
 		if cmd == "SLOWLOG" {
 			return
 		}

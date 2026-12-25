@@ -85,6 +85,30 @@ require = true
 	assert.True(t, cfg.TLS.Require)
 }
 
+// TestLoadConfigFile_SavePresence 验证 save 字段区分“未配置”（nil，使用 Redis 默认
+// 自动保存规则）与“显式配置空串”（指向 ""，关闭自动保存）。
+func TestLoadConfigFile_SavePresence(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	absent := filepath.Join(dir, "absent.toml")
+	assert.NoError(t, os.WriteFile(absent, []byte("[server]\naddr = \":6337\"\n"), 0o600))
+	cfg, err := loadConfigFile(absent)
+	assert.NoError(t, err)
+	assert.True(t, cfg.Server.Save == nil)
+
+	explicit := filepath.Join(dir, "explicit.toml")
+	assert.NoError(t, os.WriteFile(explicit, []byte("[server]\nsave = \"\"\n"), 0o600))
+	cfg, err = loadConfigFile(explicit)
+	assert.NoError(t, err)
+	assert.True(t, cfg.Server.Save != nil && *cfg.Server.Save == "")
+
+	valued := filepath.Join(dir, "valued.toml")
+	assert.NoError(t, os.WriteFile(valued, []byte("[server]\nsave = \"900 1\"\n"), 0o600))
+	cfg, err = loadConfigFile(valued)
+	assert.NoError(t, err)
+	assert.True(t, cfg.Server.Save != nil && *cfg.Server.Save == "900 1")
+}
+
 func TestLoadConfigFile_RejectsUnknownKey(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "boltdb.toml")

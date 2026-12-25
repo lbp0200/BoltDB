@@ -85,11 +85,16 @@
   - **不做**：逐 key 精确内存记账（替代：淘汰后触发 GC/压缩 + `maxmemory` 口径文档 +
     cgroup/`GOMEMLIMIT` 引导）。
 
-### C3. `save` 自动快照 / `appendonly` 语义（未立项）
-- **触发**：需要「写多少自动落盘」的持久化保障时。
-- **现状**：`save`/`appendonly` 是「接受但 no-op」；RDB 仅手动 BGSAVE/复制触发。
-- **内容**：save 规则调度（如 `900 1`）自动 BGSAVE + lastsave/bgsave 状态；AOF 建议维持不做并明确声明。
-- **规模**：中。
+### C3. `save` 自动快照 / `appendonly` 语义（已完成 2026-12-25）
+- **状态**：已实现，方案与验证记录 `docs/plans/save-auto-bgsave.md`。
+- **内容**：默认 `save = "3600 1 300 100 60 10000"` 对齐 Redis；规则解析/规范化/默认值、
+  变更计数、100ms 调度自动 BGSAVE（多规则 OR、异常 5s 重试）、SAVE/BGSAVE 互斥、
+  LASTSAVE/INFO persistence 全状态、CONFIG SET/REWRITE/TOML（含显式空串禁用）、Shutdown
+  停止调度并等待在途保存。
+- **AOF 边界**：`appendonly` 仍不做；`CONFIG SET appendonly yes` 明确报错、启动配置告警回退 no，
+  不借 BGSAVE 冒充 AOF。
+- **验证**：server 7 测试（pre-fix 红 → 绿）+ backup 状态/互斥单测 + 集成端到端 + TOML 三态；
+  118 `-race` 全包 + 复制回归三件套 PASS；静态门禁全 0。
 
 ### C4. 多 DB / SELECT 真实语义（未立项，低优先）
 - **触发**：真实业务依赖多库隔离时（单库是明确架构选择）。

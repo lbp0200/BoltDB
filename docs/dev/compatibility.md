@@ -142,6 +142,23 @@ All items below have been verified via automated compatibility test suites
 > 改期重排，FLUSHDB/FLUSHALL 清理，§3）；NO-EVICT 语义见下方 Note。
 > 方案：`docs/plans/client-tracking-invalidation.md`。
 
+> Note (save-autosave, 2026-12-25): **C3 `save` 规则自动 BGSAVE**（方案
+> `docs/plans/save-auto-bgsave.md`）：默认 `save = "3600 1 300 100 60 10000"`（对齐 Redis 8.2.1）；
+> `CONFIG SET save` 按 Redis 规则校验/规范化（成对 `seconds>=1 changes>=0`、字面单空格切分、空串
+> 禁用、非法值 `... - Invalid save parameters`）；`CONFIG REWRITE`/TOML 单串回写（声明：非 Redis
+> 多行 save 指令）；显式 TOML `save = ""` 可关闭自动保存。自动调度每 100ms 检查，条件为
+> `dirty >= changes && (unixtime-lastsave) > seconds`（多规则 OR；严格大于），失败后 5s 重试；
+> 后台保存成功按启动时 dirty 基线扣减（保留保存期间并发写入）。`SAVE`/`BGSAVE [SCHEDULE]`/`LASTSAVE`：
+> SAVE/BGSAVE 互斥 `ERR Background save already in progress`；BGSAVE 非法参数 `ERR syntax error`，EXEC 内
+> 返回 `Background saving scheduled`；`rdb_saves` 尝试即递增（含失败）；INFO persistence 输出
+> `rdb_changes_since_last_save` / `rdb_bgsave_in_progress` / `rdb_last_save_time` /
+> `rdb_last_bgsave_status` / `rdb_last_bgsave_time_sec` / `rdb_current_bgsave_time_sec` / `rdb_saves`；
+> 初始 `rdb_last_save_time` = 启动时刻；失败 BGSAVE 置 err 且 lastsave/dirty 不变；Handler.Shutdown
+> 停止调度并等待在途保存完成。**已声明偏差**：AOF 不实现，`CONFIG SET appendonly yes` 明确报错、
+> 启动配置告警回退 no（不借 BGSAVE 冒充 AOF）；dirty 为成功写命令级近似（MSET 两键计 1，Redis 计 2）；
+> 重试延迟用实际时间差；EXEC 内 BGSAVE 立即异步启动并返回 scheduled；`SHUTDOWN SAVE/NOSAVE` 不额外
+> 落最终 RDB（仍由 Badger 持久化）；无配置文件启动也初始化默认 save 规则。
+>
 > Note (maxmemory-eviction, 2026-12-25): **C2 P2 maxmemory 淘汰策略**（方案
 > `docs/plans/maxmemory-eviction.md`）：`CONFIG SET maxmemory-policy` 支持 `noeviction` +
 > `allkeys-lru` / `volatile-lru` / `allkeys-random` / `volatile-random` / `volatile-ttl`

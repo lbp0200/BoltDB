@@ -22,7 +22,7 @@ var runtimeConfigDefaults = map[string]string{
 	"maxmemory-samples":       "5",
 	"tracking-table-max-keys": "1000000",
 	"maxmemory-policy":        "noeviction",
-	"save":                    "",
+	"save":                    defaultSaveRulesValue,
 	"appendonly":              "no",
 	"backlog-size":            "1048576",
 	"sanitize-dump-payload":   sanitizeDumpPayloadDefault,
@@ -44,7 +44,8 @@ func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 	rc := h.ensureRuntimeConfig()
 	h.configMu.Lock()
 	for k, v := range vals {
-		if _, ok := runtimeConfigDefaults[k]; ok && v != "" {
+		// save 允许显式空串（关闭自动保存）；其余参数空串表示未配置。
+		if _, ok := runtimeConfigDefaults[k]; ok && (v != "" || k == "save") {
 			rc[k] = v
 		}
 	}
@@ -71,10 +72,12 @@ func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 	if canon, _, ok := canonicalMaxMemoryClientsValue(rc["maxmemory-clients"]); ok {
 		rc["maxmemory-clients"] = canon
 	}
+	h.applySaveConfig(rc)
 	h.configMu.Unlock()
 	// 需在释放 configMu 后调用（内部读取 runtimeConfigValue）。
 	h.clientMemoryConfigChanged()
 	h.applyMaxMemoryPolicyConfig()
+	h.saveConfigChanged()
 }
 
 func (h *Handler) runtimeConfigValue(key string) string {
@@ -226,8 +229,26 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			}
 			h.setRuntimeConfigValue(param, strconv.Itoa(n))
 			h.evictionSamples.Store(int64(n))
-		case "backlog-size", "save", "appendonly":
-			// Known no-op configs: accepted for client compatibility.
+		case "save":
+			// C3：校验并规范化 save 规则（对齐 Redis 8.2.1 setConfigSaveOption）。
+			canon, _, ok := parseSaveRulesValue(val)
+			if !ok {
+				return proto.NewError(saveConfigErrInvalid)
+			}
+			h.setRuntimeConfigValue("save", canon)
+			h.saveConfigChanged()
+		case "appendonly":
+			// AOF 未实现：只接受 no；yes 明确拒绝，不静默伪装已启用。
+			canon, ok := canonicalAppendOnlyValue(val)
+			if !ok {
+				return proto.NewError(appendOnlyConfigErr)
+			}
+			if canon == "yes" {
+				return proto.NewError(appendOnlyUnsupported)
+			}
+			h.setRuntimeConfigValue("appendonly", "no")
+		case "backlog-size":
+			// Known no-op config: accepted for client compatibility.
 			// backlog-size 曾控制复制环大小——S2 backlog 退役后无实际存储，保留为 no-op。
 			// 记录生效值供 CONFIG GET / CONFIG REWRITE 持久化（与 Redis 对齐）。
 			h.setRuntimeConfigValue(param, val)

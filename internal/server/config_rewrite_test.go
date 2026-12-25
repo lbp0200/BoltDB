@@ -167,7 +167,7 @@ users = ["user default on nopass ~* &* +@all"]
 		{"maxmemory-policy", "allkeys-lru"},
 		{"maxmemory-samples", "10"},
 		{"save", "3600 1"},
-		{"appendonly", "yes"},
+		{"appendonly", "no"},
 		{"masteruser", "repluser"},
 		{"masterauth", "replsecret"},
 	} {
@@ -199,7 +199,7 @@ users = ["user default on nopass ~* &* +@all"]
 		{"maxmemory-policy", "allkeys-lru"},
 		{"maxmemory-samples", "10"},
 		{"save", "3600 1"},
-		{"appendonly", "yes"},
+		{"appendonly", "no"},
 		{"masteruser", "repluser"},
 		{"masterauth", "replsecret"},
 	} {
@@ -251,7 +251,7 @@ users = ["user default on nopass ~* &* +@all"]
 		{"maxmemory-policy", "allkeys-lru"},
 		{"maxmemory-samples", "10"},
 		{"save", "3600 1"},
-		{"appendonly", "yes"},
+		{"appendonly", "no"},
 		{"masteruser", "repluser"},
 		{"masterauth", "replsecret"},
 	} {

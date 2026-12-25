@@ -544,8 +544,6 @@ func TestCONFIG_SET_UnknownParam(t *testing.T) {
 
 	// Known no-op params must be accepted silently
 	for _, param := range []string{
-		"save",
-		"appendonly",
 		"maxmemory",
 		"slowlog-log-slower-than",
 		"slowlog-max-len",
@@ -558,6 +556,18 @@ func TestCONFIG_SET_UnknownParam(t *testing.T) {
 		)
 		assert.Equal(t, proto.OK, resp)
 	}
+
+	// C3：save 接受合法规则并规范化；appendonly 仅接受 no，yes 明确拒绝。
+	assert.Equal(t, proto.OK, handler.executeCommand(
+		state, "CONFIG", [][]byte{[]byte("SET"), []byte("save"), []byte("900 1")}, "127.0.0.1:12345"))
+	adminErr(t, handler.executeCommand(
+		state, "CONFIG", [][]byte{[]byte("SET"), []byte("save"), []byte("0")}, "127.0.0.1:12345"),
+		"Invalid save parameters")
+	assert.Equal(t, proto.OK, handler.executeCommand(
+		state, "CONFIG", [][]byte{[]byte("SET"), []byte("appendonly"), []byte("no")}, "127.0.0.1:12345"))
+	adminErr(t, handler.executeCommand(
+		state, "CONFIG", [][]byte{[]byte("SET"), []byte("appendonly"), []byte("yes")}, "127.0.0.1:12345"),
+		"not supported")
 
 	// C2 P2：淘汰策略（lru/random/ttl）已支持；LFU/未知策略明确拒绝。
 	assert.Equal(t, proto.OK, handler.executeCommand(

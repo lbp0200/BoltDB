@@ -35,14 +35,14 @@ type ServerConfig struct {
 	Timeout    int    `toml:"timeout"` // seconds, 0 = no timeout
 	// 运行态可改配置（CONFIG SET / CONFIG REWRITE 回写）。slowlog 用指针区分
 	// 未设置（nil → 出厂默认）与显式 0（记录所有）；maxmemory 等为 no-op 生效值。
-	SlowlogLogSlowerThan *int64 `toml:"slowlog-log-slower-than"`
-	SlowlogMaxLen        *int64 `toml:"slowlog-max-len"`
-	MaxMemory            string `toml:"maxmemory"`
-	MaxMemoryClients     string `toml:"maxmemory-clients"`
-	MaxMemoryPolicy      string `toml:"maxmemory-policy"`
-	MaxMemorySamples     string `toml:"maxmemory-samples"`
-	Save                 string `toml:"save"`
-	AppendOnly           string `toml:"appendonly"`
+	SlowlogLogSlowerThan *int64  `toml:"slowlog-log-slower-than"`
+	SlowlogMaxLen        *int64  `toml:"slowlog-max-len"`
+	MaxMemory            string  `toml:"maxmemory"`
+	MaxMemoryClients     string  `toml:"maxmemory-clients"`
+	MaxMemoryPolicy      string  `toml:"maxmemory-policy"`
+	MaxMemorySamples     string  `toml:"maxmemory-samples"`
+	Save                 *string `toml:"save"` // nil=未配置（用默认规则）；非 nil（含 ""）=显式配置
+	AppendOnly           string  `toml:"appendonly"`
 	// SanitizeDumpPayload 控制 RESTORE payload 深度完整性校验（no|yes|clients）。
 	// 空值 → 出厂默认 "yes"（BoltDB 默认开启，高于 Redis 默认 no）。
 	SanitizeDumpPayload string `toml:"sanitize-dump-payload"`
