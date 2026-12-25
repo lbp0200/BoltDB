@@ -1,24 +1,51 @@
 package server
 
 import (
+	"net"
 	"strconv"
-	"sync"
 	"unsafe"
 
+	"github.com/lbp0200/BoltDB/internal/logger"
 	"github.com/lbp0200/BoltDB/internal/proto"
 )
 
-// trackingRegistry 的 lazy 初始化（兼容手写 &Handler{} 的测试与 main 构造，
-// 与 ensureSlowlog 同一模式）。
-var trackingRegistryInit sync.Map // *Handler → *trackingRegistry
-
+// trackingReg 懒初始化 registry（Handler.trackingOnce，零值 &Handler{} 也可用，
+// 无需改 main/测试的构造点，也避免早先 sync.Map 方案在测试里泄漏 Handler 引用）。
 func (h *Handler) trackingReg() *trackingRegistry {
-	if v, ok := trackingRegistryInit.Load(h); ok {
-		return v.(*trackingRegistry)
+	h.trackingOnce.Do(func() {
+		tr := newTrackingRegistry(h.trackingTableMaxKeys())
+		tr.closeClient = h.closeTrackingClient
+		h.tracking = tr
+	})
+	return h.tracking
+}
+
+// closeTrackingClient 在失效推送队列溢出时关闭目标连接（对齐 Redis 输出缓冲超限：
+// "scheduled to be closed ASAP for overcoming of output buffer limits"）。
+// 客户端重连后本地缓存重建，避免静默丢失效导致永久陈旧。
+func (h *Handler) closeTrackingClient(tc *trackingClient) {
+	st := tc.state
+	if st == nil {
+		return
 	}
-	tr := newTrackingRegistry(h.trackingTableMaxKeys())
-	actual, _ := trackingRegistryInit.LoadOrStore(h, tr)
-	return actual.(*trackingRegistry)
+	var conn net.Conn
+	h.connsMu.RLock()
+	if meta := h.conns[st]; meta != nil {
+		conn = meta.conn
+	}
+	h.connsMu.RUnlock()
+	st.mu.Lock()
+	cancel := st.cancel
+	st.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if conn != nil {
+		_ = conn.Close()
+	}
+	logger.Logger.Warn().
+		Int64("client_id", tc.id).
+		Msg("tracking 失效推送队列溢出，断开客户端连接（对齐 Redis 输出缓冲超限）")
 }
 
 func (h *Handler) trackingTableMaxKeys() int {

@@ -128,12 +128,15 @@ All items below have been verified via automated compatibility test suites
 > 否则会推两次）+ RESP3 push 投递（REDIRECT 目标须 RESP3，RESP2 无 push 帧静默丢弃；发起方不收）+
 > NOLOOP（自己的写跳过；但 key 先被他人改过后本连接再写仍会收到——本地缓存可能还是旧值）+
 > `FLUSHDB`/`FLUSHALL` 推 `invalidate` + null（全库失效）+ `CLIENT TRACKING OFF` / 断开 / `RESET` 注销。
-> INFO 指标：`tracking_clients`、`tracking_total_keys/items/prefixes`、`tracking_dropped`、
-> `tracking_table_overflows`；配置项 `tracking-table-max-keys`（默认 1000000，CONFIG GET/SET/REWRITE）。
-> 未接线（后续按需）：过期删除触发的失效、slave apply 路径的失效、BCAST 前缀数上限（128/512B 已拒）。
-> **已声明偏差**：① 追踪表超出 `tracking-table-max-keys` 时**拒绝新增 + 计数**
-> （Redis 随机淘汰旧追踪表条目）；② 失效推送队列（128）满时**丢弃 + 计数**
-> （Redis 超 output-buffer-limit 直接断开连接）。方案：`docs/plans/client-tracking-invalidation.md`。
+> INFO 指标：`tracking_clients`（INFO clients）、`tracking_total_keys/items/prefixes`（INFO stats，与
+> Redis 同段）+ BoltDB 扩展 `tracking_backpressure_closed`、`tracking_table_evictions`；配置项
+> `tracking-table-max-keys`（默认 1000000，CONFIG GET/SET/REWRITE）。**资源上限行为对齐 Redis 8.2.1
+> （源码 + 实测）**：① 追踪表超出 `tracking-table-max-keys` 时**淘汰一个已有条目并给被淘汰 key 的
+> 追踪者推 `invalidate`**（Redis `trackingLimitUsedSlots` → `trackingInvalidateKey(NULL,key,0)`，
+> "like if the key was modified"），再为新 key 腾位；② 失效推送队列（128）满时**断开该客户端连接**
+> （Redis 输出缓冲超限 "scheduled to be closed ASAP"，客户端重连后本地缓存干净），不做静默丢弃。
+> 未接线（后续按需）：过期删除触发的失效、slave apply 路径的失效。方案：
+> `docs/plans/client-tracking-invalidation.md`。
 
 ## Test Coverage
 

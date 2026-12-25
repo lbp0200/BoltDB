@@ -190,6 +190,14 @@ func (h *Handler) writeInfoPersistence(builder *strings.Builder) {
 func (h *Handler) writeInfoStats(builder *strings.Builder) {
 	builder.WriteString("# Stats\n")
 	builder.WriteString("total_commands_processed:" + strconv.FormatInt(h.TotalCommandsProcessed(), 10) + "\n")
+	// C1 CLIENT TRACKING：tracking_total_* 与 Redis 8.2.1 同属 INFO stats
+	// （tracking_clients 在 INFO clients）。后两项为 BoltDB 扩展指标。
+	_, tKeys, tItems, tPrefixes, tClosed, tEvictions := h.trackingReg().stats()
+	builder.WriteString("tracking_total_keys:" + strconv.Itoa(tKeys) + "\n")
+	builder.WriteString("tracking_total_items:" + strconv.Itoa(tItems) + "\n")
+	builder.WriteString("tracking_total_prefixes:" + strconv.Itoa(tPrefixes) + "\n")
+	builder.WriteString("tracking_backpressure_closed:" + strconv.FormatInt(tClosed, 10) + "\n")
+	builder.WriteString("tracking_table_evictions:" + strconv.FormatInt(tEvictions, 10) + "\n")
 	builder.WriteString("instantaneous_ops_per_sec:" + strconv.FormatInt(h.instantaneousOps(), 10) + "\n")
 	builder.WriteString("total_net_input_bytes:" + strconv.FormatInt(h.TotalInputBytes(), 10) + "\n")
 	builder.WriteString("total_net_output_bytes:" + strconv.FormatInt(h.TotalOutputBytes(), 10) + "\n")
@@ -243,12 +251,6 @@ func (h *Handler) writeInfoMemory(builder *strings.Builder) {
 	builder.WriteString("# Memory\n")
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	_, tKeys, tItems, tPrefixes, tDropped, tOverflows := h.trackingReg().stats()
-	builder.WriteString("tracking_total_keys:" + strconv.Itoa(tKeys) + "\n")
-	builder.WriteString("tracking_total_items:" + strconv.Itoa(tItems) + "\n")
-	builder.WriteString("tracking_total_prefixes:" + strconv.Itoa(tPrefixes) + "\n")
-	builder.WriteString("tracking_dropped:" + strconv.FormatInt(tDropped, 10) + "\n")
-	builder.WriteString("tracking_table_overflows:" + strconv.FormatInt(tOverflows, 10) + "\n")
 	builder.WriteString("used_memory:" + strconv.FormatUint(m.Alloc, 10) + "\n")
 	builder.WriteString("used_memory_human:" + formatBytes(m.Alloc) + "\n")
 	builder.WriteString("used_memory_rss:" + strconv.FormatUint(m.Sys, 10) + "\n")

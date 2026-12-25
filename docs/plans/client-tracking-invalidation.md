@@ -114,8 +114,8 @@ if tr := h.tracking; tr != nil && state.tracking.Load() && !isWriteCommand(cmd) 
 - 读 key 提取复用 `commandCatalog.keyRequirements` 中 `NeedRead` 的 key（MGET 多 key、
   SORT BY/GET 派生 key 不追踪——与 ACL 一致声明）。
 - 追踪表条目上限：`tracking-table-max-keys`（新增 config，默认 1,000,000，接受 CONFIG SET/GET/REWRITE）。
-  达到上限时**停止新增**并计数 `tracking_table_overflows`（声明偏差：Redis 随机淘汰，BoltDB 拒绝新增——
-  后者行为更确定，且客户端语义都是「可能漏失效 → 缓存过期兜底」）。
+  达到上限时**淘汰一个已有条目并给其追踪者推 `invalidate`** 再为新 key 腾位（对齐 Redis
+  `trackingLimitUsedSlots` → `trackingInvalidateKey(NULL,key,0)`），计数 `tracking_table_evictions`。
 
 ### 3.3 写路径失效广播
 
@@ -145,9 +145,9 @@ if tr := h.tracking; tr != nil && state.tracking.Load() && !isWriteCommand(cmd) 
 ### 3.4 推送通道与背压
 
 - 每个 `trackedClient` 一个 `out chan *proto.Push`（容量 128）+ `done`。
-- **非阻塞发送**：`select { case out <- push: default: }`；队列满时**丢弃并计数** `tracking_dropped`
-  （客户端本地缓存一致性由「下次读 miss 回源 + TTL」兜底，与 Redis 输出缓冲溢出策略同向；
-  Redis 超 output-buffer-limit 直接断连——BoltDB 选择丢弃+计数，声明偏差）。
+- **队列满**：`select { case out <- push: default: }` 命中时**断开该客户端连接**（对齐 Redis 输出缓冲
+  超限 "scheduled to be closed ASAP"：不静默丢失效，客户端重连后缓存重建），计数
+  `tracking_backpressure_closed`。
 - 消费端：复用现有连接写循环，增加一个 case：
   主命令循环目前是「读一条→处理→写响应」的同步结构，需要为 tracking 连接增加
   「等待推送」的唤醒——方案：**与 pubsub 相同范式**，当 `state.tracking.Load()` 且本连接是
@@ -165,14 +165,15 @@ INFO：
 - `INFO clients`：`tracking_clients` 真实计数（registry 中 client 数）。
 - `INFO memory`：`tracking_total_keys`（len(byKey)）、`tracking_total_items`（Σ len(clients)）、
   `tracking_total_prefixes`（len(prefixes)）。
-- `INFO stats`：`tracking_dropped`（背压丢弃）、`tracking_table_overflows`（上限拒绝）。
+- `INFO stats`：`tracking_total_keys/items/prefixes`（Redis 同段）+ `tracking_backpressure_closed`
+  （背压断连）、`tracking_table_evictions`（超限淘汰）。
 
 ### 3.6 不做 / 边界声明
 
 | 项 | 决策 |
 |----|------|
-| `tracking-table-max-keys` 超限策略 | 拒绝新增 + 计数（Redis 随机淘汰），声明偏差 |
-| 背压 | 队列满丢弃 + 计数（Redis 断连），声明偏差 |
+| `tracking-table-max-keys` 超限策略 | 随机的淘汰一只旧条目 + 通知其追踪者（对齐 Redis） |
+| 背压 | 队列满断连（对齐 Redis 输出缓冲超限） |
 | `tracking_total_keys/items` 在 OFF 后的回收时机 | 注销即清（比 Redis 更及时，兼容） |
 | BCAST 前缀数 / 单前缀长度 | 上限 128 前缀、512B/前缀（防滥用，与 ACL 限值风格一致） |
 | 集群（MOVED/ASK）下 tracking | 沿用本节点 key 语义；重定向客户端的缓存一致性由客户端处理 |

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net"
 	"testing"
 	"time"
 
@@ -238,32 +239,60 @@ func TestTrackingOptOutCachingNo(t *testing.T) {
 	assert.Equal(t, 0, len(drainPushes(reader.trackingOut)))
 }
 
-func TestTrackingBackpressureDrop(t *testing.T) {
+func TestTrackingBackpressureClosesClient(t *testing.T) {
 	h, _ := setupTestHandler(t)
-	reader := trackingTestClient(h, 1)
+	// 真实连接（net.Pipe）注册进 h.conns，验证队列满 → 关闭连接（对齐 Redis 输出缓冲超限）。
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	reader := trackingTestClient(h, 0)
+	h.registerConnection(reader, c1, "127.0.0.1:1")
 	assert.True(t, h.trackingRegisterOn(reader, 0, false, nil))
 	writer := trackingTestClient(h, 2)
 	assert.True(t, h.trackingRegisterOn(writer, 0, false, nil))
 	h.trackingReadKeys(reader, "GET", [][]byte{[]byte("k")})
 
-	// 写超过队列容量 → 丢弃并计数。
+	// 写超过队列容量 → 队列满时关闭连接（不是静默丢弃）。
 	for i := 0; i < trackingOutQueueSize+10; i++ {
 		h.trackingInvalidateWrite(writer, []string{"k"})
 	}
-	_, _, _, _, dropped, _ := h.trackingReg().stats()
-	assert.True(t, dropped > 0)
+	_, _, _, _, closed, _ := h.trackingReg().stats()
+	assert.True(t, closed > 0)
+	// 连接已被关闭：从对端读应立即 EOF/错误而非阻塞。
+	_ = c2.SetReadDeadline(time.Now().Add(time.Second))
+	buf := make([]byte, 1)
+	_, err := c2.Read(buf)
+	assert.True(t, err != nil)
+	// 关闭只执行一次（closed CAS）：继续写不重复计数。
+	before := closed
+	h.trackingInvalidateWrite(writer, []string{"k"})
+	_, _, _, _, after, _ := h.trackingReg().stats()
+	assert.Equal(t, before, after)
 	assert.Equal(t, trackingOutQueueSize, len(drainPushes(reader.trackingOut)))
 }
 
-func TestTrackingMaxKeysOverflow(t *testing.T) {
+func TestTrackingMaxKeysEvictsAndNotifies(t *testing.T) {
 	h, _ := setupTestHandler(t)
 	h.trackingReg().setMaxKeys(2)
 	reader := trackingTestClient(h, 1)
 	assert.True(t, h.trackingRegisterOn(reader, 0, false, nil))
-	h.trackingReadKeys(reader, "MGET", [][]byte{[]byte("a"), []byte("b"), []byte("c")})
-	_, keys, _, _, _, overflows := h.trackingReg().stats()
+	h.trackingReadKeys(reader, "GET", [][]byte{[]byte("a")})
+	h.trackingReadKeys(reader, "GET", [][]byte{[]byte("b")})
+	// 读第三个 key：表满 → 淘汰 a/b 之一并给追踪者（reader）发失效，再记入 c（对齐 Redis）。
+	h.trackingReadKeys(reader, "GET", [][]byte{[]byte("c")})
+	_, keys, items, _, _, evictions := h.trackingReg().stats()
 	assert.Equal(t, 2, keys)
-	assert.Equal(t, int64(1), overflows)
+	assert.Equal(t, 2, items)
+	assert.Equal(t, int64(1), evictions)
+	pushes := drainPushes(reader.trackingOut)
+	assert.Equal(t, 1, len(pushes))
+	evicted := pushKeys(t, pushes[0])
+	assert.Equal(t, 1, len(evicted))
+	assert.True(t, evicted[0] == "a" || evicted[0] == "b")
+	// 新 key c 已追踪：写 c 会收到失效。
+	h.trackingInvalidateWrite(reader, []string{"c"})
+	pushes = drainPushes(reader.trackingOut)
+	assert.Equal(t, 1, len(pushes))
+	assert.Equal(t, []string{"c"}, pushKeys(t, pushes[0]))
 }
 
 func TestTrackingReadKeysExtraction(t *testing.T) {

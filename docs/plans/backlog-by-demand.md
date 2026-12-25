@@ -57,7 +57,8 @@
   REDIRECT + NOLOOP + INFO tracking_* 指标 + 上限/背压。
 - **规模**：中（3 阶段）。**关键**：复用 `commandCatalog.keyRequirements` 提取 key（不新造轮子）；
   推送通道复用 pubsub「单 writer + select」范式，无 tracking 连接零开销。
-- **已声明偏差（方案拟定）**：超限拒绝新增（Redis 随机淘汰）、背压丢弃+计数（Redis 断连）。
+- **上限行为已对齐 Redis（2026-12-25 二次修订）**：追踪表超限淘汰旧条目并通知其追踪者；
+  推送队列满断连（对齐 Redis 输出缓冲超限）。
 - **验收**：差分探针（`scripts/probes/client_tracking_*.py`）帧级一致+ 118 `-race` 全量 +
   go-redis 本地缓存端到端「写后读不到旧值」。
 

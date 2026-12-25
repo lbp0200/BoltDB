@@ -144,6 +144,9 @@ type Handler struct {
 
 	// Lua 脚本：scriptMu 保证脚本原子执行（对齐 Redis 单线程语义），
 	// scriptCache 为 EVALSHA/SCRIPT 的 SHA→脚本缓存。
+	// C1 CLIENT TRACKING：registry 与懒初始化（sync.Once，零值可用）。
+	trackingOnce  sync.Once
+	tracking      *trackingRegistry
 	scriptMu      sync.Mutex
 	scriptCacheMu sync.RWMutex
 	scriptCache   map[string]string
@@ -1049,8 +1052,11 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 		case cmd == "FLUSHDB" || cmd == "FLUSHALL":
 			h.trackingFlushAll() // invalidate + null（全库失效）
 		case isWriteCommand(cmd):
-			if keys := writeKeysForTracking(cmd, args[1:]); len(keys) > 0 {
-				h.trackingInvalidateWrite(state, keys)
+			// 快速路径：无 tracking 客户端时不做 key 提取（零开销）。
+			if h.trackingReg().hasClients() {
+				if keys := writeKeysForTracking(cmd, args[1:]); len(keys) > 0 {
+					h.trackingInvalidateWrite(state, keys)
+				}
 			}
 		default:
 			h.trackingReadKeys(state, cmd, args[1:])
