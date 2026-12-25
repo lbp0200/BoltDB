@@ -70,8 +70,14 @@
   口径），超限非豁免写命令 `-OOM command not allowed when used memory > 'maxmemory'.`，读取与
   Redis 无 denyoom 写命令放行；MULTI/EXEC、Lua、RESTORE、副本 apply、INFO memory 边界已覆盖；
   `maxmemory-policy` 仅支持 `noeviction`（其余明确报错）。判别测试 `maxmemory_test.go` 10 例。
-- **阶段 2（未立项）**：淘汰策略（allkeys/volatile × lru/lfu/random/ttl，需 key 访问元数据）、
-  `maxmemory-clients` 客户端驱逐（届时 `CLIENT NO-EVICT` 才有运行期效果）。
+- **阶段 2（方案已评审，待确认开工）**：
+  - P1 `docs/plans/maxmemory-clients.md`：客户端内存上限 + 驱逐器，`CLIENT NO-EVICT` 获
+    运行期语义（含 `evicted_clients`/`mem_clients_*` 指标）；
+  - P2 `docs/plans/maxmemory-eviction.md`：`allkeys/volatile × lru/random + volatile-ttl`
+    近似淘汰（LFU 明确不做）；有界热键环近似 LRU，store 低成本 `SampleKeys`，写前淘汰 +
+    锁顺序/副本传播/防风暴。
+  - **不做**：逐 key 精确内存记账（替代：淘汰后触发 GC/压缩 + `maxmemory` 口径文档 +
+    cgroup/`GOMEMLIMIT` 引导）。
 
 ### C3. `save` 自动快照 / `appendonly` 语义（未立项）
 - **触发**：需要「写多少自动落盘」的持久化保障时。

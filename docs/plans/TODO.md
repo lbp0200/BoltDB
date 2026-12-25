@@ -27,7 +27,8 @@
 >
 > **当前路线（2026-12-25；HEAD `ec79b5c`）**：B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）
-> 与 C2.1 maxmemory/noeviction 均已实现，下一项为 **C3 自动 BGSAVE**；C5 HNSW、C4 多 DB、
+> 与 C2.1 maxmemory/noeviction 均已实现；C2 阶段 2 方案已评审（`docs/plans/maxmemory-clients.md`
+> P1、`docs/plans/maxmemory-eviction.md` P2，待确认后开工）；其后为 **C3 自动 BGSAVE**；C5 HNSW、C4 多 DB、
 > C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件。线上仍为 v8.64.0，C1 系列提交尚未部署，发版由用户决定。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
@@ -123,6 +124,18 @@ BoltDB 既有偏离——`exceedsOutputBufferLimit` 不再因 noEvict 放行、`
   仅接受 `noeviction`（其余明确报错，启动配置非 noeviction 告警回退）；`INFO memory` 返回生效值。
 - 判别测试 `internal/server/maxmemory_test.go`（pre-fix 红 → post-fix 绿，10 例）；118
   `internal/server` 全包 `-race` + 集成配置用例 PASS；LRU/LFU 淘汰、maxmemory-clients 未实现（声明）。
+
+**C2 阶段 2 方案（已评审，待确认后开工；逐 key 精确记账不做，用淘汰后 GC/压缩 + cgroup 文档替代）**：
+
+1. **P1 `docs/plans/maxmemory-clients.md`**：`maxmemory-clients` 客户端内存上限 + 驱逐器
+   （普通客户端按内存降序、跳过 `CLIENT NO-EVICT` 与副本）、`evicted_clients` /
+   `mem_clients_normal` / `mem_clients_slaves`、CONFIG/REWRITE/启动配置；完成后 `CLIENT
+   NO-EVICT` 获得运行期语义。开工前置：实测百分比分母/驱逐对象/内存口径（Redis 8.2.1）。
+2. **P2 `docs/plans/maxmemory-eviction.md`**：`allkeys/volatile × lru/random + volatile-ttl`
+   淘汰（近似采样；有界热键环近似 LRU，不建全量 key map；LFU 明确不做）、store 低成本
+   `SampleKeys`、写前同步淘汰 + `evictMu` 串行 + 锁顺序（`SnapshotMuRLock` 之前）、淘汰 DEL
+   传播副本 + tracking invalidate、单次淘汰上限防风暴；开工前置：实测剪枝后语义（写成功/
+   volatile 无键 OOM/副本传播/多键事务行为）。
 
 #### C3：save 自动 BGSAVE（C2.1 后按需启动）
 
