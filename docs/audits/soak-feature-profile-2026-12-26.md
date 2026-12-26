@@ -178,11 +178,14 @@ GC 底噪（实测 GC 后 ~220MB）；同时 BGSAVE 瞬时分配（~345-357MB）
 - 复制三件套 `DuplicateWindowMeasurement`、`SnapshotFullresyncOffset`、`PsyncReconnectNoLoss`：
   PASS（87.499s）。
 - maxmemory 26 项定向 PASS，含 noeviction、MULTI/EXEC、Lua、副本豁免与新增并发准入测试。
-- **最终全量门禁 PASS（2026-12-26，`-count=1`）**：
-  `go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...`：
-  13 个 internal 包全绿（`internal/store` 91.0s、`internal/replication` 55.9s、
-  `internal/server` 34.0s 等）；`cmd/integration` 1540.6s、`regressions` 1026.9s；
-  无 DATA RACE；`govulncheck` 0 漏洞；静态门禁全绿（gofmt/go fix 输出 0 行）。
+- **最终全量门禁 PASS（2026-12-26 17:47:37 UTC，最终代码 `4472cb8`，`-count=1`）**：
+  `go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...` exit 0：
+  13 个 internal 包全绿（`internal/store` 101.790s、`internal/replication` 56.048s、
+  `internal/server` 35.132s 等）；`cmd/integration` 1478.976s、`regressions` 1041.301s；
+  无 DATA RACE、无失败。静态门禁全绿（gofmt/go fix 输出 0 行、lint 0 issues、vet 0 行）、
+  `govulncheck` 0 漏洞。日志：`/root/soak/BoltDB-fullgate-release2-pass.log`。
+  （此前 14:59 首轮门禁因 §2.8 阻塞命令持锁死锁失败，日志已保留在
+  `/root/soak/BoltDB-fullgate-failed-blocking-deadlock.log`；更早 `d72fa73` 时点门禁亦 PASS。）
 
 日志：`/root/tmp/BoltDB/feature-related-internal.log`、`feature-related-integration.log`、
 `feature-replication-regressions.log`、`maxmemory-admission-server.log`、`fullgate-final.log`。
@@ -231,7 +234,8 @@ pre-fix 红（`SAVE blocked behind parked BLPOP: i/o timeout`，3.04s）→ post
   `BoltDB-feature-release-failed/`、`BoltDB-feature-release-failed-samplekeys/`、
   `BoltDB-feature-release-failed-lowheadroom/`，采样现场 DB 副本保留在
   `/root/soak/BoltDB-inspect-db-20261226/`。
-- 基础 B soak（5h+15m+30m）已 PASS；C=12h、D=8h 基础 soak 与最终发版/部署待执行。
+- 基础 B soak（5h+15m+30m）已 PASS；final 全量门禁已 PASS；C=8h 基础 soak（含 15m+30m，
+  因 36h 窗口缩减自 12h）于 2026-12-26 17:48 UTC 启动，D=8h 按窗口缩减省略；发版/部署待完成。
 - 首次 20s 脚本 smoke 曾出现两个未展开的 replication hard errors；补充逐条日志后未再复现，
   不宣称该间歇问题已修复（现已为 hardErrs 输出逐条日志）。
-- 最终发版前需在最终代码上重跑全量门禁/govulncheck/tag/GHA 与 118/2.16 部署巡检。
+- 最终 tag v8.65.0 / GHA release / 118+2.16 部署与巡检待在 C soak PASS 后执行。

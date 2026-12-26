@@ -177,8 +177,13 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
   只看字典序最前段，被过期 TTL 残留 TYPE_ 死键占满后永久 0 候选，导致 37k 存活 key 下持续
   OOM（SIGQUIT 栈与现场 DB 副本实证）。修复：BGSAVE 写栅栏 + 负载客户端 30s 读超时 +
   进度日志；`SampleKeys` 改持久化轮转游标（pre-fix `TestSampleKeysNotPrefixBiased` /
-  `TestSampleKeysSkipsDeadPrefixRun` 红 → post-fix 绿；maxmemory 26 项回归绿）。后续：
-  重跑发版 feature soak（1h+15m+30m）→ 全量门禁 → C/D 基础 soak。
+  `TestSampleKeysSkipsDeadPrefixRun` 红 → post-fix 绿；maxmemory 26 项回归绿）。**后续已完成**：
+  最终全量门禁 PASS（2026-12-26 17:47 UTC）、发版 feature soak PASS（14:58 UTC，
+  standalone evicted=346/evicted_clients=2/rdb_saves=971、replication master_evicted=212/
+  slave_evicted=0/lifecycle=1/rdb_saves=584）；全量门禁另暴露阻塞命令 `BLPOP 0` 持
+  `SnapshotMuRLock` 导致 SAVE/BGSAVE 写栅栏死锁，已修（`4472cb8`：阻塞等待前暂停读锁、
+  醒来重新获取，pre-fix 红→post-fix 绿）。C=8h 基础 soak（窗口缩减）17:48 UTC 启动中；
+  D 省略，发版/部署待 C 完成后执行。
 
 ## 9. 连接读模型已知边界（记录：2026-12-25）
 

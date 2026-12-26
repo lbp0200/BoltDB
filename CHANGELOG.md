@@ -6,7 +6,7 @@
 > C2 maxmemory 全系列（C2.1 noeviction、P1 maxmemory-clients、P2 lru/random/ttl 淘汰策略）、
 > C3 save 规则自动 BGSAVE、R2 三语言真实客户端端到端回归。**AOF 明确不做**
 > （`CONFIG SET appendonly yes` 明确报错；启动配置告警回退 no）。
-> 发版门禁/soak 结果：发版 feature soak（1h+15m+30m）PASS（2026-12-26 14:58 UTC，`standalone writes=65090 evicted_keys=346 evicted_clients=2 rdb_saves=971`；`short-strict` 全量一致；`replication writes=38700 master_evicted=212 slave_evicted=0 lifecycle=1 rdb_saves=584`；Cleanup/Overall PASS）。最终全量门禁/govulncheck/tag/部署结果见 release commit。
+> 发版门禁/soak 结果：发版 feature soak（1h+15m+30m）PASS（2026-12-26 14:58 UTC，`standalone writes=65090 evicted_keys=346 evicted_clients=2 rdb_saves=971`；`short-strict` 全量一致；`replication writes=38700 master_evicted=212 slave_evicted=0 lifecycle=1 rdb_saves=584`；Cleanup/Overall PASS）。最终全量门禁 PASS（2026-12-26 17:47 UTC，`4472cb8`，`cmd/integration` 1478.976s / `regressions` 1041.301s，`internal` 13 包全绿，0 DATA RACE）；govulncheck 0 漏洞；静态门禁全绿。C=8h 基础 soak（窗口缩减）运行中；部署/tag 结果见 release commit。
 
 ### 新增
 
@@ -51,6 +51,20 @@
 
 ### 修复
 
+- **BGSAVE 快照栅栏与流式 RDB**（`c86820e`、`1362b6a`、`4472cb8`）：普通 BGSAVE 改临时文件流式
+  写 RDB + 关闭后 rename（与既有 `GenerateRDB` 字节等价，避免完整快照 `[]byte` 堆峰值），
+  生成期间持 `snapshotMu` 写栅栏，避免与并发写/淘汰删除撕裂报 `Key not found`；阻塞命令
+  （BLPOP/BRPOP/BLMPOP/BZPOP*/BZMPOP/BLMOVE/BRPOPLPUSH/XREAD*/XREADGROUP*）在真正等待时
+  通过 `WithBlockingWaitHook` 暂停快照读锁、醒来重新获取，修复 `BLPOP 0` 持有读锁导致
+  SAVE/BGSAVE 写栅栏与后续写命令死锁；EXEC/Lua 嵌套不释放外层栅栏。
+- **maxmemory 并发准入与淘汰采样**（`a164585`、`19567a5`）：淘汰决策在取 `SnapshotMuRLock` 前
+  一次性完成（EXEC/Lua 复用外层决定，持锁后不按实时 MemStats 复判，noeviction 语义保持）；
+  `SampleKeys` 改持久化轮转游标，修复随机前缀 Seek 退化为固定扫描导致过期 TTL 死键占满后
+  永久 0 候选 / 淘汰死循环 OOM（pre-fix `TestSampleKeysNotPrefixBiased`、
+  `TestSampleKeysSkipsDeadPrefixRun` 红 → post-fix 绿）。
+- **并发与复制游标收口**（`be4bf82`、`cb684e4`）：`CLIENT LIST` 订阅计数改 `SubscriptionCounts()`
+  单次读锁（消除与 UNSUBSCRIBE 的 DATA RACE）；FULLRESYNC 游标改 RDB 加载成功后
+  `applyFullResyncHeader`（避免等待方误判已同步及 RDB 失败重连漏快照）。
 - **Lua RESP2 nil 协议**（`91f729e`）：`luaToRESP` 的 false/nil（含数组元素与 FUNCTION LIST
   description）此前无条件返回 RESP3 `_`，RESP2 驱动（redis-py）报协议错误；现按 `respVersion`
   返回 RESP2 `$-1` / RESP3 `_`。

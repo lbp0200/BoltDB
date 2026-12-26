@@ -28,8 +28,10 @@
 > **当前路线（2026-12-25；R2 完成）**：R2 三语言端到端回归已完成（redis-py 355/node 222/
 > cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF reader 抢读、TS.INFO RESP2 Null）——报告
 > `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`；**R1 进行中**：第三次全量
-> `-race -p=1` 门禁全绿（integration 1506.548s/regressions 1001.780s），govulncheck 0；
-> B=5h+15m+30m soak PASS（2026-12-26 07:14 UTC）；C=12h、D=8h 待续。详见 `remaining-roadmap.md` §8。
+> `-race -p=1` 门禁全绿（`4472cb8`：integration 1478.976s/regressions 1041.301s）；govulncheck 0；
+> B=5h+15m+30m 基础 soak PASS（2026-12-26 07:14 UTC）；发版 feature soak PASS
+> （14:58 UTC，1h+15m+30m）；C=8h 基础 soak（窗口缩减自 12h）17:48 UTC 运行中，D 省略。
+> 详见 `remaining-roadmap.md` §8。
 > B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
@@ -63,7 +65,7 @@
 ### Soak 评审后续工作包（2026-12-26，实现与 smoke 已完成）
 
 方案：`docs/plans/soak-feature-profile.md`；报告：`docs/audits/soak-feature-profile-2026-12-26.md`。
-**P0-A/P0-B/P0-C 已实现，3m+1m+2m feature smoke PASS；发版长时 feature soak 待执行。**
+**P0-A/P0-B/P0-C 已实现，3m+1m+2m feature smoke 与发版 feature soak（1h+15m+30m，14:58 UTC）PASS。**
 基础 B/C/D 仍不等于 C1–C3 特性验证（B 基础 soak 已 PASS）。
 
 - **P0-A 基础清理/严格判据**：soak replication cleanup 走 StopSlaveReplication → listener →
