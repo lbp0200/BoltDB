@@ -1,6 +1,6 @@
 # Soak 特性启用与判据加固方案（R1 补充工作包）
 
-> 日期：2026-12-26　状态：**P0-A/P0-B/P0-C 已实现，feature smoke PASS；发版长时 feature soak 待执行**
+> 日期：2026-12-26　状态：**P0-A/P0-B/P0-C 已实现，feature smoke 与发版 feature soak（1h+15m+30m）PASS**
 > 验证记录：`docs/audits/soak-feature-profile-2026-12-26.md`。
 > 触发：对 `scripts/run_nightly_soak.sh` 的评审指出——基础 soak 能覆盖存储/复制/生命周期稳定性，
 > 但没有启用 C1/C2/C3 特性，且默认 `TestSoakReplication` 非严格数据集比对、停服清理不完整、

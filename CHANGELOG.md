@@ -6,7 +6,7 @@
 > C2 maxmemory 全系列（C2.1 noeviction、P1 maxmemory-clients、P2 lru/random/ttl 淘汰策略）、
 > C3 save 规则自动 BGSAVE、R2 三语言真实客户端端到端回归。**AOF 明确不做**
 > （`CONFIG SET appendonly yes` 明确报错；启动配置告警回退 no）。
-> 发版门禁/soak 结果：待补（见 release commit）。
+> 发版门禁/soak 结果：发版 feature soak（1h+15m+30m）PASS（2026-12-26 14:58 UTC，`standalone writes=65090 evicted_keys=346 evicted_clients=2 rdb_saves=971`；`short-strict` 全量一致；`replication writes=38700 master_evicted=212 slave_evicted=0 lifecycle=1 rdb_saves=584`；Cleanup/Overall PASS）。最终全量门禁/govulncheck/tag/部署结果见 release commit。
 
 ### 新增
 

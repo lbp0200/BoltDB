@@ -193,13 +193,27 @@ GC 底噪（实测 GC 后 ~220MB）；同时 BGSAVE 瞬时分配（~345-357MB）
 （600 样本、health 1.00、0 anomalies）+ 15m short-strict + 30m replication；evolution gate
 PASS、Overall PASS。
 
+### 3.4 发版 feature soak（最终代码）
+
+2026-12-26 14:58:52 UTC PASS（`/root/soak/BoltDB-feature-release/`）：1h standalone +
+15m short-strict + 30m replication，`boltdb-8.65.0`、seed `424242`、2 clients、128MiB headroom、
+save `1 1`、Cleanup PASS、Overall PASS，三阶段 `STAGE_EXIT:0`。
+
+| 阶段 | 关键证据 |
+|---|---|
+| standalone 1h | writes=65,090 hot_writes=13,019 invalidations=13,019 evicted_keys=346 evicted_clients=2 rdb_saves=971 rdb_files=971；goroutine delta=0；无 OOM/`no_candidates`/BGSAVE 失败/diagnostics failed |
+| short-strict 15m | 全量 key/type/value 一致；goroutine delta=-44（清理后） |
+| replication 30m | writes=38,700 hot_writes=7,741 invalidations=7,741 lifecycle_events=1 master_evicted=212 slave_evicted=0 rdb_saves=584；全量一致；goroutine delta=0 |
+
+17m 早期检查：writes=27,201、hot/invalidations=5,441、evicted=92、dbsize=16,337、
+used=258.0MB/limit=317.6MB、saves=405，无 OOM/no_candidates。
+
 ## 4. 未完成与边界
 
-- 发版长时 feature soak（1h standalone + 15m short-strict + 30m replication）待重跑：
-  16MiB headroom 的两次失败已分别定位并修复（采样前缀饿死 + 不可淘汰堆底噪），发版默认
-  改为 2 clients + 128MiB headroom；失败产物保留在
+- 发版长时 feature soak（1h+15m+30m）已 PASS（§3.4）；失败产物保留在
   `BoltDB-feature-release-failed/`、`BoltDB-feature-release-failed-samplekeys/`、
-  `BoltDB-feature-release-failed-lowheadroom/`；仍需 1h 发版 feature soak 通过后才算完成。
+  `BoltDB-feature-release-failed-lowheadroom/`，采样现场 DB 副本保留在
+  `/root/soak/BoltDB-inspect-db-20261226/`。
 - 基础 B soak（5h+15m+30m）已 PASS；C=12h、D=8h 基础 soak 与最终发版/部署待执行。
 - 首次 20s 脚本 smoke 曾出现两个未展开的 replication hard errors；补充逐条日志后未再复现，
   不宣称该间歇问题已修复（现已为 hardErrs 输出逐条日志）。
