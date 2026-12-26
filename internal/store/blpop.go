@@ -76,8 +76,10 @@ func (s *BotreonStore) BLMPopBlocking(ctx context.Context, opts BLMPopBlockingOp
 	}
 
 	for {
+		notifyBlockingWait(ctx, true)
 		select {
 		case <-resultCh:
+			notifyBlockingWait(ctx, false)
 			// 通道注册保持有效（唤醒消费的是缓冲值，不移除注册）。
 			for _, key := range keys {
 				values := make([]string, 0, count)
@@ -98,12 +100,15 @@ func (s *BotreonStore) BLMPopBlocking(ctx context.Context, opts BLMPopBlockingOp
 			}
 			// 被其它等待者抢先：保持注册，继续等待。
 		case <-timerCh:
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", nil, nil
 		case <-ctx.Done():
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", nil, nil
 		case <-s.closeCh:
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", nil, nil
 		}
@@ -363,8 +368,10 @@ func (s *BotreonStore) blockingPop(ctx context.Context, keys []string, timeoutMs
 	}
 
 	for {
+		notifyBlockingWait(ctx, true)
 		select {
 		case <-resultCh:
+			notifyBlockingWait(ctx, false)
 			// 唤醒：重新弹出（注册保持有效——缓冲值被消费，注册未移除）。
 			for _, key := range keys {
 				v, err := popOne(key)
@@ -378,12 +385,15 @@ func (s *BotreonStore) blockingPop(ctx context.Context, keys []string, timeoutMs
 			}
 			// 被其它等待者抢先：继续等待。
 		case <-timerCh:
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", "", nil
 		case <-ctx.Done():
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", "", nil
 		case <-s.closeCh:
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", "", nil
 		}
@@ -441,8 +451,10 @@ func (s *BotreonStore) BRPOPLPUSHBlocking(
 	}
 
 	for {
+		notifyBlockingWait(ctx, true)
 		select {
 		case <-resultCh:
+			notifyBlockingWait(ctx, false)
 			value, moved, err := s.RPopLPush(source, destination)
 			if err != nil {
 				s.unregisterBlockingPop(resultCh, keys)
@@ -454,12 +466,15 @@ func (s *BotreonStore) BRPOPLPUSHBlocking(
 			}
 			// 被其它等待者抢先：保持注册继续等待
 		case <-timerCh:
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", nil
 		case <-ctx.Done():
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", nil
 		case <-s.closeCh:
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", nil
 		}
@@ -537,8 +552,10 @@ func (s *BotreonStore) BLMoveBlocking(ctx context.Context, opts BLMoveBlockingOp
 	}
 
 	for {
+		notifyBlockingWait(ctx, true)
 		select {
 		case <-resultCh:
+			notifyBlockingWait(ctx, false)
 			value, moved, err := s.LMove(
 				source,
 				destination,
@@ -555,12 +572,15 @@ func (s *BotreonStore) BLMoveBlocking(ctx context.Context, opts BLMoveBlockingOp
 			}
 			// 被其它等待者抢先：保持注册继续等待
 		case <-timerCh:
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", false, nil
 		case <-ctx.Done():
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", false, nil
 		case <-s.closeCh:
+			notifyBlockingWait(ctx, false)
 			s.unregisterBlockingPop(resultCh, keys)
 			return "", false, nil
 		}

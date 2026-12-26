@@ -319,14 +319,18 @@ func (s *BotreonStore) xReadGroupBlocking(
 
 	if block == 0 {
 		for {
+			notifyBlockingWait(ctx, true)
 			select {
 			case <-ctx.Done():
+				notifyBlockingWait(ctx, false)
 				s.unregisterStreamBlocking(resultCh, keys)
 				return nil, nil
 			case <-s.closeCh:
+				notifyBlockingWait(ctx, false)
 				s.unregisterStreamBlocking(resultCh, keys)
 				return nil, nil
 			case <-resultCh:
+				notifyBlockingWait(ctx, false)
 				result, err = s.XReadGroup(ctx, callOpts())
 				if err != nil {
 					s.unregisterStreamBlocking(resultCh, keys)
@@ -354,14 +358,18 @@ func (s *BotreonStore) xReadGroupBlocking(
 			}
 		}
 	}()
+	notifyBlockingWait(ctx, true)
 	select {
 	case <-ctx.Done():
+		notifyBlockingWait(ctx, false)
 		s.unregisterStreamBlocking(resultCh, keys)
 		return nil, nil
 	case <-s.closeCh:
+		notifyBlockingWait(ctx, false)
 		s.unregisterStreamBlocking(resultCh, keys)
 		return nil, nil
 	case <-resultCh:
+		notifyBlockingWait(ctx, false)
 		result, err = s.XReadGroup(ctx, callOpts())
 		if err != nil {
 			s.unregisterStreamBlocking(resultCh, keys)
@@ -374,6 +382,7 @@ func (s *BotreonStore) xReadGroupBlocking(
 		s.unregisterStreamBlocking(resultCh, keys)
 		return nil, nil
 	case <-timer.C:
+		notifyBlockingWait(ctx, false)
 	}
 	s.unregisterStreamBlocking(resultCh, keys)
 	return nil, nil

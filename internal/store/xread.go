@@ -186,14 +186,18 @@ func (s *BotreonStore) xReadBlocking(
 
 	if block == 0 {
 		for {
+			notifyBlockingWait(ctx, true)
 			select {
 			case <-ctx.Done():
+				notifyBlockingWait(ctx, false)
 				s.unregisterStreamBlocking(resultCh, keys)
 				return nil, nil
 			case <-s.closeCh:
+				notifyBlockingWait(ctx, false)
 				s.unregisterStreamBlocking(resultCh, keys)
 				return nil, nil
 			case streamResult := <-resultCh:
+				notifyBlockingWait(ctx, false)
 				if len(streamResult.Entries) > 0 {
 					return []map[string][]StreamEntry{{streamResult.Key: streamResult.Entries}}, nil
 				}
@@ -220,19 +224,24 @@ func (s *BotreonStore) xReadBlocking(
 			}
 		}
 	}()
+	notifyBlockingWait(ctx, true)
 	select {
 	case <-ctx.Done():
+		notifyBlockingWait(ctx, false)
 		s.unregisterStreamBlocking(resultCh, keys)
 		return nil, nil
 	case <-s.closeCh:
+		notifyBlockingWait(ctx, false)
 		s.unregisterStreamBlocking(resultCh, keys)
 		return nil, nil
 	case streamResult := <-resultCh:
+		notifyBlockingWait(ctx, false)
 		if len(streamResult.Entries) > 0 {
 			s.unregisterStreamBlocking(resultCh, keys)
 			return []map[string][]StreamEntry{{streamResult.Key: streamResult.Entries}}, nil
 		}
 	case <-timer.C:
+		notifyBlockingWait(ctx, false)
 	}
 	s.unregisterStreamBlocking(resultCh, keys)
 	return nil, nil

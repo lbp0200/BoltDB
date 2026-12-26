@@ -86,6 +86,10 @@ type connState struct {
 	// currentCmd is set for the duration of executeCommand so redirect/fence
 	// helpers know whether the access is a write (IMPORTING write fence).
 	currentCmd string
+	// snapshotFence 是当前顶层命令持有的 SnapshotMuRLock 栅栏（仅连接
+	// goroutine 访问）。阻塞命令等待期间通过 blockCtx 钩子暂停读锁，避免
+	// SAVE/BGSAVE/FULLRESYNC 的写栅栏被 BLPOP 0 等永久等待卡死。
+	snapshotFence *requestSnapshotFence
 
 	// C2 P1 maxmemory-clients：当前命令参数内存近似与 MULTI 排队命令参数内存
 	// （atomic：连接 goroutine 写，驱逐器/INFO 读）。
@@ -93,6 +97,56 @@ type connState struct {
 	multiMemBytes atomic.Int64
 	// closingFlag：被驱逐器标记后立即退出（atomic；避免每次循环查表）。
 	closingFlag atomic.Bool
+}
+
+// requestSnapshotFence 管理一条命令持有的 SnapshotMuRLock（写路径跨越
+// commit → 复制 offset 追加，防止 FULLRESYNC/BGSAVE 撕裂快照）。阻塞命令
+// 只允许在真正等待时暂停读锁；EXEC/Lua 等嵌套路径 pausable=false，绝不
+// 释放外层栅栏。
+type requestSnapshotFence struct {
+	db       *store.BotreonStore
+	pausable bool
+	held     bool
+}
+
+func (f *requestSnapshotFence) hold() {
+	if f == nil || f.held {
+		return
+	}
+	f.db.SnapshotMuRLock()
+	f.held = true
+}
+
+func (f *requestSnapshotFence) drop() {
+	if f == nil || !f.held {
+		return
+	}
+	f.db.SnapshotMuRUnlock()
+	f.held = false
+}
+
+// onBlockingWait 由 store 阻塞等待循环在进入/离开 select 等待时调用。
+func (f *requestSnapshotFence) onBlockingWait(waiting bool) {
+	if f == nil || !f.pausable {
+		return
+	}
+	if waiting {
+		f.drop()
+		return
+	}
+	f.hold()
+}
+
+// isBlockingWaitCommand 返回可能在 execute 内进入长时间等待的命令。
+// XREAD/XREADGROUP 仅带 BLOCK 时才等待，非阻塞路径不会触发等待钩子。
+func isBlockingWaitCommand(cmd string) bool {
+	switch cmd {
+	case "BLPOP", "BRPOP", "BLMPOP", "BZPOPMAX", "BZPOPMIN", "BZMPOP",
+		"BLMOVE", "BRPOPLPUSH", "XREAD", "XREADGROUP":
+		return true
+	default:
+		return false
+	}
 }
 
 // blockCtx 返回当前阻塞操作使用的 context：从连接生命周期 ctx 派生，
@@ -105,6 +159,9 @@ func (s *connState) blockCtx() context.Context {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parent)
+	if s.snapshotFence != nil {
+		ctx = store.WithBlockingWaitHook(ctx, s.snapshotFence.onBlockingWait)
+	}
 	s.blockCancel = cancel
 	// EXEC 内的阻塞命令（BLPOP/BRPOP/BLMOVE/BLMPOP/BZPOP*/BZMPOP/BRPOPLPUSH/XREAD BLOCK）
 	// 在 Redis 中按"非阻塞"语义执行：仅做立即尝试（store 的 blocking* 先走立即
@@ -1086,9 +1143,25 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 	// PropagateCommand（offset = backlog.Append）。FULLRESYNC 持写锁
 	// 捕获 snapshotOffset 并开 View，因此看不到已提交未传播的写入。
 	// EXEC 不在 isWriteCommand 里，但其内会提交并逐条传播，必须同样加栏。
+	// 阻塞命令等待期间由 requestSnapshotFence 暂停读锁（释放 BGSAVE/全量
+	// 同步写栅栏），醒来重新持有直到传播完成。
 	if h.Db != nil && (isWriteCommand(cmd) || cmd == "EXEC") {
-		h.Db.SnapshotMuRLock()
-		defer h.Db.SnapshotMuRUnlock()
+		fence := &requestSnapshotFence{
+			db:       h.Db,
+			pausable: isBlockingWaitCommand(cmd),
+		}
+		fence.hold()
+		var prevFence *requestSnapshotFence
+		if state != nil {
+			prevFence = state.snapshotFence
+			state.snapshotFence = fence
+		}
+		defer func() {
+			if state != nil {
+				state.snapshotFence = prevFence
+			}
+			fence.drop()
+		}()
 	}
 
 	resp := h.executeCommandWithAdmission(

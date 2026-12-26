@@ -136,8 +136,10 @@ func (s *BotreonStore) BZMPopBlocking(ctx context.Context, opts BZMPopBlockingOp
 		}
 	}
 
+	notifyBlockingWait(ctx, true)
 	select {
 	case key := <-resultCh:
+		notifyBlockingWait(ctx, false)
 		if modifier == "MAX" {
 			members, err = s.ZPopMax(key, count)
 		} else {
@@ -148,12 +150,15 @@ func (s *BotreonStore) BZMPopBlocking(ctx context.Context, opts BZMPopBlockingOp
 		}
 		return key, members, nil
 	case <-timerCh:
+		notifyBlockingWait(ctx, false)
 		s.unregisterBlockingZPop(resultCh, keys)
 		return "", nil, nil
 	case <-ctx.Done():
+		notifyBlockingWait(ctx, false)
 		s.unregisterBlockingZPop(resultCh, keys)
 		return "", nil, nil
 	case <-s.closeCh:
+		notifyBlockingWait(ctx, false)
 		s.unregisterBlockingZPop(resultCh, keys)
 		return "", nil, nil
 	}
@@ -198,20 +203,25 @@ func (s *BotreonStore) BZPopMaxBlocking(
 		return key, member, nil
 	}
 
+	notifyBlockingWait(ctx, true)
 	select {
 	case key := <-resultCh:
+		notifyBlockingWait(ctx, false)
 		members, err := s.ZPopMax(key, 1)
 		if err != nil || len(members) == 0 {
 			return "", nil, nil
 		}
 		return key, &members[0], nil
 	case <-timerCh:
+		notifyBlockingWait(ctx, false)
 		s.unregisterBlockingZPop(resultCh, keys)
 		return "", nil, nil
 	case <-ctx.Done():
+		notifyBlockingWait(ctx, false)
 		s.unregisterBlockingZPop(resultCh, keys)
 		return "", nil, nil
 	case <-s.closeCh:
+		notifyBlockingWait(ctx, false)
 		s.unregisterBlockingZPop(resultCh, keys)
 		return "", nil, nil
 	}
@@ -256,20 +266,25 @@ func (s *BotreonStore) BZPopMinBlocking(
 		return key, member, nil
 	}
 
+	notifyBlockingWait(ctx, true)
 	select {
 	case key := <-resultCh:
+		notifyBlockingWait(ctx, false)
 		members, err := s.ZPopMin(key, 1)
 		if err != nil || len(members) == 0 {
 			return "", nil, nil
 		}
 		return key, &members[0], nil
 	case <-timerCh:
+		notifyBlockingWait(ctx, false)
 		s.unregisterBlockingZPop(resultCh, keys)
 		return "", nil, nil
 	case <-ctx.Done():
+		notifyBlockingWait(ctx, false)
 		s.unregisterBlockingZPop(resultCh, keys)
 		return "", nil, nil
 	case <-s.closeCh:
+		notifyBlockingWait(ctx, false)
 		s.unregisterBlockingZPop(resultCh, keys)
 		return "", nil, nil
 	}
