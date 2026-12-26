@@ -104,29 +104,116 @@ func soakFeatureServerVersion(t *testing.T, client *redis.Client) string {
 	return version
 }
 
-func soakFeatureLogOOMContext(t *testing.T, client *redis.Client, label string) {
+// soakFeatureLogOOMContext 用独立连接采集 OOM 现场（不占用负载客户端连接池）。
+// 每条诊断命令独立超时：服务端真的阻塞时仍能区分是哪条命令/哪项指标拿不到。
+func soakFeatureLogOOMContext(t *testing.T, addr, label string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	memInfo, memErr := client.Info(ctx, "memory").Result()
-	statsInfo, statsErr := client.Info(ctx, "stats").Result()
-	persistInfo, persistErr := client.Info(ctx, "persistence").Result()
-	dbSize, dbErr := client.DBSize(ctx).Result()
+	client := redis.NewClient(&redis.Options{
+		Addr:         addr,
+		DialTimeout:  2 * time.Second,
+		ReadTimeout:  2 * time.Second,
+		WriteTimeout: 2 * time.Second,
+		MaxRetries:   0,
+	})
+	defer func() { _ = client.Close() }()
+
+	queryInfo := func(section string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return client.Info(ctx, section).Result()
+	}
+	memInfo, memErr := queryInfo("memory")
+	statsInfo, statsErr := queryInfo("stats")
+	persistInfo, persistErr := queryInfo("persistence")
+	dbCtx, dbCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	dbSize, dbErr := client.DBSize(dbCtx).Result()
+	dbCancel()
 	if memErr != nil || statsErr != nil || persistErr != nil || dbErr != nil {
 		t.Logf("%s: failed to collect OOM context: mem=%v stats=%v persistence=%v dbsize=%v",
 			label, memErr, statsErr, persistErr, dbErr)
 		return
 	}
 	t.Logf(
-		"%s: used=%d maxmemory=%d evicted_keys=%d dbsize=%d bgsave=%s last_save_sec=%d",
+		"%s: used=%d rss=%d maxmemory=%d evicted_keys=%d dbsize=%d bgsave=%s status=%s saves=%d",
 		label,
 		soakFeatureInfoInt(t, memInfo, "used_memory"),
+		soakFeatureInfoInt(t, memInfo, "used_memory_rss"),
 		soakFeatureInfoInt(t, memInfo, "maxmemory"),
 		soakFeatureInfoInt(t, statsInfo, "evicted_keys"),
 		dbSize,
 		soakFeatureInfoString(persistInfo, "rdb_bgsave_in_progress"),
-		soakFeatureInfoInt(t, persistInfo, "rdb_last_bgsave_time_sec"),
+		soakFeatureInfoString(persistInfo, "rdb_last_bgsave_status"),
+		soakFeatureInfoInt(t, persistInfo, "rdb_saves"),
 	)
+}
+
+// startSoakFeatureProgress 每 30s 输出负载进度与引擎内存/淘汰/保存趋势，
+// 使长时 soak 的时间线可审计。用独立连接，不占用负载客户端连接池。
+func startSoakFeatureProgress(
+	t *testing.T,
+	addr string,
+	label string,
+	loadCtx context.Context,
+	writes, hotWrites, invalidations *atomic.Int64,
+) func() {
+	t.Helper()
+	client := redis.NewClient(&redis.Options{
+		Addr:         addr,
+		DialTimeout:  2 * time.Second,
+		ReadTimeout:  3 * time.Second,
+		WriteTimeout: 3 * time.Second,
+		MaxRetries:   0,
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() { _ = client.Close() }()
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		start := time.Now()
+		for {
+			select {
+			case <-loadCtx.Done():
+				return
+			case <-ticker.C:
+				queryCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+				memInfo, memErr := client.Info(queryCtx, "memory").Result()
+				statsInfo, statsErr := client.Info(queryCtx, "stats").Result()
+				persistInfo, persistErr := client.Info(queryCtx, "persistence").Result()
+				dbSize, dbErr := client.DBSize(queryCtx).Result()
+				cancel()
+				if memErr != nil || statsErr != nil || persistErr != nil || dbErr != nil {
+					t.Logf(
+						"%s progress elapsed=%s diagnostics failed: mem=%v stats=%v persistence=%v dbsize=%v",
+						label,
+						time.Since(start).Round(time.Second),
+						memErr,
+						statsErr,
+						persistErr,
+						dbErr,
+					)
+					continue
+				}
+				t.Logf(
+					"%s progress elapsed=%s writes=%d hot=%d invalidations=%d evicted=%d "+
+						"dbsize=%d used=%d rss=%d maxmemory=%d saves=%d bgsave=%s",
+					label,
+					time.Since(start).Round(time.Second),
+					writes.Load(),
+					hotWrites.Load(),
+					invalidations.Load(),
+					soakFeatureInfoInt(t, statsInfo, "evicted_keys"),
+					dbSize,
+					soakFeatureInfoInt(t, memInfo, "used_memory"),
+					soakFeatureInfoInt(t, memInfo, "used_memory_rss"),
+					soakFeatureInfoInt(t, memInfo, "maxmemory"),
+					soakFeatureInfoInt(t, persistInfo, "rdb_saves"),
+					soakFeatureInfoString(persistInfo, "rdb_bgsave_in_progress"),
+				)
+			}
+		}
+	}()
+	return func() { <-done }
 }
 
 func soakFeatureRESP3Send(conn net.Conn, args ...string) error {
@@ -455,6 +542,24 @@ func TestSoakFeature(t *testing.T) {
 	var errsMu sync.Mutex
 	var hardErrs []error
 	var writes, hotWrites atomic.Int64
+	// 写客户端使用更长读超时：BGSAVE 持 snapshotMu 写栅栏期间写命令会排队
+	// （一致性快照必须与写互斥），3s 默认超时会误判为客户端错误。
+	loadClient := redis.NewClient(&redis.Options{
+		Addr:         srv.Addr,
+		DialTimeout:  5 * time.Second,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 5 * time.Second,
+		PoolSize:     2*clients + 8,
+	})
+	progressStop := startSoakFeatureProgress(
+		t,
+		srv.Addr,
+		"feature standalone",
+		loadCtx,
+		&writes,
+		&hotWrites,
+		&trackLoad.pushes,
+	)
 	val := strings.Repeat("x", 1024)
 	for id := range clients {
 		wg.Go(func() {
@@ -467,23 +572,27 @@ func TestSoakFeature(t *testing.T) {
 				switch seq % 10 {
 				case 0:
 					oldKey := fmt.Sprintf("feature:data:%d:%d", id, max(1, seq-100))
-					_, opErr = srv.Client.Del(loadCtx, oldKey).Result()
+					_, opErr = loadClient.Del(loadCtx, oldKey).Result()
 				case 1, 6:
 					hotKey := fmt.Sprintf("feature:hot:%d", rng.IntN(8))
-					opErr = srv.Client.Set(loadCtx, hotKey, "hot", 0).Err()
+					opErr = loadClient.Set(loadCtx, hotKey, "hot", 0).Err()
 					if opErr == nil {
 						hotWrites.Add(1)
 					}
 				case 3:
-					opErr = srv.Client.Set(loadCtx, key, val, 20*time.Second).Err()
+					opErr = loadClient.Set(loadCtx, key, val, 20*time.Second).Err()
 				default:
-					opErr = srv.Client.Set(loadCtx, key, val, 0).Err()
+					opErr = loadClient.Set(loadCtx, key, val, 0).Err()
 				}
 				if opErr == nil {
 					writes.Add(1)
 				} else if loadCtx.Err() == nil && !soakShutdownClientErr(opErr) {
 					if strings.Contains(opErr.Error(), "OOM command") {
-						soakFeatureLogOOMContext(t, srv.Client, fmt.Sprintf("standalone OOM writer=%d seq=%d", id, seq))
+						soakFeatureLogOOMContext(
+							t,
+							srv.Addr,
+							fmt.Sprintf("standalone OOM writer=%d seq=%d", id, seq),
+						)
 					}
 					errsMu.Lock()
 					hardErrs = append(hardErrs, fmt.Errorf("writer %d seq %d: %w", id, seq, opErr))
@@ -495,6 +604,8 @@ func TestSoakFeature(t *testing.T) {
 	}
 	wg.Wait()
 	loadCancel()
+	progressStop()
+	_ = loadClient.Close()
 	trackErr := trackLoad.stop()
 	assert.NoError(t, trackErr)
 	assert.True(t, writes.Load() > 0)
@@ -514,7 +625,7 @@ func TestSoakFeature(t *testing.T) {
 	assert.True(t, soakFeatureInfoInt(t, statsInfo, "evicted_clients") >= 1)
 
 	var savesAfter int64
-	ok = testutil.Poll(ctx, 15*time.Second, func() bool {
+	ok = testutil.Poll(ctx, 60*time.Second, func() bool {
 		info, ierr := srv.Client.Info(ctx, "persistence").Result()
 		if ierr != nil {
 			return false

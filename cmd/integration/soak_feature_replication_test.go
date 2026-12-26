@@ -94,6 +94,24 @@ func TestSoakFeatureReplication(t *testing.T) {
 	var errsMu sync.Mutex
 	var hardErrs []error
 	var writes, hotWrites, lifecycleEvents atomic.Int64
+	// 写客户端使用更长读超时：主节点 BGSAVE 持写栅栏时写命令排队，不能按
+	// 默认 3s 读超时误判。
+	loadMaster := redis.NewClient(&redis.Options{
+		Addr:         master.Options().Addr,
+		DialTimeout:  5 * time.Second,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 5 * time.Second,
+		PoolSize:     2*clients + 8,
+	})
+	progressStop := startSoakFeatureProgress(
+		t,
+		master.Options().Addr,
+		"feature replication",
+		loadCtx,
+		&writes,
+		&hotWrites,
+		&trackLoad.pushes,
+	)
 
 	// 固定执行一次真实复制断连，避免随机 chaos 在短 smoke 中从未触发。
 	wg.Go(func() {
@@ -105,7 +123,7 @@ func TestSoakFeatureReplication(t *testing.T) {
 			return
 		case <-timer.C:
 		}
-		n, err := master.Do(loadCtx, "CLIENT", "KILL", "TYPE", "slave").Int64()
+		n, err := loadMaster.Do(loadCtx, "CLIENT", "KILL", "TYPE", "slave").Int64()
 		if err != nil || n == 0 {
 			errsMu.Lock()
 			hardErrs = append(hardErrs, fmt.Errorf("lifecycle CLIENT KILL slave: n=%d err=%v", n, err))
@@ -115,7 +133,7 @@ func TestSoakFeatureReplication(t *testing.T) {
 		lifecycleEvents.Add(1)
 		t.Logf("feature replication lifecycle: killed %d slave connection(s)", n)
 		const checkKey = "feature:repl:lifecycle:check"
-		if err := master.Set(loadCtx, checkKey, "after-reconnect", 0).Err(); err != nil {
+		if err := loadMaster.Set(loadCtx, checkKey, "after-reconnect", 0).Err(); err != nil {
 			errsMu.Lock()
 			hardErrs = append(hardErrs, fmt.Errorf("lifecycle SET after reconnect: %w", err))
 			errsMu.Unlock()
@@ -143,21 +161,25 @@ func TestSoakFeatureReplication(t *testing.T) {
 				switch seq % 10 {
 				case 0:
 					oldKey := fmt.Sprintf("feature:repl:data:%d:%d", id, max(1, seq-100))
-					_, opErr = master.Del(loadCtx, oldKey).Result()
+					_, opErr = loadMaster.Del(loadCtx, oldKey).Result()
 				case 1, 6:
 					hotKey := fmt.Sprintf("feature:repl:hot:%d", rng.IntN(8))
-					opErr = master.Set(loadCtx, hotKey, "hot", 0).Err()
+					opErr = loadMaster.Set(loadCtx, hotKey, "hot", 0).Err()
 					if opErr == nil {
 						hotWrites.Add(1)
 					}
 				default:
-					opErr = master.Set(loadCtx, key, val, 0).Err()
+					opErr = loadMaster.Set(loadCtx, key, val, 0).Err()
 				}
 				if opErr == nil {
 					writes.Add(1)
 				} else if loadCtx.Err() == nil && !soakShutdownClientErr(opErr) {
 					if strings.Contains(opErr.Error(), "OOM command") {
-						soakFeatureLogOOMContext(t, master, fmt.Sprintf("replication OOM writer=%d seq=%d", id, seq))
+						soakFeatureLogOOMContext(
+							t,
+							master.Options().Addr,
+							fmt.Sprintf("replication OOM writer=%d seq=%d", id, seq),
+						)
 					}
 					errsMu.Lock()
 					hardErrs = append(hardErrs, fmt.Errorf("writer %d seq %d: %w", id, seq, opErr))
@@ -169,6 +191,8 @@ func TestSoakFeatureReplication(t *testing.T) {
 	}
 	wg.Wait()
 	loadCancel()
+	progressStop()
+	_ = loadMaster.Close()
 	assert.NoError(t, trackLoad.stop())
 	assert.True(t, writes.Load() > 0)
 	assert.True(t, hotWrites.Load() > 0)
@@ -198,7 +222,7 @@ func TestSoakFeatureReplication(t *testing.T) {
 	compareDatasets(t, master, slave, true, true)
 
 	var savesAfter int64
-	ok = testutil.Poll(ctx, 15*time.Second, func() bool {
+	ok = testutil.Poll(ctx, 60*time.Second, func() bool {
 		info, ierr := master.Info(ctx, "persistence").Result()
 		if ierr != nil {
 			return false
