@@ -44,6 +44,15 @@ func (sub *Subscriber) TotalSubscriptions() int {
 	return sub.totalLocked()
 }
 
+// SubscriptionCounts 在单次读锁内返回订阅总数、普通频道数和模式数，
+// 供 CLIENT LIST 等观测路径读取，避免直接无锁读
+// Channels/Patterns map 与并发退订产生数据竞争。
+func (sub *Subscriber) SubscriptionCounts() (total, channels, patterns int) {
+	sub.mu.RLock()
+	defer sub.mu.RUnlock()
+	return sub.totalLocked(), len(sub.Channels), len(sub.Patterns)
+}
+
 // SubscriptionSnapshot 返回当前订阅的频道/分片频道/模式列表（内部锁保护的快照，
 // 供 server 侧 ACL channel 规则变更后的逐订阅复核安全遍历）。
 func (sub *Subscriber) SubscriptionSnapshot() (channels, shardChannels, patterns []string) {

@@ -94,10 +94,12 @@ func (h *Handler) clientListRESP(state *connState) proto.RESP {
 		multi := -1
 		clientUsername = state.principal
 		// flags=P 表示处于 Pub/Sub 模式（有活跃订阅）；退订到 0 后恢复 N。
-		if state.subscriber != nil && state.subscriber.TotalSubscriptions() > 0 {
-			flags = "P"
-			sub = len(state.subscriber.Channels)
-			psub = len(state.subscriber.Patterns)
+		if state.subscriber != nil {
+			if total, subs, patterns := state.subscriber.SubscriptionCounts(); total > 0 {
+				flags = "P"
+				sub = subs
+				psub = patterns
+			}
 		} else if state.inTransaction {
 			flags = "t"
 		} else if state.blocking.Load() {
