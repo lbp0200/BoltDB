@@ -41,9 +41,11 @@ type DegradationAssertion struct {
 	ReconnectWarnThreshold int64
 	MonotonicWarnRatio     float64
 
-	// Temporal semantics for goroutine delta (0 = disabled, single-spike check)
-	GoroutineDeltaFailWindows int // consecutive samples above MaxGoroutineDelta to FAIL (default 3)
-	GoroutineDeltaWarnWindows int // consecutive samples above GoroutineWarnDelta to WARN (default 2)
+	// Deprecated: retained for config/backward summary compatibility only.
+	// Actual goroutine growth judgement is trend-based (see checkGoroutineGrowth),
+	// so these absolute-threshold consecutive-window fields no longer gate decisions.
+	GoroutineDeltaFailWindows int
+	GoroutineDeltaWarnWindows int
 
 	// Cluster convergence gates (0 = not checked)
 	MaxLeaderChurn    int64

@@ -37,6 +37,9 @@ type SoakRunSummary struct {
 	InDegradation      bool      `json:"in_degradation"`
 	Escapable          bool      `json:"escapable"`
 	DegradationLevel   string    `json:"degradation_level"`
+	// ClusterScope 明确集群维度是否真正采集：not-collected（默认）/cluster。
+	// 未采集时 HealthCluster 是默认占位，不得解读为集群已验证。
+	ClusterScope string `json:"cluster_scope"`
 
 	// Evolution Gate v1: recovery dynamics
 	RecoveryVelocity       float64 `json:"recovery_velocity,omitempty"`
@@ -77,6 +80,13 @@ func saveSoakReport(opts saveSoakReportOptions) {
 	samples := pm.Samples()
 
 	netGrowth, goroutineSlope := monitor.GoroutineTrend(samples)
+	clusterScope := "not-collected"
+	for _, sample := range samples {
+		if sample.TotalSentinels > 0 {
+			clusterScope = "cluster"
+			break
+		}
+	}
 	summary := SoakRunSummary{
 		Timestamp:          time.Now(),
 		Duration:           duration.String(),
@@ -101,6 +111,7 @@ func saveSoakReport(opts saveSoakReportOptions) {
 		InDegradation:      basin.InDegradation,
 		Escapable:          basin.Escapable,
 		DegradationLevel:   degLevel.String(),
+		ClusterScope:       clusterScope,
 
 		// Evolution Gate v1: recovery dynamics
 		RecoveryVelocity:    temporal.Recovery.Velocity,
@@ -178,6 +189,10 @@ func saveSoakReport(opts saveSoakReportOptions) {
 	fmt.Fprintf(rf, "| Goroutine Delta (load end) | %d |\n", summary.GoroutineDelta)
 	fmt.Fprintf(rf, "| Goroutine Net Growth (tail) | %.1f |\n", summary.GoroutineNetGrowth)
 	fmt.Fprintf(rf, "| Goroutine Trend Slope (tail) | %+.2f /sample |\n", summary.GoroutineSlope)
+	fmt.Fprintf(rf, "| Cluster Scope | %s |\n", summary.ClusterScope)
+	if summary.ClusterScope == "not-collected" {
+		fmt.Fprintf(rf, "| Cluster Health Verified | false (default placeholder; no sentinel samples) |\n")
+	}
 	fmt.Fprintf(rf, "| Limit Cycle | %v |\n", summary.LimitCycle)
 	fmt.Fprintf(rf, "| Converging | %v", summary.Converging)
 	if summary.Converging {

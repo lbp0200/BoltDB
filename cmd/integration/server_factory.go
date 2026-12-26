@@ -3,9 +3,11 @@ package integration
 import (
 	"context"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/lbp0200/BoltDB/internal/backup"
 	"github.com/lbp0200/BoltDB/internal/replication"
 	"github.com/lbp0200/BoltDB/internal/server"
 	"github.com/lbp0200/BoltDB/internal/store"
@@ -32,6 +34,10 @@ type IsolatedServer struct {
 type IsolatedServerOptions struct {
 	// NewReplicationManager 为复制相关集成测试注入管理器（与 server 使用同一 DB）。
 	NewReplicationManager func(*store.BotreonStore) *replication.ReplicationManager
+	// BackupDir 非空时为 Handler 注入 BackupManager（自动 BGSAVE / SAVE 测试）。
+	BackupDir string
+	// InitRuntimeConfig 在监听前应用运行态配置（save/maxmemory/policy 等）。
+	InitRuntimeConfig map[string]string
 }
 
 // StartIsolatedServer creates a fresh BoltDB server at a random port on t.TempDir().
@@ -58,6 +64,12 @@ func StartIsolatedServerWithOptions(tb testingTB, opts IsolatedServerOptions) *I
 	if opts.NewReplicationManager != nil {
 		h.Replication = opts.NewReplicationManager(db)
 	}
+	if opts.BackupDir != "" {
+		h.Backup = backup.NewBackupManager(db, opts.BackupDir)
+	}
+	if len(opts.InitRuntimeConfig) > 0 {
+		h.InitRuntimeConfig(opts.InitRuntimeConfig)
+	}
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -78,6 +90,7 @@ func StartIsolatedServerWithOptions(tb testingTB, opts IsolatedServerOptions) *I
 	if err := client.Ping(pingCtx).Err(); err != nil {
 		_ = listener.Close()
 		_ = client.Close()
+		h.Shutdown()
 		_ = db.Close()
 		tb.Fatalf("server not ready: %v", err)
 	}
@@ -90,11 +103,14 @@ func StartIsolatedServerWithOptions(tb testingTB, opts IsolatedServerOptions) *I
 		listener: listener,
 	}
 
+	var cleanupOnce sync.Once
 	srv.cleanup = func() {
-		_ = listener.Close()
-		h.Shutdown()
-		_ = client.Close()
-		_ = db.Close()
+		cleanupOnce.Do(func() {
+			_ = listener.Close()
+			h.Shutdown()
+			_ = client.Close()
+			_ = db.Close()
+		})
 	}
 
 	tb.Cleanup(srv.cleanup)
