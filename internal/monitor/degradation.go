@@ -325,35 +325,75 @@ func (pm *PressureMonitor) checkMonotonicGrowth(a DegradationAssertion) Degradat
 	return LevelOK
 }
 
+// GoroutineTrend 返回后半段采样中的净增长与线性趋势斜率（goroutines/sample）。
+// 采样噪声下用「窗口均值差 + 回归斜率」判定泄漏，避免把正常的负载起伏
+// 误判为单调上升（旧实现逐点比较上升比例，随机波动即可超过 0.5 阈值）。
+func GoroutineTrend(samples []PressureSample) (netGrowth, slope float64) {
+	if len(samples) < 3 {
+		return 0, 0
+	}
+	tail := samples[len(samples)/2:]
+	// 少量样本（如 1–5 分钟的 smoke）前半段通常仍是客户端建连/负载爬坡，
+	// 不是稳态泄漏。此时只评估 tail 的后半段；长采样窗口则评估整个 tail。
+	if len(samples) < 8 {
+		tail = tail[len(tail)/2:]
+	}
+	k := max(1, len(tail)/3)
+	firstAvg := 0.0
+	for _, s := range tail[:k] {
+		firstAvg += float64(s.Goroutines)
+	}
+	firstAvg /= float64(k)
+	lastAvg := 0.0
+	for _, s := range tail[len(tail)-k:] {
+		lastAvg += float64(s.Goroutines)
+	}
+	lastAvg /= float64(k)
+
+	counts := make([]float64, len(tail))
+	for i, s := range tail {
+		counts[i] = float64(s.Goroutines)
+	}
+	return lastAvg - firstAvg, linearSlope(counts)
+}
+
 // checkGoroutineGrowth 检测 goroutine 是否在持续增长（泄漏）而非仅升高（正常负载）。
-// 绝对抬升门限（如 MaxGoroutineDelta=50）在 50 并发下产生误报
-// （goroutine 自然抬升 ~64 但非泄漏）。改用相对稳态增长检测：
-// 后半段采样中 goroutine delta 持续上升 → 泄漏；升高但稳定 → 正常负载。
+// 使用 GoroutineTrend 的净增长/斜率双阈值：
+//   - 净增长 >= MaxGoroutineDelta 或（斜率 >= 0.8/sample 且已有显著增长）→ FAIL；
+//   - 净增长 >= GoroutineWarnDelta 或（斜率 >= 0.4/sample 且已有增长）→ WARN；
+//   - 升高但稳定（高负载稳态）→ OK。
 func (pm *PressureMonitor) checkGoroutineGrowth(baselineGoroutines int, a DegradationAssertion) DegradationLevel {
 	samples := pm.Samples()
 	if len(samples) < 3 {
 		return LevelOK
 	}
-
-	tail := samples[len(samples)/2:]
-	rising := 0
-	for i := 1; i < len(tail); i++ {
-		delta := tail[i].Goroutines - baselineGoroutines
-		prevDelta := tail[i-1].Goroutines - baselineGoroutines
-		if delta > prevDelta {
-			rising++
-		}
+	netGrowth, slope := GoroutineTrend(samples)
+	warnDelta := float64(a.GoroutineWarnDelta)
+	failDelta := float64(a.MaxGoroutineDelta)
+	if failDelta <= 0 {
+		failDelta = 50
 	}
-	if len(tail) == 0 {
+	if warnDelta <= 0 {
+		warnDelta = 20
+	}
+	// 短窗口（<1 分钟采样）可能处于启动/切换/恢复阶段，goroutine 波动很大，
+	// 只有非常强的持续上升趋势才告警；否则把短窗口当作“观察中”而不是 FAIL。
+	if len(samples) < 20 {
+		if slope >= 0.8 && netGrowth >= warnDelta/2 {
+			return LevelWarn
+		}
 		return LevelOK
 	}
-	ratio := float64(rising) / float64(len(tail))
-	if ratio > 0.7 {
+	// 长采样时净增长超阈值或明显持续上升趋势才判 FAIL。
+	if netGrowth >= failDelta || (slope >= 0.8 && netGrowth >= warnDelta/4) {
 		return LevelFail
 	}
-	if ratio > a.MonotonicWarnRatio {
+	// 升高但趋于稳定（高负载稳态）不告警；只有持续斜率上升或显著净增长才 WARN。
+	if netGrowth >= warnDelta || (slope >= 0.4 && netGrowth >= warnDelta/4) {
 		return LevelWarn
 	}
+	// baselineGoroutines 仅用于日志语义，保留参数以兼容调用方与测试。
+	_ = baselineGoroutines
 	return LevelOK
 }
 
@@ -365,14 +405,18 @@ func (pm *PressureMonitor) goroutineDegradationLevel(
 	latestGoroutines int,
 ) DegradationLevel {
 	finalDelta := latestGoroutines - baselineGoroutines
+	netGrowth, slope := GoroutineTrend(pm.Samples())
 	goroLevel := pm.checkGoroutineGrowth(baselineGoroutines, a)
 	switch goroLevel {
 	case LevelFail:
-		t.Errorf("DEGRADATION FAIL: goroutine monotonic rising trend (final delta=%d)", finalDelta)
+		t.Errorf("DEGRADATION FAIL: goroutine rising trend (final delta=%d, net=%.1f, slope=%.2f/sample)",
+			finalDelta, netGrowth, slope)
 	case LevelWarn:
-		t.Logf("[pm]   WARN: goroutine mild rising trend (final delta=%d)", finalDelta)
+		t.Logf("[pm]   WARN: goroutine mild rising trend (final delta=%d, net=%.1f, slope=%.2f/sample)",
+			finalDelta, netGrowth, slope)
 	case LevelOK:
-		t.Logf("[pm]   goroutine: final delta=%d, stable or OK (steady-state load)", finalDelta)
+		t.Logf("[pm]   goroutine: final delta=%d, net=%.1f, slope=%.2f/sample, stable or OK (steady-state load)",
+			finalDelta, netGrowth, slope)
 	}
 	return goroLevel
 }

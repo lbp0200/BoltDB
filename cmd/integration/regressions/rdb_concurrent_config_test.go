@@ -73,17 +73,24 @@ func TestRegressionRdbConcurrentConfigChange(t *testing.T) {
 			t.Logf("rdb-config: BGSAVE %d result: %v", i+1, result)
 		}
 
-		// CONFIG SET (no-op but shouldn't crash)
-		for _, param := range []string{"maxmemory", "appendonly", "save"} {
-			_, err := srv.Client.Do(
-				ctx,
-				"CONFIG",
-				"SET",
-				param,
-				"1",
-			).Result()
-			if err != nil {
-				t.Logf("rdb-config: CONFIG SET %s error: %v", param, err)
+		// CONFIG SET：C2/C3 起这些参数已不再是 no-op（maxmemory=1 字节会 OOM、
+		// save "1" 非法、appendonly 仅接受 no），按新语义断言合法值生效与非法值拒绝。
+		if _, err := srv.Client.Do(ctx, "CONFIG", "SET", "maxmemory", "0").Result(); err != nil {
+			t.Errorf("rdb-config: CONFIG SET maxmemory 0: %v", err)
+		}
+		if _, err := srv.Client.Do(ctx, "CONFIG", "SET", "save", "3600 1").Result(); err != nil {
+			t.Errorf("rdb-config: CONFIG SET save 3600 1: %v", err)
+		}
+		if _, err := srv.Client.Do(ctx, "CONFIG", "SET", "appendonly", "no").Result(); err != nil {
+			t.Errorf("rdb-config: CONFIG SET appendonly no: %v", err)
+		}
+		for _, tc := range []struct{ param, val string }{
+			// maxmemory=1 是合法字节数（会立即导致后续写 OOM），不得混入拒绝清单。
+			{"save", "1"},
+			{"appendonly", "1"},
+		} {
+			if _, err := srv.Client.Do(ctx, "CONFIG", "SET", tc.param, tc.val).Result(); err == nil {
+				t.Errorf("rdb-config: CONFIG SET %s=%s unexpectedly accepted", tc.param, tc.val)
 			}
 		}
 

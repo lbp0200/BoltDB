@@ -12,31 +12,31 @@ import (
 
 // SoakRunSummary captures key metrics for cross-run comparison and historical tracking.
 type SoakRunSummary struct {
-	Timestamp           time.Time `json:"ts"`
-	Duration            string    `json:"duration"`
-	Samples             int       `json:"samples"`
-	HealthOverall       float64   `json:"health_overall"`
-	HealthStorage       float64   `json:"health_storage"`
-	HealthRepl          float64   `json:"health_replication"`
-	HealthCluster       float64   `json:"health_cluster"`
-	Trajectory          string    `json:"trajectory"`
-	Basin               string    `json:"basin"`
-	BasinDepth          float64   `json:"basin_depth"`
-	L0Final             float64   `json:"l0_final"`
-	L0Peak              float64   `json:"l0_peak"`
-	L0Velocity          float64   `json:"l0_velocity"`
-	L0Acceleration      float64   `json:"l0_acceleration"`
-	ActiveRetries       int64     `json:"active_retries"`
-	GoroutineDelta      int       `json:"goroutine_delta"`
-	GoroutineFailStreak int       `json:"goroutine_fail_streak"`
-	GoroutineWarnStreak int       `json:"goroutine_warn_streak"`
-	LimitCycle          bool      `json:"limit_cycle"`
-	Converging          bool      `json:"converging"`
-	ConvergenceProb     float64   `json:"convergence_prob,omitempty"`
-	ConvergenceTarget   string    `json:"convergence_target,omitempty"`
-	InDegradation       bool      `json:"in_degradation"`
-	Escapable           bool      `json:"escapable"`
-	DegradationLevel    string    `json:"degradation_level"`
+	Timestamp          time.Time `json:"ts"`
+	Duration           string    `json:"duration"`
+	Samples            int       `json:"samples"`
+	HealthOverall      float64   `json:"health_overall"`
+	HealthStorage      float64   `json:"health_storage"`
+	HealthRepl         float64   `json:"health_replication"`
+	HealthCluster      float64   `json:"health_cluster"`
+	Trajectory         string    `json:"trajectory"`
+	Basin              string    `json:"basin"`
+	BasinDepth         float64   `json:"basin_depth"`
+	L0Final            float64   `json:"l0_final"`
+	L0Peak             float64   `json:"l0_peak"`
+	L0Velocity         float64   `json:"l0_velocity"`
+	L0Acceleration     float64   `json:"l0_acceleration"`
+	ActiveRetries      int64     `json:"active_retries"`
+	GoroutineDelta     int       `json:"goroutine_delta"`
+	GoroutineNetGrowth float64   `json:"goroutine_net_growth"`
+	GoroutineSlope     float64   `json:"goroutine_slope"`
+	LimitCycle         bool      `json:"limit_cycle"`
+	Converging         bool      `json:"converging"`
+	ConvergenceProb    float64   `json:"convergence_prob,omitempty"`
+	ConvergenceTarget  string    `json:"convergence_target,omitempty"`
+	InDegradation      bool      `json:"in_degradation"`
+	Escapable          bool      `json:"escapable"`
+	DegradationLevel   string    `json:"degradation_level"`
 
 	// Evolution Gate v1: recovery dynamics
 	RecoveryVelocity       float64 `json:"recovery_velocity,omitempty"`
@@ -76,31 +76,31 @@ func saveSoakReport(opts saveSoakReportOptions) {
 	latest := pm.Latest()
 	samples := pm.Samples()
 
-	def := DefaultDegradationAssertion()
+	netGrowth, goroutineSlope := monitor.GoroutineTrend(samples)
 	summary := SoakRunSummary{
-		Timestamp:           time.Now(),
-		Duration:            duration.String(),
-		Samples:             len(samples),
-		HealthOverall:       health.Overall,
-		HealthStorage:       health.HealthStorage,
-		HealthRepl:          health.HealthReplication,
-		HealthCluster:       health.HealthCluster,
-		Trajectory:          temporal.Trajectory,
-		Basin:               basin.CurrentBasin.String(),
-		BasinDepth:          basin.Depth,
-		L0Final:             latest.LastL0Score,
-		L0Velocity:          basin.L0Velocity,
-		L0Acceleration:      basin.L0Acceleration,
-		ActiveRetries:       latest.ActiveRetries,
-		GoroutineDelta:      latest.Goroutines - baseline,
-		GoroutineFailStreak: monitor.CountConsecutiveAbove(samples, baseline, def.MaxGoroutineDelta),
-		GoroutineWarnStreak: monitor.CountConsecutiveAbove(samples, baseline, def.GoroutineWarnDelta),
-		LimitCycle:          basin.LimitCycle,
-		Converging:          basin.Converging,
-		ConvergenceProb:     basin.ConvergenceProb,
-		InDegradation:       basin.InDegradation,
-		Escapable:           basin.Escapable,
-		DegradationLevel:    degLevel.String(),
+		Timestamp:          time.Now(),
+		Duration:           duration.String(),
+		Samples:            len(samples),
+		HealthOverall:      health.Overall,
+		HealthStorage:      health.HealthStorage,
+		HealthRepl:         health.HealthReplication,
+		HealthCluster:      health.HealthCluster,
+		Trajectory:         temporal.Trajectory,
+		Basin:              basin.CurrentBasin.String(),
+		BasinDepth:         basin.Depth,
+		L0Final:            latest.LastL0Score,
+		L0Velocity:         basin.L0Velocity,
+		L0Acceleration:     basin.L0Acceleration,
+		ActiveRetries:      latest.ActiveRetries,
+		GoroutineDelta:     latest.Goroutines - baseline,
+		GoroutineNetGrowth: netGrowth,
+		GoroutineSlope:     goroutineSlope,
+		LimitCycle:         basin.LimitCycle,
+		Converging:         basin.Converging,
+		ConvergenceProb:    basin.ConvergenceProb,
+		InDegradation:      basin.InDegradation,
+		Escapable:          basin.Escapable,
+		DegradationLevel:   degLevel.String(),
 
 		// Evolution Gate v1: recovery dynamics
 		RecoveryVelocity:    temporal.Recovery.Velocity,
@@ -175,9 +175,9 @@ func saveSoakReport(opts saveSoakReportOptions) {
 	fmt.Fprintf(rf, "| L0 Velocity | %+.4f /s |\n", summary.L0Velocity)
 	fmt.Fprintf(rf, "| L0 Acceleration | %+.4f /s² |\n", summary.L0Acceleration)
 	fmt.Fprintf(rf, "| Active Retries | %d |\n", summary.ActiveRetries)
-	fmt.Fprintf(rf, "| Goroutine Delta (final) | %d |\n", summary.GoroutineDelta)
-	fmt.Fprintf(rf, "| Goroutine Fail Streak | %d windows |\n", summary.GoroutineFailStreak)
-	fmt.Fprintf(rf, "| Goroutine Warn Streak | %d windows |\n", summary.GoroutineWarnStreak)
+	fmt.Fprintf(rf, "| Goroutine Delta (load end) | %d |\n", summary.GoroutineDelta)
+	fmt.Fprintf(rf, "| Goroutine Net Growth (tail) | %.1f |\n", summary.GoroutineNetGrowth)
+	fmt.Fprintf(rf, "| Goroutine Trend Slope (tail) | %+.2f /sample |\n", summary.GoroutineSlope)
 	fmt.Fprintf(rf, "| Limit Cycle | %v |\n", summary.LimitCycle)
 	fmt.Fprintf(rf, "| Converging | %v", summary.Converging)
 	if summary.Converging {

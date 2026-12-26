@@ -1,5 +1,81 @@
 # Changelog
 
+## v8.65.0 (2026-12-25) — CLIENT TRACKING + maxmemory/淘汰 + save 自动 BGSAVE + R2 客户端回归
+
+> **本轮主体**：C1 CLIENT TRACKING（含 C1b 副本 apply / TTL 自然过期 / NO-EVICT 语义）、
+> C2 maxmemory 全系列（C2.1 noeviction、P1 maxmemory-clients、P2 lru/random/ttl 淘汰策略）、
+> C3 save 规则自动 BGSAVE、R2 三语言真实客户端端到端回归。**AOF 明确不做**
+> （`CONFIG SET appendonly yes` 明确报错；启动配置告警回退 no）。
+> 发版门禁/soak 结果：待补（见 release commit）。
+
+### 新增
+
+- **C1 CLIENT TRACKING 缓存失效**（`9f8b139`、`ec79b5c`）：RESP3 推送 `invalidate`（默认按 key 追踪 +
+  OPTIN/OPTOUT + BCAST 前缀 + NOLOOP + REDIRECT/GETREDIR + TRACKINGINFO）；写路径逐 key push、
+  EXEC/Lua 合并、FLUSHDB/FLUSHALL `invalidate null`、排队的 QUEUED 不推；追踪表超
+  `tracking-table-max-keys` 淘汰一条并通知被淘汰 key 的追踪者（对齐 Redis）；失效推送队列满断开
+  客户端（对齐输出缓冲超限）；INFO clients `tracking_clients`、INFO stats `tracking_total_*`、
+  扩展 `tracking_backpressure_closed`/`tracking_table_evictions`；CONFIG GET/SET/REWRITE
+  `tracking-table-max-keys`。
+- **C1b 正确性收口**（`ac40650`、`602aee6`、`41f8a1d`）：副本复制 apply（普通命令/REPLLOG feed/
+  FULLRESYNC LoadRDB）成功后推失效（origin=nil，NOLOOP 亦收）；被追踪 key 的 TTL 自然过期按 key
+  定时器到期判活推 `invalidate`（无全库扫描，覆写/PERSIST/DEL/改期/FLUSH 清理或重排）；CLIENT
+  NO-EVICT 只豁免 maxmemory-clients 客户端驱逐，不豁免输出缓冲/背压断连（`CLIENT LIST` 标志
+  `O`→`e`）。
+- **C2.1 maxmemory + noeviction**（`01acb46`）：`maxmemory`（`MemStats.Alloc` 口径，k/m/g/t 规范化
+  字节数）超限拒绝非豁免 `denyoom` 写命令 `OOM command not allowed when used memory > 'maxmemory'.`，
+  读命令 + 52 条无 denyoom 写命令放行；MULTI 入队期 OOM、EXEC 重检整事务 EXECABORT；Lua
+  `redis.call` 写拒读允；副本 apply 忽略上限；INFO memory 返回生效值。
+- **C2 P1 maxmemory-clients**（`c9befd0`）：字节值/百分比（百分比分母 = maxmemory，
+  `maxmemory=0` 禁用），限额下限 128KiB；按近似客户端内存降序驱逐普通连接（跳过 NO-EVICT），
+  `evicted_clients` / `mem_clients_normal` / `mem_clients_slaves`；`connState.closingFlag` 驱逐后
+  即时停止处理已缓冲 pipeline 命令。
+- **C2 P2 maxmemory 淘汰策略**（`b25dd53`）：`allkeys-lru`/`volatile-lru`/`allkeys-random`/
+  `volatile-random`/`volatile-ttl` + `noeviction`（**LFU 明确拒绝**）；`maxmemory-samples` 1–64
+  （默认 5）；store `SampleKeys` 有界近似采样 + 有界热键环近似 LRU（16 分片 × 6250 条）；
+  CONFIG SET maxmemory 与写/EXEC/Lua 入口同步淘汰（`keyEvictMu` 串行、单次 ≤4096 key、
+  `SnapshotMuRLock` 之前）；淘汰删除推 tracking invalidate 并以 DEL 传播副本；
+  `evicted_keys` 计数；超限淘汰路径主动 `runtime.GC()` 使 Alloc 反映释放。
+- **C3 save 规则自动 BGSAVE**（`21ff382`）：默认 `save = "3600 1 300 100 60 10000"`；`CONFIG SET save`
+  按 Redis 规则校验/规范化（成对 `seconds>=1 changes>=0`、字面单空格、空串禁用、非法
+  `Invalid save parameters`）；100ms 调度（多规则 OR、条件 `dirty >= changes && (unixtime-lastsave) >
+  seconds`、失败 5s 重试）；`SAVE`/`BGSAVE [SCHEDULE]`/`LASTSAVE`（互斥
+  `Background save already in progress`、`BGSAVE` 语法校验、EXEC 内 `Background saving scheduled`、
+  `rdb_saves` 尝试即递增）；INFO persistence 7 字段（changes/in_progress/lastsave/status/last 与
+  current duration/saves）；初始 lastsave=启动时刻；`[server] save *string` 区分未配置与显式空串；
+  `CONFIG REWRITE`/TOML 单串回写；Handler.Shutdown 停止调度并等待在途保存；`appendonly yes` 明确
+  报错拒绝，不借 BGSAVE 冒充 AOF。
+- **R2 三语言客户端回归**（`91f729e`）：redis-py 355 / node-redis 222 / redis-cli 150 全绿；新增
+  save/maxmemory/Lua/appendonly 用例与真实 RESP3 tracking 推送用例（模式切换、TTL 过期、BCAST
+  NOLOOP、OPTIN CACHING YES、REDIRECT、TRACKINGINFO、INFO 指标；副本 apply 由 Go 集成覆盖）。
+
+### 修复
+
+- **Lua RESP2 nil 协议**（`91f729e`）：`luaToRESP` 的 false/nil（含数组元素与 FUNCTION LIST
+  description）此前无条件返回 RESP3 `_`，RESP2 驱动（redis-py）报协议错误；现按 `respVersion`
+  返回 RESP2 `$-1` / RESP3 `_`。
+- **TRACKING OFF 后命令被吞**（`91f729e`）：tracking loop 退出回主循环时遗留独立 reader goroutine
+  与主循环抢读同一 `bufio.Reader`，真实客户端 OFF 后下一条命令超时；现 OFF 后继续在 tracking loop
+  内处理命令并统一走 `writeCommandResponses`（仅 pubsub/monitor/关闭退出；混用场景边界见下）。
+- **TS.INFO RESP2 Null**（`91f729e`）：空 `duplicatePolicy`/`sourceKey` 与 TS labels 空值在 RESP2
+  改回 nil bulk（RESP3 仍 Null），修复 redis-py RESP2 解析 `_` 失败。
+- **R2 覆盖补齐**（`91f729e`）：主从淘汰集成断言主节点 `evicted_keys > 0`；redis-py 套件
+  `test_timeseries` 固定递增时间戳避免同毫秒 duplicate 跳过 `TS.INFO`。
+
+### 已声明偏差（详见 `docs/dev/compatibility.md`）
+
+- **AOF 不做**：`appendonly yes` 明确拒绝；`BGREWRITEAOF` 保留 Redis no-AOF 响应形态；
+  `dirty` 为成功写命令级近似（MSET 计 1）；`save` 重试按实际时间差；EXEC 内 BGSAVE 立即异步启动；
+  CONFIG REWRITE 单串（非多行 save 指令）；`SHUTDOWN SAVE/NOSAVE` 不额外落最终 RDB。
+- **maxmemory 口径**：`MemStats.Alloc` 非 RSS（不含 Badger mmap/页缓存），进程硬上限建议
+  cgroup/GOMEMLIMIT；淘汰策略 LFU 明确拒绝；LRU 为有界热键环近似（非精确 LRU）。
+- **CLIENT TRACKING**：redis-py 6.4 原生 CacheConfig 因 HELLO `server=boltdb` 自检被客户端禁用
+  （不冒充 Redis 身份；用 redis-py RESP3 解析器 + node-redis emitInvalidate 验证）；tracking 连接
+  进入 Pub/Sub/MONITOR 的退出路径沿用原实现（同连接混用为已知边界，见 remaining-roadmap）。
+- **C1b/NO-EVICT**：NO-EVICT 只豁免客户端驱逐，不豁免输出缓冲/背压断连与 maxmemory OOM。
+- **R2 客户端**：测试套件在独立临时实例运行；不改变线上部署。
+
+
 ## v8.64.0 (2026-12-25) — Lua/FUNCTION 全阶段 + Vector Set 原型 + sanitize-payload + CLUSTER 深度 + 长时 soak 背书
 
 > **本轮主体**：B6 Lua 全三阶段（EVAL/EVALSHA/RO + SCRIPT + SCRIPT KILL/超时 BUSY + FUNCTION/FCALL + redis.* API）、

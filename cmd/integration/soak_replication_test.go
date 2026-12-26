@@ -301,6 +301,9 @@ func TestSoakReplication(t *testing.T) {
 	wg.Wait()
 	close(errCh)
 	<-errsDone
+	// 负载结束即停止压力采样，避免收敛等待/停服阶段混入本次报告。
+	soakCancel()
+	pm.Wait()
 	reportSoakWriterErrors(t, "soak-repl", errs)
 
 	// Wait for replication to stabilize after chaos
@@ -495,6 +498,9 @@ func TestSoakReplicationShortStrict(t *testing.T) {
 	wg.Wait()
 	close(errCh)
 	<-errsDone
+	// 负载结束即停止压力采样，避免收敛等待/停服阶段混入本次报告。
+	soakCancel()
+	pm.Wait()
 	reportSoakWriterErrors(t, "soak-repl-short", errs)
 
 	converged := waitReplicationConvergence(

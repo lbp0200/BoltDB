@@ -166,7 +166,10 @@ func TestSoak(t *testing.T) {
 		t.Fatalf("server not ready: %v", err)
 	}
 
-	baseline := soakBaseline(t)
+	// leakBaseline 是加载客户端前的进程基线，仅用于最终停服后的泄漏校验；
+	// monitorBaseline 在客户端建立连接/稳态负载后采集，用于退化判据与健康评分
+	// （50 并发客户端本身会自然抬升 ~50 goroutine，不能算入泄漏）。
+	leakBaseline := soakBaseline(t)
 
 	// 压力监控
 	pm := NewPressureMonitor(db, replMgr)
@@ -182,7 +185,6 @@ func TestSoak(t *testing.T) {
 	}
 	soakCtx, soakCancel := context.WithTimeout(t.Context(), duration)
 	defer soakCancel()
-	pm.Start(soakCtx, 30*time.Second)
 
 	errCh := make(chan error, concurrency*2)
 	var wg sync.WaitGroup
@@ -203,9 +205,16 @@ func TestSoak(t *testing.T) {
 			)
 		})
 	}
+	// 等客户端建连并进入稳态后再取监控基线、启动采样（不把建连爬坡算泄漏）。
+	time.Sleep(2 * time.Second)
+	monitorBaseline := runtime.NumGoroutine()
+	pm.Start(soakCtx, 30*time.Second)
 
 	wg.Wait()
 	close(errCh)
+	// 负载结束立即停采样并等待 sampler 退出（避免把停服/下一阶段采样混入本次报告）。
+	soakCancel()
+	pm.Wait()
 
 	var errs []error
 	for err := range errCh {
@@ -222,13 +231,13 @@ func TestSoak(t *testing.T) {
 		}
 	}
 
-	// 压力汇总 + 退化检查
+	// 压力汇总 + 退化检查（监控基线为稳态负载基线）
 	pm.LogSummary(t)
-	level := pm.CheckDegradation(t, DefaultDegradationAssertion(), baseline)
+	level := pm.CheckDegradation(t, DefaultDegradationAssertion(), monitorBaseline)
 	t.Logf("soak: degradation level: %s", level)
 
 	// 健康评分
-	health := pm.HealthScore(baseline)
+	health := pm.HealthScore(monitorBaseline)
 	t.Log(health.String())
 
 	// 时间序列分析
@@ -246,7 +255,7 @@ func TestSoak(t *testing.T) {
 			Dir:      rdir,
 			Name:     "standalone",
 			Pm:       pm,
-			Baseline: baseline,
+			Baseline: monitorBaseline,
 			Duration: duration,
 			DegLevel: level,
 		})
@@ -264,7 +273,7 @@ func TestSoak(t *testing.T) {
 	os.RemoveAll(dataDir)
 
 	final := runtime.NumGoroutine()
-	soakCheckNoLeak(t, baseline, final)
+	soakCheckNoLeak(t, leakBaseline, final)
 }
 
 func runSoakClient(ctx context.Context, addr string, id int, errCh chan<- error) {

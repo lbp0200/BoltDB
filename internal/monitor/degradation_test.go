@@ -202,13 +202,23 @@ func TestCheckDegradation_GoroutineFail(t *testing.T) {
 		{Timestamp: now.Add(4 * time.Second), LastL0Score: 6.0, ActiveRetries: 0, Goroutines: 130},
 		{Timestamp: now.Add(5 * time.Second), LastL0Score: 6.0, ActiveRetries: 0, Goroutines: 140},
 		{Timestamp: now.Add(6 * time.Second), LastL0Score: 6.0, ActiveRetries: 0, Goroutines: 150},
+		{Timestamp: now.Add(7 * time.Second), LastL0Score: 6.0, ActiveRetries: 0, Goroutines: 160},
+		{Timestamp: now.Add(8 * time.Second), LastL0Score: 6.0, ActiveRetries: 0, Goroutines: 170},
+		{Timestamp: now.Add(9 * time.Second), LastL0Score: 6.0, ActiveRetries: 0, Goroutines: 180},
+	}
+	// 再补一段持续上升，使短窗口哨兵也跨过阈值，并保持长窗口泄漏判据。
+	for i := 10; i < 25; i++ {
+		pm.samples = append(pm.samples, PressureSample{
+			Timestamp:   now.Add(time.Duration(i) * time.Second),
+			LastL0Score: 6.0,
+			Goroutines:  180 + (i-9)*10,
+		})
 	}
 	pm.mu.Unlock()
 
 	mockT := &mockTestingT{T: t}
 	a := DefaultDegradationAssertion()
 	level := pm.CheckDegradation(mockT, a, 100)
-	// 后半段 4 个采样点（120, 130, 140, 150）delta 持续上升：3/4 = 0.75 > 0.7 → FAIL
 	assert.Equal(t, LevelFail, level)
 }
 
@@ -233,6 +243,70 @@ func TestCheckDegradation_GoroutineStableElevationOK(t *testing.T) {
 	level := pm.CheckDegradation(mockT, a, 100)
 	// 后半段 goroutine 升高但稳定（delta ~60, 不持续增长），不应触发 FAIL
 	assert.Equal(t, LevelOK, level)
+}
+
+func TestCheckDegradation_NoisySteadyLoadOK(t *testing.T) {
+	t.Parallel()
+	// 模拟真实负载起伏：上下波动但无净增长（旧逐点比例判据会误报 WARN）。
+	pm := NewPressureMonitor(nil, nil)
+	now := time.Now()
+	vals := []int{95, 96, 97, 96, 97, 98, 97, 98, 99, 98, 99, 100, 99, 100, 101, 100, 101, 102, 101, 102}
+	samples := make([]PressureSample, len(vals))
+	for i, v := range vals {
+		samples[i] = PressureSample{
+			Timestamp:   now.Add(time.Duration(i) * time.Second),
+			LastL0Score: 3.0,
+			Goroutines:  v,
+		}
+	}
+	pm.mu.Lock()
+	pm.samples = samples
+	pm.mu.Unlock()
+
+	mockT := &mockTestingT{T: t}
+	level := pm.CheckDegradation(mockT, DefaultDegradationAssertion(), 100)
+	assert.Equal(t, LevelOK, level)
+}
+
+func TestCheckDegradation_GoroutineMonotonicLeakFail(t *testing.T) {
+	t.Parallel()
+	pm := NewPressureMonitor(nil, nil)
+	now := time.Now()
+	samples := make([]PressureSample, 20)
+	for i := range samples {
+		samples[i] = PressureSample{
+			Timestamp:   now.Add(time.Duration(i) * time.Second),
+			LastL0Score: 3.0,
+			Goroutines:  100 + i,
+		}
+	}
+	pm.mu.Lock()
+	pm.samples = samples
+	pm.mu.Unlock()
+
+	mockT := &mockTestingT{T: t}
+	level := pm.CheckDegradation(mockT, DefaultDegradationAssertion(), 100)
+	assert.Equal(t, LevelFail, level)
+}
+
+func TestGoroutineTrendSteadyAndRising(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	flat := make([]PressureSample, 6)
+	for i := range flat {
+		flat[i] = PressureSample{Timestamp: now.Add(time.Duration(i) * time.Second), Goroutines: 100}
+	}
+	net, slope := GoroutineTrend(flat)
+	assert.Equal(t, 0.0, net)
+	assert.Equal(t, 0.0, slope)
+
+	rising := make([]PressureSample, 6)
+	for i := range rising {
+		rising[i] = PressureSample{Timestamp: now.Add(time.Duration(i) * time.Second), Goroutines: 100 + i*10}
+	}
+	net, slope = GoroutineTrend(rising)
+	assert.True(t, net > 0)
+	assert.True(t, slope > 0)
 }
 
 func TestCheckDegradation_ActiveRetriesFail(t *testing.T) {

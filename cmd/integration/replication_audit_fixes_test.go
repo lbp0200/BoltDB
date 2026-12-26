@@ -11,13 +11,20 @@ import (
 	"time"
 
 	"github.com/lbp0200/BoltDB/internal/replication"
+	"github.com/lbp0200/BoltDB/internal/store"
 )
 
 // TestReplicationAudit_LegacySyncWire verifies Redis legacy SYNC framing:
 // the server sends an RDB bulk directly, without a +FULLRESYNC prefix.
 func TestReplicationAudit_LegacySyncWire(t *testing.T) {
-	srv := StartIsolatedServer(t)
-	srv.Handler.Replication = replication.NewReplicationManager(srv.DB)
+	// 先在 StartIsolatedServer 前注入 ReplicationManager：StartIsolatedServer 会立即
+	// 启动监听 goroutine，若先启动再写 Handler.Replication，会与连接 goroutine
+	// 的 installReplicationApplyObserver() 并发读写产生 DATA RACE。
+	srv := StartIsolatedServerWithOptions(t, IsolatedServerOptions{
+		NewReplicationManager: func(db *store.BotreonStore) *replication.ReplicationManager {
+			return replication.NewReplicationManager(db)
+		},
+	})
 
 	conn, err := net.DialTimeout("tcp", srv.Addr, 2*time.Second)
 	if err != nil {
@@ -77,8 +84,12 @@ func TestReplicationAudit_RoleWireShape(t *testing.T) {
 }
 
 func TestReplicationAudit_ReplicaOfPortZeroAndRestore(t *testing.T) {
-	srv := StartIsolatedServer(t)
-	srv.Handler.Replication = replication.NewReplicationManager(srv.DB)
+	// 同上：启动监听前构造复制管理器，避免与连接 observer 安装并发读写。
+	srv := StartIsolatedServerWithOptions(t, IsolatedServerOptions{
+		NewReplicationManager: func(db *store.BotreonStore) *replication.ReplicationManager {
+			return replication.NewReplicationManager(db)
+		},
+	})
 	ctx := t.Context()
 	if err := srv.Client.Do(ctx, "REPLICAOF", "127.0.0.1", "0").Err(); err != nil {
 		t.Fatalf("REPLICAOF port zero: %v", err)
