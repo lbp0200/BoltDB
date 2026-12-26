@@ -177,8 +177,13 @@ The replica tracks two cursors:
 These are excluded because the master only logs data-changing commands. Counting
 them on the replica would drift the watermark and force spurious FULLRESYNCs.
 
-After a FULLRESYNC, the replica's `lastAppliedTS` is initialized from the
-`+FULLRESYNC <replid> <offset> <snapshotTS>` response (the 4th field).
+After a FULLRESYNC, the replica's `lastAppliedTS`, `lastReplId` and `lastOffset`
+are taken from the `+FULLRESYNC <replid> <offset> <snapshotTS>` response (the 4th
+field), but are committed **only after the RDB payload has been loaded
+successfully** (`applyFullResyncHeader`). Until then the previous cursors stay
+in place: an RDB read/load failure therefore cannot leave a replica advertising
+the unloaded snapshot's ts (which would let a reconnect CONTINUE past the whole
+snapshot).
 
 ## RDB Snapshot (GenerateRDB)
 

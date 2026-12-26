@@ -66,6 +66,32 @@
 - `TestMaxmemoryEvictionAdmissionIgnoresConcurrentAlloc` 确定性模拟准入后并发分配，
   验证命令不被误拒。
 
+## 2.3 CLIENT LIST 订阅计数 DATA RACE
+
+**现象**：全量 `-race` 中 `TestFuzzServerConcurrentStateChaos` 报 DATA RACE——
+`clientListRESP` 无锁读取 `state.subscriber.Channels/Patterns`，与并发 `UNSUBSCRIBE`
+的 map delete 竞争。
+
+**修复**：store 层新增 `Subscriber.SubscriptionCounts()` 在单次读锁内返回 total/
+channels/patterns；`CLIENT LIST` 改用它。定向 `-race` 验证 chaos 用例、`internal/store`、
+`internal/server` 全绿。
+
+## 2.4 FULLRESYNC 响应头提前提交 applied 水位
+
+**现象**：全量门禁一次间歇失败（`TestRegressionSlaveConnectionOwnership`，0.05s）：
+`slave GET key1 failed: redis: nil`，单独重复 20 次均 PASS。
+
+**根因**：`sendPSYNC` 解析 `+FULLRESYNC ... <ts>` 后立即写入 `lastAppliedTS`（以及
+replId/offset），但 RDB 正文尚未读取、加载。`WaitForReplicaSync` 仅比较该水位，因而在
+RDB 加载完成前就判定“已同步”；更严重的是若 RDB 读取/加载失败，重连会带着未加载快照的
+ts 走 PSYNC CONTINUE，漏掉整份快照数据。
+
+**修复**：`sendPSYNC` 返回待提交的 `fullResyncHeader`，仅在 `LoadRDB` 成功后调用
+`applyFullResyncHeader`。新增 `fullresync_state_test.go`：① 截断 RDB 失败时旧
+replId/offset/appliedTS 必须保持不变（pre-fix 红：被覆盖为 `replid`/42）；② 加载成功
+后状态才提交且快照数据可读（pre-fix 红：key not found）。post-fix `internal/replication`
+全包 `-race` 通过（55.9s）。
+
 ## 3. 验证证据
 
 ### 3.1 放大与正式 smoke
@@ -88,14 +114,27 @@
 - 复制三件套 `DuplicateWindowMeasurement`、`SnapshotFullresyncOffset`、`PsyncReconnectNoLoss`：
   PASS（87.499s）。
 - maxmemory 26 项定向 PASS，含 noeviction、MULTI/EXEC、Lua、副本豁免与新增并发准入测试。
+- **最终全量门禁 PASS（2026-12-26，`-count=1`）**：
+  `go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...`：
+  13 个 internal 包全绿（`internal/store` 91.0s、`internal/replication` 55.9s、
+  `internal/server` 34.0s 等）；`cmd/integration` 1540.6s、`regressions` 1026.9s；
+  无 DATA RACE；`govulncheck` 0 漏洞；静态门禁全绿（gofmt/go fix 输出 0 行）。
 
 日志：`/root/tmp/BoltDB/feature-related-internal.log`、`feature-related-integration.log`、
-`feature-replication-regressions.log`、`maxmemory-admission-server.log`。
+`feature-replication-regressions.log`、`maxmemory-admission-server.log`、`fullgate-final.log`。
+
+### 3.3 基础 soak B（提升基线，不代替 feature）
+
+2026-12-26 07:14 UTC 完成（`/root/soak/BoltDB-r1-b/report/`）：5h standalone 18004.62s
+（600 样本、health 1.00、0 anomalies）+ 15m short-strict + 30m replication；evolution gate
+PASS、Overall PASS。
 
 ## 4. 未完成与边界
 
-- 发版长时 feature soak（1–2h standalone + 15m short-strict + 30m replication）待执行。
-- 基础 B soak 使用旧代码快照独立运行，不能替代本次 feature 验证，也不能覆盖新修复。
+- 发版长时 feature soak（1h standalone + 15m short-strict + 30m replication）待执行；
+  之前一轮启动 4 分钟后因合入 FULLRESYNC 水位修复而停止（产物改名
+  `BoltDB-feature-release-aborted`），须用最终代码重跑并通过。
+- 基础 B soak（5h+15m+30m）已 PASS；C=12h、D=8h 基础 soak 与最终发版/部署待执行。
 - 首次 20s 脚本 smoke 曾出现两个未展开的 replication hard errors；补充逐条日志后未再复现，
-  不宣称该间歇问题已修复。
-- 最终静态门禁、全量 `-race -p=1`、govulncheck、tag 与部署仍需在收尾时重新执行。
+  不宣称该间歇问题已修复（现已为 hardErrs 输出逐条日志）。
+- 最终发版前需在最终代码上重跑 govulncheck/tag/GHA 与 118/2.16 部署巡检。

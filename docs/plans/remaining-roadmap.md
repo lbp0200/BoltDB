@@ -155,15 +155,21 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
   ③ soak 采样生命周期修正：负载结束立即 cancel+Wait（避免停服/下一阶段混入）、standalone
   区分停服泄漏基线与稳态负载基线；goroutine 判据改「净增长 + 回归斜率」，短窗口仅强上升
   趋势告警、长窗口保留泄漏判据；`TestRegressionFailoverOscillation` 已复验通过。
-- **B 阶段已启动（detach）**：5h standalone + 15m short-strict + 30m replication，产物
-  `/root/soak/BoltDB-r1-b/`；后续 C=12h standalone+1h replication、D=8h standalone+1h
-  replication（可据剩余窗口缩减，不压缩修复/部署巡检）。
+- **B 阶段已完成（2026-12-26 07:14 UTC）**：5h standalone（18004.62s，600 样本，health 1.00，
+  goroutine delta -13、净增长为负）+ 15m short-strict + 30m replication PASS，evolution gate PASS、
+  0 anomalies；产物 `/root/soak/BoltDB-r1-b/report/`。
 - **A 阶段已完成**：1h standalone+15m+30m PASS；报告 `/root/soak/BoltDB-r1/report/`。
 - **feature profile 实现与 smoke 已完成（2026-12-26）**：P0-A/P0-B/P0-C 落地；3m+1m+2m
   三阶段 PASS（`118:/root/soak/BoltDB-feature-smoke-admit/summary.md`）。修复普通 BGSAVE
   完整 RDB `[]byte` 峰值（改流式临时文件 + rename）及淘汰策略并发准入误判 OOM；1MiB
   放大复验、相关包/集成回归、复制三件套均 PASS。详见
-  `docs/audits/soak-feature-profile-2026-12-26.md`。下一步为发版长时 feature soak 与最终全量门禁。
+  `docs/audits/soak-feature-profile-2026-12-26.md`。
+- **最终门禁暴露并修复的两处并发缺陷**：① `CLIENT LIST` 读取订阅计数未持 subscriber
+  锁（与并发 UNSUBSCRIBE 形成 DATA RACE）→ `SubscriptionCounts()` 单次读锁；
+  ② `sendPSYNC` 解析 FULLRESYNC 响应头后立即提交 `lastReplId/lastOffset/lastAppliedTS`，
+  而 RDB 尚未读取/加载 → 等待方提前判定已同步、RDB 加载失败重连还可用未加载快照的 ts
+  走 CONTINUE 漏数据。改为 RDB 加载成功后才 `applyFullResyncHeader`（pre-fix 红测试
+  `fullresync_state_test.go`）。后续：发版 feature soak（1h+15m+30m）→ C/D 基础 soak。
 
 ## 9. 连接读模型已知边界（记录：2026-12-25）
 

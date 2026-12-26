@@ -28,8 +28,8 @@
 > **当前路线（2026-12-25；R2 完成）**：R2 三语言端到端回归已完成（redis-py 355/node 222/
 > cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF reader 抢读、TS.INFO RESP2 Null）——报告
 > `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`；**R1 进行中**：第三次全量
-> `-race -p=1` 门禁全绿（integration 1506.548s/regressions 1001.780s），govulncheck 0，
-> B=5h soak 已 detach（C=12h、D=8h 待续）。详见 `remaining-roadmap.md` §8。
+> `-race -p=1` 门禁全绿（integration 1506.548s/regressions 1001.780s），govulncheck 0；
+> B=5h+15m+30m soak PASS（2026-12-26 07:14 UTC）；C=12h、D=8h 待续。详见 `remaining-roadmap.md` §8。
 > B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
@@ -64,7 +64,7 @@
 
 方案：`docs/plans/soak-feature-profile.md`；报告：`docs/audits/soak-feature-profile-2026-12-26.md`。
 **P0-A/P0-B/P0-C 已实现，3m+1m+2m feature smoke PASS；发版长时 feature soak 待执行。**
-基础 B/C/D 仍不等于 C1–C3 特性验证。
+基础 B/C/D 仍不等于 C1–C3 特性验证（B 基础 soak 已 PASS）。
 
 - **P0-A 基础清理/严格判据**：soak replication cleanup 走 StopSlaveReplication → listener →
   Handler.Shutdown → backup.Wait → DB.Close；`SOAK_REPL_STRICT_CONVERGENCE=1` 超时判死；
@@ -85,6 +85,9 @@
 - **smoke 暴露并已修复两处生产路径问题**：普通 BGSAVE 改为流式临时文件 + rename，避免完整
   RDB `[]byte` 峰值；淘汰策略的准入在快照读锁前统一完成，消除并发分配导致的误判 OOM。
   1MiB 放大复验与正式 16MiB 三阶段 smoke 均 PASS，相关包/集成/复制三件套回归全绿。
+- **最终门禁增修两处并发缺陷**：CLIENT LIST 订阅计数 DATA RACE（`SubscriptionCounts()`
+  单次读锁）；FULLRESYNC 响应头提前提交 applied ts（改为 RDB 加载成功后再提交，避免
+  WaitForReplicaSync 提前通过与 RDB 失败重连漏快照）。
 
 ### 下一步实施路线（2026-12-25 规划）
 
