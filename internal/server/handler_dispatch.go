@@ -48,7 +48,21 @@ func (h *Handler) waitPauseWindow(state *connState) {
 	}
 }
 
+// executeCommand 供测试与未持有快照锁的直接调用：入口先完成淘汰策略下的内准入
+// （嵌套路径用 executeCommandWithAdmission 复用外层决定）。
+//
+//nolint:unused // 仅测试直接调用；生产路径走 executeCommandWithAdmission。
 func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, remoteAddr string) proto.RESP {
+	return h.executeCommandWithAdmission(state, cmd, args, remoteAddr, h.admitCommandMemory(cmd))
+}
+
+func (h *Handler) executeCommandWithAdmission(
+	state *connState,
+	cmd string,
+	args [][]byte,
+	remoteAddr string,
+	admission memoryAdmission,
+) proto.RESP {
 	if state == nil {
 		return proto.NewError("ERR internal error: nil connState")
 	}
@@ -71,7 +85,7 @@ func (h *Handler) executeCommand(state *connState, cmd string, args [][]byte, re
 		remoteAddr,
 	)
 	defer finish()
-	resp, reset, rejected := h.prepareCommandExecution(state, cmd, args)
+	resp, reset, rejected := h.prepareCommandExecution(state, cmd, args, admission)
 	if rejected {
 		return resp
 	}
@@ -1273,7 +1287,12 @@ func (h *Handler) trackCommandExecution(
 	}
 }
 
-func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][]byte) (proto.RESP, func(), bool) {
+func (h *Handler) prepareCommandExecution(
+	state *connState,
+	cmd string,
+	args [][]byte,
+	admission memoryAdmission,
+) (proto.RESP, func(), bool) {
 	if !h.pauseExempt(cmd) {
 		h.waitPauseWindow(state)
 	}
@@ -1289,9 +1308,14 @@ func (h *Handler) prepareCommandExecution(state *connState, cmd string, args [][
 	if authzResp != nil {
 		return h.rejectCommandForTransaction(state, cmd, authzResp), func() {}, true
 	}
-	// C2.1 maxmemory/noeviction：超限时拒绝会增长内存的写命令（对齐 Redis denyoom，
+	// C2.1/C2 P2 maxmemory：超限时拒绝会增长内存的写命令（对齐 Redis denyoom，
 	// 事务内入队期报错并置 dirty；OOM 文案见 oomCommandError）。
-	if oomResp := h.checkOOMCommand(cmd); oomResp != nil {
+	// 淘汰策略的准入已在锁外预决定；noeviction 仍在此按实时内存判定。
+	if admission.decided {
+		if admission.reject {
+			return h.rejectCommandForTransaction(state, cmd, proto.NewError(oomCommandError)), func() {}, true
+		}
+	} else if oomResp := h.checkOOMCommand(cmd); oomResp != nil {
 		return h.rejectCommandForTransaction(state, cmd, oomResp), func() {}, true
 	}
 	principal := h.currentUsername(state)

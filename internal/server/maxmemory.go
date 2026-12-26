@@ -97,7 +97,14 @@ func (h *Handler) isOOMCommand(cmd string) bool {
 }
 
 // checkOOMCommand 对齐 Redis processCommand 的 denyoom 检查：超限时返回 OOM 错误。
+//
+// 仅 noeviction 策略在此实时判定；淘汰策略的准入已在取 SnapshotMuRLock 之前由
+// admitCommandMemory 完成（先同步淘汰、淘汰后仍超限才拒绝）。这里不再按实时
+// MemStats 复判，避免并发写者在淘汰与准入之间抬高 Alloc 造成误判 OOM。
 func (h *Handler) checkOOMCommand(cmd string) proto.RESP {
+	if evictionPolicy(h.evictionPolicy.Load()) != policyNoEviction {
+		return nil
+	}
 	if h.isOOMCommand(cmd) {
 		return proto.NewError(oomCommandError)
 	}

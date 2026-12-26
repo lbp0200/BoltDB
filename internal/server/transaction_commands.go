@@ -171,10 +171,14 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 	}
 	// C2.1 对齐 Redis 8.2.1 实测：入队时未超限、EXEC 时内存已超限 → 整事务
 	// EXECABORT（含任意 OOM 非豁免写命令即中止），不执行任何命令。
-	for _, tc := range state.commands {
-		if h.isOOMCommand(tc.Command) {
-			h.resetTransaction(state)
-			return proto.NewError("EXECABORT Transaction discarded because of: " + oomCommandError)
+	// 淘汰策略下 EXEC 准入已在取 SnapshotMuRLock 前完成（同步淘汰后仍超限则
+	// 已拒绝），持锁后不能再按实时 MemStats 复判。
+	if evictionPolicy(h.evictionPolicy.Load()) == policyNoEviction {
+		for _, tc := range state.commands {
+			if h.isOOMCommand(tc.Command) {
+				h.resetTransaction(state)
+				return proto.NewError("EXECABORT Transaction discarded because of: " + oomCommandError)
+			}
 		}
 	}
 
@@ -190,7 +194,13 @@ func (h *Handler) handleEXEC(state *connState, args [][]byte, remoteAddr string)
 			results[i] = denied
 			continue
 		}
-		results[i] = h.executeCommand(state, tc.Command, tc.Args, remoteAddr)
+		results[i] = h.executeCommandWithAdmission(
+			state,
+			tc.Command,
+			tc.Args,
+			remoteAddr,
+			h.nestedCommandAdmission(),
+		)
 		if !isErrorResponse(results[i]) && isWriteCommand(tc.Command) {
 			txWriteKeys = append(txWriteKeys, writeKeysForTracking(tc.Command, tc.Args)...)
 		}

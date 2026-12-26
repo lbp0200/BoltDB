@@ -284,11 +284,12 @@ func (h *Handler) authorizePubSubRestricted(state *connState, cmd string, args [
 // 与 processRequest 一样处理写命令的 snapshot 读锁、复制传播与 MONITOR 广播。
 func (h *Handler) executePubSubNormal(state *connState, cmd string, req *proto.Array, remoteAddr string) proto.RESP {
 	args := req.Args
+	admission := h.admitCommandMemory(cmd)
 	if h.Db != nil && (isWriteCommand(cmd) || cmd == "EXEC") {
 		h.Db.SnapshotMuRLock()
 		defer h.Db.SnapshotMuRUnlock()
 	}
-	resp := h.executeCommand(state, cmd, args[1:], remoteAddr)
+	resp := h.executeCommandWithAdmission(state, cmd, args[1:], remoteAddr, admission)
 	h.propagateCommandResult(cmd, args, resp)
 	if cmd != "MONITOR" {
 		h.broadcastToMonitors(cmd, args[1:], remoteAddr)

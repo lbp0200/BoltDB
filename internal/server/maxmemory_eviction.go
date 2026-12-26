@@ -188,20 +188,72 @@ func (h *Handler) applyMaxMemoryPolicyConfig() {
 	}
 }
 
-// maybeEvictForCommand 在写命令/EXEC/脚本入口（processRequest 取 SnapshotMuRLock 之前）
-// 尝试淘汰，避免持有快照读锁时写 store。
-func (h *Handler) maybeEvictForCommand(cmd string) {
-	if h.evictionPolicy.Load() == int32(policyNoEviction) {
-		return
-	}
+// memoryAdmission 是淘汰策略下在取 SnapshotMuRLock 之前完成的 maxmemory 准入决定。
+//
+// decided=false 表示未做预决定（noeviction 策略或非写命令），由
+// prepareCommandExecution 内的 checkOOMCommand 按原有 noeviction 语义实时判定。
+// decided=true 时拒绝与否已在锁外确定：淘汰删除本身要取 SnapshotMuRLock，
+// 不能在持锁后补做（与 BGSAVE/FULLRESYNC 写锁等待者交错会嵌套 RLock 死锁）；
+// 同时也不能在持锁后按实时 MemStats 再判一次，否则并发写者在淘汰与准入之间
+// 抬高 Alloc 会把本可通过淘汰恢复的命令误判为 OOM。
+type memoryAdmission struct {
+	decided bool
+	reject  bool
+}
+
+// commandTriggersEviction 报告命令入口是否应尝试按 maxmemory 淘汰。
+func commandTriggersEviction(cmd string) bool {
 	switch cmd {
 	case "EXEC", "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO", "FCALL", "FCALL_RO":
+		return true
 	default:
-		if !isWriteCommand(cmd) {
-			return
-		}
+		return isWriteCommand(cmd)
 	}
-	h.maybeEvictForMemory()
+}
+
+// commandSubjectToOOM 报告命令是否在淘汰后仍超限时应被 OOM 拒绝。
+// 豁免写命令（DEL/EXPIRE/...）只触发淘汰、不拒绝；只读脚本（*_RO）同理。
+func commandSubjectToOOM(cmd string) bool {
+	switch cmd {
+	case "EXEC", "EVAL", "EVALSHA", "FCALL":
+		return true
+	case "EVAL_RO", "EVALSHA_RO", "FCALL_RO":
+		return false
+	default:
+		return isWriteCommand(cmd) && !oomExemptWriteCommands[cmd]
+	}
+}
+
+// admitCommandMemory 在写命令/EXEC/脚本入口（取 SnapshotMuRLock 之前）完成
+// 淘汰策略下的内存准入：超限时在 keyEvictMu 内同步淘汰，淘汰后仍超限且命令
+// 受 denyoom 约束才标记拒绝。拒绝在 prepareCommandExecution 中（认证/ACL 之后）
+// 生效，以保持原有错误优先级。
+func (h *Handler) admitCommandMemory(cmd string) memoryAdmission {
+	if evictionPolicy(h.evictionPolicy.Load()) == policyNoEviction {
+		return memoryAdmission{}
+	}
+	admission := memoryAdmission{decided: true}
+	if h.Db == nil || h.maxMemoryBytes.Load() <= 0 || !commandTriggersEviction(cmd) {
+		return admission
+	}
+	h.keyEvictMu.Lock()
+	defer h.keyEvictMu.Unlock()
+	underLimit := true
+	if h.memoryOverLimit() {
+		underLimit = h.evictForMemoryLocked()
+	}
+	admission.reject = !underLimit && commandSubjectToOOM(cmd)
+	return admission
+}
+
+// nestedCommandAdmission 用于 EXEC 内命令 / Lua redis.call 等已在外层完成准入、
+// 且外层已持有 SnapshotMuRLock 的嵌套路径：淘汰策略下沿用外层决定（不在此
+// 嵌套淘汰/复判）；noeviction 保持原有实时判定（decided=false）。
+func (h *Handler) nestedCommandAdmission() memoryAdmission {
+	if evictionPolicy(h.evictionPolicy.Load()) == policyNoEviction {
+		return memoryAdmission{}
+	}
+	return memoryAdmission{decided: true}
 }
 
 // maybeEvictForMemory 在当前内存超限时按策略淘汰直到回到限额以下、无可淘汰 key
@@ -221,13 +273,15 @@ func (h *Handler) maybeEvictForMemory() {
 }
 
 // evictForMemoryLocked 调用方必须持有 keyEvictMu。
-func (h *Handler) evictForMemoryLocked() {
+// 返回退出时是否已回到限额以下（供准入决定使用，避免再读一次 MemStats
+// 而把并发写者刚抬高的 Alloc 误判为淘汰失败）。
+func (h *Handler) evictForMemoryLocked() (underLimit bool) {
 	if h.maxMemoryBytes.Load() <= 0 {
-		return
+		return true
 	}
 	pol := evictionPolicy(h.evictionPolicy.Load())
 	if pol == policyNoEviction {
-		return
+		return true
 	}
 	samples := int(h.evictionSamples.Load())
 	if samples < 1 || samples > 64 {
@@ -235,22 +289,54 @@ func (h *Handler) evictForMemoryLocked() {
 	}
 	evicted := 0
 	batch := 1
+	reason := "limit_reached"
+	lastCandidates := 0
+	var lastErr error
+	defer func() {
+		if underLimit {
+			return
+		}
+		logger.Logger.Warn().
+			Str("reason", reason).
+			Int("evicted_this_call", evicted).
+			Int("batch", batch).
+			Int("candidates", lastCandidates).
+			Int64("used_memory", h.usedMemoryBytes()).
+			Int64("maxmemory", h.maxMemoryBytes.Load()).
+			Err(lastErr).
+			Msg("maxmemory eviction finished above limit")
+	}()
 	for evicted < maxEvictionKeysPerCall {
 		if !h.memoryOverLimit() {
-			return
+			return true
 		}
 		need := max(samples, batch)
 		candidates, err := h.Db.SampleKeys(need, pol.volatileOnly())
-		if err != nil || len(candidates) == 0 {
-			return
+		lastCandidates = len(candidates)
+		if err != nil {
+			reason = "sample_error"
+			lastErr = err
+			return !h.memoryOverLimit()
+		}
+		if len(candidates) == 0 {
+			reason = "no_candidates"
+			return !h.memoryOverLimit()
 		}
 		victims := h.pickEvictionVictims(pol, candidates, batch)
 		if len(victims) == 0 {
-			return
+			reason = "no_victims"
+			return !h.memoryOverLimit()
 		}
-		n := h.deleteEvictedKeys(victims)
+		n, deleteErr := h.deleteEvictedKeys(victims)
+		if deleteErr != nil {
+			lastErr = deleteErr
+		}
 		if n == 0 {
-			return
+			reason = "delete_noop"
+			if deleteErr != nil {
+				reason = "delete_error"
+			}
+			return !h.memoryOverLimit()
 		}
 		evicted += n
 		// C2.1 口径边界：MemStats.Alloc 在 Go GC 前不会因删除 key 下降；
@@ -260,6 +346,8 @@ func (h *Handler) evictForMemoryLocked() {
 			batch *= 2
 		}
 	}
+	reason = "cap_reached"
+	return !h.memoryOverLimit()
 }
 
 // pickEvictionVictims 从采样候选中按策略选出最多 batch 个淘汰目标。
@@ -331,16 +419,23 @@ func (h *Handler) pickEvictionVictims(
 // deleteEvictedKeys 删除一批被淘汰 key（带快照读锁屏障），并完成：
 // tracking 失效（含过期调度清理）、主节点 DEL 传播到副本、evicted_keys 计数。
 // 返回实际删除的 key（不存在的跳过）。调用方不得持有 connsMu/state.mu。
-func (h *Handler) deleteEvictedKeys(keys []string) int {
+func (h *Handler) deleteEvictedKeys(keys []string) (int, error) {
 	if len(keys) == 0 {
-		return 0
+		return 0, nil
 	}
 	deleted := make([]string, 0, len(keys))
+	var firstErr error
 	if h.Db != nil {
 		h.Db.SnapshotMuRLock()
 		for _, k := range keys {
 			n, err := h.Db.Del(k)
-			if err != nil || n <= 0 {
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			if n <= 0 {
 				continue
 			}
 			deleted = append(deleted, k)
@@ -348,7 +443,7 @@ func (h *Handler) deleteEvictedKeys(keys []string) int {
 		h.Db.SnapshotMuRUnlock()
 	}
 	if len(deleted) == 0 {
-		return 0
+		return 0, firstErr
 	}
 	if h.evictionLRUActive() {
 		ring := h.ensureLRURing()
@@ -370,5 +465,5 @@ func (h *Handler) deleteEvictedKeys(keys []string) int {
 	logger.Logger.Debug().
 		Int("evicted", len(deleted)).
 		Msg("maxmemory 淘汰删除 keys")
-	return len(deleted)
+	return len(deleted), firstErr
 }

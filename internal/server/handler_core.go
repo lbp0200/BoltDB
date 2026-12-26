@@ -1078,9 +1078,9 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 		return resp
 	}
 
-	// C2 P2 淘汰策略：写命令/EXEC/脚本入口在获取 SnapshotMuRLock 之前尝试按 maxmemory
-	// 淘汰（淘汰删除自带 SnapshotMuRLock，不能嵌套在本锁内）。
-	h.maybeEvictForCommand(cmd)
+	// C2 P2 淘汰策略：写命令/EXEC/脚本入口在获取 SnapshotMuRLock 之前完成 maxmemory
+	// 准入（超限先同步淘汰；淘汰删除自带 SnapshotMuRLock，不能嵌套在本锁内）。
+	admission := h.admitCommandMemory(cmd)
 
 	// Issue #3：读锁跨越 executeCommand（badger 提交）与下面的
 	// PropagateCommand（offset = backlog.Append）。FULLRESYNC 持写锁
@@ -1091,11 +1091,12 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 		defer h.Db.SnapshotMuRUnlock()
 	}
 
-	resp := h.executeCommand(
+	resp := h.executeCommandWithAdmission(
 		state,
 		cmd,
 		args[1:],
 		remoteAddr,
+		admission,
 	)
 	if resp == nil {
 		logger.Logger.Error().

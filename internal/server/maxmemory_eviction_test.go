@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -264,5 +265,42 @@ func TestMaxmemoryEvictionBelowBaselineOOM(t *testing.T) {
 	assert.Equal(t, int64(0), dbsizeOf(t, h, state))
 	adminErr(t, adminExec(t, h, state, "SET", "bl:new", "v"),
 		"OOM command not allowed when used memory > 'maxmemory'.")
+	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory", "0"))
+}
+
+// TestMaxmemoryEvictionAdmissionIgnoresConcurrentAlloc 模拟并发写者竞态：
+// 锁外准入时未超限（decided=true、reject=false），随后其他写者分配把 Alloc
+// 推过上限；该命令进入 prepareCommandExecution 后不得再按实时 MemStats 判 OOM。
+// 旧行为下 checkOOMCommand 会看到超限而拒绝本可继续执行的命令。
+func TestMaxmemoryEvictionAdmissionIgnoresConcurrentAlloc(t *testing.T) {
+	h, state := setupTestHandler(t)
+	defer h.Db.Close()
+
+	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory-policy", "allkeys-random"))
+	fillEvictionKeys(t, h, state, "admit:", 4, 32*1024, 0)
+	used := infoSectionField(t, h, state, "memory", "used_memory")
+	assert.Equal(t, proto.OK, adminExec(t, h, state,
+		"CONFIG", "SET", "maxmemory", strconv.FormatInt(used+16*1024*1024, 10)))
+
+	admission := h.admitCommandMemory("SET")
+	assert.True(t, admission.decided)
+	assert.True(t, !admission.reject)
+	// 模拟并发写者的瞬时分配（保持存活直到命令返回）。
+	ballast := make([]byte, 32*1024*1024)
+	for i := 0; i < len(ballast); i += 4096 {
+		ballast[i] = 1
+	}
+	runtime.KeepAlive(ballast)
+	assert.True(t, h.memoryOverLimit())
+
+	resp := h.executeCommandWithAdmission(
+		state,
+		"SET",
+		[][]byte{[]byte("admit:new"), []byte("v")},
+		"127.0.0.1:1",
+		admission,
+	)
+	runtime.KeepAlive(ballast)
+	assert.Equal(t, proto.OK, resp)
 	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory", "0"))
 }

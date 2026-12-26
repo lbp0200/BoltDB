@@ -184,7 +184,13 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 		sb.running.dirty.Store(true) // SCRIPT KILL 据此拒绝 UNKILLABLE
 	}
 	state := sb.newScriptConnState()
-	resp := sb.handler.executeCommand(state, cmd, args, sb.remoteAddr)
+	resp := sb.handler.executeCommandWithAdmission(
+		state,
+		cmd,
+		args,
+		sb.remoteAddr,
+		sb.handler.nestedCommandAdmission(),
+	)
 	if !isErrorResponse(resp) && isWriteCommand(cmd) {
 		sb.writeKeys = append(sb.writeKeys, writeKeysForTracking(cmd, args)...)
 	}
