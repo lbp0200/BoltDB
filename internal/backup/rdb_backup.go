@@ -49,7 +49,13 @@ func (rbm *RDBBackupManager) Backup(backupDir string) (string, error) {
 			_ = os.Remove(tmpFile.Name())
 		}
 	}()
-	if err := replication.GenerateRDBToWriter(rbm.store, tmpFile); err != nil {
+	// BGSAVE 无绑定偏移，但 RDB 生成仍需 snapshotMu 写栅栏：managed 模式 View
+	// 读最新版本（无 MVCC 快照隔离），并发写/淘汰删除（均持读锁）会使 TYPE_
+	// 与值读到不同时间点，甚至报 Key not found（实测后台保存失败）。
+	rbm.store.SnapshotMuLock()
+	err = replication.GenerateRDBToWriter(rbm.store, tmpFile)
+	rbm.store.SnapshotMuUnlock()
+	if err != nil {
 		return "", fmt.Errorf("generate RDB failed: %w", err)
 	}
 	if err := tmpFile.Close(); err != nil {
@@ -83,8 +89,10 @@ func (rbm *RDBBackupManager) BackupWithCompression(backupDir string) (string, er
 	timestamp := time.Now().Format("20060102_150405")
 	backupFile := filepath.Join(backupDir, fmt.Sprintf("dump_%s.rdb.gz", timestamp))
 
-	// 生成RDB数据
+	// 与流式备份同样持 snapshotMu 写栅栏，避免并发写/删除造成撕裂快照。
+	rbm.store.SnapshotMuLock()
 	rdbData, err := replication.GenerateRDB(rbm.store)
+	rbm.store.SnapshotMuUnlock()
 	if err != nil {
 		return "", fmt.Errorf("generate RDB failed: %w", err)
 	}

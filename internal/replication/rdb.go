@@ -583,8 +583,8 @@ func GenerateRDB(s *store.BotreonStore) ([]byte, error) {
 
 // GenerateRDBWithSnapshotLock 在调用方已持有 SnapshotMu 写锁的前提下
 // 生成 RDB。与 processRequest 读锁（commit → PropagateCommand）配合，
-// FULLRESYNC 看不到已提交未传播的写入。BGSAVE 等不绑定偏移的路径仍用
-// 普通 GenerateRDB。
+// FULLRESYNC 看不到已提交未传播的写入。不绑定偏移的 BGSAVE 由 backup 层
+// 在 Backup/BackupWithCompression 外包同一写栅栏，避免并发删除撕裂快照。
 func GenerateRDBWithSnapshotLock(s *store.BotreonStore) ([]byte, error) {
 	// 调用方已持写锁，这里直接复用 RDB 逻辑，不再额外加锁。
 	return GenerateRDB(s)
