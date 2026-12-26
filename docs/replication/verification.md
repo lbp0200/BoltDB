@@ -164,8 +164,11 @@ FEATURE_SOAK_ROOT=/root/soak/BoltDB-feature-release ./scripts/run_feature_soak.s
 
 硬判据：无负载 OOM；tracking invalidation、`evicted_keys`、`evicted_clients`、自动
 `rdb_saves`/RDB 文件、主从淘汰传播、真实 slave 断连恢复均必须出现；复制等待收敛并做
-全量 key/type/value 比对；完整清理后才判 goroutine 泄漏。失败保留全部日志与 seed，
-成功保留 summary/report/jsonl，仅清测试二进制和临时 Badger 数据。
+全量 key/type/value 比对；完整清理后才判 goroutine 泄漏。发版默认 `clients=2`、
+`headroom=128MiB`（`limit≈317MB`）：headroom 必须高于 Badger 固定缓存/memtable 与 GC
+底噪（16MiB 时即使删光全部 key 仍超限）；BGSAVE 瞬时分配仍会跨过限额触发真实淘汰。
+负载 OOM 始终为硬失败。失败保留全部日志与 seed，成功保留 summary/report/jsonl，仅清
+测试二进制和临时 Badger 数据。
 
 `cluster_scope=not-collected` 表示未采集集群健康数据，不代表集群已验证。报告示例：
 `118:/root/soak/BoltDB-feature-smoke-admit/summary.md`（2026-12-26，三阶段 PASS）。

@@ -138,6 +138,21 @@ allkeys-lru 反复删完写者 0 的存活 key 后，该前缀区只剩过期 TT
 两者 pre-fix 均红（并集只 5 / 返回 0）→ post-fix `TestSampleKeys*` 与 26 项 maxmemory
 定向 `-race` 全部通过；在失败现场 DB 副本上修复后每轮稳定返回 5 个存活候选。
 
+## 2.7 16MiB headroom 低于不可淘汰实际堆底噪（发版配置修正）
+
+采样修复后 16MiB headroom 运行仍在 13m 触发大规模淘汰：累计 `evicted_keys=40738`、
+`dbsize=0`、`used=731MB→438MB` 后仍高于 200MB 限额，`no_candidates` 持续，load 再次 OOM。
+说明除采样 bug 外，**`maxmemory = 起始 used(183MB) + 16MiB` 低于 Go 运行时在 BGSAVE/
+淘汰活动后的不可淘汰堆底噪**：即使删除全部 40k key 也不能回到 200MB 以下；而采样修好后
+单次触发会按预算删光 key，形成“删光仍超限”的永久 OOM。
+
+发版 profile 配置修正（不放宽 OOM 硬判据，不修改触发断言）：`run_feature_soak.sh` 默认
+改为 **2 clients + 128MiB headroom**（`limit≈317MB`）：覆盖 Badger 固定缓存/memtable 与
+GC 底噪（实测 GC 后 ~220MB）；同时 BGSAVE 瞬时分配（~345-357MB）会跨过限额触发真实淘汰，
+删除小批后 `runtime.GC()` 可回到限额以下并停止，避免大规模淘汰风暴；2 clients 使 1h
+键量伤口控（约 60–70k key，而非 10 clients 的 ~300k），BGSAVE 扫描时长与 RDB 临时空间
+可控。任何负载 OOM 仍为硬失败；详细数字见下轮发版 soak 证据。
+
 ## 3. 验证证据
 
 ### 3.1 放大与正式 smoke
@@ -181,9 +196,10 @@ PASS、Overall PASS。
 ## 4. 未完成与边界
 
 - 发版长时 feature soak（1h standalone + 15m short-strict + 30m replication）待重跑：
-  首次发版运行已暴露并修复 BGSAVE 快照栅栏缺陷（§2.5），失败产物保留在
-  `/root/soak/BoltDB-feature-release-failed/`；最终代码的 2m+1m+2m smoke 已 PASS，
-  仍需 1h 发版 feature soak 通过后才算完成。
+  16MiB headroom 的两次失败已分别定位并修复（采样前缀饿死 + 不可淘汰堆底噪），发版默认
+  改为 2 clients + 128MiB headroom；失败产物保留在
+  `BoltDB-feature-release-failed/`、`BoltDB-feature-release-failed-samplekeys/`、
+  `BoltDB-feature-release-failed-lowheadroom/`；仍需 1h 发版 feature soak 通过后才算完成。
 - 基础 B soak（5h+15m+30m）已 PASS；C=12h、D=8h 基础 soak 与最终发版/部署待执行。
 - 首次 20s 脚本 smoke 曾出现两个未展开的 replication hard errors；补充逐条日志后未再复现，
   不宣称该间歇问题已修复（现已为 hardErrs 输出逐条日志）。

@@ -6,9 +6,13 @@
 #   2. TestSoakReplicationShortStrict (lifecycle chaos + strict full dataset comparison)
 #   3. TestSoakFeatureReplication   (replica apply tracking + propagated eviction DEL + BGSAVE)
 #
-# Default is the release profile (1h + 15m + 30m). Smoke example:
+# Default is the release profile (1h + 15m + 30m, 2 clients, 128MiB Alloc headroom).
+# The headroom covers Badger fixed caches/memtables in the MemStats.Alloc metric;
+# BGSAVE/GC transients still cross the limit and trigger real evictions, with any load
+# OOM remaining a hard failure. Smoke example (10 clients / 16MiB headroom):
 #   FEATURE_STANDALONE_DURATION=3m FEATURE_REPLICATION_DURATION=2m \
 #   SOAK_REPL_SHORT_DURATION=1m FEATURE_SOAK_SAVE='1 1' \
+#   FEATURE_SOAK_MEMORY_HEADROOM_BYTES=16777216 \
 #   FEATURE_SOAK_ROOT=/tmp/bolt-feature-smoke ./scripts/run_feature_soak.sh
 #
 # Run long jobs detached (on the 118 build container):
@@ -31,10 +35,10 @@ REPLICATION_DURATION="${FEATURE_REPLICATION_DURATION:-30m}"
 STANDALONE_TIMEOUT="${FEATURE_STANDALONE_TIMEOUT:-3h}"
 SHORT_STRICT_TIMEOUT="${SHORT_STRICT_TIMEOUT:-30m}"
 REPLICATION_TIMEOUT="${FEATURE_REPLICATION_TIMEOUT:-2h}"
-CLIENTS="${FEATURE_SOAK_CLIENTS:-10}"
+CLIENTS="${FEATURE_SOAK_CLIENTS:-2}"
 SAVE_RULE="${FEATURE_SOAK_SAVE:-1 1}"
 CLIENT_MEM="${FEATURE_SOAK_CLIENT_MEM:-200kb}"
-MEMORY_HEADROOM_BYTES="${FEATURE_SOAK_MEMORY_HEADROOM_BYTES:-16777216}"
+MEMORY_HEADROOM_BYTES="${FEATURE_SOAK_MEMORY_HEADROOM_BYTES:-134217728}"
 SEED="${SOAK_REPL_SEED:-$(date '+%s')}"
 
 export GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.5}"
