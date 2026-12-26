@@ -1,0 +1,551 @@
+package integration
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/lbp0200/BoltDB/internal/testutil"
+	"github.com/redis/go-redis/v9"
+	"github.com/zeebo/assert"
+)
+
+func soakFeatureDuration() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("SOAK_FEATURE_DURATION"))
+	if raw == "" {
+		return 2 * time.Minute
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 2 * time.Minute
+	}
+	return d
+}
+
+func soakFeatureClients() int {
+	raw := strings.TrimSpace(os.Getenv("SOAK_FEATURE_CLIENTS"))
+	if raw == "" {
+		return 10
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return 10
+	}
+	if n > 100 {
+		return 100
+	}
+	return n
+}
+
+func soakFeatureEnv(name, def string) string {
+	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+		return v
+	}
+	return def
+}
+
+// soakFeatureMemoryHeadroom leaves room for Go heap/BGSAVE transient allocations
+// while keeping the limit low enough for sustained writes to cause real eviction.
+func soakFeatureMemoryHeadroom() int64 {
+	const defaultHeadroom = 16 * 1024 * 1024
+	raw := strings.TrimSpace(os.Getenv("SOAK_FEATURE_MAXMEMORY_HEADROOM_BYTES"))
+	if raw == "" {
+		return defaultHeadroom
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n <= 0 {
+		return defaultHeadroom
+	}
+	return n
+}
+
+func soakFeatureInfoInt(t *testing.T, info, field string) int64 {
+	t.Helper()
+	for line := range strings.SplitSeq(info, "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), field+":"); ok {
+			n, err := strconv.ParseInt(strings.TrimSpace(rest), 10, 64)
+			if err != nil {
+				t.Fatalf("INFO field %s non-numeric %q: %v", field, rest, err)
+			}
+			return n
+		}
+	}
+	t.Fatalf("INFO missing numeric field %q:\n%s", field, info)
+	return 0
+}
+
+func soakFeatureInfoString(info, field string) string {
+	for line := range strings.SplitSeq(info, "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), field+":"); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	return ""
+}
+
+func soakFeatureServerVersion(t *testing.T, client *redis.Client) string {
+	t.Helper()
+	info, err := client.Info(t.Context(), "server").Result()
+	assert.NoError(t, err)
+	version := soakFeatureInfoString(info, "redis_version")
+	assert.True(t, version != "")
+	return version
+}
+
+func soakFeatureLogOOMContext(t *testing.T, client *redis.Client, label string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	memInfo, memErr := client.Info(ctx, "memory").Result()
+	statsInfo, statsErr := client.Info(ctx, "stats").Result()
+	persistInfo, persistErr := client.Info(ctx, "persistence").Result()
+	dbSize, dbErr := client.DBSize(ctx).Result()
+	if memErr != nil || statsErr != nil || persistErr != nil || dbErr != nil {
+		t.Logf("%s: failed to collect OOM context: mem=%v stats=%v persistence=%v dbsize=%v",
+			label, memErr, statsErr, persistErr, dbErr)
+		return
+	}
+	t.Logf(
+		"%s: used=%d maxmemory=%d evicted_keys=%d dbsize=%d bgsave=%s last_save_sec=%d",
+		label,
+		soakFeatureInfoInt(t, memInfo, "used_memory"),
+		soakFeatureInfoInt(t, memInfo, "maxmemory"),
+		soakFeatureInfoInt(t, statsInfo, "evicted_keys"),
+		dbSize,
+		soakFeatureInfoString(persistInfo, "rdb_bgsave_in_progress"),
+		soakFeatureInfoInt(t, persistInfo, "rdb_last_bgsave_time_sec"),
+	)
+}
+
+func soakFeatureRESP3Send(conn net.Conn, args ...string) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "*%d\r\n", len(args))
+	for _, a := range args {
+		fmt.Fprintf(&b, "$%d\r\n%s\r\n", len(a), a)
+	}
+	_, err := conn.Write([]byte(b.String()))
+	return err
+}
+
+func soakFeatureIntReply(t *testing.T, c *resp3Conn, timeout time.Duration) int64 {
+	t.Helper()
+	v, err := c.read(timeout)
+	if err != nil || v.prefix != ':' {
+		t.Fatalf("expected integer reply, got %+v err=%v", v, err)
+	}
+	return v.num
+}
+
+func soakFeatureExpectFlushInvalidate(t *testing.T, c *resp3Conn, timeout time.Duration) {
+	t.Helper()
+	v, err := c.read(timeout)
+	if err != nil {
+		t.Fatalf("expected FLUSH invalidate push: %v", err)
+	}
+	if v.prefix != '>' || len(v.elems) != 2 || v.elems[0].str != "invalidate" || !v.elems[1].isNil {
+		t.Fatalf("expected invalidate null push, got %+v", v)
+	}
+}
+
+// soakFeatureTrackingChecks 覆盖默认 tracking / TTL 过期 / OPTIN CACHING YES /
+// BCAST PREFIX NOLOOP / REDIRECT 的真实 RESP3 推送，并断言 INFO tracking 指标可见。
+func soakFeatureTrackingChecks(t *testing.T, srv *IsolatedServer) {
+	t.Helper()
+	ctx := t.Context()
+	writer := srv.Client
+
+	// 默认按 key 追踪
+	tc := dialRESP3(t, srv.Addr)
+	resp3Hello3(t, tc)
+	tc.send(t, "CLIENT", "TRACKING", "ON")
+	resp3Expect(t, tc, '+', "OK", 2*time.Second)
+	key := "feature:track:key"
+	assert.NoError(t, writer.Set(ctx, key, "v1", 0).Err())
+	tc.send(t, "GET", key)
+	assert.Equal(t, "v1", resp3Expect(t, tc, '$', "", 2*time.Second).str)
+	assert.NoError(t, writer.Set(ctx, key, "v2", 0).Err())
+	tc.expectInvalidate(t, key, 2*time.Second)
+	assert.NoError(t, writer.FlushDB(ctx).Err())
+	soakFeatureExpectFlushInvalidate(t, tc, 2*time.Second)
+	clientsInfo, err := writer.Info(ctx, "clients").Result()
+	assert.NoError(t, err)
+	assert.True(t, soakFeatureInfoInt(t, clientsInfo, "tracking_clients") >= 1)
+	_ = tc.conn.Close()
+
+	// TTL 自然过期推送
+	ttlTracker := dialRESP3(t, srv.Addr)
+	resp3Hello3(t, ttlTracker)
+	ttlTracker.send(t, "CLIENT", "TRACKING", "ON")
+	resp3Expect(t, ttlTracker, '+', "OK", 2*time.Second)
+	ttlKey := "feature:track:ttl"
+	assert.NoError(t, writer.Set(ctx, ttlKey, "v", time.Second).Err())
+	ttlTracker.send(t, "GET", ttlKey)
+	resp3Expect(t, ttlTracker, '$', "v", 2*time.Second)
+	ttlTracker.expectInvalidate(t, ttlKey, 4*time.Second)
+	_ = ttlTracker.conn.Close()
+
+	// OPTIN：未 CACHING YES 不追踪；CACHING YES 后追踪
+	optTracker := dialRESP3(t, srv.Addr)
+	resp3Hello3(t, optTracker)
+	optTracker.send(t, "CLIENT", "TRACKING", "ON", "OPTIN")
+	resp3Expect(t, optTracker, '+', "OK", 2*time.Second)
+	optNo := "feature:track:opt:no"
+	optYes := "feature:track:opt:yes"
+	assert.NoError(t, writer.Set(ctx, optNo, "v1", 0).Err())
+	optTracker.send(t, "GET", optNo)
+	resp3Expect(t, optTracker, '$', "v1", 2*time.Second)
+	assert.NoError(t, writer.Set(ctx, optNo, "v2", 0).Err())
+	resp3ExpectNoPush(t, optTracker, 250*time.Millisecond, "OPTIN without CACHING YES")
+	optTracker.send(t, "CLIENT", "CACHING", "YES")
+	resp3Expect(t, optTracker, '+', "OK", 2*time.Second)
+	assert.NoError(t, writer.Set(ctx, optYes, "v1", 0).Err())
+	optTracker.send(t, "GET", optYes)
+	resp3Expect(t, optTracker, '$', "v1", 2*time.Second)
+	assert.NoError(t, writer.Set(ctx, optYes, "v2", 0).Err())
+	optTracker.expectInvalidate(t, optYes, 2*time.Second)
+	_ = optTracker.conn.Close()
+
+	// BCAST PREFIX + NOLOOP
+	bcastTracker := dialRESP3(t, srv.Addr)
+	resp3Hello3(t, bcastTracker)
+	bcastTracker.send(t, "CLIENT", "TRACKING", "ON", "BCAST", "PREFIX", "feature:bcast:", "NOLOOP")
+	resp3Expect(t, bcastTracker, '+', "OK", 2*time.Second)
+	bcastKey := "feature:bcast:k"
+	assert.NoError(t, writer.Set(ctx, bcastKey, "v", 0).Err())
+	bcastTracker.expectInvalidate(t, bcastKey, 2*time.Second)
+	_ = bcastTracker.conn.Close()
+
+	// REDIRECT：失效推给目标 RESP3 连接
+	target := dialRESP3(t, srv.Addr)
+	resp3Hello3(t, target)
+	target.send(t, "CLIENT", "TRACKING", "ON")
+	resp3Expect(t, target, '+', "OK", 2*time.Second)
+	target.send(t, "CLIENT", "ID")
+	targetID := soakFeatureIntReply(t, target, 2*time.Second)
+	assert.True(t, targetID > 0)
+	source := dialRESP3(t, srv.Addr)
+	resp3Hello3(t, source)
+	source.send(t, "CLIENT", "TRACKING", "ON", "REDIRECT", strconv.FormatInt(targetID, 10))
+	resp3Expect(t, source, '+', "OK", 2*time.Second)
+	redirKey := "feature:track:redirect"
+	assert.NoError(t, writer.Set(ctx, redirKey, "v1", 0).Err())
+	source.send(t, "GET", redirKey)
+	resp3Expect(t, source, '$', "v1", 2*time.Second)
+	assert.NoError(t, writer.Set(ctx, redirKey, "v2", 0).Err())
+	target.expectInvalidate(t, redirKey, 2*time.Second)
+	_ = source.conn.Close()
+	_ = target.conn.Close()
+}
+
+// soakFeatureTrackingLoad 在后台持续消费 BCAST 失效推送，验证负载期间推送不丢。
+type soakFeatureTrackingLoad struct {
+	pushes atomic.Int64
+	done   chan struct{}
+	err    atomic.Value
+	conn   net.Conn
+}
+
+func startSoakFeatureTrackingLoad(
+	t *testing.T,
+	addr string,
+	ctx context.Context,
+	prefix string,
+) *soakFeatureTrackingLoad {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	assert.NoError(t, err)
+	res := &soakFeatureTrackingLoad{done: make(chan struct{}), conn: conn}
+	go func() {
+		defer close(res.done)
+		defer conn.Close()
+		if err := soakFeatureRESP3Send(conn, "HELLO", "3"); err != nil {
+			res.err.Store(err)
+			return
+		}
+		r := &resp3Conn{conn: conn, r: bufio.NewReader(conn)}
+		if _, err := r.read(2 * time.Second); err != nil {
+			res.err.Store(err)
+			return
+		}
+		if err := soakFeatureRESP3Send(conn, "CLIENT", "TRACKING", "ON", "BCAST", "PREFIX", prefix); err != nil {
+			res.err.Store(err)
+			return
+		}
+		if v, err := r.read(2 * time.Second); err != nil || v.prefix != '+' {
+			if err == nil {
+				err = fmt.Errorf("tracking ON reply %+v", v)
+			}
+			res.err.Store(err)
+			return
+		}
+		for ctx.Err() == nil {
+			v, err := r.read(300 * time.Millisecond)
+			if err != nil {
+				var ne net.Error
+				if errors.As(err, &ne) && ne.Timeout() {
+					continue
+				}
+				if ctx.Err() == nil {
+					res.err.Store(err)
+				}
+				return
+			}
+			if v.prefix != '>' || len(v.elems) != 2 || v.elems[0].str != "invalidate" {
+				continue
+			}
+			for _, k := range v.elems[1].elems {
+				if strings.HasPrefix(k.str, prefix) {
+					res.pushes.Add(1)
+				}
+			}
+		}
+	}()
+	return res
+}
+
+func (l *soakFeatureTrackingLoad) stop() error {
+	if l.conn != nil {
+		_ = l.conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	}
+	<-l.done
+	if v := l.err.Load(); v != nil {
+		return v.(error)
+	}
+	return nil
+}
+
+// TestSoakFeature 是启用 C1/C2/C3 特性的发版 feature soak：
+// 持续负载下必须真实触发淘汰、自动 BGSAVE、RESP3 tracking 推送、客户端驱逐，
+// 并断言服务持续可用/无硬错误（不允许配置打开但特性从未触发的假 PASS）。
+func TestSoakFeature(t *testing.T) {
+	if os.Getenv("SOAK_FEATURE_ENABLE") != "1" {
+		t.Skip("feature soak: set SOAK_FEATURE_ENABLE=1 to run")
+	}
+	if testing.Short() {
+		t.Skip("skipping feature soak in short mode")
+	}
+	duration := soakFeatureDuration()
+	clients := soakFeatureClients()
+	baseline := runtime.NumGoroutine()
+	saveRule := soakFeatureEnv("SOAK_FEATURE_SAVE", "10 10")
+	clientMemLimit := soakFeatureEnv("SOAK_FEATURE_MAXMEMORY_CLIENTS", "200kb")
+	seed := getSoakReplSeed()
+	backupDir := filepath.Join(t.TempDir(), "feature-backup")
+	srv := StartIsolatedServerWithOptions(t, IsolatedServerOptions{
+		BackupDir: backupDir,
+		InitRuntimeConfig: map[string]string{
+			"save":              saveRule,
+			"maxmemory-policy":  "allkeys-lru",
+			"maxmemory-samples": "5",
+		},
+	})
+	ctx := t.Context()
+	serverVersion := soakFeatureServerVersion(t, srv.Client)
+	t.Logf(
+		"feature soak: server_version=%s duration=%v clients=%d save=%q client_mem=%s seed=%d",
+		serverVersion,
+		duration,
+		clients,
+		saveRule,
+		clientMemLimit,
+		seed,
+	)
+
+	// 先验证所有 tracking 语义（含 INFO tracking 指标）
+	soakFeatureTrackingChecks(t, srv)
+
+	// 种子数据并设定高于底噪的 maxmemory；余量须覆盖 BGSAVE/Go GC 瞬时分配，
+	// 避免把 Alloc 口径的短暂抬升误判成不可恢复的淘汰失败。
+	seedVal := strings.Repeat("s", 8*1024)
+	pipe := srv.Client.Pipeline()
+	for i := range 64 {
+		pipe.Set(ctx, fmt.Sprintf("feature:seed:%02d", i), seedVal, 0)
+	}
+	_, err := pipe.Exec(ctx)
+	assert.NoError(t, err)
+	memInfo, err := srv.Client.Info(ctx, "memory").Result()
+	assert.NoError(t, err)
+	used := soakFeatureInfoInt(t, memInfo, "used_memory")
+	headroom := soakFeatureMemoryHeadroom()
+	limit := used + headroom
+	t.Logf("feature maxmemory: used=%d headroom=%d limit=%d", used, headroom, limit)
+	assert.NoError(t, srv.Client.Do(ctx, "CONFIG", "SET", "maxmemory", strconv.FormatInt(limit, 10)).Err())
+
+	persistBefore, err := srv.Client.Info(ctx, "persistence").Result()
+	assert.NoError(t, err)
+	savesBefore := soakFeatureInfoInt(t, persistBefore, "rdb_saves")
+
+	// NO-EVICT 大连接必须豁免 maxmemory-clients（但不豁免输出缓冲断连，
+	// 后者由 C1b-C 定向测试覆盖）。
+	bigVal := strings.Repeat("v", 10*1024)
+	noEvict := dialRESP3(t, srv.Addr)
+	noEvict.send(t, "CLIENT", "NO-EVICT", "ON")
+	resp3Expect(t, noEvict, '+', "OK", 2*time.Second)
+	noEvict.send(t, "MULTI")
+	resp3Expect(t, noEvict, '+', "OK", 2*time.Second)
+	for i := range 25 {
+		noEvict.send(t, "SET", fmt.Sprintf("feature:noevict:%02d", i), bigVal)
+	}
+
+	// 客户端驱逐触发：大缓冲 MULTI 连接超限被断，普通客户端仍可用。
+	bigConn, err := net.DialTimeout("tcp", srv.Addr, 5*time.Second)
+	assert.NoError(t, err)
+	defer bigConn.Close()
+	var bigBuf strings.Builder
+	bigBuf.WriteString("*1\r\n$5\r\nMULTI\r\n")
+	for i := range 25 {
+		key := fmt.Sprintf("feature:mm%02d", i)
+		fmt.Fprintf(&bigBuf, "*3\r\n$3\r\nSET\r\n$%d\r\n%s\r\n$%d\r\n%s\r\n",
+			len(key), key, len(bigVal), bigVal)
+	}
+	_, err = bigConn.Write([]byte(bigBuf.String()))
+	assert.NoError(t, err)
+	time.Sleep(80 * time.Millisecond)
+	assert.NoError(t, srv.Client.Do(ctx, "CONFIG", "SET", "maxmemory-clients", clientMemLimit).Err())
+	ok := testutil.Poll(ctx, 3*time.Second, func() bool {
+		info, ierr := srv.Client.Info(ctx, "stats").Result()
+		return ierr == nil && soakFeatureInfoInt(t, info, "evicted_clients") >= 1
+	})
+	assert.True(t, ok)
+	// 大连接应被服务端关闭（先排空已写响应再读 EOF）
+	_ = bigConn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	bigReader := bufio.NewReader(bigConn)
+	drainDeadline := time.Now().Add(3 * time.Second)
+	closed := false
+	for time.Now().Before(drainDeadline) {
+		_ = bigConn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		_, rerr := bigReader.ReadString('\n')
+		if rerr != nil {
+			var ne net.Error
+			if errors.As(rerr, &ne) && ne.Timeout() {
+				continue
+			}
+			closed = true
+			break
+		}
+	}
+	assert.True(t, closed)
+	noEvict.send(t, "DISCARD")
+	for range 25 {
+		resp3Expect(t, noEvict, '+', "QUEUED", 2*time.Second)
+	}
+	resp3Expect(t, noEvict, '+', "OK", 2*time.Second)
+	noEvict.send(t, "PING")
+	resp3Expect(t, noEvict, '+', "PONG", 2*time.Second)
+	assert.NoError(t, srv.Client.Do(ctx, "CONFIG", "SET", "maxmemory-clients", "0").Err())
+
+	// 持续负载：writers + tracking load consumer
+	loadCtx, loadCancel := context.WithTimeout(ctx, duration)
+	defer loadCancel()
+	trackLoad := startSoakFeatureTrackingLoad(t, srv.Addr, loadCtx, "feature:hot:")
+
+	var wg sync.WaitGroup
+	var errsMu sync.Mutex
+	var hardErrs []error
+	var writes, hotWrites atomic.Int64
+	val := strings.Repeat("x", 1024)
+	for id := range clients {
+		wg.Go(func() {
+			rng := rand.New(rand.NewPCG(uint64(seed)+uint64(id), 0x9e3779b97f4a7c15))
+			seq := 0
+			for loadCtx.Err() == nil {
+				seq++
+				key := fmt.Sprintf("feature:data:%d:%d", id, seq)
+				var opErr error
+				switch seq % 10 {
+				case 0:
+					oldKey := fmt.Sprintf("feature:data:%d:%d", id, max(1, seq-100))
+					_, opErr = srv.Client.Del(loadCtx, oldKey).Result()
+				case 1, 6:
+					hotKey := fmt.Sprintf("feature:hot:%d", rng.IntN(8))
+					opErr = srv.Client.Set(loadCtx, hotKey, "hot", 0).Err()
+					if opErr == nil {
+						hotWrites.Add(1)
+					}
+				case 3:
+					opErr = srv.Client.Set(loadCtx, key, val, 20*time.Second).Err()
+				default:
+					opErr = srv.Client.Set(loadCtx, key, val, 0).Err()
+				}
+				if opErr == nil {
+					writes.Add(1)
+				} else if loadCtx.Err() == nil && !soakShutdownClientErr(opErr) {
+					if strings.Contains(opErr.Error(), "OOM command") {
+						soakFeatureLogOOMContext(t, srv.Client, fmt.Sprintf("standalone OOM writer=%d seq=%d", id, seq))
+					}
+					errsMu.Lock()
+					hardErrs = append(hardErrs, fmt.Errorf("writer %d seq %d: %w", id, seq, opErr))
+					errsMu.Unlock()
+				}
+				time.Sleep(time.Duration(30+rng.IntN(30)) * time.Millisecond)
+			}
+		})
+	}
+	wg.Wait()
+	loadCancel()
+	trackErr := trackLoad.stop()
+	assert.NoError(t, trackErr)
+	assert.True(t, writes.Load() > 0)
+	assert.True(t, hotWrites.Load() > 0)
+	assert.True(t, trackLoad.pushes.Load() > 0)
+	errsMu.Lock()
+	for _, hardErr := range hardErrs {
+		t.Errorf("feature load error: %v", hardErr)
+	}
+	assert.Equal(t, 0, len(hardErrs))
+	errsMu.Unlock()
+
+	// 特性触发断言：淘汰/自动 BGSAVE/落盘文件/服务仍可用
+	statsInfo, err := srv.Client.Info(ctx, "stats").Result()
+	assert.NoError(t, err)
+	assert.True(t, soakFeatureInfoInt(t, statsInfo, "evicted_keys") > 0)
+	assert.True(t, soakFeatureInfoInt(t, statsInfo, "evicted_clients") >= 1)
+
+	var savesAfter int64
+	ok = testutil.Poll(ctx, 15*time.Second, func() bool {
+		info, ierr := srv.Client.Info(ctx, "persistence").Result()
+		if ierr != nil {
+			return false
+		}
+		savesAfter = soakFeatureInfoInt(t, info, "rdb_saves")
+		status := soakFeatureInfoString(info, "rdb_last_bgsave_status")
+		inProgress := soakFeatureInfoString(info, "rdb_bgsave_in_progress")
+		return savesAfter > savesBefore && status == "ok" && inProgress == "0"
+	})
+	assert.True(t, ok)
+	entries, err := os.ReadDir(backupDir)
+	assert.NoError(t, err)
+	rdbFiles := 0
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".rdb") {
+			rdbFiles++
+		}
+	}
+	assert.True(t, rdbFiles >= 1)
+	assert.NoError(t, srv.Client.Ping(ctx).Err())
+	t.Logf(
+		"feature soak triggers: writes=%d hot_writes=%d invalidations=%d "+
+			"evicted_keys=%d evicted_clients=%d rdb_saves=%d rdb_files=%d",
+		writes.Load(),
+		hotWrites.Load(),
+		trackLoad.pushes.Load(),
+		soakFeatureInfoInt(t, statsInfo, "evicted_keys"),
+		soakFeatureInfoInt(t, statsInfo, "evicted_clients"),
+		savesAfter,
+		rdbFiles,
+	)
+	srv.cleanup()
+	soakReplCheckLeak(t, "feature-standalone", baseline, 20)
+}
