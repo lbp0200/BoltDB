@@ -138,7 +138,29 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
 - **R9 AOF**：保持明确不做。`appendonly yes` 维持明确拒绝（不静默 no-op）；只有用户明确要求
   改变架构边界才另行立项（不是小补丁）。
 
-## 8. 连接读模型已知边界（记录：2026-12-25）
+## 8. R1 发版门禁与 36h 稳定性窗口（进行中：2026-12-26）
+
+- **soak 评审补充方案已批准**：`docs/plans/soak-feature-profile.md`（P0-A 基础清理/严格判据、
+  P0-B feature profile、P0-C 脚本报告）。现有 B/C/D 是基础稳定性 soak，**不能代替 C1–C3 特性
+  压力验证**；B 完成后先实现并跑 feature smoke，再至少保留一份发版 feature soak PASS。
+
+- **门禁已通过（第三次，2026-12-26 01:28 UTC）**：`go test -race -timeout 3600s -p=1
+  ./internal/... ./cmd/integration/...` 全绿：`cmd/integration` 1506.548s、
+  `regressions` 1001.780s；13 internal 包全绿，无 DATA RACE。govulncheck 0 漏洞。
+- **修复的测试基建问题**（v8.65.0 发版候选，不含产品语义变更）：
+  ① 复制审计用例改为监听前注入 `ReplicationManager`（`StartIsolatedServerWithOptions`），
+  消除 C1b observer 与测试并发写 Handler 的 DATA RACE；
+  ② `TestRegressionRdbConcurrentConfigChange` 从旧 no-op 配置断言改为 maxmemory/save/appendonly
+  新语义（合法值生效、非法值明确拒绝）；
+  ③ soak 采样生命周期修正：负载结束立即 cancel+Wait（避免停服/下一阶段混入）、standalone
+  区分停服泄漏基线与稳态负载基线；goroutine 判据改「净增长 + 回归斜率」，短窗口仅强上升
+  趋势告警、长窗口保留泄漏判据；`TestRegressionFailoverOscillation` 已复验通过。
+- **B 阶段已启动（detach）**：5h standalone + 15m short-strict + 30m replication，产物
+  `/root/soak/BoltDB-r1-b/`；后续 C=12h standalone+1h replication、D=8h standalone+1h
+  replication（可据剩余窗口缩减，不压缩修复/部署巡检）。
+- **A 阶段已完成**：1h standalone+15m+30m PASS；报告 `/root/soak/BoltDB-r1/report/`。
+
+## 9. 连接读模型已知边界（记录：2026-12-25）
 
 - **修复已完成**：`CLIENT TRACKING OFF` 后 tracking loop 不再退出并让独立 reader 与主循环
   抢读；OFF 后继续由 tracking loop 处理命令（真实客户端验证）。
@@ -151,9 +173,9 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
   交接；不得在共享 `bufio.Reader` 上并存两个阻塞读 goroutine。改动需覆盖 tracking OFF、
   SUBSCRIBE/UNSUBSCRIBE、MONITOR、QUIT/RESET 及失效推送混合帧序。
 - 已同步：`docs/audits/README.md`、`docs/dev/compatibility.md`（r2-client-suites Note）、
-  `AGENTS.md`（Common Mistakes）、本路线图 §9 执行顺序。
+  `AGENTS.md`（Common Mistakes）、本路线图 §10 执行顺序。
 
-## 9. 建议执行顺序
+## 10. 建议执行顺序
 
 1. **R2a/R2b**（小而独立的测试加固，可与 R1 并行）→ **R1**（用户决定发版后）；
 2. 若线上开始使用脚本/自动快照：按需求启动 **R3** 或 **R5**；
@@ -164,7 +186,7 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
    一个 case 就算收口）。
 4. R4/R6/R7/R8 仅在各自前置条件满足时启动，避免在没有需求时扩架构。
 
-## 10. 通用执行约束
+## 11. 通用执行约束
 
 - 任一工作包：先实测 Redis 8.2.1 → pre-fix 判别测试红 → 最小实现 → post-fix 定向 + 118
   `-race` 相关全包/复制回归 + 静态门禁逐项真实退出码；文档同步 `compatibility.md`、

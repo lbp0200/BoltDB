@@ -27,8 +27,10 @@
 >
 > **当前路线（2026-12-25；R2 完成）**：R2 三语言端到端回归已完成（redis-py 355/node 222/
 > cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF reader 抢读、TS.INFO RESP2 Null）——报告
-> `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`；下一项 **R1 发版部署 C1–C3**
-> 待用户决定时机。B1 发版 v8.64.0 与 B2 5h soak 已完成；
+> `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`；**R1 进行中**：第三次全量
+> `-race -p=1` 门禁全绿（integration 1506.548s/regressions 1001.780s），govulncheck 0，
+> B=5h soak 已 detach（C=12h、D=8h 待续）。详见 `remaining-roadmap.md` §8。
+> B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
 > BGSAVE** 均已完成；剩余任务见 `docs/plans/remaining-roadmap.md`；
@@ -57,6 +59,27 @@
 > v8.64.0 已部署 118/2.16；其后的 C1 实现与文档提交（`9f8b139`→`ec79b5c`）为下一版候选。
 > TD-6 PGO 暂缓（需生产代表性 profile）。
 > B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
+
+### Soak 评审后续工作包（2026-12-26，已批准规划）
+
+方案：`docs/plans/soak-feature-profile.md`（**待执行，勿把当前 B/C/D 基础 soak 当成 C1–C3 特性验证**）。
+
+- **P0-A 基础清理/严格判据**：soak replication cleanup 走 StopSlaveReplication → listener →
+  Handler.Shutdown → backup.Wait → DB.Close；`SOAK_REPL_STRICT_CONVERGENCE=1` 超时判死；
+  `SOAK_REPL_FULL_COMPARE=1` 全量 key 比对（不再 2000 采样）；chaos 固定 seed/事件时间线，
+  GET error/value mismatch/timeout 分开判据；cluster 未采集信息标 not-collected。
+- **P0-B feature profile**：启用 RESP3 TRACKING（含 BCAST/OPTIN/REDIRECT/TTL）、maxmemory
+  allkeys-lru/volatile-ttl（可触发而非 OOM 空转）、maxmemory-clients 驱逐、save="1 1" 自动
+  BGSAVE、主从淘汰 DEL 传播与 tracking 失效、关闭时在途保存收束；触发计数本身必须断言，
+  禁止“配置打开但从未触发”的假 PASS。
+- **P0-C 脚本与报告**：新增 feature soak 入口（不破坏 `run_nightly_soak.sh` 基础口径），
+  报告 profile/特性开关/seed/实际版本/full compare/严格收敛/样本/清理状态与真实退出码；
+  每阶段独立路径；保留报告、清临时二进制与 Badger 数据。
+- **验证阶梯**：P0-A pre-fix 红→绿 → feature smoke（3m+1m+2m）→ 复制/shutdown/三客户端回归
+  → 发版 feature soak（1–2h standalone + 15m short-strict + 30m replication）→ 全量门禁/tag。
+- **时间**：B 完成后先实现并跑 smoke，随后 feature soak；C/D 可据窗口缩减 D，但不压缩特性
+  触发断言、修复与部署巡检。报告放 `docs/audits/soak-feature-profile-<date>.md`，并同步
+  `docs/replication/verification.md`、`docs/nightly-soak-prompt.md` 与 `AGENTS.md`。
 
 ### 下一步实施路线（2026-12-25 规划）
 
