@@ -3,10 +3,11 @@
 > 本目录记录已完成的命令族审计、功能验证与端到端回归；当前任务路线以
 > `docs/plans/remaining-roadmap.md` 为准，兼容性声明以 `docs/dev/compatibility.md` 为准。
 
-## 最新报告（2026-12-25）
+## 最新报告（2026-12-26）
 
 | 报告 | 主题 | 结果 |
 |---|---|---|
+| `soak-feature-profile-2026-12-26.md` | C1/C2/C3 feature soak 与严格判据 | P0-A/B/C 实现；流式 BGSAVE 与并发准入修复；三阶段 smoke PASS |
 | `r2-client-end-to-end-regression-2026-12-25.md` | R2 三语言客户端端到端回归 | redis-py 355 / node-redis 222 / redis-cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF reader 抢读、TS.INFO RESP2 Null |
 | `acl-multiuser-matrix-2026-12-24.md` | B3 ACL 多用户全场景矩阵 | 5 集成 + 2 单测 PASS，修复 4 缺陷 |
 | `lua-eval-function-2026-12-24.md` | B6 Lua 全三阶段 | EVAL/EVALSHA/SCRIPT/FUNCTION/FCALL + 原子执行 + effects replication + redis.* API |

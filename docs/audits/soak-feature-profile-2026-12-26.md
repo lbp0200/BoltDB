@@ -1,0 +1,101 @@
+# Feature Soak Profile 实现与验证报告
+
+> 日期：2026-12-26　分支：`feature/soak-profile`（基于 main `6029023`）
+> 范围：P0-A 基础清理/严格判据、P0-B C1/C2/C3 feature profile、P0-C 独立脚本/报告；
+> 以及 smoke 暴露的 RDB 内存峰值与 maxmemory 并发准入修复。
+> 结论：**实现与正式 feature smoke 已完成；发版长时 feature soak 尚未执行，不能据此宣称发版完成。**
+
+## 1. 实现摘要
+
+### P0-A：基础判据与清理
+
+- `setupSoakReplication.cleanup` 幂等，按复制停止 → listener/client → `Handler.Shutdown` →
+  `backup.Wait` → DB Close 收束；`IsolatedServer` 清理同样幂等。
+- 固定 `SOAK_REPL_SEED`，记录 chaos 事件序号、UTC 时间与延迟；区分 missing key、GET error、
+  value mismatch 和收敛超时。
+- `SOAK_REPL_STRICT_CONVERGENCE/FULL_COMPARE/STRICT_LIFECYCLE/STRICT_EQUALITY` 控制严格判据；
+  short-strict 与 feature 脚本强制严格模式。全量比较 key 集、type、value；读取错误计入差异。
+- 完整清理后再判 goroutine 泄漏；报告新增 `cluster_scope`，未采集时为 `not-collected`。
+
+### P0-B：真实特性触发
+
+- standalone：RESP3 TRACKING 默认/OPTIN/BCAST/REDIRECT、TTL 自然过期、FLUSHDB null 失效；
+  allkeys-lru 持续淘汰、maxmemory-clients 驱逐与 NO-EVICT 豁免、自动 BGSAVE/RDB 文件、
+  服务可用性与清理检查。
+- replication：主节点淘汰 DEL 传播、副本 `evicted_keys=0`、副本 apply tracking invalidation、
+  自动 BGSAVE、真实 `CLIENT KILL TYPE slave` 后重同步、全量数据一致。
+- 特性计数为硬判据，不允许“配置开启但从未触发”的 PASS；任何负载 OOM 都判失败。
+
+### P0-C：独立入口
+
+`scripts/run_feature_soak.sh` 依次运行 standalone、short-strict、replication feature；
+每阶段独立日志/数据/report/jsonl，记录真实退出码、版本、seed、配置、触发证据与清理状态。
+失败保留全部产物；成功保留 summary/report/jsonl，仅删除测试二进制与临时 Badger 数据。
+
+## 2. Smoke 暴露的问题与修复
+
+### 2.1 高频 BGSAVE 的 RDB 内存峰值
+
+**现象**：3m standalone、`save="1 1"`、10 clients 时出现负载 OOM；16MiB headroom 仍复现。
+
+**根因**：普通 `RDBBackupManager.Backup` 先构造完整 RDB `[]byte`，并按 LSM 大小预分配，
+随后才写文件；高频 BGSAVE 的瞬时分配计入 `MemStats.Alloc` 口径。
+
+**修复**：
+
+- `GenerateRDBToWriter` 与既有 buffer 编码共用遍历/编码逻辑，增量 CRC、检查 writer 错误与
+  short write；线格式不变。
+- 普通备份写同目录临时文件，成功关闭后 rename，失败清理临时文件。
+- FULLRESYNC 的 `GenerateRDB`/`GenerateRDBWithOffset` `[]byte` API 保持不变。
+- `rdb_stream_test.go` 先以旧代码编译失败（`undefined: GenerateRDBToWriter`）确认判别，
+  再验证流式输出与 `GenerateRDB` 逐字节一致、可 `LoadRDB`、writer 错误向上传播。
+
+### 2.2 淘汰与 OOM 准入之间的并发竞态
+
+**判别过程**：流式化后仍有间歇 OOM。现场显示库中仍有大量 key、BGSAVE 已结束、仅轻微超限；
+增加淘汰退出原因后，1MiB 放大复现出现 8 次 OOM但无淘汰失败日志，证明不是采样/删除失败，
+而是初次淘汰返回后其他写者分配，在持锁后的实时 OOM 检查时才超限。
+
+**修复**：
+
+- `admitCommandMemory` 在 `SnapshotMuRLock` 前统一完成准入：超限时在 `keyEvictMu` 内同步淘汰，
+  淘汰后仍超限且命令受 denyoom 约束才拒绝。
+- 淘汰策略下不在持锁后按实时 MemStats 复判；noeviction 保持原有实时 OOM 语义。
+- 拒绝仍在认证/ACL 后生效；EXEC 内命令与 Lua `redis.call` 复用外层准入，不嵌套淘汰。
+- 淘汰退出原因与删除错误保留诊断，不再静默折叠。
+- `TestMaxmemoryEvictionAdmissionIgnoresConcurrentAlloc` 确定性模拟准入后并发分配，
+  验证命令不被误拒。
+
+## 3. 验证证据
+
+### 3.1 放大与正式 smoke
+
+| 验证 | 结果 | 关键证据 |
+|---|---|---|
+| 1MiB headroom、3m standalone | PASS | 38,679 writes、1,072 evicted_keys、7,738 invalidations、2 evicted_clients、67 RDB；无 OOM；goroutine delta=0 |
+| 16MiB、3m+1m+2m 三阶段 | PASS | summary Overall/Cleanup 均 PASS，版本 `boltdb-8.65.0`，seed `424242` |
+| standalone 阶段 | PASS | 39,303 writes、186 evicted_keys、7,864 invalidations、2 evicted_clients、65 RDB；delta=0 |
+| short-strict | PASS | 402/402 全量 key/type/value 一致；清理后 delta=-44 |
+| replication feature | PASS | 25,132 writes、5,031 invalidations、主 117/副本 0 evicted、48 RDB、1 次真实 slave 断连恢复；全量一致；delta=0 |
+
+产物：`118:/root/soak/BoltDB-feature-smoke-admit/`。
+
+### 3.2 回归
+
+- `internal/server`、`internal/replication`、`internal/backup`、`internal/monitor`：
+  `go test -race -timeout 900s -p=1` 全绿。
+- integration tracking/maxmemory/save/shutdown 定向：PASS（6.247s）。
+- 复制三件套 `DuplicateWindowMeasurement`、`SnapshotFullresyncOffset`、`PsyncReconnectNoLoss`：
+  PASS（87.499s）。
+- maxmemory 26 项定向 PASS，含 noeviction、MULTI/EXEC、Lua、副本豁免与新增并发准入测试。
+
+日志：`/root/tmp/BoltDB/feature-related-internal.log`、`feature-related-integration.log`、
+`feature-replication-regressions.log`、`maxmemory-admission-server.log`。
+
+## 4. 未完成与边界
+
+- 发版长时 feature soak（1–2h standalone + 15m short-strict + 30m replication）待执行。
+- 基础 B soak 使用旧代码快照独立运行，不能替代本次 feature 验证，也不能覆盖新修复。
+- 首次 20s 脚本 smoke 曾出现两个未展开的 replication hard errors；补充逐条日志后未再复现，
+  不宣称该间歇问题已修复。
+- 最终静态门禁、全量 `-race -p=1`、govulncheck、tag 与部署仍需在收尾时重新执行。

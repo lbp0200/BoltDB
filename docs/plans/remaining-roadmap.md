@@ -159,6 +159,11 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
   `/root/soak/BoltDB-r1-b/`；后续 C=12h standalone+1h replication、D=8h standalone+1h
   replication（可据剩余窗口缩减，不压缩修复/部署巡检）。
 - **A 阶段已完成**：1h standalone+15m+30m PASS；报告 `/root/soak/BoltDB-r1/report/`。
+- **feature profile 实现与 smoke 已完成（2026-12-26）**：P0-A/P0-B/P0-C 落地；3m+1m+2m
+  三阶段 PASS（`118:/root/soak/BoltDB-feature-smoke-admit/summary.md`）。修复普通 BGSAVE
+  完整 RDB `[]byte` 峰值（改流式临时文件 + rename）及淘汰策略并发准入误判 OOM；1MiB
+  放大复验、相关包/集成回归、复制三件套均 PASS。详见
+  `docs/audits/soak-feature-profile-2026-12-26.md`。下一步为发版长时 feature soak 与最终全量门禁。
 
 ## 9. 连接读模型已知边界（记录：2026-12-25）
 

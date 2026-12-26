@@ -60,9 +60,11 @@
 > TD-6 PGO 暂缓（需生产代表性 profile）。
 > B3/B4/B5/B6 均于 2026-12-24 完成（见下方审计历史表）。
 
-### Soak 评审后续工作包（2026-12-26，已批准规划）
+### Soak 评审后续工作包（2026-12-26，实现与 smoke 已完成）
 
-方案：`docs/plans/soak-feature-profile.md`（**待执行，勿把当前 B/C/D 基础 soak 当成 C1–C3 特性验证**）。
+方案：`docs/plans/soak-feature-profile.md`；报告：`docs/audits/soak-feature-profile-2026-12-26.md`。
+**P0-A/P0-B/P0-C 已实现，3m+1m+2m feature smoke PASS；发版长时 feature soak 待执行。**
+基础 B/C/D 仍不等于 C1–C3 特性验证。
 
 - **P0-A 基础清理/严格判据**：soak replication cleanup 走 StopSlaveReplication → listener →
   Handler.Shutdown → backup.Wait → DB.Close；`SOAK_REPL_STRICT_CONVERGENCE=1` 超时判死；
@@ -80,6 +82,9 @@
 - **时间**：B 完成后先实现并跑 smoke，随后 feature soak；C/D 可据窗口缩减 D，但不压缩特性
   触发断言、修复与部署巡检。报告放 `docs/audits/soak-feature-profile-<date>.md`，并同步
   `docs/replication/verification.md`、`docs/nightly-soak-prompt.md` 与 `AGENTS.md`。
+- **smoke 暴露并已修复两处生产路径问题**：普通 BGSAVE 改为流式临时文件 + rename，避免完整
+  RDB `[]byte` 峰值；淘汰策略的准入在快照读锁前统一完成，消除并发分配导致的误判 OOM。
+  1MiB 放大复验与正式 16MiB 三阶段 smoke 均 PASS，相关包/集成/复制三件套回归全绿。
 
 ### 下一步实施路线（2026-12-25 规划）
 

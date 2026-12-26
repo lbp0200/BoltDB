@@ -145,6 +145,31 @@ Signals to watch in evolution reports:
 | Permanent basin type change | Regime shift warning |
 | Recovery capability declining | Escalating degradation |
 
+## Feature-enabled Soak (C1/C2/C3)
+
+基础 nightly 与 feature profile 分离：前者验证默认配置的存储/复制稳定性，后者显式启用
+RESP3 tracking、maxmemory 淘汰、maxmemory-clients 和自动 BGSAVE，并断言真实触发计数。
+
+```bash
+# 118 工作区；smoke：3m standalone + 1m short-strict + 2m replication
+FEATURE_SOAK_ROOT=/root/soak/BoltDB-feature-smoke \
+FEATURE_STANDALONE_DURATION=3m SOAK_REPL_SHORT_DURATION=1m FEATURE_REPLICATION_DURATION=2m \
+FEATURE_SOAK_CLIENTS=10 FEATURE_SOAK_SAVE='1 1' FEATURE_SOAK_CLIENT_MEM=200kb \
+FEATURE_SOAK_MEMORY_HEADROOM_BYTES=16777216 SOAK_REPL_SEED=424242 \
+./scripts/run_feature_soak.sh
+
+# 发版 profile：1h + 15m + 30m（长时必须 setsid nohup detach）
+FEATURE_SOAK_ROOT=/root/soak/BoltDB-feature-release ./scripts/run_feature_soak.sh
+```
+
+硬判据：无负载 OOM；tracking invalidation、`evicted_keys`、`evicted_clients`、自动
+`rdb_saves`/RDB 文件、主从淘汰传播、真实 slave 断连恢复均必须出现；复制等待收敛并做
+全量 key/type/value 比对；完整清理后才判 goroutine 泄漏。失败保留全部日志与 seed，
+成功保留 summary/report/jsonl，仅清测试二进制和临时 Badger 数据。
+
+`cluster_scope=not-collected` 表示未采集集群健康数据，不代表集群已验证。报告示例：
+`118:/root/soak/BoltDB-feature-smoke-admit/summary.md`（2026-12-26，三阶段 PASS）。
+
 ## Failover Oscillation (Nightly)
 
 The nightly pipeline runs `TestRegressionFailoverOscillation` as a

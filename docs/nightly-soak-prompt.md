@@ -56,6 +56,16 @@ ls -la /tmp/soak-data/report/history/
 grep -E 'DEGRADATION|soak:|HEALTH|trajectory|basin' /tmp/soak-data/test-output.txt
 ```
 
+## Feature profile（与基础 nightly 分开）
+
+C1/C2/C3 发版验证使用 `scripts/run_feature_soak.sh`，不要把基础 nightly 的 PASS 当成
+特性组合已验证。smoke 为 3m+1m+2m，发版默认 1h+15m+30m；`FEATURE_SOAK_ROOT` 指定独立
+产物目录，`SOAK_REPL_SEED` 固定并记录 seed。长时同样 `setsid nohup` detach。
+
+硬判据包括真实 tracking/淘汰/客户端驱逐/自动 BGSAVE/复制断连恢复计数、无负载 OOM、
+全量复制数据一致与完整清理后的 goroutine 检查。详见 `docs/replication/verification.md`
+与 `docs/audits/soak-feature-profile-2026-12-26.md`。
+
 ## 步骤 4：关注的关键指标
 
 | 指标 | 健康 | 警告 | 失败 |

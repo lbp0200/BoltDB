@@ -133,6 +133,21 @@ C2.1 的 OOM 判定在 `prepareCommandExecution`（`executeCommand` 内），而
 6. **命中率/观测**：`evicted_keys` 已有 atomic 计数器（INFO stats 早已输出，现恒 0）——实现
    后递增；`INFO memory` 的 `maxmemory_policy` 已返回生效策略。
 
+### 3.4.1 并发准入修正（2026-12-26）
+
+feature soak 暴露：初次淘汰返回后，其他连接分配可能把 `Alloc` 推过上限；持
+`SnapshotMuRLock` 后若再按实时 MemStats 判 OOM，会把本可通过淘汰恢复的命令误拒。
+
+最终边界：
+
+1. `admitCommandMemory` 在取快照读锁前统一完成准入；超限时持 `keyEvictMu` 同步淘汰，
+   淘汰后仍超限且命令受 denyoom 约束才拒绝。
+2. 淘汰策略下 `checkOOMCommand` 不再按实时 MemStats 复判；拒绝在认证/ACL 后生效，
+   保持错误优先级。noeviction 保持原有实时判定。
+3. EXEC 内命令与 Lua `redis.call` 用 `nestedCommandAdmission` 复用外层决定；不在持锁时
+   嵌套淘汰。淘汰删除仍自行获取 `SnapshotMuRLock`，锁顺序不变。
+4. 淘汰退出原因保留诊断（采样/候选/删除/上限）；删除错误不再静默折叠为 OOM。
+
 ### 3.5 防淘汰风暴
 
 - `evictMu` 串行 + 其他写命令在超限时等待/重试一次（不是所有客户端各自跑一遍淘汰）。
