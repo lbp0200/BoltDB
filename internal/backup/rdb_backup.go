@@ -35,21 +35,38 @@ func (rbm *RDBBackupManager) Backup(backupDir string) (string, error) {
 	timestamp := time.Now().Format("20060102_150405")
 	backupFile := filepath.Join(backupDir, fmt.Sprintf("dump_%s.rdb", timestamp))
 
-	// 生成RDB数据
-	rdbData, err := replication.GenerateRDB(rbm.store)
+	// 流式写临时文件：避免 BGSAVE 在同进程堆中构造完整 RDB []byte，
+	// 尤其是 save 频率高且启用 maxmemory 时，快照缓冲会把 Alloc 瞬时推高。
+	// 成功关闭并 rename 后才暴露目标文件；失败仅清理临时文件，不留下半份 RDB。
+	tmpFile, err := os.CreateTemp(backupDir, ".dump-*.rdb.tmp")
 	if err != nil {
+		return "", fmt.Errorf("create temporary RDB file failed: %w", err)
+	}
+	committed := false
+	defer func() {
+		_ = tmpFile.Close()
+		if !committed {
+			_ = os.Remove(tmpFile.Name())
+		}
+	}()
+	if err := replication.GenerateRDBToWriter(rbm.store, tmpFile); err != nil {
 		return "", fmt.Errorf("generate RDB failed: %w", err)
 	}
-
-	// 写入文件
-	if err := os.WriteFile(backupFile, rdbData, 0600); err != nil {
-		logger.Logger.Error().Err(err).Str("backup_file", backupFile).Msg("write RDB file failed")
-		return "", fmt.Errorf("write RDB file failed: %w", err)
+	if err := tmpFile.Close(); err != nil {
+		return "", fmt.Errorf("close RDB file failed: %w", err)
+	}
+	if err := os.Rename(tmpFile.Name(), backupFile); err != nil {
+		return "", fmt.Errorf("rename RDB file failed: %w", err)
+	}
+	committed = true
+	info, err := os.Stat(backupFile)
+	if err != nil {
+		return "", fmt.Errorf("stat RDB file failed: %w", err)
 	}
 
 	logger.Logger.Info().
 		Str("backup_file", backupFile).
-		Int("size", len(rdbData)).
+		Int64("size", info.Size()).
 		Msg("RDB备份完成")
 
 	return backupFile, nil

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"hash/crc64"
 	"io"
 	"math"
@@ -35,46 +36,107 @@ const (
 
 // RDBEncoder RDB编码器
 type RDBEncoder struct {
-	buf     *bytes.Buffer
-	scratch [8]byte
+	// buf 保留给既有 GenerateRDB/测试 API；流式编码时 buf=nil、w 为目标文件。
+	buf      *bytes.Buffer
+	w        io.Writer
+	checksum hash.Hash64
+	err      error
+	scratch  [8]byte
 }
 
 // writeUint32 写入小端 uint32（替代反射式 binary.Write）。
 func (enc *RDBEncoder) writeUint32(v uint32) {
 	binary.LittleEndian.PutUint32(enc.scratch[:4], v)
-	_, _ = enc.buf.Write(enc.scratch[:4])
+	enc.write(enc.scratch[:4])
 }
 
 // writeInt64 写入小端 int64（按二进制补码，与 binary.Write 字节一致）。
 func (enc *RDBEncoder) writeInt64(v int64) {
 	binary.LittleEndian.PutUint64(enc.scratch[:8], uint64(v))
-	_, _ = enc.buf.Write(enc.scratch[:8])
+	enc.write(enc.scratch[:8])
 }
 
 // writeFloat64 写入小端 IEEE 754 float64。
 func (enc *RDBEncoder) writeFloat64(v float64) {
 	binary.LittleEndian.PutUint64(enc.scratch[:8], math.Float64bits(v))
-	_, _ = enc.buf.Write(enc.scratch[:8])
+	enc.write(enc.scratch[:8])
 }
 
 // NewRDBEncoder 创建新的RDB编码器
 func NewRDBEncoder() *RDBEncoder {
+	buf := &bytes.Buffer{}
 	enc := &RDBEncoder{
-		buf: &bytes.Buffer{},
+		buf:      buf,
+		w:        buf,
+		checksum: crc64.New(crc64.MakeTable(crc64.ECMA)),
 	}
 	enc.writeHeader()
 	return enc
 }
 
+func newRDBEncoderWriter(w io.Writer) *RDBEncoder {
+	enc := &RDBEncoder{
+		w:        w,
+		checksum: crc64.New(crc64.MakeTable(crc64.ECMA)),
+	}
+	enc.writeHeader()
+	return enc
+}
+
+// write 写入正常 RDB 内容并增量计算 CRC；流式目标的首个错误会被保留并返回。
+func (enc *RDBEncoder) write(p []byte) {
+	enc.writeInternal(p, true)
+}
+
+func (enc *RDBEncoder) writeRaw(p []byte) {
+	enc.writeInternal(p, false)
+}
+
+func (enc *RDBEncoder) writeInternal(p []byte, withChecksum bool) {
+	if enc.err != nil {
+		return
+	}
+	n, err := enc.w.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		enc.err = err
+		return
+	}
+	if withChecksum {
+		_, _ = enc.checksum.Write(p)
+	}
+}
+
+func (enc *RDBEncoder) writeByte(b byte) {
+	enc.write([]byte{b})
+}
+
+func (enc *RDBEncoder) writeLiteralString(s string) {
+	if enc.err != nil {
+		return
+	}
+	n, err := io.WriteString(enc.w, s)
+	if err == nil && n != len(s) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		enc.err = err
+		return
+	}
+	_, _ = io.WriteString(enc.checksum, s)
+}
+
 // writeHeader 写入RDB文件头
 func (enc *RDBEncoder) writeHeader() {
-	enc.buf.WriteString(RDBMagicString)
-	enc.buf.WriteString(RDBVersion)
+	enc.writeLiteralString(RDBMagicString)
+	enc.writeLiteralString(RDBVersion)
 }
 
 // WriteDatabaseSelector 写入数据库选择器
 func (enc *RDBEncoder) WriteDatabaseSelector(dbNum int) {
-	enc.buf.WriteByte(0xFE) // FE = database selector
+	enc.writeByte(0xFE) // FE = database selector
 	// #nosec G115 - dbNum is a small positive integer (database index)
 	enc.writeLength(uint64(dbNum))
 }
@@ -83,7 +145,7 @@ func (enc *RDBEncoder) WriteDatabaseSelector(dbNum int) {
 func (enc *RDBEncoder) WriteKeyValue(key string, value any, keyType string, expireTimeUnix int64) error {
 	// 如果有TTL，写入过期时间
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD) // FD = expire time in seconds
+		enc.writeByte(0xFD) // FD = expire time in seconds
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
@@ -111,7 +173,7 @@ func (enc *RDBEncoder) WriteKeyValue(key string, value any, keyType string, expi
 		return fmt.Errorf("unknown key type: %s", keyType)
 	}
 
-	enc.buf.WriteByte(typeByte)
+	enc.writeByte(typeByte)
 
 	// 写入键
 	enc.writeString(key)
@@ -158,12 +220,12 @@ func (enc *RDBEncoder) WriteKeyValue(key string, value any, keyType string, expi
 // WriteStringKeyValue 写入字符串键值对（expireTimeUnix = 0 表示无过期）
 func (enc *RDBEncoder) WriteStringKeyValue(key, value string, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
-	enc.buf.WriteByte(0) // STRING type
+	enc.writeByte(0) // STRING type
 	enc.writeString(key)
 	enc.writeString(value)
 	return nil
@@ -172,12 +234,12 @@ func (enc *RDBEncoder) WriteStringKeyValue(key, value string, expireTimeUnix int
 // WriteListKeyValue 写入列表键值对（expireTimeUnix = 0 表示无过期）
 func (enc *RDBEncoder) WriteListKeyValue(key string, values []string, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
-	enc.buf.WriteByte(1) // LIST type
+	enc.writeByte(1) // LIST type
 	enc.writeString(key)
 	enc.writeLength(uint64(len(values)))
 	for _, v := range values {
@@ -189,12 +251,12 @@ func (enc *RDBEncoder) WriteListKeyValue(key string, values []string, expireTime
 // WriteHashKeyValue 写入哈希键值对（expireTimeUnix = 0 表示无过期）
 func (enc *RDBEncoder) WriteHashKeyValue(key string, fields map[string][]byte, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
-	enc.buf.WriteByte(3) // HASH type
+	enc.writeByte(3) // HASH type
 	enc.writeString(key)
 	enc.writeLength(uint64(len(fields)))
 	for field, value := range fields {
@@ -207,12 +269,12 @@ func (enc *RDBEncoder) WriteHashKeyValue(key string, fields map[string][]byte, e
 // WriteSetKeyValue 写入集合键值对（expireTimeUnix = 0 表示无过期）
 func (enc *RDBEncoder) WriteSetKeyValue(key string, members []string, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
-	enc.buf.WriteByte(2) // SET type
+	enc.writeByte(2) // SET type
 	enc.writeString(key)
 	enc.writeLength(uint64(len(members)))
 	for _, member := range members {
@@ -229,11 +291,11 @@ func (enc *RDBEncoder) WriteJSONKeyValue(key, value string) error {
 // WriteJSONKeyValueWithTTL 写入 JSON 键值对（附带 TTL 时写入 0xFD 过期头）
 func (enc *RDBEncoder) WriteJSONKeyValueWithTTL(key, value string, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
-	enc.buf.WriteByte(7) // JSON type
+	enc.writeByte(7) // JSON type
 	enc.writeString(key)
 	enc.writeString(value)
 	return nil
@@ -251,11 +313,11 @@ func (enc *RDBEncoder) WriteTimeSeriesKeyValueWithTTL(
 	expireTimeUnix int64,
 ) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
-	enc.buf.WriteByte(8) // TIMESERIES type
+	enc.writeByte(8) // TIMESERIES type
 	enc.writeString(key)
 	enc.writeLength(uint64(len(points)))
 	for _, p := range points {
@@ -277,11 +339,11 @@ func (enc *RDBEncoder) WriteTimeSeriesExtendedKeyValueWithTTL(
 		return err
 	}
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
-	enc.buf.WriteByte(16)
+	enc.writeByte(16)
 	enc.writeString(key)
 	enc.writeString(string(metadata))
 	enc.writeLength(uint64(len(points)))
@@ -302,11 +364,11 @@ func (enc *RDBEncoder) WriteVectorSetKeyValueWithTTL(
 	expireTimeUnix int64,
 ) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
-	enc.buf.WriteByte(17) // VECTORSET
+	enc.writeByte(17) // VECTORSET
 	enc.writeString(key)
 	enc.writeLength(uint64(dim))
 	enc.writeString(quantType)
@@ -322,12 +384,12 @@ func (enc *RDBEncoder) WriteVectorSetKeyValueWithTTL(
 // WriteGeoKeyValue 写入 geo 键值对（expireTimeUnix = 0 表示无过期）
 func (enc *RDBEncoder) WriteGeoKeyValue(key string, members []store.GeoMember, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
-	enc.buf.WriteByte(6) // GEO type
+	enc.writeByte(6) // GEO type
 	enc.writeString(key)
 	enc.writeLength(uint64(len(members)))
 	for _, m := range members {
@@ -346,11 +408,11 @@ func (enc *RDBEncoder) WriteHLLKeyValue(key string, data []byte) error {
 // WriteHLLKeyValueWithTTL 写入 HLL 键值对（附带 TTL）
 func (enc *RDBEncoder) WriteHLLKeyValueWithTTL(key string, data []byte, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
-	enc.buf.WriteByte(9) // HLL type
+	enc.writeByte(9) // HLL type
 	enc.writeString(key)
 	enc.writeBytes(data) // encoding byte + registers
 	return nil
@@ -375,11 +437,11 @@ func (enc *RDBEncoder) WriteStreamKeyValueWithTTL(
 	expireTimeUnix int64,
 ) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
-	enc.buf.WriteByte(rdbTypeStreamWithGroups)
+	enc.writeByte(rdbTypeStreamWithGroups)
 	enc.writeString(key)
 
 	// Write metadata: length, firstID (ts-seq), lastID (ts-seq) 用于重建
@@ -442,12 +504,12 @@ func (enc *RDBEncoder) WriteStreamKeyValueWithTTL(
 // WriteSortedSetKeyValue 写入有序集合键值对（expireTimeUnix = 0 表示无过期）
 func (enc *RDBEncoder) WriteSortedSetKeyValue(key string, members []store.ZSetMember, expireTimeUnix int64) error {
 	if expireTimeUnix > 0 {
-		enc.buf.WriteByte(0xFD)
+		enc.writeByte(0xFD)
 		// #nosec G115 - expireTimeUnix is a valid Unix timestamp within uint32 range
 		enc.writeUint32(uint32(expireTimeUnix))
 	}
 
-	enc.buf.WriteByte(4) // ZSET type
+	enc.writeByte(4) // ZSET type
 	enc.writeString(key)
 	enc.writeLength(uint64(len(members)))
 	for _, m := range members {
@@ -458,21 +520,26 @@ func (enc *RDBEncoder) WriteSortedSetKeyValue(key string, members []store.ZSetMe
 	return nil
 }
 
-// WriteFooter 写入RDB文件尾
+// WriteFooter 写入RDB文件尾。CRC 覆盖 EOF 标记在内的全部此前内容，
+// 与旧版对完整 buffer 一次性计算的结果完全一致。
 func (enc *RDBEncoder) WriteFooter() {
-	enc.buf.WriteByte(0xFF) // FF = end of RDB file
-	hash := crc64.New(crc64.MakeTable(crc64.ECMA))
-	hash.Write(enc.buf.Bytes())
-	enc.buf.Write(hash.Sum(nil))
+	enc.writeByte(0xFF) // FF = end of RDB file
+	enc.writeRaw(enc.checksum.Sum(nil))
 }
 
-// Bytes 获取编码后的字节
+// Bytes 获取编码后的字节（仅 buffer 编码器；流式编码器返回 nil）。
 func (enc *RDBEncoder) Bytes() []byte {
+	if enc.buf == nil {
+		return nil
+	}
 	return enc.buf.Bytes()
 }
 
-// WriteTo 写入到Writer
+// WriteTo 写入到Writer（仅 buffer 编码器）。
 func (enc *RDBEncoder) WriteTo(w io.Writer) (int64, error) {
+	if enc.buf == nil {
+		return 0, errors.New("streaming RDB encoder cannot be written again")
+	}
 	n, err := enc.buf.WriteTo(w)
 	return n, err
 }
@@ -480,27 +547,27 @@ func (enc *RDBEncoder) WriteTo(w io.Writer) (int64, error) {
 // writeString 写入字符串（长度编码）
 func (enc *RDBEncoder) writeString(s string) {
 	enc.writeLength(uint64(len(s)))
-	enc.buf.WriteString(s)
+	enc.writeLiteralString(s)
 }
 
 // writeBytes 写入字节数组
 func (enc *RDBEncoder) writeBytes(b []byte) {
 	enc.writeLength(uint64(len(b)))
-	enc.buf.Write(b)
+	enc.write(b)
 }
 
 // writeLength 写入长度（使用Redis长度编码）
 func (enc *RDBEncoder) writeLength(length uint64) {
 	if length < 0x40 {
 		// 6位长度
-		enc.buf.WriteByte(byte(length))
+		enc.writeByte(byte(length))
 	} else if length < 0x4000 {
 		// 14位长度
-		enc.buf.WriteByte(byte((length >> 8) | 0x40))
-		enc.buf.WriteByte(byte(length & 0xFF))
+		enc.writeByte(byte((length >> 8) | 0x40))
+		enc.writeByte(byte(length & 0xFF))
 	} else {
 		// 32位长度
-		enc.buf.WriteByte(0x80)
+		enc.writeByte(0x80)
 		// #nosec G115 - length is bounded by practical RDB size limits
 		enc.writeUint32(uint32(length))
 	}
@@ -539,6 +606,29 @@ func GenerateRDBWithSnapshotLock(s *store.BotreonStore) ([]byte, error) {
 // offsetFn 如果为 nil，则不捕获偏移量（等效于 GenerateRDB）。
 func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte, int64, error) {
 	enc := newRDBEncoderForStore(s)
+	snapshotOffset, err := generateRDBWithEncoder(enc, s, offsetFn)
+	return enc.finishRDB(snapshotOffset, err)
+}
+
+// GenerateRDBToWriter 以同一 View/编码逻辑把 RDB 直接流式写入 w。
+// 与 GenerateRDB 的区别仅在输出目标：不为完整 RDB 构造 []byte，也不按 LSM
+// 大小预分配堆内存；线格式（含 CRC footer）与 GenerateRDB 完全一致。
+func GenerateRDBToWriter(s *store.BotreonStore, w io.Writer) error {
+	if w == nil {
+		return errors.New("RDB writer is nil")
+	}
+	enc := newRDBEncoderWriter(w)
+	enc.WriteDatabaseSelector(0)
+	_, err := generateRDBWithEncoder(enc, s, nil)
+	_, _, err = enc.finishRDB(0, err)
+	return err
+}
+
+func generateRDBWithEncoder(
+	enc *RDBEncoder,
+	s *store.BotreonStore,
+	offsetFn func() int64,
+) (int64, error) {
 	var snapshotOffset int64
 
 	// 遍历所有键，在同一个 View 事务中完成全部读取。
@@ -551,6 +641,9 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 
 		prefix := []byte("TYPE_")
 		for iter.Seek(prefix); iter.ValidForPrefix(prefix); iter.Next() {
+			if enc.err != nil {
+				return enc.err
+			}
 			item := iter.Item()
 			keyBytes := item.KeyCopy(nil)
 			key := string(keyBytes[len(prefix):])
@@ -698,15 +791,21 @@ func GenerateRDBWithOffset(s *store.BotreonStore, offsetFn func() int64) ([]byte
 		return nil
 	})
 
-	return enc.finishRDB(snapshotOffset, err)
+	return snapshotOffset, err
 }
 
 // finishRDB validates err, writes the RDB footer and returns the bytes.
 func (enc *RDBEncoder) finishRDB(snapshotOffset int64, err error) ([]byte, int64, error) {
+	if err == nil {
+		err = enc.err
+	}
 	if err != nil {
 		return nil, 0, fmt.Errorf("生成RDB失败: %w", err)
 	}
 	enc.WriteFooter()
+	if enc.err != nil {
+		return nil, 0, fmt.Errorf("生成RDB失败: %w", enc.err)
+	}
 	return enc.Bytes(), snapshotOffset, nil
 }
 
