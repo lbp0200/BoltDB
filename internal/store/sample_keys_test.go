@@ -1,6 +1,8 @@
 package store
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,6 +64,47 @@ func TestSampleKeysBasics(t *testing.T) {
 	assert.Equal(t, total-1, len(all))
 	for _, k := range all {
 		assert.True(t, k != "sk:a0")
+	}
+}
+
+// TestSampleKeysNotPrefixBiased 验证采样不总是落在字典序最前的几个 key：
+// 旧实现随机 8 字节起点几乎总在真实 key 区间外，退化只会返回最前固定 5 个 key。
+func TestSampleKeysNotPrefixBiased(t *testing.T) {
+	s := setupTestStore(t)
+	const total = 600
+	for i := range total {
+		mustSet(t, s, fmt.Sprintf("skey:%04d", i), "v")
+	}
+	seen := make(map[string]struct{}, 50)
+	for range 10 {
+		got, err := s.SampleKeys(5, false)
+		assert.NoError(t, err)
+		assert.Equal(t, 5, len(got))
+		for _, k := range got {
+			seen[k] = struct{}{}
+		}
+	}
+	assert.True(t, len(seen) > 5)
+}
+
+// TestSampleKeysSkipsDeadPrefixRun 验证前缀区被过期 TTL 残留 TYPE_ 死键占满时
+// 仍能跳过死键采到后续存活 key（旧实现预算耗尽后永久返回 0 候选 → 淘汰死循环）。
+func TestSampleKeysSkipsDeadPrefixRun(t *testing.T) {
+	s := setupTestStore(t)
+	const dead = 600
+	for i := range dead {
+		assert.NoError(t, s.SetWithTTL(fmt.Sprintf("common:dead:%04d", i), "v", time.Second))
+	}
+	for i := range 5 {
+		mustSet(t, s, fmt.Sprintf("common:zz:%d", i), "v")
+	}
+	// TTL 按秒向上取整（1s TTL 最多可在 ~2s 后过期），留足余量。
+	time.Sleep(2200 * time.Millisecond)
+	got, err := s.SampleKeys(5, false)
+	assert.NoError(t, err)
+	assert.Equal(t, 5, len(got))
+	for _, k := range got {
+		assert.True(t, strings.HasPrefix(k, "common:zz:"))
 	}
 }
 

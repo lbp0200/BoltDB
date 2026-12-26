@@ -175,6 +175,11 @@ type BotreonStore struct {
 	scanBookmarkSeq atomic.Uint64
 	scanBookmarkMu  sync.Mutex
 
+	// sampleCursorMu / sampleCursor：SampleKeys 轮转扫描游标（最后已检查的 raw TYPE_ key）。
+	// 跨调用推进保证任意 key 分布下都能覆盖全键空间，避免固定 prefix 饿死。
+	sampleCursorMu sync.Mutex
+	sampleCursor   []byte
+
 	// snapshotMu 将 commit → repl-offset 与 FULLRESYNC 的 snapshotOffset→View
 	// 绑在同一把锁上（Issue #3）。
 	//
