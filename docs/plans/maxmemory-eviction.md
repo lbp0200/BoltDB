@@ -57,23 +57,26 @@
 - `CONFIG REWRITE` / 启动 TOML：已有 `maxmemory-policy` 字段，无需新增字段；若有
   `maxmemory-samples` 需同步 `ServerConfig` 与 `gatherEffectiveConfigWrites`。
 
-### 3.2 候选采样（store 层新增低成本随机采样）
+### 3.2 候选采样（store 层轮转游标有界采样）
 
 现状：`RANDOMKEY` 是 `store.RandomKey()` 用**全量遍历蓄水池采样 O(N)**（`internal/store/scan.go:317`），
-在内存压力下逐次淘汰调用 O(N) 不可接受。需要新增低成本采样 API：
+在内存压力下逐次淘汰调用 O(N) 不可接受。新增低成本采样 API：
 
 ```go
-// SampleKeys 返回最多 n 个存活 key 候选（近似随机），成本 O(n * seek)。
-// 实现：随机前缀 Seek + 顺序取若干（坏情况下回退/重试）；跳过过期键。
-func (s *BotreonStore) SampleKeys(n int) ([]string, error)
+// SampleKeys 返回至多 n 个存活 key；跨调用轮转游标扫 TYPE_ 键空间，预算 O(1024..8192) 个原始键。
+func (s *BotreonStore) SampleKeys(n int, volatileOnly bool) ([]string, error)
 ```
 
-- 采样源用 `TYPE_` 前缀（现有 `RANDOMKEY` 用 `prefixKeyTypeBytes` 的原因：类型键覆盖全部
-  key 类型），随机起始点用随机字节前缀 `Seek` 后顺序读最多 n 个存活 key。
+- 采样源用 `TYPE_` 前缀（覆盖全部 key 类型）。**实现改为持久化轮转游标**（从上次位置向
+  后扫，到尾部回绕到前缀，完成一圈后清空）：单次预算 `min(max(n*8,1024),8192)` 原始键，
+  跳过过期/不存活 key；volatileOnly 逐候选读值键 `ExpiresAt` 过滤。
+  早期实现的「随机 8 字节前缀 Seek」在真实 key 分布（如 `feature:data:...`）下起点几乎总在
+  key 区间之外，退化为总扫字典序最前一段；该段被过期 TTL 残留 TYPE_ 死键占满后永久返回
+  0 候选，超限写持续 OOM（2026-12-26 1h feature soak 暴露，详见审计报告 §2.6）。
 - **volatile 过滤**：候选逐个判 TTL。现有存储没有 TTL 索引（`INFO keyspace` 的 `expires=0`
-  是硬编码），每次候选调 `TTL(key)`（读 TYPE_ 值键取 `ExpiresAt`，O(1) 两次 Get）；
-  采样到非 volatile 候选就跳过继续采，直到凑够 n 个 volatile 候选或遍历结束。若后续
-  发现采样命中率太差，再加内存 TTL 集合索引（本期先不做，列为观察项）。
+  是硬编码），每次候选读 TYPE_ 值键取 `ExpiresAt`（O(1) 两次 Get）；采样到非 volatile 候选
+  就跳过继续采，直到凑够 n 个 volatile 候选或预算/一圈结束。若后续发现命中有率太差，
+  再加内存 TTL 集合索引（本期先不做，列为观察项）。
 - **TTL 值**：`volatile-ttl` 候选用 `TTL(key)` 剩余秒取最小者（同秒时随机/先到先得均可）。
 
 ### 3.3 近似 LRU（有界热键环，不建全量 map）
@@ -240,9 +243,10 @@ feature soak 暴露：初次淘汰返回后，其他连接分配可能把 `Alloc
 
 ### 8.2 实现
 
-- `internal/store/sample.go`：`SampleKeys(n, volatileOnly)` 有界近似采样（随机 8 字节前缀
-  Seek + 顺序读，最多 4 个起点、每轮检查 ≤ max(8n,256) 个候选、尾部回绕；过期/已删除
-  key 跳过；volatileOnly 经值键 `ExpiresAt` 过滤）。避免 RANDOMKEY 的全库 O(N) 蓄水池。
+- `internal/store/sample.go`：`SampleKeys(n, volatileOnly)` 有界采样（持久化轮转游标，
+  单次预算 `min(max(8n,1024),8192)` 原始键，尾部回绕、跳过过期/已删除 key；volatileOnly 经
+  值键 `ExpiresAt` 过滤）。避免 RANDOMKEY 的全库 O(N) 蓄水池，也避免随机前缀 Seek 在真实
+  键分布下退化为固定前缀扫描/死键饿死（2026-12-26 修复）。
 - `internal/server/maxmemory_eviction.go`：
   - `evictionPolicy` 枚举（noeviction + 5 策略）与缓存原子字段；`parseEvictionPolicy`。
   - **近似 LRU 有界热键环**（16 分片 × 6250 条，不建全量 key map）：`touch` 记录 uint32

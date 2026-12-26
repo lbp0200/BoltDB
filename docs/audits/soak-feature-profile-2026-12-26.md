@@ -107,16 +107,36 @@ managed 模式 `View` 无 MVCC 隔离，并发写入/淘汰删除（均持读锁
 新增 `TestRDBBackupWaitsForSnapshotWriteFence`（持读锁时 Backup 必须阻塞）：pre-fix 红
 （Backup 在持读锁时立即完成）→ post-fix 绿，`internal/backup` 全包 `-race` 通过。
 
-**根因 2（口径边界，非静默放宽）**：`maxmemory` 采用 Go `MemStats.Alloc`，包含 Badger
-非可淘汰底噪：`IndexCacheSize=100MB`、`BlockCacheSize=128MB`、7 个 memtable、压缩/GC
-临时分配；高写入率下底噪可长期高于 `start(183MB)+16MiB`。Redis 语义下内部开销超过
-maxmemory 且无可淘汰 key 时写命令 OOM 是正确的；但快照撕裂修复后 BGSAVE 持写栅栏会
-串行化写路径，7.5m 诊断（16MiB headroom）未再出现 OOM，共 143 次自动保存。
+**根因 2（已更正）**：长时间运行后的持续 `no_candidates` OOM 并非单纯内存口径
+问题；真正根因是 `SampleKeys` 随机前缀采样退化（见 §2.6）。`MemStats.Alloc`
+确实包含 Badger 固定缓存/memtable（`IndexCacheSize=100MB`、`BlockCacheSize=128MB`、
+7 memtables），但 BGSAVE 栅栏与采样修复后 16MiB headroom 仍可维持淘汰。
 
 **修复 2（测试夹具与可观测性）**：feature 负载客户端改为 30s 读超时（BGSAVE 持写栅栏
 期间写命令排队，避免默认 3s 读超时误判）；OOM 现场改用独立连接与逐命令超时；每 30s
 输出 used/rss/dbsize/evicted/saves 进度日志；负载结束等待在途 BGSAVE 的轮询延长到 60s。
 任何负载 OOM 仍为硬失败，不放宽触发断言。
+
+## 2.6 SampleKeys 前缀饿死（持续 no_candidates OOM 根因）
+
+**现象**：发版 soak 重跑在 13m 仍有 `maxmemory eviction finished above limit
+reason=no_candidates` 持续 OOM，而同期 `DBSIZE=39999`；SIGQUIT 栈显示淘汰卡在
+`SampleKeys` → Badger `Iterator.Next` 的 prefetch，goroutine 已创建 1.6M（每候选一个
+prefetch goroutine）。取失败现场 DB 副本检验：`DBSIZE=37643` 但 `SampleKeys(5,false)` 返回空。
+
+**根因**：旧 `SampleKeys` 用 `TYPE_ + 8 随机字节` 作为 Seek 起点。真实 key（如
+`feature:data:...`）的字节范围在随机起点看来几乎是零测度：起点小于首个 key → Seek
+返回首 key；大于末 key → 回绕也从头扫；因此每次只在字典序最前 ≤1024 个键里采样。
+allkeys-lru 反复删完写者 0 的存活 key 后，该前缀区只剩过期 TTL 残留的 TYPE_ 死键
+（600 个测试可复现），每轮预算全花在死键上 → 永久 0 候选；**活跃 37,643 key 被饿死**。
+
+**修复**：`SampleKeys` 改为 store 内持久化轮转游标（`sampleCursorMu/sampleCursor`），跨调用
+顺序扫 `TYPE_` 键空间、尾部回绕、一圈后清空；单次预算 `min(max(8n,1024),8192)` 原始键，
+`PrefetchValues=false` 避免全量 prefetch goroutine 风暴。新增判别测试
+`sample_keys_test.go`：`TestSampleKeysNotPrefixBiased`（600 alive，10 次调用并集 >5）、
+`TestSampleKeysSkipsDeadPrefixRun`（600 过期 TTL 死键前缀 + 5 alive，必须返回 5 alive）；
+两者 pre-fix 均红（并集只 5 / 返回 0）→ post-fix `TestSampleKeys*` 与 26 项 maxmemory
+定向 `-race` 全部通过；在失败现场 DB 副本上修复后每轮稳定返回 5 个存活候选。
 
 ## 3. 验证证据
 
