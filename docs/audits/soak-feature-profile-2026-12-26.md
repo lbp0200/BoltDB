@@ -208,6 +208,23 @@ save `1 1`、Cleanup PASS、Overall PASS，三阶段 `STAGE_EXIT:0`。
 17m 早期检查：writes=27,201、hot/invalidations=5,441、evicted=92、dbsize=16,337、
 used=258.0MB/limit=317.6MB、saves=405，无 OOM/no_candidates。
 
+## 2.8 BGSAVE 写栅栏与阻塞命令死锁（2026-12-26 全量门禁发现，已修 `4472cb8`）
+
+最终全量门禁首轮（14:59–15:59 UTC）暴露：`TestCommandCompleteness_Server/SAVE` 后统
+`BGSAVE`/`MEMORY`/`FLUSHDB`/`TestCompatTxBasicMULTIEXEC` 挂起至 1h 超时。SIGQUIT 栈：
+多个 `BLPOP key 0` 在阻塞等待期间仍持有 `SnapshotMuRLock`；`SAVE` 的读物栅栏
+`SnapshotMuLock` 永久等不上，Go RWMutex 写优先阻塞了后续所有读锁，全服写命令冻结。
+
+修复：`requestSnapshotFence` 增加 `pausable`（仅顶层阻塞命令，EXEC/Lua 嵌套不可暂停）；
+`blockCtx()` 向 store 注入 `WithBlockingWaitHook`；store 阻塞等待循环
+（BLPOP/BRPOP/BLMPOP/BZPOP*/BZMPOP/BLMOVE/BRPOPLPUSH/XREAD/XREADGROUP）在进入 `select`
+前释放快照读锁、醒来立即重新获取（commit→backlog 传播期间仍持锁，BGSAVE/FULLRESYNC
+快照一致性不降级）。判别测试 `TestSnapshotFencePausesWhileBlockingWait`：
+pre-fix 红（`SAVE blocked behind parked BLPOP: i/o timeout`，3.04s）→ post-fix 绿（0.08s）；
+`internal/store` 97.0s、`internal/server` 38.7s、`TestCommandCompleteness_Server` 1.17s 均 PASS；
+静态门禁/go vet/go fix 全绿。首轮失败日志保留在
+`/root/soak/BoltDB-fullgate-failed-blocking-deadlock.log`。
+
 ## 4. 未完成与边界
 
 - 发版长时 feature soak（1h+15m+30m）已 PASS（§3.4）；失败产物保留在
