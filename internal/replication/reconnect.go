@@ -292,7 +292,7 @@ func (sr *SlaveReconnector) tryReplicate() error {
 		return err
 	}
 
-	fullResync, err := sr.sendPSYNC(masterConn)
+	fullResync, fullHeader, err := sr.sendPSYNC(masterConn)
 	if err != nil {
 		cleanup()
 		return err
@@ -310,6 +310,11 @@ func (sr *SlaveReconnector) tryReplicate() error {
 		if err := sr.rm.LoadRDB(rdbData); err != nil {
 			cleanup()
 			return fmt.Errorf("load RDB failed: %w", err)
+		}
+		// 只有 RDB 加载成功后才提交 FULLRESYNC 的复制身份与 applied 水位；
+		// 提前提交会让重连以未加载快照的 ts 走 CONTINUE，漏掉整份快照数据。
+		if fullHeader != nil {
+			sr.applyFullResyncHeader(fullHeader)
 		}
 	}
 
@@ -365,7 +370,29 @@ func (sr *SlaveReconnector) sendHandshake(mc *MasterConnection) error {
 	return nil
 }
 
-func (sr *SlaveReconnector) sendPSYNC(mc *MasterConnection) (fullResync bool, err error) {
+// fullResyncHeader 是 +FULLRESYNC 响应头携带的待提交状态。RDB 真正加载成功后
+// 才写入 lastReplId/lastOffset/lastAppliedTS，避免 RDB 尚未加载时推进 applied
+// 水位（等待方误判已同步；且加载失败重连会以未加载快照的 ts 走 CONTINUE）。
+type fullResyncHeader struct {
+	replID    string
+	offset    int64
+	appliedTS uint64
+	hasTS     bool
+}
+
+func (sr *SlaveReconnector) applyFullResyncHeader(h *fullResyncHeader) {
+	sr.lastReplId = h.replID
+	sr.lastOffset.Store(h.offset)
+	if h.hasTS {
+		sr.lastAppliedTS.Store(h.appliedTS)
+	}
+}
+
+func (sr *SlaveReconnector) sendPSYNC(mc *MasterConnection) (
+	fullResync bool,
+	header *fullResyncHeader,
+	err error,
+) {
 	psyncReplId := sr.lastReplId
 	if psyncReplId == "" {
 		psyncReplId = "?"
@@ -385,29 +412,31 @@ func (sr *SlaveReconnector) sendPSYNC(mc *MasterConnection) (fullResync bool, er
 		[]byte(strconv.FormatInt(psyncOffset, 10)),
 		[]byte(strconv.FormatUint(psyncTS, 10)),
 	}); err != nil {
-		return false, fmt.Errorf("send PSYNC failed: %w", err)
+		return false, nil, fmt.Errorf("send PSYNC failed: %w", err)
 	}
 
 	resp, err := mc.ReadResponse()
 	if err != nil {
-		return false, fmt.Errorf("read PSYNC response failed: %w", err)
+		return false, nil, fmt.Errorf("read PSYNC response failed: %w", err)
 	}
 
 	respStr := resp.String()
 	if strings.HasPrefix(respStr, "+FULLRESYNC") {
 		parts := strings.Fields(respStr)
-		if len(parts) >= 3 {
-			sr.lastReplId = parts[1]
-			offset, _ := strconv.ParseInt(parts[2], 10, 64)
-			sr.lastOffset.Store(offset)
-			// S2 PSYNC-ts：第 4 字段为主侧 currentTS（全量同步起点——应用水位初值）。
-			if len(parts) >= 4 {
-				if ts, tsErr := strconv.ParseUint(parts[3], 10, 64); tsErr == nil {
-					sr.lastAppliedTS.Store(ts)
-				}
+		if len(parts) < 3 {
+			return true, nil, nil
+		}
+		h := &fullResyncHeader{replID: parts[1]}
+		offset, _ := strconv.ParseInt(parts[2], 10, 64)
+		h.offset = offset
+		// S2 PSYNC-ts：第 4 字段为主侧 currentTS（全量同步起点——应用水位初值）。
+		if len(parts) >= 4 {
+			if ts, tsErr := strconv.ParseUint(parts[3], 10, 64); tsErr == nil {
+				h.appliedTS = ts
+				h.hasTS = true
 			}
 		}
-		return true, nil
+		return true, h, nil
 	}
 
 	if strings.HasPrefix(respStr, "+CONTINUE") {
@@ -415,10 +444,10 @@ func (sr *SlaveReconnector) sendPSYNC(mc *MasterConnection) (fullResync bool, er
 		if len(parts) >= 2 {
 			sr.lastReplId = parts[1]
 		}
-		return false, nil
+		return false, nil, nil
 	}
 
-	return false, fmt.Errorf("unexpected PSYNC response: %s", respStr)
+	return false, nil, fmt.Errorf("unexpected PSYNC response: %s", respStr)
 }
 
 // checkFeedTSGap 从侧帧 ts 连续性检测（lost 定论修复——2026-09-06——KVrocks

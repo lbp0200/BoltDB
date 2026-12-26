@@ -265,18 +265,29 @@ func TestSlaveReconnector_sendPSYNC_FullResync(t *testing.T) {
 		if err != nil {
 			return
 		}
-		_, err = serverEnd.Write([]byte("+FULLRESYNC abc123 100\r\n"))
+		_, err = serverEnd.Write([]byte("+FULLRESYNC abc123 100 42\r\n"))
 		if err != nil {
 			return
 		}
 	}()
 
 	sr := &SlaveReconnector{}
-	fullResync, err := sr.sendPSYNC(mc)
+	fullResync, header, err := sr.sendPSYNC(mc)
 	assert.NoError(t, err)
 	assert.True(t, fullResync)
+	// RDB 尚未加载：sendPSYNC 只返回待提交头，不推进 applied 水位/复制身份。
+	assert.Equal(t, "", sr.lastReplId)
+	assert.Equal(t, int64(0), sr.lastOffset.Load())
+	assert.Equal(t, uint64(0), sr.lastAppliedTS.Load())
+	assert.True(t, header != nil)
+	assert.Equal(t, "abc123", header.replID)
+	assert.Equal(t, int64(100), header.offset)
+	assert.Equal(t, uint64(42), header.appliedTS)
+	assert.True(t, header.hasTS)
+	sr.applyFullResyncHeader(header)
 	assert.Equal(t, "abc123", sr.lastReplId)
 	assert.Equal(t, int64(100), sr.lastOffset.Load())
+	assert.Equal(t, uint64(42), sr.lastAppliedTS.Load())
 	<-done
 }
 
@@ -309,7 +320,7 @@ func TestSlaveReconnector_sendPSYNC_Continue(t *testing.T) {
 	}()
 
 	sr := &SlaveReconnector{}
-	fullResync, err := sr.sendPSYNC(mc)
+	fullResync, _, err := sr.sendPSYNC(mc)
 	assert.NoError(t, err)
 	assert.False(t, fullResync)
 	<-done
@@ -344,7 +355,7 @@ func TestSlaveReconnector_sendPSYNC_UnexpectedResponse(t *testing.T) {
 	}()
 
 	sr := &SlaveReconnector{}
-	_, err := sr.sendPSYNC(mc)
+	_, _, err := sr.sendPSYNC(mc)
 	assert.Error(t, err)
 	<-done
 }
@@ -1052,7 +1063,7 @@ func TestSlaveReconnector_sendPSYNC_WithReplId(t *testing.T) {
 		lastReplId: "existing-replid",
 	}
 	sr.lastOffset.Store(500)
-	fullResync, err := sr.sendPSYNC(mc)
+	fullResync, _, err := sr.sendPSYNC(mc)
 	assert.NoError(t, err)
 	assert.False(t, fullResync)
 	assert.Equal(t, "existing-replid", sr.lastReplId)
