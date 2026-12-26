@@ -147,6 +147,12 @@ feature soak 暴露：初次淘汰返回后，其他连接分配可能把 `Alloc
 3. EXEC 内命令与 Lua `redis.call` 用 `nestedCommandAdmission` 复用外层决定；不在持锁时
    嵌套淘汰。淘汰删除仍自行获取 `SnapshotMuRLock`，锁顺序不变。
 4. 淘汰退出原因保留诊断（采样/候选/删除/上限）；删除错误不再静默折叠为 OOM。
+5. **Alloc 口径包含不可淘汰干扰**：Badger 固定配置 `IndexCacheSize=100MB`、
+   `BlockCacheSize=128MB`、7 memtables 及压缩/GC 临时分配均计入 `MemStats.Alloc`。
+   `maxmemory` 余量必须覆盖这些非可淘汰底噪；若内部开销本身超过 maxmemory 且无
+   可淘汰 key，写命令 OOM 是正确的 Redis 类语义。BGSAVE 在 `Backup` 层持
+   `snapshotMu` 写栅栏（与写/淘汰读锁互斥），避免并发删除撕裂 RDB；代价是快照
+   期间写命令排队，客户端需配置与快照时长匹配的超时。
 
 ### 3.5 防淘汰风暴
 

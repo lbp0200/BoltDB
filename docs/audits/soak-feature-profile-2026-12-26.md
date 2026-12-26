@@ -92,6 +92,32 @@ replId/offset/appliedTS 必须保持不变（pre-fix 红：被覆盖为 `replid`
 后状态才提交且快照数据可读（pre-fix 红：key not found）。post-fix `internal/replication`
 全包 `-race` 通过（55.9s）。
 
+## 2.5 BGSAVE 快照栅栏与 Alloc 口径边界
+
+**现象**：发版 feature soak 首次 standalone 1h 在 5m24s 失败：`BGSAVE failed`
+（`获取字符串值失败 key=feature:data:0:3822: Key not found`），随后 `maxmemory eviction
+finished above limit`（`evicted_this_call=2676` 后 `candidates=0`，`used_memory`
+410MB→776MB，load 持续 OOM）。
+
+**根因 1（产品缺陷）**：`RDBBackupManager.Backup` 生成 RDB 时未持 `snapshotMu` 写栅栏；
+managed 模式 `View` 无 MVCC 隔离，并发写入/淘汰删除（均持读锁）可使 `TYPE_` 与值读取
+跨不同时间点，导致 BGSAVE 读键失败（甚至输出撕裂快照）。
+
+**修复 1**：`Backup` 与 `BackupWithCompression` 在生成 RDB 期间持 `SnapshotMuLock`；
+新增 `TestRDBBackupWaitsForSnapshotWriteFence`（持读锁时 Backup 必须阻塞）：pre-fix 红
+（Backup 在持读锁时立即完成）→ post-fix 绿，`internal/backup` 全包 `-race` 通过。
+
+**根因 2（口径边界，非静默放宽）**：`maxmemory` 采用 Go `MemStats.Alloc`，包含 Badger
+非可淘汰底噪：`IndexCacheSize=100MB`、`BlockCacheSize=128MB`、7 个 memtable、压缩/GC
+临时分配；高写入率下底噪可长期高于 `start(183MB)+16MiB`。Redis 语义下内部开销超过
+maxmemory 且无可淘汰 key 时写命令 OOM 是正确的；但快照撕裂修复后 BGSAVE 持写栅栏会
+串行化写路径，7.5m 诊断（16MiB headroom）未再出现 OOM，共 143 次自动保存。
+
+**修复 2（测试夹具与可观测性）**：feature 负载客户端改为 30s 读超时（BGSAVE 持写栅栏
+期间写命令排队，避免默认 3s 读超时误判）；OOM 现场改用独立连接与逐命令超时；每 30s
+输出 used/rss/dbsize/evicted/saves 进度日志；负载结束等待在途 BGSAVE 的轮询延长到 60s。
+任何负载 OOM 仍为硬失败，不放宽触发断言。
+
 ## 3. 验证证据
 
 ### 3.1 放大与正式 smoke
@@ -99,12 +125,15 @@ replId/offset/appliedTS 必须保持不变（pre-fix 红：被覆盖为 `replid`
 | 验证 | 结果 | 关键证据 |
 |---|---|---|
 | 1MiB headroom、3m standalone | PASS | 38,679 writes、1,072 evicted_keys、7,738 invalidations、2 evicted_clients、67 RDB；无 OOM；goroutine delta=0 |
+| 16MiB、7.5m standalone 诊断（BGSAVE 栅栏修复后） | PASS | 47,956 writes、136 evicted_keys、9,593 invalidations、2 evicted_clients、143 RDB；无 OOM/BGSAVE 失败；进度日志显示 used 184MB↔250MB GC 锯齿 |
+| 16MiB、2m+1m+2m 三阶段 smoke（最终代码） | PASS | Overall/Cleanup PASS；standalone writes=18,744 evicted=49 invalidations=3,752 rdb_saves=55；replication writes=17,936 master_evicted=54 slave_evicted=0 lifecycle=1 rdb_saves=53；short-strict 全量一致；goroutine delta 均 ≤0 |
 | 16MiB、3m+1m+2m 三阶段 | PASS | summary Overall/Cleanup 均 PASS，版本 `boltdb-8.65.0`，seed `424242` |
 | standalone 阶段 | PASS | 39,303 writes、186 evicted_keys、7,864 invalidations、2 evicted_clients、65 RDB；delta=0 |
 | short-strict | PASS | 402/402 全量 key/type/value 一致；清理后 delta=-44 |
 | replication feature | PASS | 25,132 writes、5,031 invalidations、主 117/副本 0 evicted、48 RDB、1 次真实 slave 断连恢复；全量一致；delta=0 |
 
-产物：`118:/root/soak/BoltDB-feature-smoke-admit/`。
+产物：`118:/root/soak/BoltDB-feature-smoke-admit/`、`BoltDB-feature-smoke3/`。
+首次发版 feature soak 失败产物保留在 `/root/soak/BoltDB-feature-release-failed/`（根因见 §2.5）。
 
 ### 3.2 回归
 
@@ -131,10 +160,11 @@ PASS、Overall PASS。
 
 ## 4. 未完成与边界
 
-- 发版长时 feature soak（1h standalone + 15m short-strict + 30m replication）待执行；
-  之前一轮启动 4 分钟后因合入 FULLRESYNC 水位修复而停止（产物改名
-  `BoltDB-feature-release-aborted`），须用最终代码重跑并通过。
+- 发版长时 feature soak（1h standalone + 15m short-strict + 30m replication）待重跑：
+  首次发版运行已暴露并修复 BGSAVE 快照栅栏缺陷（§2.5），失败产物保留在
+  `/root/soak/BoltDB-feature-release-failed/`；最终代码的 2m+1m+2m smoke 已 PASS，
+  仍需 1h 发版 feature soak 通过后才算完成。
 - 基础 B soak（5h+15m+30m）已 PASS；C=12h、D=8h 基础 soak 与最终发版/部署待执行。
 - 首次 20s 脚本 smoke 曾出现两个未展开的 replication hard errors；补充逐条日志后未再复现，
   不宣称该间歇问题已修复（现已为 hardErrs 输出逐条日志）。
-- 最终发版前需在最终代码上重跑 govulncheck/tag/GHA 与 118/2.16 部署巡检。
+- 最终发版前需在最终代码上重跑全量门禁/govulncheck/tag/GHA 与 118/2.16 部署巡检。

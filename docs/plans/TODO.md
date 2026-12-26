@@ -88,6 +88,10 @@
 - **最终门禁增修两处并发缺陷**：CLIENT LIST 订阅计数 DATA RACE（`SubscriptionCounts()`
   单次读锁）；FULLRESYNC 响应头提前提交 applied ts（改为 RDB 加载成功后再提交，避免
   WaitForReplicaSync 提前通过与 RDB 失败重连漏快照）。
+- **BGSAVE 快照栅栏（2026-12-26）**：首次 1h feature soak 暴露 `BGSAVE failed: Key not
+  found`（RDB 生成未持 snapshotMu 写栅栏，与淘汰删除并发撕裂）；Backup/
+  BackupWithCompression 持写锁修复（pre-fix `rdb_backup_fence_test.go`），负载客户端
+  30s 读超时 + 30s 进度日志；7.5m 诊断与 2m+1m+2m smoke PASS。发版 feature soak 待重跑。
 
 ### 下一步实施路线（2026-12-25 规划）
 

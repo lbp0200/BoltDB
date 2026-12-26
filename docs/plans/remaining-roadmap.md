@@ -169,7 +169,13 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
   ② `sendPSYNC` 解析 FULLRESYNC 响应头后立即提交 `lastReplId/lastOffset/lastAppliedTS`，
   而 RDB 尚未读取/加载 → 等待方提前判定已同步、RDB 加载失败重连还可用未加载快照的 ts
   走 CONTINUE 漏数据。改为 RDB 加载成功后才 `applyFullResyncHeader`（pre-fix 红测试
-  `fullresync_state_test.go`）。后续：发版 feature soak（1h+15m+30m）→ C/D 基础 soak。
+  `fullresync_state_test.go`）。
+- **BGSAVE 快照栅栏修复（2026-12-26）**：首次 1h feature soak 在 5m24s 报
+  `BGSAVE failed: Key not found` 并引发持续 OOM；根因是 `RDBBackupManager.Backup`
+  生成 RDB 未持 `snapshotMu` 写锁，与淘汰删除并发撕裂快照。已修 Backup/
+  BackupWithCompression（pre-fix 红 `rdb_backup_fence_test.go`）并给 feature 负载
+  客户端加 30s 读超时/进度日志；7.5m 诊断与 2m+1m+2m smoke PASS。后续：重跑发版
+  feature soak（1h+15m+30m）→ C/D 基础 soak。
 
 ## 9. 连接读模型已知边界（记录：2026-12-25）
 

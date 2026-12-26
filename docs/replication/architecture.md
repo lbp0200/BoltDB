@@ -189,6 +189,12 @@ snapshot).
 
 RDB generation for FULLRESYNC follows these invariants:
 
+- The caller holds the `snapshotMu` write lock across the WHOLE RDB iteration
+  (FULLRESYNC: `SnapshotMuLock` across snapshotTS capture + `GenerateRDB`; BGSAVE /
+  `RDBBackupManager.Backup` / `BackupWithCompression`: `SnapshotMuLock` across
+  `GenerateRDBToWriter`/`GenerateRDB`). Without the write fence concurrent write or
+  eviction-delete (RLocked) tears the snapshot (observed BGSAVE `Key not found`).
+
 - All reads happen in a single `db.View` transaction → consistent point-in-time snapshot
   *(managed mode: the View reads at `MaxUint64`, so this property is provided by the
   `snapshotMu` write lock, **not** by MVCC — see
