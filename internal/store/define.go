@@ -99,6 +99,12 @@ type BotreonStore struct {
 	// tsSource 分配 managed-mode 提交的串行唯一 commit timestamp（A4 §10 附4）
 	tsSource *tsSource
 
+	// replLogCurrentMu 保护复制日志水位的内存缓存。成功写入 REPLLOG 后
+	// 更新，清库时失效；ROLE/INFO 等高频读不再每次打开 Badger 反向迭代器。
+	replLogCurrentMu    sync.Mutex
+	replLogCurrentTS    uint64
+	replLogCurrentValid bool
+
 	// discardMu 串行化 AdvanceDiscard+SetDiscardTs 原子对：单调守卫（tsSource 内部）
 	// 与 oracle 实际推进之间若有窗口，并发下低值可能后于高值落地（oracle discardTs
 	// 回退 → badger cleanup 断言 `discardTs >= lastCleanupTs`——txn.go:211——2026-09-03
@@ -668,6 +674,11 @@ func (s *BotreonStore) ClearCaches() {
 // clearAllDataIterative 迭代删除所有键（DropPrefix 失败时的备选方案）
 // 使用分批迭代删除，并在开始前等待 doWrites 可用
 func (s *BotreonStore) clearAllDataIterative() error {
+	// 清库可能物理删除 REPLLOG；先让水位读路径在后续重新确认，避免
+	// 返回清库前的缓存值。成功结束再次失效，覆盖清库期间的并发写入边界。
+	s.invalidateReplLogCurrent()
+	defer s.invalidateReplLogCurrent()
+
 	// 等待直到 doWrites 可以接受写请求，避免后续批次持续重试
 	if err := s.waitForWritesReady(); err != nil {
 		return err

@@ -131,6 +131,9 @@ func (s *BotreonStore) commitTS(fn func(*badger.Txn) error, logValue ...[]byte) 
 		s.writeNoopTombstone(ts)
 		return err
 	}
+	if len(logValue) > 0 && len(logValue[0]) > 0 {
+		s.noteReplLogCommit(ts)
+	}
 	s.discardMu.Lock()
 	if sd := s.tsSource.AdvanceDiscard(); sd > 0 {
 		s.db.SetDiscardTs(sd)
@@ -151,7 +154,9 @@ func (s *BotreonStore) writeNoopTombstone(ts uint64) {
 	if err := txn.Set(replLogKey(ts), noopLogValue()); err != nil {
 		return
 	}
-	_ = txn.CommitAt(ts, nil)
+	if err := txn.CommitAt(ts, nil); err == nil {
+		s.noteReplLogCommit(ts)
+	}
 }
 
 func (s *BotreonStore) commitTSLazy(fn func(*badger.Txn) error, logValue func() []byte) error {
@@ -163,7 +168,8 @@ func (s *BotreonStore) commitTSLazy(fn func(*badger.Txn) error, logValue func() 
 		s.writeNoopTombstone(ts)
 		return err
 	}
-	if lv := logValue(); len(lv) > 0 {
+	lv := logValue()
+	if len(lv) > 0 {
 		if err := txn.Set(replLogKey(ts), lv); err != nil {
 			s.writeNoopTombstone(ts)
 			return err
@@ -172,6 +178,9 @@ func (s *BotreonStore) commitTSLazy(fn func(*badger.Txn) error, logValue func() 
 	if err := txn.CommitAt(ts, nil); err != nil {
 		s.writeNoopTombstone(ts)
 		return err
+	}
+	if len(lv) > 0 {
+		s.noteReplLogCommit(ts)
 	}
 	s.discardMu.Lock()
 	if sd := s.tsSource.AdvanceDiscard(); sd > 0 {

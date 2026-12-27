@@ -92,8 +92,23 @@ func (s *BotreonStore) ReplLogStartTS() (uint64, error) {
 }
 
 // ReplLogCurrentTS 返回当前传播日志键的最大 ts（主侧 currentTS 水位——GETACK 回复的
-// ts 携带与排水判据的基准）。反向 Seek 到前缀最大键（O(log N) 级——非全扫描）。
+// ts 携带与排水判据的基准）。首次读取或清库后从 Badger 反向 Seek 初始化；后续
+// 由成功提交维护内存水位，避免 ROLE/INFO 高频调用反复遍历已删除的历史日志。
 func (s *BotreonStore) ReplLogCurrentTS() (uint64, error) {
+	s.replLogCurrentMu.Lock()
+	defer s.replLogCurrentMu.Unlock()
+	if s.replLogCurrentValid {
+		return s.replLogCurrentTS, nil
+	}
+	ts, err := s.scanReplLogCurrentTS()
+	if err == nil {
+		s.replLogCurrentTS = ts
+		s.replLogCurrentValid = true
+	}
+	return ts, err
+}
+
+func (s *BotreonStore) scanReplLogCurrentTS() (uint64, error) {
 	var ts uint64
 	err := s.db.View(func(txn *badger.Txn) error {
 		it := txn.NewIterator(badger.IteratorOptions{Reverse: true})
@@ -106,6 +121,26 @@ func (s *BotreonStore) ReplLogCurrentTS() (uint64, error) {
 		return nil
 	})
 	return ts, err
+}
+
+// noteReplLogCommit 在实际 REPLLOG 帧（含 NOOP 墓碑）提交成功后推进水位。
+// 没有日志帧的普通 commit 不得调用，否则会把复制水位推进到不存在的日志 ts。
+func (s *BotreonStore) noteReplLogCommit(ts uint64) {
+	s.replLogCurrentMu.Lock()
+	defer s.replLogCurrentMu.Unlock()
+	if !s.replLogCurrentValid || ts > s.replLogCurrentTS {
+		s.replLogCurrentTS = ts
+	}
+	s.replLogCurrentValid = true
+}
+
+// invalidateReplLogCurrent 使下次读取重新从存储确认水位。清库会物理删除
+// REPLLOG，不能继续返回清库前缓存的 ts。
+func (s *BotreonStore) invalidateReplLogCurrent() {
+	s.replLogCurrentMu.Lock()
+	s.replLogCurrentTS = 0
+	s.replLogCurrentValid = false
+	s.replLogCurrentMu.Unlock()
 }
 
 // ReplLogEntries 遍历全部传播日志键（REPLLOG_ 前缀扫描——键序即 ts 升序）返回条目。
