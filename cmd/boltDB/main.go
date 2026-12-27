@@ -179,6 +179,27 @@ func main() {
 			Msg("Query budget enabled")
 	}
 
+	// 可选启动恢复：必须在创建复制管理器/StartSlaveReplication 前完成。
+	// 仅 on-startup 且物理空库时恢复；非空跳过，损坏/缺失快照直接启动失败。
+	loadLatestRDBMode := backup.LoadLatestRDBModeOff
+	if loadedConfig != nil {
+		loadLatestRDBMode = loadedConfig.Server.LoadLatestRDB
+	}
+	canonicalLoadLatestRDBMode, ok := backup.ParseLoadLatestRDBMode(loadLatestRDBMode)
+	if !ok {
+		logger.Logger.Warn().Str("load_latest_rdb", loadLatestRDBMode).
+			Msg("load-latest-rdb 非法（需 off/on-startup），已回退 off")
+		canonicalLoadLatestRDBMode = backup.LoadLatestRDBModeOff
+	}
+	backupDir := *dbPathFlag + "/backup"
+	_, _, err = backup.NewRestoreManager(db).RestoreLatestRDBOnStartup(
+		backupDir,
+		canonicalLoadLatestRDBMode == backup.LoadLatestRDBModeOnStartup,
+	)
+	if err != nil {
+		logger.Logger.Fatal().Err(err).Msg("Failed to restore latest RDB on startup")
+	}
+
 	// 初始化复制管理器
 	replMgr := replication.NewReplicationManager(db)
 
@@ -217,7 +238,6 @@ func main() {
 	}
 
 	// 初始化备份管理器
-	backupDir := *dbPathFlag + "/backup"
 	backupMgr := backup.NewBackupManager(db, backupDir)
 
 	// 初始化Pub/Sub管理器
@@ -258,6 +278,8 @@ func main() {
 			"maxmemory-clients":     loadedConfig.Server.MaxMemoryClients,
 			"maxmemory-policy":      loadedConfig.Server.MaxMemoryPolicy,
 			"maxmemory-samples":     loadedConfig.Server.MaxMemorySamples,
+			"max-rdb-snapshots":     loadedConfig.Server.MaxRDBSnapshots,
+			"load-latest-rdb":       canonicalLoadLatestRDBMode,
 			"appendonly":            loadedConfig.Server.AppendOnly,
 			"sanitize-dump-payload": loadedConfig.Server.SanitizeDumpPayload,
 		}

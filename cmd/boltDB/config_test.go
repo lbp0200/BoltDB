@@ -62,6 +62,8 @@ addr = ":7000"
 dir = "/tmp/boltdb-test"
 max-clients = 200
 timeout = 30
+max-rdb-snapshots = "6"
+load-latest-rdb = "on-startup"
 
 [memory]
 max-input-bytes = "2GB"
@@ -80,6 +82,8 @@ require = true
 	assert.NoError(t, err)
 	assert.Equal(t, ":7000", cfg.Server.Addr)
 	assert.Equal(t, 200, cfg.Server.MaxClients)
+	assert.Equal(t, "6", cfg.Server.MaxRDBSnapshots)
+	assert.Equal(t, "on-startup", cfg.Server.LoadLatestRDB)
 	assert.Equal(t, "2GB", cfg.Memory.MaxInputBytes)
 	assert.Equal(t, "127.0.0.1:6337", cfg.Replication.ReplicaOf)
 	assert.True(t, cfg.TLS.Require)

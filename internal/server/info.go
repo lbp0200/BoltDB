@@ -181,6 +181,8 @@ func (h *Handler) writeInfoPersistence(builder *strings.Builder) {
 	duration := int64(-1)
 	current := int64(-1)
 	saves := int64(0)
+	snapshotsPruned := int64(0)
+	snapshotPruneErrors := int64(0)
 	inProgress := false
 	if h.Backup != nil {
 		st := h.Backup.Stats()
@@ -191,6 +193,8 @@ func (h *Handler) writeInfoPersistence(builder *strings.Builder) {
 		duration = st.LastDurationSec
 		current = st.CurrentDurationSec
 		saves = st.Saves
+		snapshotsPruned = st.SnapshotsPruned
+		snapshotPruneErrors = st.SnapshotPruneErrs
 		inProgress = st.InProgress
 	}
 	inProgressInt := 0
@@ -204,6 +208,8 @@ func (h *Handler) writeInfoPersistence(builder *strings.Builder) {
 	builder.WriteString("rdb_last_bgsave_time_sec:" + strconv.FormatInt(duration, 10) + "\n")
 	builder.WriteString("rdb_current_bgsave_time_sec:" + strconv.FormatInt(current, 10) + "\n")
 	builder.WriteString("rdb_saves:" + strconv.FormatInt(saves, 10) + "\n")
+	builder.WriteString("rdb_snapshots_pruned:" + strconv.FormatInt(snapshotsPruned, 10) + "\n")
+	builder.WriteString("rdb_snapshot_prune_errors:" + strconv.FormatInt(snapshotPruneErrors, 10) + "\n")
 	builder.WriteString("\n")
 }
 

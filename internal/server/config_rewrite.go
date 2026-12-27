@@ -14,7 +14,7 @@ import (
 
 // rewriteConfig 实现 CONFIG REWRITE（尽量对齐 Redis 8.2.1）：
 //   - 未通过 -config 启动时保持 Redis 错误文案（调用方返回）。
-//   - 回写当前生效配置：slowlog-*/maxmemory/maxmemory-policy/save/appendonly 写入
+//   - 回写当前生效配置：slowlog-*/maxmemory/maxmemory-policy/max-rdb-snapshots/save/appendonly 写入
 //     [server]，masteruser/masterauth 与运行态 REPLICAOF 写入 [replication]（effective-config
 //     快照，2026-12-23 第三波）；保留配置其余内容/注释。
 //   - inline ACL 模式（未配置 aclfile）额外把当前用户表以 canonical `user ...` 行回写
@@ -84,6 +84,8 @@ func (h *Handler) gatherEffectiveConfigWrites() []configWrite {
 		{[]string{"server", "maxmemory-clients"}, h.runtimeConfigValue("maxmemory-clients")},
 		{[]string{"server", "maxmemory-policy"}, h.runtimeConfigValue("maxmemory-policy")},
 		{[]string{"server", "maxmemory-samples"}, h.runtimeConfigValue("maxmemory-samples")},
+		{[]string{"server", "max-rdb-snapshots"}, h.runtimeConfigValue("max-rdb-snapshots")},
+		{[]string{"server", "load-latest-rdb"}, h.runtimeConfigValue("load-latest-rdb")},
 		{[]string{"server", "save"}, h.runtimeConfigValue("save")},
 		{[]string{"server", "appendonly"}, h.runtimeConfigValue("appendonly")},
 		{[]string{"server", "sanitize-dump-payload"}, h.runtimeConfigValue("sanitize-dump-payload")},

@@ -23,6 +23,8 @@ type SaveStats struct {
 	CurrentDurationSec int64
 	Saves              int64
 	LastTry            time.Time
+	SnapshotsPruned    int64
+	SnapshotPruneErrs  int64
 }
 
 // BackupManager 统一的备份管理器
@@ -160,6 +162,7 @@ func (bm *BackupManager) Stats() SaveStats {
 	if bm.bgInProgress {
 		current = int64(time.Since(bm.bgStart).Seconds())
 	}
+	pruned, pruneErrors := bm.rdbMgr.RDBSnapshotRetentionStats()
 	return SaveStats{
 		InProgress:         bm.bgInProgress,
 		LastSaveTime:       bm.lastSaveTime,
@@ -168,7 +171,19 @@ func (bm *BackupManager) Stats() SaveStats {
 		CurrentDurationSec: current,
 		Saves:              bm.saves,
 		LastTry:            bm.lastTry,
+		SnapshotsPruned:    pruned,
+		SnapshotPruneErrs:  pruneErrors,
 	}
+}
+
+// SetMaxRDBSnapshots 更新成功备份后的 RDB 快照保留数，0 表示不限制。
+func (bm *BackupManager) SetMaxRDBSnapshots(keep int64) {
+	bm.rdbMgr.SetMaxRDBSnapshots(keep)
+}
+
+// RDBSnapshotRetentionStats 返回累计清理快照数与清理错误数。
+func (bm *BackupManager) RDBSnapshotRetentionStats() (int64, int64) {
+	return bm.rdbMgr.RDBSnapshotRetentionStats()
 }
 
 // Wait 等待所有后台备份完成

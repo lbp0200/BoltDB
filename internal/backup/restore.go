@@ -35,35 +35,7 @@ func (rm *RestoreManager) RestoreFromBadger(backupFile string) error {
 func (rm *RestoreManager) RestoreFromRDB(rdbFile string) error {
 	rdbFile = filepath.Clean(rdbFile)
 	logger.Logger.Info().Str("rdb_file", rdbFile).Msg("开始从RDB文件恢复")
-
-	// 检测是否为 gzip 压缩文件
-	file, err := os.Open(rdbFile)
-	if err != nil {
-		logger.Logger.Error().Err(err).Str("rdb_file", rdbFile).Msg("打开RDB文件失败")
-		return fmt.Errorf("open RDB file failed: %w", err)
-	}
-	defer func() {
-		if err := file.Close(); err != nil {
-			logger.Logger.Error().Err(err).Str("rdb_file", rdbFile).Msg("关闭RDB文件失败")
-		}
-	}()
-
-	// 读取前两个字节判断是否为 gzip 格式
-	header := make([]byte, 2)
-	if _, err := io.ReadFull(file, header); err != nil {
-		return fmt.Errorf("read RDB file header failed: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		logger.Logger.Warn().Err(err).Msg("关闭RDB文件失败")
-	}
-
-	readRDB := os.ReadFile
-	if header[0] == 0x1F && header[1] == 0x8B {
-		// gzip 压缩格式
-		logger.Logger.Info().Msg("检测到gzip压缩格式，先解压")
-		readRDB = rm.readCompressedRDB
-	}
-	rdbData, err := readRDB(rdbFile)
+	rdbData, err := readRDBFileData(rdbFile)
 	if err != nil {
 		return err
 	}
@@ -80,8 +52,35 @@ func (rm *RestoreManager) RestoreFromRDB(rdbFile string) error {
 	return nil
 }
 
-// readCompressedRDB 读取压缩的RDB文件
-func (rm *RestoreManager) readCompressedRDB(rdbFile string) ([]byte, error) {
+func readRDBFileData(rdbFile string) ([]byte, error) {
+	// 检测是否为 gzip 压缩文件
+	file, err := os.Open(rdbFile)
+	if err != nil {
+		logger.Logger.Error().Err(err).Str("rdb_file", rdbFile).Msg("打开RDB文件失败")
+		return nil, fmt.Errorf("open RDB file failed: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+
+	// 读取前两个字节判断是否为 gzip 格式
+	header := make([]byte, 2)
+	if _, err := io.ReadFull(file, header); err != nil {
+		return nil, fmt.Errorf("read RDB file header failed: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		logger.Logger.Warn().Err(err).Msg("关闭RDB文件失败")
+	}
+
+	readRDB := os.ReadFile
+	if header[0] == 0x1F && header[1] == 0x8B {
+		// gzip 压缩格式
+		logger.Logger.Info().Msg("检测到gzip压缩格式，先解压")
+		readRDB = readCompressedRDBFile
+	}
+	return readRDB(rdbFile)
+}
+
+// readCompressedRDBFile 读取压缩的RDB文件
+func readCompressedRDBFile(rdbFile string) ([]byte, error) {
 	f, err := os.Open(filepath.Clean(rdbFile))
 	if err != nil {
 		return nil, fmt.Errorf("open compressed RDB file failed: %w", err)

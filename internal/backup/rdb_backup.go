@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/lbp0200/BoltDB/internal/logger"
@@ -15,6 +16,10 @@ import (
 // RDBBackupManager RDB格式备份管理器
 type RDBBackupManager struct {
 	store *store.BotreonStore
+
+	maxRDBSnapshots   atomic.Int64
+	snapshotsPruned   atomic.Int64
+	snapshotPruneErrs atomic.Int64
 }
 
 // NewRDBBackupManager 创建新的RDB备份管理器
@@ -70,6 +75,7 @@ func (rbm *RDBBackupManager) Backup(backupDir string) (string, error) {
 		return "", fmt.Errorf("stat RDB file failed: %w", err)
 	}
 
+	rbm.pruneOldSnapshots(backupDir, backupFile)
 	logger.Logger.Info().
 		Str("backup_file", backupFile).
 		Int64("size", info.Size()).
@@ -102,11 +108,7 @@ func (rbm *RDBBackupManager) BackupWithCompression(backupDir string) (string, er
 	if err != nil {
 		return "", fmt.Errorf("create backup file failed: %w", err)
 	}
-	defer func() {
-		if err := f.Close(); err != nil {
-			logger.Logger.Error().Err(err).Str("backup_file", backupFile).Msg("failed to close backup file")
-		}
-	}()
+	defer func() { _ = f.Close() }()
 
 	// 使用 gzip 压缩写入
 	gzWriter, err := gzip.NewWriterLevel(f, gzip.DefaultCompression)
@@ -121,7 +123,11 @@ func (rbm *RDBBackupManager) BackupWithCompression(backupDir string) (string, er
 	if err := gzWriter.Close(); err != nil {
 		return "", fmt.Errorf("close gzip writer failed: %w", err)
 	}
+	if err := f.Close(); err != nil {
+		return "", fmt.Errorf("close compressed RDB file failed: %w", err)
+	}
 
+	rbm.pruneOldSnapshots(backupDir, backupFile)
 	logger.Logger.Info().
 		Str("backup_file", backupFile).
 		Int("original_size", len(rdbData)).

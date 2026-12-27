@@ -172,6 +172,23 @@ func (s *BotreonStore) DBSize() (int64, error) {
 	return count, err
 }
 
+// HasAnyUserKey 报告数据库是否还存在任何物理 TYPE_ 记录。
+// 与 DBSize 不同，不过滤过期键：启动恢复只允许进入物理上没有用户键的空库，
+// 避免把过期残留误判为空并覆盖原有数据。
+func (s *BotreonStore) HasAnyUserKey() (bool, error) {
+	hasKey := false
+	err := s.db.View(func(txn *badger.Txn) error {
+		opts := badger.DefaultIteratorOptions
+		opts.PrefetchValues = false
+		iter := txn.NewIterator(opts)
+		defer iter.Close()
+		iter.Seek(prefixKeyTypeBytes)
+		hasKey = iter.ValidForPrefix(prefixKeyTypeBytes)
+		return nil
+	})
+	return hasKey, err
+}
+
 // Keys 实现 Keys 命令，返回匹配模式的键列表
 func (s *BotreonStore) Keys(pattern string) ([]string, error) {
 	keys := []string{}

@@ -41,6 +41,8 @@ type ServerConfig struct {
 	MaxMemoryClients     string  `toml:"maxmemory-clients"`
 	MaxMemoryPolicy      string  `toml:"maxmemory-policy"`
 	MaxMemorySamples     string  `toml:"maxmemory-samples"`
+	MaxRDBSnapshots      string  `toml:"max-rdb-snapshots"`
+	LoadLatestRDB        string  `toml:"load-latest-rdb"`
 	Save                 *string `toml:"save"` // nil=未配置（用默认规则）；非 nil（含 ""）=显式配置
 	AppendOnly           string  `toml:"appendonly"`
 	// SanitizeDumpPayload 控制 RESTORE payload 深度完整性校验（no|yes|clients）。
@@ -289,6 +291,13 @@ func dumpConfigTemplateTo(w io.Writer) {
 	out("  # 到达超时后服务器主动断开该连接\n")
 	out("  # 生产环境建议设置 300（5 分钟）防止 zombie 连接堆积\n")
 	out("  # timeout = %d\n", cfg.Server.Timeout)
+	out("\n")
+	out("  # 成功备份后保留的 RDB 快照数，0 表示不限制（默认）\n")
+	out("  # 仅清理 BoltDB 生成的 dump_*.rdb[.gz]，当前成功文件始终保留\n")
+	out("  # max-rdb-snapshots = \"0\"\n")
+	out("\n")
+	out("  # 启动时空库加载最新 RDB：off（默认）或 on-startup；已有数据绝不覆盖\n")
+	out("  # load-latest-rdb = \"off\"\n")
 	out("\n")
 	out("[memory]\n")
 	out("  # Go 堆内存软限制，格式如 \"6GB\"、\"4GB\"\n")

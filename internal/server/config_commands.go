@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lbp0200/BoltDB/internal/backup"
 	"github.com/lbp0200/BoltDB/internal/logger"
 	"github.com/lbp0200/BoltDB/internal/proto"
 	"github.com/lbp0200/BoltDB/internal/store"
@@ -20,6 +21,8 @@ var runtimeConfigDefaults = map[string]string{
 	"maxmemory":               "0",
 	"maxmemory-clients":       "0",
 	"maxmemory-samples":       "5",
+	"max-rdb-snapshots":       "0",
+	"load-latest-rdb":         backup.LoadLatestRDBModeOff,
 	"tracking-table-max-keys": "1000000",
 	"maxmemory-policy":        "noeviction",
 	"save":                    defaultSaveRulesValue,
@@ -72,6 +75,23 @@ func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 	if canon, _, ok := canonicalMaxMemoryClientsValue(rc["maxmemory-clients"]); ok {
 		rc["maxmemory-clients"] = canon
 	}
+	maxRDBSnapshots, ok := parseMaxRDBSnapshots(rc["max-rdb-snapshots"])
+	if !ok {
+		logger.Logger.Warn().Str("max_rdb_snapshots", rc["max-rdb-snapshots"]).
+			Msg("max-rdb-snapshots 非法（需非负整数），已回退 0（不限制）")
+		maxRDBSnapshots = 0
+	}
+	rc["max-rdb-snapshots"] = strconv.FormatInt(maxRDBSnapshots, 10)
+	if h.Backup != nil {
+		h.Backup.SetMaxRDBSnapshots(maxRDBSnapshots)
+	}
+	loadLatestRDBMode, ok := backup.ParseLoadLatestRDBMode(rc["load-latest-rdb"])
+	if !ok {
+		logger.Logger.Warn().Str("load_latest_rdb", rc["load-latest-rdb"]).
+			Msg("load-latest-rdb 非法（需 off/on-startup），已回退 off")
+		loadLatestRDBMode = backup.LoadLatestRDBModeOff
+	}
+	rc["load-latest-rdb"] = loadLatestRDBMode
 	h.applySaveConfig(rc)
 	h.configMu.Unlock()
 	// 需在释放 configMu 后调用（内部读取 runtimeConfigValue）。
@@ -94,6 +114,11 @@ func (h *Handler) setRuntimeConfigValue(key, val string) {
 	rc[key] = val
 }
 
+func parseMaxRDBSnapshots(value string) (int64, bool) {
+	n, err := strconv.ParseInt(value, 10, 64)
+	return n, err == nil && n >= 0
+}
+
 // configGetAll 返回 BoltDB 支持的可查询配置项（name, value 对）。
 // Redis 有数百项，BoltDB 仅暴露这些；CONFIG GET <pattern> 用 glob 匹配此集合。
 // slowlog-*/masteruser/masterauth 读活态存储；其余读 runtimeConfig（CONFIG SET 生效值）。
@@ -107,6 +132,8 @@ func (h *Handler) configGetAll() [][2]string {
 		{"maxmemory-clients", h.runtimeConfigValue("maxmemory-clients")},
 		{"maxmemory-policy", h.runtimeConfigValue("maxmemory-policy")},
 		{"maxmemory-samples", h.runtimeConfigValue("maxmemory-samples")},
+		{"max-rdb-snapshots", h.runtimeConfigValue("max-rdb-snapshots")},
+		{"load-latest-rdb", h.runtimeConfigValue("load-latest-rdb")},
 		{"tracking-table-max-keys", h.runtimeConfigValue("tracking-table-max-keys")},
 		{"sanitize-dump-payload", h.runtimeConfigValue("sanitize-dump-payload")},
 		{"masteruser", masterUser},
@@ -204,6 +231,22 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			}
 			h.setRuntimeConfigValue("maxmemory-clients", canon)
 			h.clientMemoryConfigChanged()
+		case "max-rdb-snapshots":
+			n, ok := parseMaxRDBSnapshots(val)
+			if !ok {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'max-rdb-snapshots') - argument must be a non-negative integer")
+			}
+			h.setRuntimeConfigValue(param, strconv.FormatInt(n, 10))
+			if h.Backup != nil {
+				h.Backup.SetMaxRDBSnapshots(n)
+			}
+		case "load-latest-rdb":
+			mode, ok := backup.ParseLoadLatestRDBMode(val)
+			if !ok {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'load-latest-rdb') - argument(s) must be one of the following: off, on-startup")
+			}
+			h.setRuntimeConfigValue(param, mode)
+			logger.Logger.Info().Str("mode", mode).Msg("load-latest-rdb 仅在下一次进程启动时生效")
 		case "tracking-table-max-keys":
 			n, err := strconv.Atoi(val)
 			if err != nil || n <= 0 {
