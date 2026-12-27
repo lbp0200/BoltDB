@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### 新增
+
+- **R5c RDB 快照运维工具**：新增 `scripts/rdb_snapshot.sh` 与 `cmd/rdbcheck`，提供受管快照
+  `list` / `latest` / `validate`；支持 `$BOLTDB_BACKUP_DIR`、`RDBCHECK_BIN` 预编译入口和
+  `validate latest`。校验在独立临时 Badger 库完整加载，不修改快照或运行实例。
+- **R5b RDB 启动恢复**：新增 `load-latest-rdb = "on-startup"`（默认 off），仅在物理空库时
+  选择 mtime 最新受管快照，经独立临时 Badger 库完整预验后恢复；非空库跳过，缺失/损坏快照
+  启动失败。恢复发生在复制初始化之前，不覆盖已有数据、不恢复复制游标；支持 CONFIG GET/SET/
+  REWRITE 与 TOML，CONFIG SET 仅在下一次启动生效。
+- **R5a RDB 快照保留策略**：新增 `max-rdb-snapshots`（默认 `0=不限制`），成功 SAVE/BGSAVE 后
+  按 mtime 清理旧的受管 `dump_*.rdb[.gz]`；当前成功文件始终保留，手工/临时文件不清理，失败
+  保存不触发清理。支持 CONFIG GET/SET/REWRITE 与 TOML 启动配置；INFO persistence 新增
+  `rdb_snapshots_pruned` / `rdb_snapshot_prune_errors`，清理错误不影响已成功保存状态。
+
+### 修复
+
+- **TRACKING + Pub/Sub/MONITOR 同连接混用**：tracking 连接进入特殊模式时不再关闭连接或让
+  新旧 reader 竞争读取；唯一 `connectionCommandReader` 贯穿普通命令、Pub/Sub、MONITOR，
+  失效推送在特殊模式中继续投递。新增真实 TCP/RESP3 混合帧测试，覆盖 OFF、SUBSCRIBE/
+  UNSUBSCRIBE、RESET、MONITOR、PING/QUIT；118 定向 20 轮、server 全包与相关集成 `-race` PASS。
+
 ## v8.65.0 (2026-12-25) — CLIENT TRACKING + maxmemory/淘汰 + save 自动 BGSAVE + R2 客户端回归
 
 > **本轮主体**：C1 CLIENT TRACKING（含 C1b 副本 apply / TTL 自然过期 / NO-EVICT 语义）、

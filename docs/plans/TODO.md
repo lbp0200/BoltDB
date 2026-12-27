@@ -34,6 +34,18 @@
 > B=5h+15m+30m 基础 soak PASS（2026-12-26 07:14 UTC）；发版 feature soak PASS
 > （14:58 UTC，1h+15m+30m）；C=8h 基础 soak（窗口缩减自 12h）PASS（2026-12-27 02:50 UTC，D 省略）；
 > tag `v8.65.0` GHA release 绿并已部署 118/2.16。详见 `remaining-roadmap.md` §8。
+> **连接读模型已于 2026-12-27 收口（未发版）**：tracking + Pub/Sub/MONITOR 复用唯一 reader，
+> 混合 invalidate/message/MONITOR 帧不丢；pre-fix 双红 → post-fix 定向 20 轮、server 全包、
+> 相关集成 `-race` 与静态门禁全绿。报告 `docs/audits/tracking-mixed-mode-reader-2026-12-27.md`。
+> **R5a RDB 快照保留策略已于 2026-12-27 完成（未发版）**：`max-rdb-snapshots` 默认 0，成功保存后
+> 清理受管旧快照，CONFIG/TOML/REWRITE/INFO 全链路；backup/replication/server/main 全包与
+> SAVE/CONFIG 集成 `-race`、静态门禁全绿。报告 `docs/audits/rdb-snapshot-retention-2026-12-27.md`。
+> **R5b 启动恢复已于 2026-12-27 完成（未发版）**：`load-latest-rdb = "on-startup"` 默认 off，
+> 物理空库 + 最新快照 + 临时库预验 + 非空保护；真实进程首次 recovered、修改后重启 changed；
+> backup/store/replication/server/main 全包及集成 `-race`、静态门禁全绿。报告
+> `docs/audits/rdb-startup-restore-2026-12-27.md`。**R5c 快照工具已于 2026-12-27 完成（未发版）**：
+> `scripts/rdb_snapshot.sh` + `cmd/rdbcheck` list/latest/validate，API/CLI/脚本/相关包 `-race`、
+> 静态门禁与仓库外只读校验全绿。报告 `docs/audits/rdb-snapshot-tool-2026-12-27.md`。
 > B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动

@@ -3,6 +3,10 @@
 > 日期：2026-12-25　状态：**已完成**（AOF 仍明确不做）
 > 范围：`save` 规则解析/规范化/调度、`SAVE`/`BGSAVE`/`LASTSAVE` 语义、BGSAVE 互斥与状态、
 > INFO persistence 字段、`CONFIG SET/GET/REWRITE` 与启动配置、`appendonly` 明确边界。
+> 后续 R5a `max-rdb-snapshots` 保留策略与 R5b `load-latest-rdb = "on-startup"` 启动恢复
+> 均已于 2026-12-27 完成（未发版），报告 `docs/audits/rdb-snapshot-retention-2026-12-27.md`、
+> `docs/audits/rdb-startup-restore-2026-12-27.md`。R5c `scripts/rdb_snapshot.sh` 快照工具亦已完成
+> （未发版），报告 `docs/audits/rdb-snapshot-tool-2026-12-27.md`。
 
 ## 1. Redis 8.2.1 前置实测结论
 

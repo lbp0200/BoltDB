@@ -8,7 +8,12 @@
 > **2026-12-25 更新**：C1/C1b、C2 全部、C3 已完成（当前 HEAD `21ff382`）；剩余任务与建议
 > 顺序已单独规划到 `docs/plans/remaining-roadmap.md`（R1 发版部署、**R2 端到端回归已完成
 > 2026-12-25**、R3 Lua 阶段 4、R4 C2 收尾、R5 RDB 保留/恢复、R6–R9 暂缓/不做），以该文件为
-> 剩余任务权威列表。
+> 剩余任务权威列表。**2026-12-27 更新**：v8.65.0 已发版部署；tracking + Pub/Sub/MONITOR
+> 唯一 reader 与混合推送已收口（未发版，报告
+> `docs/audits/tracking-mixed-mode-reader-2026-12-27.md`）。R5a RDB 保留策略亦已完成（未发版，
+> 报告 `docs/audits/rdb-snapshot-retention-2026-12-27.md`）；R5b 启动恢复也已完成（未发版，
+> 报告 `docs/audits/rdb-startup-restore-2026-12-27.md`）。R5c 快照工具也已完成（未发版，
+> 报告 `docs/audits/rdb-snapshot-tool-2026-12-27.md`）。R3/R4 继续按需求启动。
 
 ## P0 — 价值落地，随时可启动
 

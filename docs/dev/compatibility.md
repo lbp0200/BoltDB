@@ -156,8 +156,33 @@ This document tracks known behavioral deviations between BoltDB and Redis.
 > 此外 `TS.INFO` 的空 `duplicatePolicy`/`sourceKey` 在 RESP2 改回 nil bulk（RESP3 仍 Null），
 > 修复 redis-py RESP2 解析 `_` 失败。**声明边界**：redis-py 6.4 原生客户端缓存要求 HELLO
 > `server=redis` 且版本≥7.4，BoltDB HELLO 保持 `server=boltdb`，故用 redis-py RESP3 解析器显式
-> 断言 push（node-redis 用 `emitInvalidate` 事件），不冒充 Redis 身份；tracking 连接进入
-> pubsub/monitor 的退出路径沿用原实现，未在本轮改动。
+> 断言 push（node-redis 用 `emitInvalidate` 事件），不冒充 Redis 身份；tracking 混合连接的
+> 后续收口见下一条 Note。
+>
+> Note (tracking-mixed-mode-reader, 2026-12-27): **同连接 tracking + Pub/Sub/MONITOR 已收口**
+> （报告 `docs/audits/tracking-mixed-mode-reader-2026-12-27.md`）。唯一
+> `connectionCommandReader` 贯穿普通命令、Pub/Sub、MONITOR，模式切换只交接事件处理；
+> `trackingOut` 在特殊模式中继续投递，允许 invalidate/message/MONITOR 行与命令响应交错。
+> 真实 TCP/RESP3 测试覆盖 OFF、SUBSCRIBE/UNSUBSCRIBE、RESET、MONITOR、PING/QUIT，118
+> `-race` 定向 20 轮、server 全包与相关集成全绿。MONITOR 命令集仍维持既有 PING/QUIT 子集，
+> 三重模式（tracking + Pub/Sub + MONITOR）不作为本次新增语义声明。
+>
+> Note (rdb-snapshot-tool, 2026-12-27): **R5c 快照运维工具**（报告
+> `docs/audits/rdb-snapshot-tool-2026-12-27.md`）：`scripts/rdb_snapshot.sh` / `cmd/rdbcheck`
+> 提供 list/latest/validate，默认目录 `$BOLTDB_BACKUP_DIR` 或 `./backup`，支持 `RDBCHECK_BIN`
+> 预编译入口。仅列受管 `dump_*.rdb[.gz]`，校验在临时 Badger 库完整加载，不修改运行实例。
+>
+> Note (rdb-startup-restore, 2026-12-27): **R5b `load-latest-rdb = "on-startup"`**（报告
+> `docs/audits/rdb-startup-restore-2026-12-27.md`）为 BoltDB 扩展，默认 off；仅在物理无用户
+> TYPE_ 记录时加载 mtime 最新受管 RDB，非空库跳过。快照先在临时 Badger 库完整预验，缺失/
+> 损坏即启动失败，不回退旧快照、不合并已有数据。恢复发生在复制初始化前，不恢复复制游标；
+> CONFIG SET 仅在下一次启动生效，支持 GET/REWRITE/TOML。
+>
+> Note (rdb-snapshot-retention, 2026-12-27): **R5a `max-rdb-snapshots`**（报告
+> `docs/audits/rdb-snapshot-retention-2026-12-27.md`）为 BoltDB 扩展配置，默认 `0=不限制`；
+> 正整数在后续成功 SAVE/BGSAVE 后保留当前文件及最新 keep-1 份旧受管 `dump_*.rdb[.gz]`。
+> 手工/临时文件不清理，失败保存不触发清理，清理错误不影响已成功保存状态；CONFIG GET/SET/
+> REWRITE/TOML 生效。INFO persistence 扩展 `rdb_snapshots_pruned` / `rdb_snapshot_prune_errors`。
 >
 > Note (save-autosave, 2026-12-25): **C3 `save` 规则自动 BGSAVE**（方案
 > `docs/plans/save-auto-bgsave.md`）：默认 `save = "3600 1 300 100 60 10000"`（对齐 Redis 8.2.1）；

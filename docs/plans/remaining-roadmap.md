@@ -14,7 +14,7 @@
 | R2 | 新能力端到端场景回归（tracking/maxmemory/save/Lua） | **已完成（2026-12-25）** | 测试工程 | 报告 `docs/audits/r2-client-end-to-end-regression-2026-12-25.md` |
 | R3 | C6 Lua 阶段 4：ACL / REPLICATE / 白名单 | 中 | 中等工程 | 生产重度脚本或兼容性实测驱动 |
 | R4 | C2 收尾：LFU、内存硬上限/RSS 口径 | 中低 | 中等工程 | 明确兼容需求；必须声明 Alloc 边界 |
-| R5 | RDB 保留策略与启动恢复（save 后续） | 中低 | 小-中工程 | 快照实际被运维依赖时 |
+| R5 | RDB 保留策略与启动恢复（save 后续） | **已完成（2026-12-27）** | 小-中工程 | R5a/R5b/R5c 均完成（未发版） |
 | R6 | C5 Vector Set 阶段 2：HNSW | 暂缓 | 大工程 | 真实向量检索需求 |
 | R7 | C4 多 DB / SELECT 真实语义 | 暂缓 | 大工程 | 真实多库隔离需求 |
 | R8 | B7/TD-6 PGO | 暂缓 | 性能优化 | 生产代表性 profile |
@@ -116,16 +116,20 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
 ## 6. R5：RDB 保留策略与启动恢复（save 后续）
 
 **触发**：C3 默认自动快照被运维实际使用后（否则无收益）。
-**现状**：`RDBBackupManager.Backup` 每次写 `dump_<timestamp>.rdb`，没有保留上限，启动不自动
-加载 RDB（Badger 持久化为主）；`RestoreFromRDB` 仅手动调用。
+**现状**：R5a 保留策略与 R5b 可选启动恢复已完成（均未发版）；默认仍 off，
+Badger 持久化为主。
 **方案**：
-1. **保留策略（小）**：`max-rdb-snapshots`（默认建议 0=不限制，避免静默改变磁盘增长）或
-   `rdb-retention-hours`；保存成功后按 mtime 清理旧快照，失败/部分文件保护，INFO/日志可观测；
-   `CONFIG REWRITE` 生效。
-2. **启动恢复（中，需谨慎）**：`load-latest-rdb on-startup`（默认 off）——启动 Badger 空库且
-   配置开启时加载最新 RDB；先声明与 Badger 主存储关系（不能覆盖已有 Badger 数据、复制 FULLRESYNC
-   时序），重启恢复/损坏文件测试 pre-fix 红。
-3. **运维工具（可选）**：`scripts/rdb_snapshot.sh` 列最新快照/校验可加载，供发版前备份点使用。
+1. **保留策略（已完成，2026-12-27，未发版）**：`max-rdb-snapshots` 默认 0=不限制；成功保存后
+   当前文件优先保留，其余受管 `dump_*.rdb[.gz]` 按 mtime 保留 keep-1 个；手工/临时文件不清理，
+   失败保存不清理；CONFIG GET/SET/REWRITE/TOML 生效，INFO 暴露 pruned/prune_errors；报告
+   `docs/audits/rdb-snapshot-retention-2026-12-27.md`。
+2. **启动恢复（已完成，2026-12-27，未发版）**：`load-latest-rdb = "on-startup"`（默认 off），
+   物理 TYPE_ 判空、最新受管快照、临时 Badger 完整预验、非空跳过、缺失/损坏启动失败；在复制
+   初始化前执行，不恢复复制游标。真实进程验证首次 recovered、修改后重启 changed；报告
+   `docs/audits/rdb-startup-restore-2026-12-27.md`。
+3. **运维工具（已完成，2026-12-27，未发版）**：`scripts/rdb_snapshot.sh` + `cmd/rdbcheck`
+   提供 list/latest/validate，支持 `RDBCHECK_BIN` 预编译入口与 `$BOLTDB_BACKUP_DIR`；只读快照，
+   临时 Badger 校验，仓库外调用与 mtime 不变实测。报告 `docs/audits/rdb-snapshot-tool-2026-12-27.md`。
 
 ## 7. 暂缓项的启动条件（保持不主动开工）
 
@@ -188,31 +192,25 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
   与 2.16 `/usr/local/bin/boltDB` 已部署并巡检（均 `boltdb-v8.65.0`、`.prev`=v8.64.0、
   PING/DBSIZE/复制/CONFIG/journal/Loki 0 异常；见审计 §3.5）。
 
-## 9. 连接读模型已知边界（记录：2026-12-25）
+## 9. 连接读模型收口（完成：2026-12-27）
 
-- **修复已完成**：`CLIENT TRACKING OFF` 后 tracking loop 不再退出并让独立 reader 与主循环
-  抢读；OFF 后继续由 tracking loop 处理命令（真实客户端验证）。
-- **尚未收口**：已进入 tracking loop 的连接若再执行 `SUBSCRIBE`（进入 Pub/Sub）或
-  `MONITOR`，`runTrackingLoop` 仍退出，原 reader goroutine 可能与后续 `runPubSubLoop`/
-  monitor 循环抢同一个 `bufio.Reader`，存在后续命令被吞的风险。这不是普通
-  tracking-only 客户端的问题（三套件已验证），但**同连接 tracking+pubsub/monitor 混用
-  不能宣称已验证**。
-- **优化方向**：把整条连接的命令读取收口为唯一 reader/命令泵，或显式做 reader 所有权
-  交接；不得在共享 `bufio.Reader` 上并存两个阻塞读 goroutine。改动需覆盖 tracking OFF、
-  SUBSCRIBE/UNSUBSCRIBE、MONITOR、QUIT/RESET 及失效推送混合帧序。
-- 已同步：`docs/audits/README.md`、`docs/dev/compatibility.md`（r2-client-suites Note）、
-  `AGENTS.md`（Common Mistakes）、本路线图 §10 执行顺序。
+- `CLIENT TRACKING OFF` 后继续由 tracking loop 处理普通命令；tracking 连接进入 Pub/Sub 或
+  MONITOR 时，唯一 `connectionCommandReader` 的命令/错误 channel 随事件循环交接，不再新建
+  reader，也不再按 tracking 标志决定是否退回主循环。
+- Pub/Sub 与 MONITOR 都继续消费 `trackingOut`，保留 invalidate 与 message/MONITOR 行混合帧；
+  replication takeover 通过显式返回值交还 socket 所有权。
+- Redis 8.2.1 探针确认混合推送语义；pre-fix 两测试分别复现 `PUBLISH :0` 与 MONITOR EOF，
+  post-fix 定向 20 轮、server 全包、相关集成 `-race` 及静态门禁全绿。报告：
+  `docs/audits/tracking-mixed-mode-reader-2026-12-27.md`。
+- 边界：MONITOR 仍保持既有 PING/QUIT 命令子集；不新增 tracking + Pub/Sub + MONITOR
+  三重模式语义声明。普通非 tracking 主循环快路径不变。
 
 ## 10. 建议执行顺序
 
-1. **R2a/R2b**（小而独立的测试加固，可与 R1 并行）→ **R1**（用户决定发版后）；
-2. 若线上开始使用脚本/自动快照：按需求启动 **R3** 或 **R5**；
-3. **连接读模型收口（建议列 R3 前置小项）**：tracking loop 已修复 `TRACKING OFF` 后
-   reader 抢读，但 **tracking 连接进入 Pub/Sub/MONITOR 的退出路径**仍沿用旧实现，可能遗留
-   独立 reader 与后续 loop 抢同一 `bufio.Reader`；需要先做整条连接唯一 reader/命令泵或
-   明确 reader 所有权交接，并补 tracking+pubsub/monitor 混合连接集成测试（非简单打开
-   一个 case 就算收口）。
-4. R4/R6/R7/R8 仅在各自前置条件满足时启动，避免在没有需求时扩架构。
+1. **R1/R2 与连接读模型收口已完成**；后续变更不自动发版。
+2. **R5a/R5b/R5c 已完成（未发版）**。若生产重度使用脚本，可启动 **R3**；
+   内存 RSS 口径有明确运维需求时启动 **R4b**。
+3. R4/R6/R7/R8 仅在各自前置条件满足时启动，避免在没有需求时扩架构。
 
 ## 11. 通用执行约束
 

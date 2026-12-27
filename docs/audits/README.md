@@ -3,10 +3,14 @@
 > 本目录记录已完成的命令族审计、功能验证与端到端回归；当前任务路线以
 > `docs/plans/remaining-roadmap.md` 为准，兼容性声明以 `docs/dev/compatibility.md` 为准。
 
-## 最新报告（2026-12-26）
+## 最新报告（2026-12-27）
 
 | 报告 | 主题 | 结果 |
 |---|---|---|
+| `rdb-snapshot-tool-2026-12-27.md` | R5c RDB 快照运维工具 | list/latest/validate + RDBCHECK_BIN；API/CLI/脚本/相关包 `-race` 与只读校验 PASS |
+| `rdb-startup-restore-2026-12-27.md` | R5b RDB 启动恢复 | 空库最新快照 + 临时库预验 + 非空保护；真实进程重启及相关包 `-race` PASS |
+| `rdb-snapshot-retention-2026-12-27.md` | R5a RDB 快照保留策略 | `max-rdb-snapshots` + CONFIG/TOML/REWRITE + INFO；相关包与 SAVE/CONFIG 集成 `-race` PASS |
+| `tracking-mixed-mode-reader-2026-12-27.md` | TRACKING + Pub/Sub/MONITOR 唯一 reader | pre-fix 双红；混合推送/命令帧收口；定向 20 轮、server 全包与相关集成 `-race` PASS |
 | `soak-feature-profile-2026-12-26.md` | C1/C2/C3 feature soak 与严格判据 | P0-A/B/C 实现；流式 BGSAVE 与并发准入修复；三阶段 smoke PASS |
 | `r2-client-end-to-end-regression-2026-12-25.md` | R2 三语言客户端端到端回归 | redis-py 355 / node-redis 222 / redis-cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF reader 抢读、TS.INFO RESP2 Null |
 | `acl-multiuser-matrix-2026-12-24.md` | B3 ACL 多用户全场景矩阵 | 5 集成 + 2 单测 PASS，修复 4 缺陷 |
