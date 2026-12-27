@@ -802,22 +802,15 @@ func (h *Handler) runConnectionLoop(
 ) bool {
 	for {
 		// C1：RESP3 tracking 接收方进入「命令+失效推送」混合循环。
-		// TRACKING OFF / pubsub / monitor 切换后由 tracking loop 返回，
-		// 主循环继续按 pubsub/monitor 分流（保持原有优先级）。
+		// 该循环拥有唯一 reader，直至连接结束；TRACKING OFF 后继续处理普通命令，
+		// Pub/Sub/MONITOR 在同一命令流上接管事件处理，不能返回主循环另起 reader。
 		if trackingIsReceiver(state) {
 			state.mu.Lock()
 			inPubSubNow := state.subscriber != nil
 			monNow := state.monitoring
 			state.mu.Unlock()
 			if !inPubSubNow && !monNow {
-				h.runTrackingLoop(state.ctx, conn, reader, writer, state, remoteAddr)
-				// tracking loop 返回：可能 OFF（回主循环）或连接结束（返回）。
-				if !state.tracking.Load() && !state.trackingTargetOf.Load() {
-					// 回到主循环处理 OFF 后的普通命令。
-				} else {
-					return false
-				}
-				continue
+				return h.runTrackingLoop(state.ctx, conn, reader, writer, state, remoteAddr)
 			}
 		}
 		responses, processed, takeover, ok := h.readCommandBatch(

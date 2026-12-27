@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"runtime/debug"
 	"strings"
 	"time"
 
@@ -21,6 +20,11 @@ type runPubSubLoopOptions struct {
 	Writer     *bufio.Writer
 	State      *connState
 	RemoteAddr string
+	// Commands/ReadErrors 非空时复用调用方已有的唯一 reader；Tracking 让
+	// Pub/Sub 事件循环继续投递同一连接的 CLIENT TRACKING invalidate。
+	Commands   <-chan *proto.Array
+	ReadErrors <-chan error
+	Tracking   <-chan *proto.Push
 }
 
 func (h *Handler) runPubSubLoop(ctx context.Context, opts runPubSubLoopOptions) {
@@ -38,41 +42,12 @@ func (h *Handler) runPubSubLoop(ctx context.Context, opts runPubSubLoopOptions) 
 
 	logger.Logger.Debug().Str("remote_addr", remoteAddr).Msg("进入 PubSub 模式")
 
-	cmdCh := make(chan *proto.Array, 16)
-	errCh := make(chan error, 1)
-	done := make(chan struct{})
-	defer close(done)
-
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				logger.Logger.Error().
-					Str("remote_addr", remoteAddr).
-					Interface("panic", r).
-					Str("stack", string(debug.Stack())).
-					Msg("recovered panic in pubsub reader")
-				select {
-				case errCh <- fmt.Errorf("panic recovered: %v", r):
-				case <-done:
-				}
-			}
-		}()
-		for {
-			req, err := proto.ReadRESP(reader)
-			if err != nil {
-				select {
-				case errCh <- err:
-				case <-done:
-				}
-				return
-			}
-			select {
-			case cmdCh <- req:
-			case <-done:
-				return
-			}
-		}
-	}()
+	if opts.Commands == nil {
+		commandReader := startConnectionCommandReader(reader, remoteAddr, "pubsub")
+		defer commandReader.close()
+		opts.Commands = commandReader.commands
+		opts.ReadErrors = commandReader.errors
+	}
 
 	flushTicker := time.NewTicker(100 * time.Millisecond)
 	defer flushTicker.Stop()
@@ -92,7 +67,15 @@ func (h *Handler) runPubSubLoop(ctx context.Context, opts runPubSubLoopOptions) 
 				return
 			}
 
-		case req := <-cmdCh:
+		case push := <-opts.Tracking:
+			if err := proto.WriteRESP(writer, push); err != nil {
+				return
+			}
+			if err := writer.Flush(); err != nil {
+				return
+			}
+
+		case req := <-opts.Commands:
 			// PubSub 模式下的命令同样计入可观测性（与主 dispatch 路径一致）
 			start := time.Now()
 			if len(req.Args) > 0 {
@@ -114,20 +97,8 @@ func (h *Handler) runPubSubLoop(ctx context.Context, opts runPubSubLoopOptions) 
 					})
 				}
 			}
-			switch r := resp.(type) {
-			case *PubSubQuitSignal:
-				_ = proto.WriteRESP(writer, proto.NewSimpleString("OK"))
+			if !writePubSubCommandResponse(writer, resp) {
 				return
-			case *MultiResponse:
-				for _, subResp := range r.Responses {
-					if err := proto.WriteRESP(writer, subResp); err != nil {
-						return
-					}
-				}
-			default:
-				if err := proto.WriteRESP(writer, resp); err != nil {
-					return
-				}
 			}
 
 		case <-flushTicker.C:
@@ -151,11 +122,30 @@ func (h *Handler) runPubSubLoop(ctx context.Context, opts runPubSubLoopOptions) 
 				}
 			}
 
-		case err := <-errCh:
+		case err := <-opts.ReadErrors:
 			logger.Logger.Debug().Str("remote_addr", remoteAddr).Err(err).Msg("pubsub read error")
 			return
 		}
 	}
+}
+
+func writePubSubCommandResponse(writer *bufio.Writer, resp proto.RESP) bool {
+	switch r := resp.(type) {
+	case *PubSubQuitSignal:
+		_ = proto.WriteRESP(writer, proto.NewSimpleString("OK"))
+		return false
+	case *MultiResponse:
+		for _, subResp := range r.Responses {
+			if err := proto.WriteRESP(writer, subResp); err != nil {
+				return false
+			}
+		}
+	default:
+		if err := proto.WriteRESP(writer, resp); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // buildPubSubPush constructs a RESP push message from a store.Message.
@@ -378,7 +368,31 @@ func formatMonitorMessage(cmd string, args [][]byte, remoteAddr string) []byte {
 	return []byte(b.String())
 }
 
+type runMonitorLoopOptions struct {
+	Conn       net.Conn
+	Reader     *bufio.Reader
+	Writer     *bufio.Writer
+	State      *connState
+	RemoteAddr string
+	Commands   <-chan *proto.Array
+	ReadErrors <-chan error
+	Tracking   <-chan *proto.Push
+}
+
 func (h *Handler) runMonitorLoop(conn net.Conn, writer *bufio.Writer, state *connState, remoteAddr string) {
+	h.runMonitorLoopWithOptions(runMonitorLoopOptions{
+		Conn:       conn,
+		Writer:     writer,
+		State:      state,
+		RemoteAddr: remoteAddr,
+	})
+}
+
+func (h *Handler) runMonitorLoopWithOptions(opts runMonitorLoopOptions) {
+	conn := opts.Conn
+	writer := opts.Writer
+	state := opts.State
+	remoteAddr := opts.RemoteAddr
 	ch := state.monitorCh
 	if ch == nil {
 		return
@@ -391,42 +405,16 @@ func (h *Handler) runMonitorLoop(conn net.Conn, writer *bufio.Writer, state *con
 		return
 	}
 
-	reader := bufio.NewReader(conn)
-	cmdCh := make(chan *proto.Array, 16)
-	errCh := make(chan error, 1)
-	done := make(chan struct{})
-	defer close(done)
-
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				logger.Logger.Error().
-					Str("remote_addr", remoteAddr).
-					Interface("panic", r).
-					Str("stack", string(debug.Stack())).
-					Msg("recovered panic in monitor reader")
-				select {
-				case errCh <- fmt.Errorf("panic recovered: %v", r):
-				case <-done:
-				}
-			}
-		}()
-		for {
-			req, err := proto.ReadRESP(reader)
-			if err != nil {
-				select {
-				case errCh <- err:
-				case <-done:
-				}
-				return
-			}
-			select {
-			case cmdCh <- req:
-			case <-done:
-				return
-			}
+	if opts.Commands == nil {
+		reader := opts.Reader
+		if reader == nil {
+			reader = bufio.NewReader(conn)
 		}
-	}()
+		commandReader := startConnectionCommandReader(reader, remoteAddr, "monitor")
+		defer commandReader.close()
+		opts.Commands = commandReader.commands
+		opts.ReadErrors = commandReader.errors
+	}
 
 	flushTicker := time.NewTicker(100 * time.Millisecond)
 	defer flushTicker.Stop()
@@ -445,7 +433,15 @@ func (h *Handler) runMonitorLoop(conn net.Conn, writer *bufio.Writer, state *con
 				return
 			}
 
-		case req := <-cmdCh:
+		case push := <-opts.Tracking:
+			if err := proto.WriteRESP(writer, push); err != nil {
+				return
+			}
+			if err := writer.Flush(); err != nil {
+				return
+			}
+
+		case req := <-opts.Commands:
 			start := time.Now()
 			if len(req.Args) > 0 {
 				cmd := strings.ToUpper(string(req.Args[0]))
@@ -495,7 +491,7 @@ func (h *Handler) runMonitorLoop(conn net.Conn, writer *bufio.Writer, state *con
 				}
 			}
 
-		case err := <-errCh:
+		case err := <-opts.ReadErrors:
 			logger.Logger.Debug().Str("remote_addr", remoteAddr).Err(err).Msg("monitor read error")
 			return
 		}

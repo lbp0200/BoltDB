@@ -3,9 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"net"
-	"runtime/debug"
 
 	"github.com/lbp0200/BoltDB/internal/logger"
 	"github.com/lbp0200/BoltDB/internal/proto"
@@ -22,45 +20,14 @@ func (h *Handler) runTrackingLoop(
 	writer *bufio.Writer,
 	state *connState,
 	remoteAddr string,
-) {
+) (replicationOwned bool) {
 	if ctx == nil {
 		ctx = h.Ctx
 	}
-	cmdCh := make(chan *proto.Array, 16)
-	errCh := make(chan error, 1)
-	done := make(chan struct{})
-	defer close(done)
-
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				logger.Logger.Error().
-					Str("remote_addr", remoteAddr).
-					Interface("panic", r).
-					Str("stack", string(debug.Stack())).
-					Msg("recovered panic in tracking reader")
-				select {
-				case errCh <- fmt.Errorf("panic recovered: %v", r):
-				case <-done:
-				}
-			}
-		}()
-		for {
-			req, err := proto.ReadRESP(reader)
-			if err != nil {
-				select {
-				case errCh <- err:
-				case <-done:
-				}
-				return
-			}
-			select {
-			case cmdCh <- req:
-			case <-done:
-				return
-			}
-		}
-	}()
+	commandReader := startConnectionCommandReader(reader, remoteAddr, "tracking")
+	defer commandReader.close()
+	cmdCh := commandReader.commands
+	errCh := commandReader.errors
 
 	for {
 		select {
@@ -98,12 +65,14 @@ func (h *Handler) runTrackingLoop(
 				return
 			}
 			if _, isTakeover := resp.(ReplicationTakeoverSignal); isTakeover {
+				replicationOwned = true
 				return
 			}
 			// 命令响应写出（复用主循环的 NoReplySignal/MultiResponse/REPLY OFF 语义）。
 			// 注意：TRACKING OFF 不得退出本循环——本循环已持有独立 reader goroutine，
 			// 返回主循环会让孤儿 reader 与主循环同时抢读同一 bufio.Reader，吞掉后续命令。
-			// 因此 OFF 后继续由本循环处理命令（仅进入 pubsub/monitor 时退出）。
+			// 因此 OFF 后继续由本循环处理命令；Pub/Sub/MONITOR 也只接管事件处理，
+			// 复用下面的 cmdCh/errCh，不能再启动第二个 reader。
 			_, ok := h.writeCommandResponses(state, writer, remoteAddr, []proto.RESP{resp})
 			if !ok {
 				return
@@ -111,7 +80,34 @@ func (h *Handler) runTrackingLoop(
 			if state.closingFlag.Load() {
 				return
 			}
-			if state.subscriber != nil || state.monitoring {
+			state.mu.Lock()
+			subscriber := state.subscriber
+			monitoring := state.monitoring
+			state.mu.Unlock()
+			if subscriber != nil {
+				h.runPubSubLoop(ctx, runPubSubLoopOptions{
+					Conn:       conn,
+					Reader:     reader,
+					Writer:     writer,
+					State:      state,
+					RemoteAddr: remoteAddr,
+					Commands:   cmdCh,
+					ReadErrors: errCh,
+					Tracking:   state.trackingOut,
+				})
+				return
+			}
+			if monitoring {
+				h.runMonitorLoopWithOptions(runMonitorLoopOptions{
+					Conn:       conn,
+					Reader:     reader,
+					Writer:     writer,
+					State:      state,
+					RemoteAddr: remoteAddr,
+					Commands:   cmdCh,
+					ReadErrors: errCh,
+					Tracking:   state.trackingOut,
+				})
 				return
 			}
 		}
