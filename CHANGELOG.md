@@ -6,7 +6,7 @@
 > C2 maxmemory 全系列（C2.1 noeviction、P1 maxmemory-clients、P2 lru/random/ttl 淘汰策略）、
 > C3 save 规则自动 BGSAVE、R2 三语言真实客户端端到端回归。**AOF 明确不做**
 > （`CONFIG SET appendonly yes` 明确报错；启动配置告警回退 no）。
-> 发版门禁/soak 结果：发版 feature soak（1h+15m+30m）PASS（2026-12-26 14:58 UTC，`standalone writes=65090 evicted_keys=346 evicted_clients=2 rdb_saves=971`；`short-strict` 全量一致；`replication writes=38700 master_evicted=212 slave_evicted=0 lifecycle=1 rdb_saves=584`；Cleanup/Overall PASS）。最终全量门禁 PASS（2026-12-26 17:47 UTC，`4472cb8`，`cmd/integration` 1478.976s / `regressions` 1041.301s，`internal` 13 包全绿，0 DATA RACE）；govulncheck 0 漏洞；静态门禁全绿。C=8h 基础 soak（窗口缩减）运行中；部署/tag 结果见 release commit。
+> 发版门禁/soak 结果：发版 feature soak（1h+15m+30m）PASS（2026-12-26 14:58 UTC，`standalone writes=65090 evicted_keys=346 evicted_clients=2 rdb_saves=971`；`short-strict` 全量一致；`replication writes=38700 master_evicted=212 slave_evicted=0 lifecycle=1 rdb_saves=584`；Cleanup/Overall PASS）。最终全量门禁 PASS（2026-12-26 17:47 UTC，`4472cb8`，`cmd/integration` 1478.976s / `regressions` 1041.301s，`internal` 13 包全绿，0 DATA RACE）；govulncheck 0 漏洞；静态门禁全绿。基础 C=8h soak（窗口缩减自 12h，standalone 28804s/960 样本 health 0.97 + 15m short-strict + 30m replication + evolution PASS、0 anomalies）PASS（2026-12-27 02:50 UTC）；tag `v8.65.0`（`152131f`）GHA `lint`+`release` 绿，资产 checksum 校验通过；118 `/usr/local/bin/bolt` 与 2.16 `/usr/local/bin/boltDB` 已部署（保留 `.prev`），均 `boltdb-v8.65.0`、PING/DBSIZE/复制/CONFIG/journal/Loki 巡检通过。
 
 ### 新增
 

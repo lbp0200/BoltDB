@@ -228,14 +228,31 @@ pre-fix 红（`SAVE blocked behind parked BLPOP: i/o timeout`，3.04s）→ post
 静态门禁/go vet/go fix 全绿。首轮失败日志保留在
 `/root/soak/BoltDB-fullgate-failed-blocking-deadlock.log`。
 
+### 3.5 基础 C=8h soak（窗口缩减）与发版部署
+
+- **C=8h soak PASS（2026-12-27 02:50:49 UTC）**：`/root/soak/BoltDB-r1-c/`
+  （standalone 8h `TestSoak` 28804.00s PASS、960 样本、health 0.97/OK、trajectory stable、
+  basin healthy、L0 peak 1.0、goroutine load-end delta +37 / tail net growth -1.9 / slope -0.01、
+  dial/timeout/rejected 均 0；short-strict 15m PASS 全量一致 health 1.00；replication 30m
+  PASS 1812.86s health 1.00；evolution gate PASS、standalone/replication 均 0 anomalies/STABLE）。
+  首次 17:48 启动因缺少 `CI_NIGHTLY_SOAK=1` 导致 `TestSoak` 被 SKIP（早期检查发现），
+  旧目录保留为 `BoltDB-r1-c-skipped-no-ci-env/`；18:05 重新以 `CI_NIGHTLY_SOAK=1` 启动（C2）
+  并验证日志 `soak: duration=8h0m0s` 后跑完；D=8h 按窗口缩减省略。
+- **v8.65.0 发版/部署（2026-12-27 02:51–02:52 UTC）**：tag `v8.65.0`（`152131f`）已推送；
+  GHA `lint`/`release` success，Release 资产齐全；`boltDB-v8.65.0-linux-amd64` sha256
+  `e70b8315f80c58c7768cad67d5387c96d0cb41b5ed097be8921e7d3f84c02924` 两台远端核对一致。
+  118（`/usr/local/bin/bolt`，`.prev` 回滚点）与 2.16（`/usr/local/bin/boltDB`，`.prev`）
+  部署后均 active/enabled、`redis_version:boltdb-v8.65.0`、PING PONG、DBSIZE 63 / 5112
+  （烟弹 SET/GET/DEL 后回到 63 / 5112）、role:master、`rdb_last_bgsave_status:ok`、
+  save `3600 1 300 100 60 10000` / maxmemory 0 / appendonly no；journal 重启后无
+  panic/fatal/malformed/error，Vector/Loki 均有新日志（近 15m 118=40 行、2.16=44 行，bad=0），
+  各重启 1 次、`.prev` 为 v8.64.0。
+
 ## 4. 未完成与边界
 
-- 发版长时 feature soak（1h+15m+30m）已 PASS（§3.4）；失败产物保留在
-  `BoltDB-feature-release-failed/`、`BoltDB-feature-release-failed-samplekeys/`、
-  `BoltDB-feature-release-failed-lowheadroom/`，采样现场 DB 副本保留在
-  `/root/soak/BoltDB-inspect-db-20261226/`。
-- 基础 B soak（5h+15m+30m）已 PASS；final 全量门禁已 PASS；C=8h 基础 soak（含 15m+30m，
-  因 36h 窗口缩减自 12h）于 2026-12-26 17:48 UTC 启动，D=8h 按窗口缩减省略；发版/部署待完成。
-- 首次 20s 脚本 smoke 曾出现两个未展开的 replication hard errors；补充逐条日志后未再复现，
-  不宣称该间歇问题已修复（现已为 hardErrs 输出逐条日志）。
-- 最终 tag v8.65.0 / GHA release / 118+2.16 部署与巡检待在 C soak PASS 后执行。
+- 发版长时 feature soak（1h+15m+30m）已 PASS（§3.4）；基础 B 5h 与 C=8h（窗口缩减）均 PASS，
+  D=8h 按窗口缩减省略；失败产物保留在 `BoltDB-feature-release-failed*/` 等目录，
+  采样现场 DB 副本保留在 `/root/soak/BoltDB-inspect-db-20261226/`。
+- v8.65.0 已部署 118/2.16（§3.5）；首次 20s 脚本 smoke 曾出现两个未展开的 replication hard
+  errors；补充逐条日志后未再复现，不宣称该间歇问题已修复（现已为 hardErrs 输出逐条日志）。
+- R6 HNSW、R7 多 DB、R8 PGO、R9 AOF 维持暂缓/不做。

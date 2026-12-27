@@ -13,11 +13,13 @@
 > 默认连接 2.16 的 `remote-test.sh` / `release-check.sh`。
 > Nightly Soak 的 GHA cron 已移除，固定在同一代码工作区手动运行 `scripts/run_nightly_soak.sh`
 > （不配 cron；`nightly-soak.yml` 仅保留手动 `workflow_dispatch`）。
-> **v8.64.0 已发版并部署 118/2.16（2026-12-25）**：GHA release 绿（2m8s）、checksum 匹配、两台均
-> `redis_version:boltdb-v8.64.0`（297 命令）、DBSIZE 稳定（118=63 / 2.16=3862）、Loki 0 错误。
+> **v8.65.0 已发版并部署 118/2.16（2026-12-27）**：GHA release 绿，资产 checksum 校验通过，
+> 两台均 `redis_version:boltdb-v8.65.0`（118 `/usr/local/bin/bolt`、2.16 `/usr/local/bin/boltDB`，
+> `.prev` 回滚点为 v8.64.0），DBSIZE 63/5112、PING/CONFIG/journal/Loki 巡检 0 异常。
 > 2026-07-21 的「测试跳过根因与恢复计划」随之作废：跳过根因就是 GHA 资源不足；
 > `-short` 现在只用于本地/日常轻量检查。
-> **最近发版**：v8.64.0（2026-12-25，commit `b2b836c`）已部署 118/2.16——见 `CHANGELOG.md`。
+> **最近发版**：v8.65.0（2026-12-27，tag `152131f`）已部署 118/2.16——见 `CHANGELOG.md` 与
+> `docs/audits/soak-feature-profile-2026-12-26.md` §3.5。
 
 ## 待办
 
@@ -25,19 +27,20 @@
 > TD-1～TD-5、nightly-soak 与 MIGRATE 正确性均已收口，118 全量 `-race` 和 nightly baseline 全绿。
 > **今后所有测试固定到 118 编译容器，2.16 只用于部署、不运行任何测试。**
 >
-> **当前路线（2026-12-25；R2 完成）**：R2 三语言端到端回归已完成（redis-py 355/node 222/
+> **当前路线（2026-12-27；R1 完成）**：R2 三语言端到端回归已完成（redis-py 355/node 222/
 > cli 150 全绿；修复 Lua RESP2 nil、TRACKING OFF reader 抢读、TS.INFO RESP2 Null）——报告
-> `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`；**R1 进行中**：第三次全量
+> `docs/audits/r2-client-end-to-end-regression-2026-12-25.md`；**R1 已完成**：最终全量
 > `-race -p=1` 门禁全绿（`4472cb8`：integration 1478.976s/regressions 1041.301s）；govulncheck 0；
 > B=5h+15m+30m 基础 soak PASS（2026-12-26 07:14 UTC）；发版 feature soak PASS
-> （14:58 UTC，1h+15m+30m）；C=8h 基础 soak（窗口缩减自 12h）17:48 UTC 运行中，D 省略。
-> 详见 `remaining-roadmap.md` §8。
+> （14:58 UTC，1h+15m+30m）；C=8h 基础 soak（窗口缩减自 12h）PASS（2026-12-27 02:50 UTC，D 省略）；
+> tag `v8.65.0` GHA release 绿并已部署 118/2.16。详见 `remaining-roadmap.md` §8。
 > B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
 > BGSAVE** 均已完成；剩余任务见 `docs/plans/remaining-roadmap.md`；
 > C5 HNSW、C4 多 DB、C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件
-> （AOF 明确不做）。线上仍为 v8.64.0，C1/C2/C3 系列提交尚未部署，发版由用户决定。
+> （AOF 明确不做）。R1 已完成：v8.65.0 已发布并部署 118/2.16（feature 1h+15m+30m soak、
+> B=5h 基础 soak、C=8h 基础 soak（窗口缩减）、最终全量门禁及静态/govulncheck 均 PASS；D 按窗口省略）。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲
 > 累积到 1.6GB，`bytes.growSlice` 请求 3GB 时 `fatal error: runtime: out of memory`（OOM 时仅

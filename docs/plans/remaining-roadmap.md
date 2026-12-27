@@ -10,7 +10,7 @@
 
 | 编号 | 任务 | 建议优先级 | 性质 | 前置条件 |
 |---|---|---|---|---|
-| R1 | 发版部署 C1–C3（v8.65.0 候选） | 高（由用户决定） | 标准发版 | 用户决定发版；C1–C3 全套门禁/soak |
+| R1 | 发版部署 C1–C3（v8.65.0） | **已完成（2026-12-27）** | 标准发版 | 已部署 118/2.16；报告 `docs/audits/soak-feature-profile-2026-12-26.md` |
 | R2 | 新能力端到端场景回归（tracking/maxmemory/save/Lua） | **已完成（2026-12-25）** | 测试工程 | 报告 `docs/audits/r2-client-end-to-end-regression-2026-12-25.md` |
 | R3 | C6 Lua 阶段 4：ACL / REPLICATE / 白名单 | 中 | 中等工程 | 生产重度脚本或兼容性实测驱动 |
 | R4 | C2 收尾：LFU、内存硬上限/RSS 口径 | 中低 | 中等工程 | 明确兼容需求；必须声明 Alloc 边界 |
@@ -23,7 +23,7 @@
 已完成的原 backlog 候选（B3 ACL 矩阵、B4 sanitize-payload、B5 Vector Set 原型、
 B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务。
 
-## 2. R1：发版部署 C1–C3（v8.65.0 候选）
+## 2. R1：发版部署 C1–C3（v8.65.0）——已完成（2026-12-27）
 
 **价值**：让 CLIENT TRACKING、maxmemory/clients/淘汰策略、save 自动 BGSAVE 真正上线。
 **触发**：用户决定发版；**发版时机始终由用户决定，不自动发版**。
@@ -182,8 +182,11 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
   standalone evicted=346/evicted_clients=2/rdb_saves=971、replication master_evicted=212/
   slave_evicted=0/lifecycle=1/rdb_saves=584）；全量门禁另暴露阻塞命令 `BLPOP 0` 持
   `SnapshotMuRLock` 导致 SAVE/BGSAVE 写栅栏死锁，已修（`4472cb8`：阻塞等待前暂停读锁、
-  醒来重新获取，pre-fix 红→post-fix 绿）。C=8h 基础 soak（窗口缩减）17:48 UTC 启动中；
-  D 省略，发版/部署待 C 完成后执行。
+  醒来重新获取，pre-fix 红→post-fix 绿）。**收口（2026-12-27）**：C=8h 基础 soak（窗口缩减自 12h；
+  standalone 28804s PASS / short-strict 15m / replication 30m / evolution PASS / 0 anomalies）
+  PASS；D=8h 按窗口省略；tag `v8.65.0`（`152131f`）GHA `lint`+`release` 绿，118 `/usr/local/bin/bolt`
+  与 2.16 `/usr/local/bin/boltDB` 已部署并巡检（均 `boltdb-v8.65.0`、`.prev`=v8.64.0、
+  PING/DBSIZE/复制/CONFIG/journal/Loki 0 异常；见审计 §3.5）。
 
 ## 9. 连接读模型已知边界（记录：2026-12-25）
 
