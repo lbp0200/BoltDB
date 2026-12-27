@@ -23,6 +23,13 @@ type runningScriptState struct {
 	startTime time.Time
 }
 
+const (
+	luaReplNone    = 0
+	luaReplAOF     = 1
+	luaReplReplica = 2
+	luaReplAll     = 3
+)
+
 // luaSandbox 封装一次脚本执行：gopher-lua LState + redis.* API + 调用者身份。
 // redis.call 经 executeCommand 走真实写路径（产生 REPLLOG_ 帧 + backlog = effects replication），
 // 内部 connState.inExec=true 使命令直接分发（不入事务队）。
@@ -34,6 +41,8 @@ type luaSandbox struct {
 	clientInfo  *ClientInfo
 	remoteAddr  string
 	readOnly    bool // EVAL_RO/EVALSHA_RO：拒绝写命令
+	replMode    int  // redis.set_repl；未设置时默认 REPL_ALL（effects replication）
+	replModeSet bool
 	running     *runningScriptState
 	// C1：脚本内 redis.call 的写 key（脚本结束合并为一条失效）。
 	writeKeys   []string
@@ -49,6 +58,7 @@ func (sb *luaSandbox) newScriptConnState() *connState {
 		respVersion: sb.respVersion,
 		clientInfo:  sb.clientInfo,
 		inExec:      true,
+		inScript:    true,
 	}
 }
 
@@ -173,6 +183,14 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 		return raiseLuaError(l, "ERR wrong number of arguments to redis.call")
 	}
 	cmd := strings.ToUpper(l.CheckString(1))
+	if !luaScriptCommandAllowed(cmd) {
+		resp := proto.NewError("ERR This Redis command is not allowed from script")
+		if protected {
+			l.Push(sb.respToLua(l, resp))
+			return 1
+		}
+		return raiseLuaError(l, "ERR This Redis command is not allowed from script")
+	}
 	args := make([][]byte, 0, n-1)
 	for i := 2; i <= n; i++ {
 		args = append(args, []byte(lua.LVAsString(l.Get(i))))
@@ -199,7 +217,9 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 	fullArgs := make([][]byte, 0, len(args)+1)
 	fullArgs = append(fullArgs, []byte(cmd))
 	fullArgs = append(fullArgs, args...)
-	sb.handler.propagateCommandResult(cmd, fullArgs, resp)
+	if sb.replicationEffectsEnabled() {
+		sb.handler.propagateCommandResult(cmd, fullArgs, resp)
+	}
 	if err, ok := resp.(*proto.Error); ok {
 		if protected {
 			l.Push(sb.respToLua(l, resp))
@@ -209,6 +229,34 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 	}
 	l.Push(sb.respToLua(l, resp))
 	return 1
+}
+
+// replicationEffectsEnabled 返回脚本写命令是否进入副本传播流。
+// 未设置时默认 effects replication；当前仅 REPL_REPLICA/REPL_ALL 可由
+// redis.set_repl 选择。REPL_NONE/REPL_AOF 在 API 入口明确拒绝，避免把
+// commit-time REPLLOG 误当成可独立关闭的 AOF。
+func (sb *luaSandbox) replicationEffectsEnabled() bool {
+	if !sb.replModeSet {
+		return true
+	}
+	return sb.replMode == luaReplReplica || sb.replMode == luaReplAll
+}
+
+// luaScriptCommandAllowed 对齐 Redis 脚本的命令边界：数据读写、FLUSHDB/
+// FLUSHALL、PUBLISH、SELECT、MIGRATE 等允许；管理、复制拓扑、连接状态、
+// 事务控制和嵌套脚本执行统一拒绝，避免改变服务器状态或重入 scriptMu。
+func luaScriptCommandAllowed(cmd string) bool {
+	switch cmd {
+	case "ACL", "AUTH", "BGSAVE", "BGREWRITEAOF", "CLIENT", "CONFIG", "DEBUG",
+		"EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO", "FCALL", "FCALL_RO",
+		"FUNCTION", "HELLO", "MONITOR", "MODULE", "MULTI", "EXEC", "DISCARD",
+		"WATCH", "UNWATCH", "REPLICAOF", "SLAVEOF", "REPLCONF", "PSYNC", "SYNC",
+		"FAILOVER", "SAVE", "SCRIPT", "SHUTDOWN", "SUBSCRIBE", "PSUBSCRIBE",
+		"SSUBSCRIBE", "UNSUBSCRIBE", "PUNSUBSCRIBE", "SUNSUBSCRIBE", "QUIT", "RESET":
+		return false
+	default:
+		return true
+	}
 }
 
 // flushTracking 在脚本结束时合并发出失效（对齐 Redis 实测：脚本内多个写合并一条 push）。
@@ -242,6 +290,31 @@ func (sb *luaSandbox) registerRedisAPI(l *lua.LState, keys []string, args [][]by
 	redis := l.NewTable()
 	redis.RawSetString("call", l.NewFunction(sb.redisCall))
 	redis.RawSetString("pcall", l.NewFunction(sb.redisPcall))
+	redis.RawSetString("REPL_NONE", lua.LNumber(luaReplNone))
+	redis.RawSetString("REPL_AOF", lua.LNumber(luaReplAOF))
+	redis.RawSetString("REPL_REPLICA", lua.LNumber(luaReplReplica))
+	redis.RawSetString("REPL_ALL", lua.LNumber(luaReplAll))
+	// redis.set_repl(mode)：只影响当前脚本后续写命令，返回值 nil。
+	redis.RawSetString("set_repl", l.NewFunction(func(l *lua.LState) int {
+		mode := l.CheckInt(1)
+		switch mode {
+		case luaReplReplica, luaReplAll:
+			sb.replMode = mode
+			sb.replModeSet = true
+			return 0
+		case luaReplNone, luaReplAOF:
+			return raiseLuaError(l, "ERR REPL_NONE and REPL_AOF are not supported by BoltDB")
+		default:
+			return raiseLuaError(l, "ERR Invalid replication flags. Use REPL_AOF, REPL_REPLICA, REPL_ALL or REPL_NONE.")
+		}
+	}))
+	// redis.replicate_commands()：恢复当前脚本的默认 effects replication，返回 1。
+	redis.RawSetString("replicate_commands", l.NewFunction(func(l *lua.LState) int {
+		sb.replMode = luaReplAll
+		sb.replModeSet = true
+		l.Push(lua.LNumber(1))
+		return 1
+	}))
 	// redis.sha1hex(str)：SHA1 hex（EVALSHA/脚本内计算）。
 	redis.RawSetString("sha1hex", l.NewFunction(func(l *lua.LState) int {
 		s := l.CheckString(1)

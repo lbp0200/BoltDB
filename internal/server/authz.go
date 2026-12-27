@@ -173,7 +173,23 @@ func (h *Handler) authorizeCommand(state *connState, cmd string, args [][]byte) 
 		return nil
 	}
 	h.logACLEvent(state, decision.Reason, decision.Object, user.Name)
+	if state.inScript {
+		return aclScriptDenyError(user.Name, decision)
+	}
 	return aclDenyError(user.Name, decision)
+}
+
+func aclScriptDenyError(username string, d acl.Decision) proto.RESP {
+	switch d.Reason {
+	case "key":
+		return proto.NewError("ERR ACL failure in script: No permissions to access a key")
+	case "channel":
+		return proto.NewError("ERR ACL failure in script: No permissions to access a channel")
+	default:
+		return proto.NewError(fmt.Sprintf(
+			"ERR ACL failure in script: User %s has no permissions to run the '%s' command",
+			username, d.Object))
+	}
 }
 
 func aclDenyError(username string, d acl.Decision) proto.RESP {

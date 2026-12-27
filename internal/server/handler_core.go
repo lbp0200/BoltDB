@@ -35,6 +35,9 @@ type connState struct {
 	// prepareCommandExecution 不得再把命令重新入队（直接分发），且阻塞命令
 	// 必须走"非阻塞"语义（Redis：MULTI 内队列的 BLPOP 等在 EXEC 执行时不阻塞）。
 	inExec bool
+	// inScript 标记 Lua redis.call 的内部连接：ACL 拒绝需使用 Redis 的
+	// "ERR ACL failure in script" 语义，而非顶层 NOPERM。
+	inScript bool
 	// txError 记录事务入队阶段是否已发生 arity / 未知命令错误（EXECABORT）。
 	txError       bool
 	clientInfo    *ClientInfo
