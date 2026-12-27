@@ -276,15 +276,16 @@ func (h *Handler) writeInfoClients(builder *strings.Builder) {
 
 func (h *Handler) writeInfoMemory(builder *strings.Builder) {
 	builder.WriteString("# Memory\n")
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	builder.WriteString("used_memory:" + strconv.FormatUint(m.Alloc, 10) + "\n")
-	builder.WriteString("used_memory_human:" + formatBytes(m.Alloc) + "\n")
-	builder.WriteString("used_memory_rss:" + strconv.FormatUint(m.Sys, 10) + "\n")
-	builder.WriteString("used_memory_rss_human:" + formatBytes(m.Sys) + "\n")
+	usedMemory := max(h.usedMemoryBytes(), 0)
+	builder.WriteString("used_memory:" + strconv.FormatInt(usedMemory, 10) + "\n")
+	builder.WriteString("used_memory_human:" + formatBytes(uint64(usedMemory)) + "\n")
+	rss, rssSource := readProcessRSS()
+	builder.WriteString("used_memory_rss:" + strconv.FormatUint(rss, 10) + "\n")
+	builder.WriteString("used_memory_rss_human:" + formatBytes(rss) + "\n")
+	builder.WriteString("used_memory_rss_source:" + rssSource + "\n")
 	var fragRatio float64
-	if m.Alloc > 0 {
-		fragRatio = float64(m.Sys) / float64(m.Alloc)
+	if usedMemory > 0 && rss > 0 {
+		fragRatio = float64(rss) / float64(usedMemory)
 	}
 	builder.WriteString("mem_fragmentation_ratio:" + strconv.FormatFloat(
 		fragRatio,

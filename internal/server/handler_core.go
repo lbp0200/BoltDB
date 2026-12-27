@@ -207,6 +207,9 @@ type Handler struct {
 	// C2.1 maxmemory（noeviction）：生效上限字节数（0=不限），由 CONFIG SET /
 	// InitRuntimeConfig 更新；写命令经 checkOOMCommand 判 used_memory > 上限。
 	maxMemoryBytes atomic.Int64
+	// memoryBytesFn 是测试/嵌入方的内存读数注入点；nil 时使用
+	// runtime.MemStats.Alloc，生产默认路径不变。
+	memoryBytesFn func() int64
 
 	// C2 P1 maxmemory-clients：驱逐器状态（evictorMu 保护启动/停止）、
 	// evicted_clients 计数、参数记账开关与超限告警去重。

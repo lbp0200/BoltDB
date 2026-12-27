@@ -70,6 +70,9 @@ func parseMemoryBytes(s string) (int64, bool) {
 
 // usedMemoryBytes 返回 Go 运行时堆对象字节数（对齐 INFO memory used_memory 的 Alloc 口径）。
 func (h *Handler) usedMemoryBytes() int64 {
+	if h.memoryBytesFn != nil {
+		return h.memoryBytesFn()
+	}
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	return int64(m.Alloc)

@@ -43,6 +43,25 @@ func fillEvictionKeys(t *testing.T, h *Handler, state *connState, prefix string,
 	}
 }
 
+// useDeterministicMemory 让淘汰测试的内存曲线只随测试 DB 的 key 数变化，
+// 避免全包其它 goroutine 的 GC 在 ReadMemStats 与 CONFIG SET 之间改变 Alloc。
+// extra 可模拟某个大 value 写入带来的额外内存。
+func useDeterministicMemory(t *testing.T, h *Handler, base, perKey int64, extra func() int64) {
+	t.Helper()
+	h.memoryBytesFn = func() int64 {
+		n, err := h.Db.DBSize()
+		if err != nil {
+			t.Errorf("deterministic memory DBSize: %v", err)
+			return base
+		}
+		used := base + n*perKey
+		if extra != nil {
+			used += extra()
+		}
+		return used
+	}
+}
+
 // bulkNonNil 报告 GET 返回值非空（proto.NewBulkString(nil) 仍是非 nil 指针，
 // 缺失键需判长度而非指针）。
 func bulkAlive(t *testing.T, h *Handler, state *connState, key string) bool {
@@ -66,14 +85,17 @@ func TestMaxmemoryEvictionAllkeysLRU(t *testing.T) {
 	defer h.Db.Close()
 
 	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory-policy", "allkeys-lru"))
+	// 覆盖全部候选，避免默认 5 样本把热 key 采入淘汰批次造成随机失败。
+	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory-samples", "64"))
 	fillEvictionKeys(t, h, state, "lru:", 20, 100*1024, 0)
 	// 最近访问 lru:0..3（LRU 时钟最大）。
 	for i := range 4 {
 		adminExec(t, h, state, "GET", fmt.Sprintf("lru:%d", i))
 	}
+	useDeterministicMemory(t, h, 8<<20, 100<<10, nil)
 	used := infoSectionField(t, h, state, "memory", "used_memory")
 	assert.Equal(t, proto.OK, adminExec(t, h, state,
-		"CONFIG", "SET", "maxmemory", strconv.FormatInt(used-int64(1024*1024), 10)))
+		"CONFIG", "SET", "maxmemory", strconv.FormatInt(used-int64(500*1024), 10)))
 
 	evicted := infoSectionField(t, h, state, "stats", "evicted_keys")
 	assert.True(t, evicted > 0)
@@ -103,6 +125,12 @@ func TestMaxmemoryEvictionWriteTrigger(t *testing.T) {
 	fillEvictionKeys(t, h, state, "wt:", 10, 100*1024, 0)
 	// 先分配大 value，再取 used 基线（否则分配本身就会让后续首条命令超限）。
 	big := strings.Repeat("b", 400*1024)
+	useDeterministicMemory(t, h, 8<<20, 100<<10, func() int64 {
+		if _, err := h.Db.Get("wt:big"); err == nil {
+			return 800 << 10
+		}
+		return 0
+	})
 	used := infoSectionField(t, h, state, "memory", "used_memory")
 	// 限额略高于当前：首次大写入会把内存推过限额。
 	assert.Equal(t, proto.OK, adminExec(t, h, state,
@@ -124,6 +152,7 @@ func TestMaxmemoryEvictionVolatileOnly(t *testing.T) {
 	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory-policy", "volatile-lru"))
 	fillEvictionKeys(t, h, state, "p:", 8, 100*1024, 0)
 	fillEvictionKeys(t, h, state, "v:", 12, 100*1024, 1000)
+	useDeterministicMemory(t, h, 8<<20, 100<<10, nil)
 	used := infoSectionField(t, h, state, "memory", "used_memory")
 	assert.Equal(t, proto.OK, adminExec(t, h, state,
 		"CONFIG", "SET", "maxmemory", strconv.FormatInt(used-int64(500*1024), 10)))
@@ -159,6 +188,7 @@ func TestMaxmemoryEvictionVolatileTTL(t *testing.T) {
 	// 采样数调到 64（>= key 数）保证每次采样覆盖全部 key，优先淘汰确定落在最短 TTL 上。
 	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory-samples", "64"))
 	fillEvictionKeys(t, h, state, "t:", 10, 100*1024, 1000) // ttl 1000,1100,...,1900
+	useDeterministicMemory(t, h, 8<<20, 100<<10, nil)
 	used := infoSectionField(t, h, state, "memory", "used_memory")
 	assert.Equal(t, proto.OK, adminExec(t, h, state,
 		"CONFIG", "SET", "maxmemory", strconv.FormatInt(used-int64(300*1024), 10)))
@@ -189,6 +219,7 @@ func TestMaxmemoryEvictionRandomPolicies(t *testing.T) {
 			} else {
 				fillEvictionKeys(t, h, state, "ar:", 12, 100*1024, 0)
 			}
+			useDeterministicMemory(t, h, 8<<20, 100<<10, nil)
 			used := infoSectionField(t, h, state, "memory", "used_memory")
 			assert.Equal(t, proto.OK, adminExec(t, h, state,
 				"CONFIG", "SET", "maxmemory", strconv.FormatInt(used-int64(300*1024), 10)))
@@ -243,6 +274,7 @@ func TestMaxmemoryEvictionTrackingInvalidation(t *testing.T) {
 	reader := trackingTestClient(h, 100)
 	assert.True(t, h.trackingRegisterOn(reader, 0, true, []string{""}))
 
+	useDeterministicMemory(t, h, 8<<20, 100<<10, nil)
 	used := infoSectionField(t, h, state, "memory", "used_memory")
 	assert.Equal(t, proto.OK, adminExec(t, h, state,
 		"CONFIG", "SET", "maxmemory", strconv.FormatInt(used-int64(1024*1024), 10)))
