@@ -167,6 +167,16 @@ This document tracks known behavioral deviations between BoltDB and Redis.
 > `-race` 定向 20 轮、server 全包与相关集成全绿。MONITOR 命令集仍维持既有 PING/QUIT 子集，
 > 三重模式（tracking + Pub/Sub + MONITOR）不作为本次新增语义声明。
 >
+> Note (repl-watermark-cache, 2026-12-27): **ROLE/INFO 复制水位读取性能**：
+> `ReplLogCurrentTS` 用实际 REPLLOG/NOOP 提交维护内存水位，清库失效、重开库从持久化日志
+> 重新初始化；不改变 ts 复制协议、FULLRESYNC 或 RDB 格式。报告
+> `docs/audits/repl-current-ts-cache-2026-12-27.md`。
+>
+> Note (r4b-rss, 2026-12-27): **INFO memory RSS 观测口径**：`used_memory_rss` 使用 Linux
+> `/proc/self/statm` resident pages，`used_memory_rss_source` 标记 `proc_statm`/`unsupported`/`error`。
+> 非 Linux 不用 `MemStats.Sys` 代替 RSS；`used_memory` 与 maxmemory 仍为 Go `MemStats.Alloc`，
+> 没有新增 RSS 硬上限或淘汰触发。报告 `docs/audits/r4b-rss-observation-2026-12-27.md`。
+>
 > Note (lua-stage4, 2026-12-27): **R3 Lua 阶段 4 支持子集**（报告
 > `docs/audits/lua-stage4-security-replication-2026-12-27.md`）：脚本内管理/复制拓扑/连接/
 > 事务/嵌套脚本命令统一拒绝；脚本 ACL 使用 `ERR ACL failure in script` 文案。
@@ -213,7 +223,8 @@ This document tracks known behavioral deviations between BoltDB and Redis.
 > `allkeys-lru` / `volatile-lru` / `allkeys-random` / `volatile-random` / `volatile-ttl`
 > （`allkeys-lfu` / `volatile-lfu` 明确未实现并拒绝）。超限在 CONFIG SET maxmemory 与写
 > 命令/EXEC/Lua 入口同步淘汰（`keyEvictMu` 串行，单次 ≤4096 key，`SnapshotMuRLock` 屏障
-> 之前触发）；候选由 `store.SampleKeys` 有界近似采样（随机前缀 Seek，避免 O(N) 全库扫描）。
+> 之前触发）；候选由 `store.SampleKeys` 以持久化轮转游标做有界近似采样（避免随机前缀
+  Seek 的分布偏斜与 O(N) 全库扫描）。
 > LRU 用有界热键访问时钟环（16 分片 × 6250 条，近似 CLOCK，非精确 LRU）；`volatile-*`
 > 仅淘汰带 TTL 的 key（无可淘时仍 OOM）；`volatile-ttl` 优先剩余 TTL 最短。淘汰删除向
 > CLIENT TRACKING 客户端推 invalidate、主节点以 DEL 传播副本（副本 evicted_keys 不递增，

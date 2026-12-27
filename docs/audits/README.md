@@ -7,6 +7,10 @@
 
 | 报告 | 主题 | 结果 |
 |---|---|---|
+| `documentation-sync-review-2026-12-27.md` | 近期改动文档同步评审 | 代码/CHANGELOG/兼容性/路线图/AGENTS 对照；过时状态与预算修正 |
+| `maxmemory-test-determinism-2026-12-27.md` | maxmemory 淘汰测试确定性 | GC 与 LRU 采样双根因；淘汰测试 10 轮、server 3 轮、integration 全包 PASS |
+| `repl-current-ts-cache-2026-12-27.md` | REPLLOG 水位缓存与 ROLE 退化 | ROLE/Sentinel 0.49s；store/replication/复制回归及 integration 全包 PASS |
+| `r4b-rss-observation-2026-12-27.md` | R4b RSS 观测口径 | proc statm 真实 RSS + source；server/静态门禁及 integration 全包 PASS |
 | `lua-stage4-security-replication-2026-12-27.md` | R3 Lua 阶段 4 安全与复制语义 | 管理命令/ACL/嵌套拒绝 + REPL_ALL/REPLICA；NONE/AOF 明确边界；相关包 `-race` PASS |
 | `rdb-snapshot-tool-2026-12-27.md` | R5c RDB 快照运维工具 | list/latest/validate + RDBCHECK_BIN；API/CLI/脚本/相关包 `-race` 与只读校验 PASS |
 | `rdb-startup-restore-2026-12-27.md` | R5b RDB 启动恢复 | 空库最新快照 + 临时库预验 + 非空保护；真实进程重启及相关包 `-race` PASS |

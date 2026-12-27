@@ -42,7 +42,8 @@
     一致（Redis 空库 `used_memory` 也在几 MB，设 1 字节也立刻 OOM）。
   - `GOMEMLIMIT` 可辅助约束 runtime 保留，但本实现不做自动设置（用户自行配）。
   - 未纳入逐 key 精确内存记账（Badger 压缩/索引开销不精确可读）；这是本实现的口径边界，
-    已在此声明。`used_memory_rss` 仍按 `MemStats.Sys` 报告（`INFO memory` 既有字段）。
+    已在此声明。`used_memory_rss` 自 2026-12-27 起按 Linux `/proc/self/statm` 的 resident
+    pages 报告，并以 `used_memory_rss_source` 标明来源；非 Linux 不用 `MemStats.Sys` 冒充 RSS。
 
 ## 2. 实现（`internal/server`）
 

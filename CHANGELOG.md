@@ -4,6 +4,9 @@
 
 ### 新增
 
+- **R4b RSS 观测口径**：`INFO memory.used_memory_rss` 改为 Linux `/proc/self/statm` 的真实
+  resident bytes，新增 `used_memory_rss_source`；非 Linux 不再用 `MemStats.Sys` 冒充 RSS。
+  `used_memory`/maxmemory 仍保持 Alloc 口径，本次不新增 RSS 硬上限。
 - **R3 Lua 阶段 4 安全与复制语义**：脚本内管理/复制拓扑/连接/事务/嵌套脚本命令统一拒绝，
   保留数据命令与 FLUSHDB/PUBLISH 等允许路径；脚本内 ACL 使用 Redis 专用错误文案。
   新增 `redis.REPL_*`、`redis.set_repl`、`redis.replicate_commands`，支持 `REPL_ALL`/`REPL_REPLICA`
@@ -22,6 +25,11 @@
 
 ### 修复
 
+- **maxmemory 淘汰测试确定性**：测试内存曲线不再受全包并发 GC 影响；LRU 用例覆盖全部
+  候选，保留热 key/冷 key/TTL/OOM 原断言。生产 `used_memory` 仍为 Alloc，INFO 与准入统一读数入口。
+- **ROLE/INFO 复制水位读取退化**：`ReplLogCurrentTS` 增加按实际 REPLLOG 提交维护的内存水位，
+  避免高频 ROLE/INFO 在大量已删除日志上反复打开 Badger 反向迭代器；清库失效、NOOP 墓碑、
+  重开库和 ts 连续性保持原语义。
 - **TRACKING + Pub/Sub/MONITOR 同连接混用**：tracking 连接进入特殊模式时不再关闭连接或让
   新旧 reader 竞争读取；唯一 `connectionCommandReader` 贯穿普通命令、Pub/Sub、MONITOR，
   失效推送在特殊模式中继续投递。新增真实 TCP/RESP3 混合帧测试，覆盖 OFF、SUBSCRIBE/

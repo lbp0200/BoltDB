@@ -50,12 +50,24 @@
 > `REPL_ALL`/`REPL_REPLICA` 与 `replicate_commands`；`REPL_NONE`/`REPL_AOF` 明确不支持，未用全局
 > 开关伪装 local-only。定向、server/store/replication 全包及静态门禁全绿；报告
 > `docs/audits/lua-stage4-security-replication-2026-12-27.md`。
+> **R4b RSS 观测已于 2026-12-27 完成（未发版）**：INFO 改用 Linux proc statm 真实 RSS 并标注
+> 来源，Alloc/maxmemory 判定不变；RSS 硬上限仍暂缓。server、静态门禁与最终 integration
+> 全包通过；报告 `docs/audits/r4b-rss-observation-2026-12-27.md`。
+> **REPLLOG 水位缓存修复已于 2026-12-27 完成（未发版）**：ROLE/INFO 不再反复反向扫描已删除
+> 日志，pre-fix 全包栈定位到 `ReplLogCurrentTS`，post-fix ROLE/Sentinel 均 0.49s；缓存、清库、
+> NOOP、重开库回归及后续复制验证见 `docs/audits/repl-current-ts-cache-2026-12-27.md`。
+> **maxmemory 淘汰测试确定性已修复（2026-12-27，未发版）**：GC 敏感内存阈值与 LRU 默认采样
+> 随机性分别定位；生产 Alloc 口径不变，淘汰测试 10 轮、server 全包 3 轮全绿。报告
+> `docs/audits/maxmemory-test-determinism-2026-12-27.md`。
+> **最终完整集成已闭环（2026-12-27）**：118 远端 detach、1800s 预算，`cmd/integration`
+> 1089.226s PASS、exit 0；日志仅一行 `ok`，无 FAIL/DATA RACE。早期 180/360/600s 仅为预算不足
+> 的诊断记录，不再作为未闭环项。
 > B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
 > BGSAVE** 均已完成；剩余任务见 `docs/plans/remaining-roadmap.md`；
-> C5 HNSW、C4 多 DB、C6 Lua 阶段 4 与 B7 PGO 继续按需/待前置条件
-> （AOF 明确不做）。R1 已完成：v8.65.0 已发布并部署 118/2.16（feature 1h+15m+30m soak、
+> 后续仅 REPL_NONE/AOF 提交上下文、RSS 硬上限、C5 HNSW、C4 多 DB 与 B7 PGO 按需/待前置条件；
+> LFU 与 AOF 明确不做。R1 已完成：v8.65.0 已发布并部署 118/2.16（feature 1h+15m+30m soak、
 > B=5h 基础 soak、C=8h 基础 soak（窗口缩减）、最终全量门禁及静态/govulncheck 均 PASS；D 按窗口省略）。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行
 > 「写入响应失败」WRN（客户端超时断开，占日志 99.6%）被 `go test -v` 的 os/exec 输出缓冲

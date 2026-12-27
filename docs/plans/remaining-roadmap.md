@@ -13,7 +13,7 @@
 | R1 | 发版部署 C1–C3（v8.65.0） | **已完成（2026-12-27）** | 标准发版 | 已部署 118/2.16；报告 `docs/audits/soak-feature-profile-2026-12-26.md` |
 | R2 | 新能力端到端场景回归（tracking/maxmemory/save/Lua） | **已完成（2026-12-25）** | 测试工程 | 报告 `docs/audits/r2-client-end-to-end-regression-2026-12-25.md` |
 | R3 | C6 Lua 阶段 4：ACL / REPLICATE / 白名单 | **已完成支持子集（2026-12-27）** | 中等工程 | REPL_NONE/AOF 仍需独立提交上下文设计 |
-| R4 | C2 收尾：LFU、内存硬上限/RSS 口径 | 中低 | 中等工程 | 明确兼容需求；必须声明 Alloc 边界 |
+| R4 | C2 收尾：LFU、内存硬上限/RSS 口径 | 部分完成（RSS 观测 2026-12-27） | 中等工程 | LFU 不做；RSS 硬上限需明确需求 |
 | R5 | RDB 保留策略与启动恢复（save 后续） | **已完成（2026-12-27）** | 小-中工程 | R5a/R5b/R5c 均完成（未发版） |
 | R6 | C5 Vector Set 阶段 2：HNSW | 暂缓 | 大工程 | 真实向量检索需求 |
 | R7 | C4 多 DB / SELECT 真实语义 | 暂缓 | 大工程 | 真实多库隔离需求 |
@@ -90,20 +90,23 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
 
 ## 5. R4：C2 收尾（LFU 与内存硬上限）
 
-### R4a：LFU 淘汰策略
-- **触发**：需要 `allkeys-lfu` / `volatile-lfu` 兼容时（目前明确报错）。
-- **方案**：Redis 8.2.1 实测 LFU 计数衰减/`lfu-log-factor`/`lfu-decay-time` 语义；在现有
+### R4a：LFU 淘汰策略（不做，除非用户明确变更边界）
+- **当前边界**：`allkeys-lfu` / `volatile-lfu` 继续明确报错，不按兼容需求自行启动。
+- **仅在用户明确变更边界后参考的方案**：Redis 8.2.1 实测 LFU 计数衰减/`lfu-log-factor`/`lfu-decay-time` 语义；在现有
   有界热键环里加近似访问计数（不建全量 key map），按计数升序淘汰；新增配置 `lfu-*` 生效/
   REWRITE；`maxmemory-policy` 接受 LFU 后移除“LFU 未实现”报错。
 - **规模**：中；必须声明近似 LFU 而非 Redis Morris counter 精确语义。
 
-### R4b：内存硬上限 / RSS 口径（**建议先做口径与告警，不急着改淘汰**）
+### R4b：内存硬上限 / RSS 口径（观测已完成，硬上限暂缓）
 - **背景**：C2 当前用 `MemStats.Alloc`（不含 Badger mmap/页缓存），C2 已明确不做逐 key 精确
   记账；淘汰路径主动 GC 后 Alloc 才能反映释放。
-- **方案**：INFO 增加 `used_memory_rss` 观测；启动参数可选 `maxmemory-resident` 或
-  `maxmemory-strict`，用 OS RSS 采样（周期 ticker，避免热路径成本）做硬上限拒绝/淘汰；
-  与 GOMEMLIMIT/cgroup 关系写入部署文档；采样成本与 GC 抖动先压测。
+- **已完成（2026-12-27）**：`INFO memory.used_memory_rss` 改用 Linux `/proc/self/statm` 的
+  resident pages，新增 `used_memory_rss_source`；非 Linux/读取失败明确标记，不用 `MemStats.Sys`
+  冒充 RSS。`mem_fragmentation_ratio` 在 RSS 可用时按 RSS/Alloc 计算。
+- **仍暂缓**：`maxmemory-resident` / `maxmemory-strict` 硬上限与周期采样；需要明确运维需求、
+  采样成本和 GC/淘汰压测后再启动，不能仅凭 INFO 有 RSS 就宣称有硬上限。
 - **边界**：不引入逐 key 精确记账；不承诺与 Redis `zmalloc` 数字逐字节一致。
+  验证报告：`docs/audits/r4b-rss-observation-2026-12-27.md`。
 
 ## 6. R5：RDB 保留策略与启动恢复（save 后续）
 
@@ -134,7 +137,7 @@ Badger 持久化为主。
 - **R9 AOF**：保持明确不做。`appendonly yes` 维持明确拒绝（不静默 no-op）；只有用户明确要求
   改变架构边界才另行立项（不是小补丁）。
 
-## 8. R1 发版门禁与 36h 稳定性窗口（进行中：2026-12-26）
+## 8. R1 发版门禁与稳定性窗口（已完成：2026-12-27）
 
 - **soak 评审补充方案已批准**：`docs/plans/soak-feature-profile.md`（P0-A 基础清理/严格判据、
   P0-B feature profile、P0-C 脚本报告）。现有 B/C/D 是基础稳定性 soak，**不能代替 C1–C3 特性
@@ -200,11 +203,23 @@ Badger 持久化为主。
 ## 10. 建议执行顺序
 
 1. **R1/R2 与连接读模型收口已完成**；后续变更不自动发版。
-2. **R3 支持子集与 R5a/R5b/R5c 已完成（未发版）**。REPL_NONE/AOF 需独立架构工作包；
-   内存 RSS 口径有明确运维需求时启动 **R4b**。
-3. R4/R6/R7/R8 仅在各自前置条件满足时启动，避免在没有需求时扩架构。
+2. **R3 支持子集、R4b RSS 观测与 R5a/R5b/R5c 已完成（未发版）**。REPL_NONE/AOF 需独立
+   架构工作包；RSS 硬上限仍需明确运维需求后启动。
+3. R4 硬上限/R6/R7/R8 仅在各自前置条件满足时启动；LFU 与 AOF 维持不做，避免扩架构。
 
-## 11. 通用执行约束
+## 11. 后续质量与性能收口（2026-12-27，未发版）
+
+- **RSS 观测**：真实 Linux proc statm RSS 与来源标记，详见 R4b 与对应审计。
+- **REPLLOG 水位缓存**：`ReplLogCurrentTS` 只由实际 REPLLOG/NOOP 提交推进，清库失效、
+  重开库重新初始化；pre-fix ROLE 超时栈 → post-fix ROLE/Sentinel 均 0.49s。报告
+  `docs/audits/repl-current-ts-cache-2026-12-27.md`。
+- **淘汰测试确定性**：内存曲线与 LRU 采样不再受全包 GC/默认采样随机性影响；生产 Alloc
+  口径不变。报告 `docs/audits/maxmemory-test-determinism-2026-12-27.md`。
+- **最终集成门禁**：118 远端 detach、1800s 预算，`cmd/integration` 1089.226s PASS、exit 0，
+  无 FAIL/DATA RACE；早期短预算超时只保留为诊断历史。
+- 上述变更不改变线上版本；当前部署仍为 v8.65.0，发版时机由用户决定。
+
+## 12. 通用执行约束
 
 - 任一工作包：先实测 Redis 8.2.1 → pre-fix 判别测试红 → 最小实现 → post-fix 定向 + 118
   `-race` 相关全包/复制回归 + 静态门禁逐项真实退出码；文档同步 `compatibility.md`、

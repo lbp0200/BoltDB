@@ -64,8 +64,12 @@ separate lifecycle/offset correctness from long-run stability analysis:
 ## Regression Tests
 
 ```bash
-go test -race -timeout 600s ./cmd/integration/regressions/...
+# 在 118 工作区执行；完整 regressions 历史约 1000s，600s 预算不足。
+go test -race -timeout 1800s -p=1 ./cmd/integration/regressions/...
 ```
+
+完整 `cmd/integration` 使用 1800s 预算并在 118 远端 detach；2026-12-27 最终
+验证为 1089.226s PASS。短超时可辅助定向诊断，但不能作为全包通过/失败结论。
 
 Key replication regression tests:
 

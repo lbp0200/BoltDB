@@ -20,7 +20,10 @@ REPLLOG_<8-byte big-endian ts> → RESP-encoded command
   same managed transaction** as the data change (log-in-commit, kvrocks-style).
 - Key order = ts order, so a prefix scan drains in ts order.
 - `ReplLogCurrentTS()` is the max log ts (master watermark);
-  `GetMasterReplOffset()` returns that ts.
+  `GetMasterReplOffset()` returns that ts. Since 2026-12-27 the current watermark
+  is cached in memory after the first storage read and advanced only after an actual
+  REPLLOG/NOOP commit; `ClearAllData` invalidates it. This keeps ROLE/INFO from
+  repeatedly reverse-iterating deleted log history without changing the ts domain.
 - `ReplLogStartTS()` is the min log ts (range lower bound for PSYNC CONTINUE).
 - `ReplLogDoneTS()` is the contiguous completed watermark (`tsSource.done`); the
   feed reader uses it as the read upper bound so in-flight ts values are never
