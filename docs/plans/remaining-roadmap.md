@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | R1 | 发版部署 C1–C3（v8.65.0） | **已完成（2026-12-27）** | 标准发版 | 已部署 118/2.16；报告 `docs/audits/soak-feature-profile-2026-12-26.md` |
 | R2 | 新能力端到端场景回归（tracking/maxmemory/save/Lua） | **已完成（2026-12-25）** | 测试工程 | 报告 `docs/audits/r2-client-end-to-end-regression-2026-12-25.md` |
-| R3 | C6 Lua 阶段 4：ACL / REPLICATE / 白名单 | 中 | 中等工程 | 生产重度脚本或兼容性实测驱动 |
+| R3 | C6 Lua 阶段 4：ACL / REPLICATE / 白名单 | **已完成支持子集（2026-12-27）** | 中等工程 | REPL_NONE/AOF 仍需独立提交上下文设计 |
 | R4 | C2 收尾：LFU、内存硬上限/RSS 口径 | 中低 | 中等工程 | 明确兼容需求；必须声明 Alloc 边界 |
 | R5 | RDB 保留策略与启动恢复（save 后续） | **已完成（2026-12-27）** | 小-中工程 | R5a/R5b/R5c 均完成（未发版） |
 | R6 | C5 Vector Set 阶段 2：HNSW | 暂缓 | 大工程 | 真实向量检索需求 |
@@ -72,29 +72,21 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
 **验收**：三套件真实退出码全绿；新用例含声明偏差（错误文案差异按实际 BoltDB 文案而非 Redis
 原文）；不会把 suite 结果经管道吞掉。
 
-## 4. R3：C6 Lua 阶段 4（ACL / `redis.set_repl` / 白名单）
+## 4. R3：C6 Lua 阶段 4（ACL / `redis.set_repl` / 白名单）——支持子集已完成（2026-12-27）
 
-**触发**：生产重度使用脚本，或 Redis 差分探针暴露具体脚本兼容性缺口。
-**规模**：中（建议拆 3 个独立提交）。
-
-**方案（先实测后实现）**：
-1. **脚本命令白名单/管理命令限制**：Redis 8.2.1 实测脚本内 `CONFIG`/`CLIENT`/`REPLICAOF`/
-   `SCRIPT`/`FUNCTION`/`SHUTDOWN`/`FLUSHALL`/`PUBLISH` 等允许与拒绝矩阵（含 `redis.pcall` 的
-   错误返回），补齐 BoltDB 拒绝路径（错误文案 `ERR ... not allowed from script` 等），避免
-   脚本内再次嵌套 EVAL/修改复制拓扑等危险行为。
-2. **脚本 ACL 语义**：Redis 当前 ACL key 权限检查依赖 `ACL_USER_FLAG_SANITIZE_PAYLOAD`/脚本
-   flags（实测 `no-writes`、脚本 key 访问检查与 `allkeys` 的关系）；BoltDB 需要给脚本
-   `connState` 正确传递 principal/keys（目前 `newScriptConnState` 简化），使脚本内 `redis.call`
-   不绕过当前用户 key/channel 权限。若不完整对齐 Redis 的 `no-writes` flag，至少声明并实现
-   “脚本内按当前用户鉴权 + 不写权限拒绝写”的可验证子集。
-3. **`redis.set_repl` / 复制语义**：Redis 默认 effects replication；实测
-   `redis.set_repl(redis.REPL_ALL|redis.REPL_AOF|redis.REPL_REPLICA|redis.REPL_NONE)` 及
-   `redis.replicate_commands()` 在 AOF=off/主从下行为。BoltDB 无 AOF，建议实现
-   `REPL_NONE`（脚本写仅本地不传播）与默认 effects；`REPL_AOF` 明确声明等价 effects/不支持，
-   不静默伪装 AOF。
-
-**验收**：脚本权限矩阵差分、写禁止、复制探针 pre-fix 红→绿；118 `internal/server` 全包 +
-复制集成回归。
+- **管理命令限制已完成**：脚本内管理、复制拓扑、连接状态、事务控制和嵌套脚本命令统一
+  `ERR This Redis command is not allowed from script`；FLUSHDB/FLUSHALL、PUBLISH、SET/GET 等
+  数据路径保持可用。
+- **脚本 ACL 已完成**：内部 `connState` 继承 principal，`inScript` 将 key/channel/命令 ACL
+  拒绝映射为 Redis 的 `ERR ACL failure in script` 文案；pre-fix 普通 NOPERM → post-fix 全绿。
+- **复制 API 已完成支持子集**：常量、`set_repl` nil 返回、非法 flags 校验、
+  `replicate_commands()` 返回 1；`REPL_ALL`/`REPL_REPLICA` 保持默认 effects。
+- **明确边界**：`REPL_NONE`/`REPL_AOF` 返回 `ERR REPL_NONE and REPL_AOF are not supported by BoltDB`。
+  当前 commit-time `REPLLOG_` 同时承载 feed，不能用全局开关或删除日志伪装 local-only；
+  需要未来独立的按请求提交上下文设计。曾评估的作用域锁方案因 RWMutex 重入死锁已撤回。
+- **验证**：pre-fix 管理/ACL/复制用例红，嵌套 EVAL 死锁证据；post-fix 定向、server/store/
+  replication 全包、Lua/ACL 集成与静态门禁全绿。报告
+  `docs/audits/lua-stage4-security-replication-2026-12-27.md`。
 
 ## 5. R4：C2 收尾（LFU 与内存硬上限）
 
@@ -208,7 +200,7 @@ Badger 持久化为主。
 ## 10. 建议执行顺序
 
 1. **R1/R2 与连接读模型收口已完成**；后续变更不自动发版。
-2. **R5a/R5b/R5c 已完成（未发版）**。若生产重度使用脚本，可启动 **R3**；
+2. **R3 支持子集与 R5a/R5b/R5c 已完成（未发版）**。REPL_NONE/AOF 需独立架构工作包；
    内存 RSS 口径有明确运维需求时启动 **R4b**。
 3. R4/R6/R7/R8 仅在各自前置条件满足时启动，避免在没有需求时扩架构。
 

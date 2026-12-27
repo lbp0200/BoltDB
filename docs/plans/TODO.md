@@ -46,6 +46,10 @@
 > `docs/audits/rdb-startup-restore-2026-12-27.md`。**R5c 快照工具已于 2026-12-27 完成（未发版）**：
 > `scripts/rdb_snapshot.sh` + `cmd/rdbcheck` list/latest/validate，API/CLI/脚本/相关包 `-race`、
 > 静态门禁与仓库外只读校验全绿。报告 `docs/audits/rdb-snapshot-tool-2026-12-27.md`。
+> **R3 Lua 阶段 4 支持子集已于 2026-12-27 完成（未发版）**：管理命令/嵌套拒绝、脚本 ACL、
+> `REPL_ALL`/`REPL_REPLICA` 与 `replicate_commands`；`REPL_NONE`/`REPL_AOF` 明确不支持，未用全局
+> 开关伪装 local-only。定向、server/store/replication 全包及静态门禁全绿；报告
+> `docs/audits/lua-stage4-security-replication-2026-12-27.md`。
 > B1 发版 v8.64.0 与 B2 5h soak 已完成；
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动

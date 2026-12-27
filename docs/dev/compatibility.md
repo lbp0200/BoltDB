@@ -167,6 +167,12 @@ This document tracks known behavioral deviations between BoltDB and Redis.
 > `-race` 定向 20 轮、server 全包与相关集成全绿。MONITOR 命令集仍维持既有 PING/QUIT 子集，
 > 三重模式（tracking + Pub/Sub + MONITOR）不作为本次新增语义声明。
 >
+> Note (lua-stage4, 2026-12-27): **R3 Lua 阶段 4 支持子集**（报告
+> `docs/audits/lua-stage4-security-replication-2026-12-27.md`）：脚本内管理/复制拓扑/连接/
+> 事务/嵌套脚本命令统一拒绝；脚本 ACL 使用 `ERR ACL failure in script` 文案。
+> `redis.REPL_*`、`set_repl`、`replicate_commands` 支持 ALL/REPLICA effects；**REPL_NONE/REPL_AOF
+> 明确返回不支持**，因为当前 commit-time REPLLOG 与 feed 绑定，未实现独立 local-only 提交上下文。
+>
 > Note (rdb-snapshot-tool, 2026-12-27): **R5c 快照运维工具**（报告
 > `docs/audits/rdb-snapshot-tool-2026-12-27.md`）：`scripts/rdb_snapshot.sh` / `cmd/rdbcheck`
 > 提供 list/latest/validate，默认目录 `$BOLTDB_BACKUP_DIR` 或 `./backup`，支持 `RDBCHECK_BIN`

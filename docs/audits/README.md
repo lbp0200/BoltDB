@@ -7,6 +7,7 @@
 
 | 报告 | 主题 | 结果 |
 |---|---|---|
+| `lua-stage4-security-replication-2026-12-27.md` | R3 Lua 阶段 4 安全与复制语义 | 管理命令/ACL/嵌套拒绝 + REPL_ALL/REPLICA；NONE/AOF 明确边界；相关包 `-race` PASS |
 | `rdb-snapshot-tool-2026-12-27.md` | R5c RDB 快照运维工具 | list/latest/validate + RDBCHECK_BIN；API/CLI/脚本/相关包 `-race` 与只读校验 PASS |
 | `rdb-startup-restore-2026-12-27.md` | R5b RDB 启动恢复 | 空库最新快照 + 临时库预验 + 非空保护；真实进程重启及相关包 `-race` PASS |
 | `rdb-snapshot-retention-2026-12-27.md` | R5a RDB 快照保留策略 | `max-rdb-snapshots` + CONFIG/TOML/REWRITE + INFO；相关包与 SAVE/CONFIG 集成 `-race` PASS |

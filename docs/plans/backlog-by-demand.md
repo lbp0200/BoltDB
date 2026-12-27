@@ -13,7 +13,9 @@
 > `docs/audits/tracking-mixed-mode-reader-2026-12-27.md`）。R5a RDB 保留策略亦已完成（未发版，
 > 报告 `docs/audits/rdb-snapshot-retention-2026-12-27.md`）；R5b 启动恢复也已完成（未发版，
 > 报告 `docs/audits/rdb-startup-restore-2026-12-27.md`）。R5c 快照工具也已完成（未发版，
-> 报告 `docs/audits/rdb-snapshot-tool-2026-12-27.md`）。R3/R4 继续按需求启动。
+> 报告 `docs/audits/rdb-snapshot-tool-2026-12-27.md`）。R3 Lua 阶段 4 支持子集已完成（未发版，
+> 报告 `docs/audits/lua-stage4-security-replication-2026-12-27.md`）；R4 继续按需求启动，
+> REPL_NONE/AOF 仍需独立架构工作包。
 
 ## P0 — 价值落地，随时可启动
 

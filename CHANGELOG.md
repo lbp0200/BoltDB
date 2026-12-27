@@ -4,6 +4,10 @@
 
 ### 新增
 
+- **R3 Lua 阶段 4 安全与复制语义**：脚本内管理/复制拓扑/连接/事务/嵌套脚本命令统一拒绝，
+  保留数据命令与 FLUSHDB/PUBLISH 等允许路径；脚本内 ACL 使用 Redis 专用错误文案。
+  新增 `redis.REPL_*`、`redis.set_repl`、`redis.replicate_commands`，支持 `REPL_ALL`/`REPL_REPLICA`
+  effects replication；`REPL_NONE`/`REPL_AOF` 明确返回不支持，不伪装 AOF 或本地-only 复制。
 - **R5c RDB 快照运维工具**：新增 `scripts/rdb_snapshot.sh` 与 `cmd/rdbcheck`，提供受管快照
   `list` / `latest` / `validate`；支持 `$BOLTDB_BACKUP_DIR`、`RDBCHECK_BIN` 预编译入口和
   `validate latest`。校验在独立临时 Badger 库完整加载，不修改快照或运行实例。
