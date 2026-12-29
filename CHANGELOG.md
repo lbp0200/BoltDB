@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v8.66.0 (2026-12-29) — 跟踪读模型收口 + Lua 阶段 4 + RDB 运维/恢复 + RSS 观测 + SampleKeys 加固
 
 ### 新增
 
@@ -22,9 +22,15 @@
   按 mtime 清理旧的受管 `dump_*.rdb[.gz]`；当前成功文件始终保留，手工/临时文件不清理，失败
   保存不触发清理。支持 CONFIG GET/SET/REWRITE 与 TOML 启动配置；INFO persistence 新增
   `rdb_snapshots_pruned` / `rdb_snapshot_prune_errors`，清理错误不影响已成功保存状态。
+- **P1 三语言客户端套件补新能力覆盖**：redis-py / node-redis / redis-cli 套件新增 R3 Lua
+  阶段 4（管理命令/嵌套拒绝、脚本 ACL、`set_repl` 边界）、R5 `max-rdb-snapshots` /
+  `load-latest-rdb` / 清理计数、R4b RSS INFO 字段与 `used_memory_rss_source` 端到端断言。
 
 ### 修复
 
+- **SampleKeys 长死键前缀加固**：`SampleKeys` 在初始预算内 0 候选时将单次扫描预算提升到
+  上限 8192；淘汰路径在 0 候选时有限重试（4 次），避免连续过期 `TYPE_` 死键前缀超过
+  1024/8192 时在存在存活 key 的情况下误报 `no_candidates` 并返回 OOM。
 - **maxmemory 淘汰测试确定性**：测试内存曲线不再受全包并发 GC 影响；LRU 用例覆盖全部
   候选，保留热 key/冷 key/TTL/OOM 原断言。生产 `used_memory` 仍为 Alloc，INFO 与准入统一读数入口。
 - **ROLE/INFO 复制水位读取退化**：`ReplLogCurrentTS` 增加按实际 REPLLOG 提交维护的内存水位，
