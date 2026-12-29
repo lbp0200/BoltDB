@@ -753,22 +753,38 @@ async function test_p1_lua_rdb_rss(r, port) {
   check("Lua PUBLISH allowed", 0,
     await r.sendCommand(["EVAL", "return redis.call('PUBLISH','nd:p1:ch','x')", "0"]));
 
-  // R3：复制 API 常量/返回值/明确不支持边界
+  // R3：复制 API 常量/返回值；NONE/AOF 为 local-only（AOF 未实现，与 Redis 8.2.1 一致）
   check("Lua REPL constants", [3, 1, 2, 0],
     await r.sendCommand(["EVAL", "return {redis.REPL_ALL,redis.REPL_AOF,redis.REPL_REPLICA,redis.REPL_NONE}", "0"]));
   checkNil("Lua set_repl REPL_ALL nil",
     await r.sendCommand(["EVAL", "return redis.set_repl(redis.REPL_ALL)", "0"]));
+  checkNil("Lua set_repl REPL_REPLICA nil",
+    await r.sendCommand(["EVAL", "return redis.set_repl(redis.REPL_REPLICA)", "0"]));
   check("Lua replicate_commands", 1,
     await r.sendCommand(["EVAL", "return redis.replicate_commands()", "0"]));
-  await expectNodeReject("Lua set_repl REPL_NONE unsupported",
-    "REPL_NONE and REPL_AOF are not supported by BoltDB",
-    () => r.sendCommand(["EVAL", "return redis.set_repl(redis.REPL_NONE)", "0"]));
-  await expectNodeReject("Lua set_repl REPL_AOF unsupported",
-    "REPL_NONE and REPL_AOF are not supported by BoltDB",
-    () => r.sendCommand(["EVAL", "return redis.set_repl(redis.REPL_AOF)", "0"]));
+  checkNil("Lua set_repl REPL_NONE nil",
+    await r.sendCommand(["EVAL", "return redis.set_repl(redis.REPL_NONE)", "0"]));
+  checkBulk("Lua set_repl REPL_NONE local SET", "OK",
+    await r.sendCommand(["EVAL",
+      "redis.set_repl(redis.REPL_NONE); return redis.call('SET','nd:lua:repl:none','v')", "0"]));
+  checkBulk("Lua set_repl REPL_NONE local GET", "v", await r.get("nd:lua:repl:none"));
+  checkNil("Lua set_repl REPL_AOF nil",
+    await r.sendCommand(["EVAL", "return redis.set_repl(redis.REPL_AOF)", "0"]));
+  checkBulk("Lua set_repl REPL_AOF local SET", "OK",
+    await r.sendCommand(["EVAL",
+      "redis.set_repl(redis.REPL_AOF); return redis.call('SET','nd:lua:repl:aof','v')", "0"]));
+  checkBulk("Lua set_repl REPL_AOF local GET", "v", await r.get("nd:lua:repl:aof"));
+  check("Lua replicate_commands after REPL_NONE", 1,
+    await r.sendCommand(["EVAL", "redis.set_repl(redis.REPL_NONE); return redis.replicate_commands()", "0"]));
+  checkBulk("Lua replicate_commands keeps REPL_NONE local SET", "OK",
+    await r.sendCommand(["EVAL",
+      "redis.set_repl(redis.REPL_NONE); redis.replicate_commands(); return redis.call('SET','nd:lua:repl:rc','v')",
+      "0"]));
+  checkBulk("Lua replicate_commands keeps REPL_NONE local GET", "v", await r.get("nd:lua:repl:rc"));
   await expectNodeReject("Lua set_repl invalid flags",
     "Invalid replication flags",
     () => r.sendCommand(["EVAL", "return redis.set_repl(99)", "0"]));
+  await r.del(["nd:lua:repl:none", "nd:lua:repl:aof", "nd:lua:repl:rc"]);
 
   // R3：脚本内 ACL 继承 principal，拒绝文案为脚本专用
   await r.sendCommand(["ACL", "SETUSER", "nd_p1_lua", "on", ">pw",

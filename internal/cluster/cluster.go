@@ -757,6 +757,14 @@ func (c *Cluster) ClearSlotMigration(slot uint32) {
 	_ = c.saveConfigLocked()
 }
 
+// MigrateSlotExternal 为不经过 server 命令门的直接调用方持外部写门后
+// 调用 MigrateSlot。server/EXEC 路径直接调用 MigrateSlot（外层已持门）。
+func (c *Cluster) MigrateSlotExternal(slot uint32, targetNodeID string, copyKeys bool) error {
+	c.Store.BeginExternalReplWrite()
+	defer c.Store.EndExternalReplWrite()
+	return c.MigrateSlot(slot, targetNodeID, copyKeys)
+}
+
 // MigrateSlot 迁移一个槽位的所有 key 到目标节点。
 // 自动从源节点读取所有属于该槽位的 key，通过 DUMP/RESTORE 传输到目标节点，
 // 迁移完成后更新 slot 归属到目标节点。
@@ -764,6 +772,8 @@ func (c *Cluster) MigrateSlot(slot uint32, targetNodeID string, copyKeys bool) e
 	// 已弃用：请使用 MigrateSlotCrashSafe（migration_journal.go），带有两阶段提交 + 日志恢复。
 	// 本方法没有日志回滚机制，连接中断或进程崩溃可能导致数据丢失。
 	// 保留仅用于向后兼容简单一次性迁移场景。
+	// 删除源端 key 是外部写：server CLUSTER/EXEC 或 MigrateSlotExternal
+	// 必须已持 repl 策略读锁，避免嵌套 RLock。
 	logger.Logger.Warn().
 		Uint32("slot", slot).
 		Str("target", targetNodeID).

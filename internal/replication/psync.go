@@ -157,5 +157,9 @@ func executeReplicatedCommand(ctx context.Context, s *store.BotreonStore, args [
 		return nil
 	}
 	args[0] = []byte(strings.ToUpper(string(args[0])))
+	// 复制 apply 是外部写：持 repl 策略读锁，避免从节点本地脚本 local-only
+	// 作用域把 apply 日志误抑制为 NOOP。
+	s.BeginExternalReplWrite()
+	defer s.EndExternalReplWrite()
 	return store.WriteCommand(ctx, s, args)
 }

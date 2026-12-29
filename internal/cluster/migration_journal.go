@@ -280,6 +280,9 @@ func (c *Cluster) collectSlotKeys(slot uint32) ([]string, error) {
 
 // DelKeysInSlot deletes every key that hashes to slot. Used for migration
 // abort cleanup on the IMPORTING target (partial RESTORE orphans).
+//
+// 调用者必须已持外部写 repl 策略读锁（server CLUSTER/EXEC 命令门负责）。
+// 直接调用方请使用 DelKeysInSlotExternal，避免嵌套 RLock 自死锁。
 func (c *Cluster) DelKeysInSlot(slot uint32) (int, error) {
 	keys, err := c.collectSlotKeys(slot)
 	if err != nil {
@@ -303,8 +306,17 @@ func (c *Cluster) DelKeysInSlot(slot uint32) (int, error) {
 	return deleted, nil
 }
 
+// DelKeysInSlotExternal 为不经过 server 命令门的直接调用方持外部写门后
+// 调用 DelKeysInSlot。server/EXEC 路径不得调用本 wrapper（外层已持门）。
+func (c *Cluster) DelKeysInSlotExternal(slot uint32) (int, error) {
+	c.Store.BeginExternalReplWrite()
+	defer c.Store.EndExternalReplWrite()
+	return c.DelKeysInSlot(slot)
+}
+
 // MigrateSlotCrashSafe 是 MigrateSlot 的 crash-safe 版本（两阶段提交）。
 // 它使用迁移日志记录每个 key 的迁移进度，在 crash 后可恢复。
+// 这是外部写门 owner：供 server CLUSTER/EXEC 路径调用，内部不再嵌套取门。
 //
 // 参数：
 //   - slot：要迁移的槽位
@@ -321,6 +333,13 @@ func (c *Cluster) DelKeysInSlot(slot uint32) (int, error) {
 //   - COPIED 但非 DONE：重新执行 Phase 2（批量删除 + AssignSlot）
 //   - DONE：清理迁移日志
 func (c *Cluster) MigrateSlotCrashSafe(slot uint32, targetNodeID string, copyKeys bool) error {
+	c.Store.BeginExternalReplWrite()
+	defer c.Store.EndExternalReplWrite()
+	return c.migrateSlotCrashSafe(slot, targetNodeID, copyKeys)
+}
+
+// migrateSlotCrashSafe 实现两阶段迁移；调用者必须已持外部写门。
+func (c *Cluster) migrateSlotCrashSafe(slot uint32, targetNodeID string, copyKeys bool) error {
 	if slot >= SlotCount {
 		return fmt.Errorf("slot %d out of range", slot)
 	}
@@ -612,6 +631,8 @@ func (c *Cluster) migrateSlotCommitPhase(
 	slot uint32,
 	targetNodeID string,
 ) error {
+	// 调用者必须已持外部写 repl 策略读锁（MigrateSlotCrashSafe wrapper 或
+	// server CLUSTER/EXEC 的外层命令门）；这里不得再次 RLock。
 	// ---- Phase 2: COMMIT ----
 	journal.Phase = PhaseCommit
 	if err := c.saveJournal(journal); err != nil {
@@ -658,8 +679,10 @@ func (c *Cluster) migrateSlotCommitPhase(
 		logger.Logger.Warn().Err(err).Uint32("slot", slot).Msg("failed to save config after slot migration")
 	}
 
-	// 通知目标节点清除 IMPORTING 状态
-	mc.sendStable(slot)
+	// 通知目标节点清除 IMPORTING 状态（测试直接触发提交实现时 mc 可为 nil）
+	if mc != nil {
+		mc.sendStable(slot)
+	}
 
 	// 标记完成
 	journal.Phase = PhaseDone

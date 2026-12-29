@@ -89,9 +89,10 @@ type connState struct {
 	// currentCmd is set for the duration of executeCommand so redirect/fence
 	// helpers know whether the access is a write (IMPORTING write fence).
 	currentCmd string
-	// snapshotFence 是当前顶层命令持有的 SnapshotMuRLock 栅栏（仅连接
-	// goroutine 访问）。阻塞命令等待期间通过 blockCtx 钩子暂停读锁，避免
-	// SAVE/BGSAVE/FULLRESYNC 的写栅栏被 BLPOP 0 等永久等待卡死。
+	// snapshotFence 是当前顶层命令持有的快照读锁 + 外部写 repl 策略读锁栅栏
+	// （仅连接 goroutine 访问）。阻塞命令等待期间通过 blockCtx 钩子暂停两把
+	// 读锁，避免 SAVE/BGSAVE/FULLRESYNC 的写栅栏或 local-only 脚本写锁被
+	// BLPOP 0 等永久等待卡死。
 	snapshotFence *requestSnapshotFence
 
 	// C2 P1 maxmemory-clients：当前命令参数内存近似与 MULTI 排队命令参数内存
@@ -103,16 +104,36 @@ type connState struct {
 }
 
 // requestSnapshotFence 管理一条命令持有的 SnapshotMuRLock（写路径跨越
-// commit → 复制 offset 追加，防止 FULLRESYNC/BGSAVE 撕裂快照）。阻塞命令
-// 只允许在真正等待时暂停读锁；EXEC/Lua 等嵌套路径 pausable=false，绝不
-// 释放外层栅栏。
+// commit → 复制 offset 追加，防止 FULLRESYNC/BGSAVE 撕裂快照）与外部写
+// repl 策略读锁（replPolicyMu.RLock，防止并发 local-only 脚本写误抑制外部写
+// 的 REPLLOG 帧）。锁序固定 replPolicyMu → snapshotMu，释放按相反顺序。
+// 阻塞命令只允许在真正等待时暂停两把读锁；EXEC/Lua 等嵌套路径
+// pausable=false，绝不自动释放外层栅栏（EXEC 内脚本 local-only 写由
+// lua_sandbox.executeScriptCommand 显式暂放后按固定锁序恢复）。
 type requestSnapshotFence struct {
 	db       *store.BotreonStore
 	pausable bool
 	held     bool
+	replHeld bool
 }
 
-func (f *requestSnapshotFence) hold() {
+func (f *requestSnapshotFence) holdReplGate() {
+	if f == nil || f.replHeld {
+		return
+	}
+	f.db.BeginExternalReplWrite()
+	f.replHeld = true
+}
+
+func (f *requestSnapshotFence) dropReplGate() {
+	if f == nil || !f.replHeld {
+		return
+	}
+	f.db.EndExternalReplWrite()
+	f.replHeld = false
+}
+
+func (f *requestSnapshotFence) holdSnapshot() {
 	if f == nil || f.held {
 		return
 	}
@@ -120,12 +141,30 @@ func (f *requestSnapshotFence) hold() {
 	f.held = true
 }
 
-func (f *requestSnapshotFence) drop() {
+func (f *requestSnapshotFence) dropSnapshot() {
 	if f == nil || !f.held {
 		return
 	}
 	f.db.SnapshotMuRUnlock()
 	f.held = false
+}
+
+// hold 按固定锁序取得两把读锁（replPolicyMu → snapshotMu）。
+func (f *requestSnapshotFence) hold() {
+	if f == nil {
+		return
+	}
+	f.holdReplGate()
+	f.holdSnapshot()
+}
+
+// drop 按相反锁序释放（snapshotMu → replPolicyMu）。
+func (f *requestSnapshotFence) drop() {
+	if f == nil {
+		return
+	}
+	f.dropSnapshot()
+	f.dropReplGate()
 }
 
 // onBlockingWait 由 store 阻塞等待循环在进入/离开 select 等待时调用。
@@ -138,6 +177,105 @@ func (f *requestSnapshotFence) onBlockingWait(waiting bool) {
 		return
 	}
 	f.hold()
+}
+
+// requestReplGate 管理 processRequest 层的外部写 repl 策略读锁：
+//   - 普通外部写命令 / EXEC：admission 前取 RLock，admission 后转由
+//     requestSnapshotFence 同时持有快照与 repl 读锁，执行结束统一释放；
+//   - CONFIG：整个执行期间持 RLock（SET maxmemory 可能触发淘汰删除）；
+//   - EVAL/FCALL 家族：仅 admission 期间持 RLock，进入脚本前释放（脚本内
+//     local-only 写自行取写锁，不能与同 goroutine 的读锁嵌套）。
+type requestReplGate struct {
+	db            *store.BotreonStore
+	fence         *requestSnapshotFence
+	prevFence     *requestSnapshotFence
+	state         *connState
+	configGate    bool
+	admissionGate bool
+}
+
+func (h *Handler) beginRequestReplGate(cmd string) *requestReplGate {
+	if h.Db == nil {
+		return nil
+	}
+	switch {
+	case isWriteCommand(cmd) || cmd == "EXEC":
+		fence := &requestSnapshotFence{
+			db:       h.Db,
+			pausable: isBlockingWaitCommand(cmd),
+		}
+		fence.holdReplGate()
+		return &requestReplGate{db: h.Db, fence: fence}
+	case cmd == "CONFIG":
+		h.Db.BeginExternalReplWrite()
+		return &requestReplGate{db: h.Db, configGate: true}
+	case cmd == "CLUSTER":
+		// CLUSTER 不是普通 isWriteCommand，但 DELKEYSINSLOT/MIGRATESLOT
+		// 等迁移路径直接调用 Store.Del；必须纳入外部写门，避免并发
+		// local-only 脚本作用域把 DEL 帧误抑制为 NOOP。
+		h.Db.BeginExternalReplWrite()
+		return &requestReplGate{db: h.Db, configGate: true}
+	case isScriptReplicationCommand(cmd):
+		h.Db.BeginExternalReplWrite()
+		return &requestReplGate{db: h.Db, admissionGate: true}
+	default:
+		return nil
+	}
+}
+
+// isScriptReplicationCommand 报告命令是否为 EVAL/FCALL 家族：admission 需持
+// 外部写栅栏（防淘汰删除撞上 local-only 作用域），进入脚本前释放。
+func isScriptReplicationCommand(cmd string) bool {
+	switch cmd {
+	case "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO", "FCALL", "FCALL_RO":
+		return true
+	default:
+		return false
+	}
+}
+
+// afterAdmission 在 maxmemory 准入完成后调用：EVAL/FCALL 释放 admission 读锁；
+// 普通写/EXEC 由快照栅栏取得 SnapshotMuRLock（保持 replPolicyMu → snapshotMu 锁序）。
+func (g *requestReplGate) afterAdmission() {
+	if g.admissionGate {
+		g.db.EndExternalReplWrite()
+		g.admissionGate = false
+	}
+	if g.fence != nil {
+		g.fence.holdSnapshot()
+	}
+}
+
+// installFence 把快照栅栏挂到连接状态，供阻塞等待钩子与 EXEC 内 local-only
+// 脚本暂停/恢复 repl 读锁（阻塞命令等待期间释放栅栏）。
+func (g *requestReplGate) installFence(state *connState) {
+	if g.fence == nil || state == nil {
+		return
+	}
+	g.state = state
+	g.prevFence = state.snapshotFence
+	state.snapshotFence = g.fence
+}
+
+// release 恢复连接状态并释放所有已持有的栅栏锁（幂等）。
+func (g *requestReplGate) release() {
+	if g == nil {
+		return
+	}
+	if g.state != nil {
+		g.state.snapshotFence = g.prevFence
+		g.state = nil
+	}
+	switch {
+	case g.configGate:
+		g.db.EndExternalReplWrite()
+		g.configGate = false
+	case g.admissionGate:
+		g.db.EndExternalReplWrite()
+		g.admissionGate = false
+	case g.fence != nil:
+		g.fence.drop()
+	}
 }
 
 // isBlockingWaitCommand 返回可能在 execute 内进入长时间等待的命令。
@@ -1145,32 +1283,22 @@ func (h *Handler) processRequest(opts processRequestOptions) proto.RESP {
 
 	// C2 P2 淘汰策略：写命令/EXEC/脚本入口在获取 SnapshotMuRLock 之前完成 maxmemory
 	// 准入（超限先同步淘汰；淘汰删除自带 SnapshotMuRLock，不能嵌套在本锁内）。
+	// 外部写 repl 策略栅栏在准入前获取（见 beginRequestReplGate）：普通写/EXEC
+	// 执行结束释放，EVAL/FCALL 仅 admission 期间持有，CONFIG 全程持有。
+	replGate := h.beginRequestReplGate(cmd)
 	admission := h.admitCommandMemory(cmd)
+	if replGate != nil {
+		replGate.afterAdmission()
+		replGate.installFence(state)
+		defer replGate.release()
+	}
 
 	// Issue #3：读锁跨越 executeCommand（badger 提交）与下面的
 	// PropagateCommand（offset = backlog.Append）。FULLRESYNC 持写锁
 	// 捕获 snapshotOffset 并开 View，因此看不到已提交未传播的写入。
 	// EXEC 不在 isWriteCommand 里，但其内会提交并逐条传播，必须同样加栏。
-	// 阻塞命令等待期间由 requestSnapshotFence 暂停读锁（释放 BGSAVE/全量
-	// 同步写栅栏），醒来重新持有直到传播完成。
-	if h.Db != nil && (isWriteCommand(cmd) || cmd == "EXEC") {
-		fence := &requestSnapshotFence{
-			db:       h.Db,
-			pausable: isBlockingWaitCommand(cmd),
-		}
-		fence.hold()
-		var prevFence *requestSnapshotFence
-		if state != nil {
-			prevFence = state.snapshotFence
-			state.snapshotFence = fence
-		}
-		defer func() {
-			if state != nil {
-				state.snapshotFence = prevFence
-			}
-			fence.drop()
-		}()
-	}
+	// 阻塞命令等待期间由 requestSnapshotFence 暂停两把读锁（快照 + repl
+	// 策略门），醒来重新持有直到传播完成。
 
 	resp := h.executeCommandWithAdmission(
 		state,

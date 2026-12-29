@@ -140,6 +140,10 @@ func (dec *RDBDecoder) readExpireTime() (int64, error) {
 
 // LoadRDB 加载RDB数据到存储
 func (rm *ReplicationManager) LoadRDB(data []byte) error {
+	// FULLRESYNC 的数据载入属于外部写：持 repl 策略读锁，避免同节点并发
+	// local-only 脚本作用域把载入/FlushDB 的 REPLLOG 帧误抑制为 NOOP。
+	rm.store.BeginExternalReplWrite()
+	defer rm.store.EndExternalReplWrite()
 	if err := rm.store.FlushDB(); err != nil {
 		return fmt.Errorf("failed to flush old data before RDB load: %w", err)
 	}
@@ -161,6 +165,8 @@ func (rm *ReplicationManager) LoadRDB(data []byte) error {
 
 // LoadRDBWithStore 使用指定存储加载RDB数据（用于从节点同步）
 func LoadRDBWithStore(data []byte, s *store.BotreonStore) error {
+	s.BeginExternalReplWrite()
+	defer s.EndExternalReplWrite()
 	dec := NewRDBDecoder(data)
 
 	// 解码头部

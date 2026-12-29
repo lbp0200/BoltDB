@@ -700,7 +700,7 @@ check_contains "Lua nested EVAL rejected" "This Redis command is not allowed fro
 result=$($RCLI EVAL "return redis.call('PUBLISH','cli:p1:ch','x')" 0)
 check_int "Lua PUBLISH allowed" "0" "$result"
 
-# R3: 复制 API 常量/返回值/明确不支持边界
+# R3: 复制 API 常量/返回值；NONE/AOF 为 local-only（AOF 未实现，与 Redis 8.2.1 一致）
 result=$($RCLI EVAL "return {redis.REPL_ALL,redis.REPL_AOF,redis.REPL_REPLICA,redis.REPL_NONE}" 0)
 check_contains "Lua REPL constants" "3" "$result"
 check_contains "Lua REPL constants AOF" "1" "$result"
@@ -708,14 +708,31 @@ check_contains "Lua REPL constants REPLICA" "2" "$result"
 check_contains "Lua REPL constants NONE" "0" "$result"
 result=$($RCLI EVAL "return redis.set_repl(redis.REPL_ALL)" 0)
 check "Lua set_repl REPL_ALL nil" "(nil)" "$result"
+result=$($RCLI EVAL "return redis.set_repl(redis.REPL_REPLICA)" 0)
+check "Lua set_repl REPL_REPLICA nil" "(nil)" "$result"
 result=$($RCLI EVAL "return redis.replicate_commands()" 0)
 check_int "Lua replicate_commands" "1" "$result"
-result=$($RCLI EVAL "return redis.set_repl(redis.REPL_NONE)" 0 2>&1 || true)
-check_contains "Lua set_repl REPL_NONE unsupported" "REPL_NONE and REPL_AOF are not supported by BoltDB" "$result"
-result=$($RCLI EVAL "return redis.set_repl(redis.REPL_AOF)" 0 2>&1 || true)
-check_contains "Lua set_repl REPL_AOF unsupported" "REPL_NONE and REPL_AOF are not supported by BoltDB" "$result"
+result=$($RCLI EVAL "return redis.set_repl(redis.REPL_NONE)" 0)
+check "Lua set_repl REPL_NONE nil" "(nil)" "$result"
+result=$($RCLI EVAL "redis.set_repl(redis.REPL_NONE); return redis.call('SET','cli:lua:repl:none','v')" 0)
+check "Lua set_repl REPL_NONE local SET" "OK" "$result"
+result=$($RCLI GET cli:lua:repl:none)
+check "Lua set_repl REPL_NONE local GET" "v" "$result"
+result=$($RCLI EVAL "return redis.set_repl(redis.REPL_AOF)" 0)
+check "Lua set_repl REPL_AOF nil" "(nil)" "$result"
+result=$($RCLI EVAL "redis.set_repl(redis.REPL_AOF); return redis.call('SET','cli:lua:repl:aof','v')" 0)
+check "Lua set_repl REPL_AOF local SET" "OK" "$result"
+result=$($RCLI GET cli:lua:repl:aof)
+check "Lua set_repl REPL_AOF local GET" "v" "$result"
+result=$($RCLI EVAL "redis.set_repl(redis.REPL_NONE); return redis.replicate_commands()" 0)
+check_int "Lua replicate_commands after REPL_NONE" "1" "$result"
+result=$($RCLI EVAL "redis.set_repl(redis.REPL_NONE); redis.replicate_commands(); return redis.call('SET','cli:lua:repl:rc','v')" 0)
+check "Lua replicate_commands keeps REPL_NONE local SET" "OK" "$result"
+result=$($RCLI GET cli:lua:repl:rc)
+check "Lua replicate_commands keeps REPL_NONE local GET" "v" "$result"
 result=$($RCLI EVAL "return redis.set_repl(99)" 0 2>&1 || true)
 check_contains "Lua set_repl invalid flags" "Invalid replication flags" "$result"
+$RCLI DEL cli:lua:repl:none cli:lua:repl:aof cli:lua:repl:rc >/dev/null
 
 # R3: 脚本内 ACL 继承 principal，拒绝文案为脚本专用
 $RCLI ACL SETUSER cli_p1_lua on '>pw' '~allowed:*' '&allowed:*' '+eval' '+get' '+set' '+publish' >/dev/null

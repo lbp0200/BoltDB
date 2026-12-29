@@ -1560,22 +1560,35 @@ def test_p1_lua_rdb_rss(r):
     check("Lua PUBLISH allowed", 0,
           r.eval("return redis.call('PUBLISH','py:p1:ch','x')", 0))
 
-    # R3：复制 API 常量/返回值/明确不支持边界
+    # R3：复制 API 常量/返回值；NONE/AOF 为 local-only（AOF 未实现，与 Redis 8.2.1 一致）
     check("Lua REPL constants", [3, 1, 2, 0],
           r.eval("return {redis.REPL_ALL,redis.REPL_AOF,redis.REPL_REPLICA,redis.REPL_NONE}", 0))
     check_nil("Lua set_repl REPL_ALL nil",
               r.eval("return redis.set_repl(redis.REPL_ALL)", 0))
+    check_nil("Lua set_repl REPL_REPLICA nil",
+              r.eval("return redis.set_repl(redis.REPL_REPLICA)", 0))
     check("Lua replicate_commands", 1,
           r.eval("return redis.replicate_commands()", 0))
-    check_err("Lua set_repl REPL_NONE unsupported",
-              "REPL_NONE and REPL_AOF are not supported by BoltDB",
-              lambda: r.eval("return redis.set_repl(redis.REPL_NONE)", 0))
-    check_err("Lua set_repl REPL_AOF unsupported",
-              "REPL_NONE and REPL_AOF are not supported by BoltDB",
-              lambda: r.eval("return redis.set_repl(redis.REPL_AOF)", 0))
+    check_nil("Lua set_repl REPL_NONE nil",
+              r.eval("return redis.set_repl(redis.REPL_NONE)", 0))
+    check("Lua set_repl REPL_NONE local SET", b"OK",
+          r.eval("redis.set_repl(redis.REPL_NONE); return redis.call('SET','py:lua:repl:none','v')", 0))
+    check("Lua set_repl REPL_NONE local GET", b"v", r.get("py:lua:repl:none"))
+    check_nil("Lua set_repl REPL_AOF nil",
+              r.eval("return redis.set_repl(redis.REPL_AOF)", 0))
+    check("Lua set_repl REPL_AOF local SET", b"OK",
+          r.eval("redis.set_repl(redis.REPL_AOF); return redis.call('SET','py:lua:repl:aof','v')", 0))
+    check("Lua set_repl REPL_AOF local GET", b"v", r.get("py:lua:repl:aof"))
+    check("Lua replicate_commands after REPL_NONE", 1,
+          r.eval("redis.set_repl(redis.REPL_NONE); return redis.replicate_commands()", 0))
+    check("Lua replicate_commands keeps REPL_NONE local SET", b"OK",
+          r.eval("redis.set_repl(redis.REPL_NONE); redis.replicate_commands(); "
+                 "return redis.call('SET','py:lua:repl:rc','v')", 0))
+    check("Lua replicate_commands keeps REPL_NONE local GET", b"v", r.get("py:lua:repl:rc"))
     check_err("Lua set_repl invalid flags",
               "Invalid replication flags",
               lambda: r.eval("return redis.set_repl(99)", 0))
+    r.delete("py:lua:repl:none", "py:lua:repl:aof", "py:lua:repl:rc")
 
     # R3：脚本内 ACL 继承 principal，拒绝文案为脚本专用
     kw = r.connection_pool.connection_kwargs

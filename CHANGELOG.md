@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### 新增 / 变更
+
+- **Lua `REPL_NONE` / `REPL_AOF` local-only 语义**：`redis.set_repl(REPL_NONE/REPL_AOF)` 不再
+  报不支持；脚本写命令修改本地数据，但 REPLLOG 同事务写 `NOOP` 墓碑保持 ts 连续，副本只推进
+  水位不 apply 数据。BoltDB 无 AOF（`appendonly yes` 仍拒绝），`REPL_AOF` 与 `REPL_NONE` 同为
+  local-only。`replicate_commands()` 对齐 Redis 8.2.1 改为 no-op（返回 1、不重置 `set_repl`）；
+  恢复复制需显式 `set_repl(REPL_ALL/REPL_REPLICA)`。方案 `docs/plans/lua-repl-none-aof.md`，
+  报告 `docs/audits/lua-repl-none-aof-2026-12-29.md`。
+  验收：118 `-race` server/store/replication/cluster 四包全包 PASS、完整 `cmd/integration`
+  1086.089s PASS、复制关键回归 87.700s PASS、静态门禁全 exit 0；三语言套件
+  redis-py 410 / node-redis 277 / redis-cli 209 全 PASS；reviewer 最终 verdict OK。
+
 ## v8.67.0 (2026-12-29) — R4b RSS 硬上限
 
 > **发版门禁（118）**：`go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...`

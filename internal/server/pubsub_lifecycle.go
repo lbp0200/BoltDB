@@ -274,10 +274,15 @@ func (h *Handler) authorizePubSubRestricted(state *connState, cmd string, args [
 // 与 processRequest 一样处理写命令的 snapshot 读锁、复制传播与 MONITOR 广播。
 func (h *Handler) executePubSubNormal(state *connState, cmd string, req *proto.Array, remoteAddr string) proto.RESP {
 	args := req.Args
+	// 与 processRequest 统一走 repl 策略门 + 快照栅栏：RESP3 订阅连接上的
+	// 写/EXEC/CONFIG 不能绕过外部写读锁，否则并发 local-only 脚本作用域可能
+	// 把这里的 REPLLOG 帧误抑制为 NOOP。
+	replGate := h.beginRequestReplGate(cmd)
 	admission := h.admitCommandMemory(cmd)
-	if h.Db != nil && (isWriteCommand(cmd) || cmd == "EXEC") {
-		h.Db.SnapshotMuRLock()
-		defer h.Db.SnapshotMuRUnlock()
+	if replGate != nil {
+		replGate.afterAdmission()
+		replGate.installFence(state)
+		defer replGate.release()
 	}
 	resp := h.executeCommandWithAdmission(state, cmd, args[1:], remoteAddr, admission)
 	h.propagateCommandResult(cmd, args, resp)

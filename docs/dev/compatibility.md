@@ -192,8 +192,21 @@ This document tracks known behavioral deviations between BoltDB and Redis.
 > Note (lua-stage4, 2026-12-27): **R3 Lua 阶段 4 支持子集**（报告
 > `docs/audits/lua-stage4-security-replication-2026-12-27.md`）：脚本内管理/复制拓扑/连接/
 > 事务/嵌套脚本命令统一拒绝；脚本 ACL 使用 `ERR ACL failure in script` 文案。
-> `redis.REPL_*`、`set_repl`、`replicate_commands` 支持 ALL/REPLICA effects；**REPL_NONE/REPL_AOF
-> 明确返回不支持**，因为当前 commit-time REPLLOG 与 feed 绑定，未实现独立 local-only 提交上下文。
+> `redis.REPL_*`、`set_repl`、`replicate_commands` 支持 ALL/REPLICA effects；后续
+> `lua-repl-local-only` Note 已补齐 REPL_NONE/REPL_AOF local-only 语义。
+>
+> Note (lua-repl-local-only, 2026-12-29): **Lua `REPL_NONE` / `REPL_AOF` local-only 语义**
+> （方案 `docs/plans/lua-repl-none-aof.md`）：`redis.set_repl(REPL_NONE/REPL_AOF)` 接受并返回
+> nil；脚本后续写命令本地生效，但 REPLLOG 在同一 commit 写入 `NOOP` 墓碑保持 ts 连续，
+> 副本只推进水位、不 apply 数据（不触发副本 tracking 失效）。BoltDB 无 AOF（`appendonly yes`
+> 仍明确拒绝），因此 `REPL_AOF` 与 `REPL_NONE` 一样是 local-only，不创建 AOF 文件/缓冲；
+> 若未来实现 AOF 需重新评审。`replicate_commands()` 对齐 Redis 8.2.1：返回 1 且**不重置**
+> `set_repl`（恢复复制需显式 `set_repl(REPL_ALL/REPL_REPLICA)`）；模式每次脚本调用重置为默认
+> ALL，脚本内可逐条切换。local-only 写仍计 `rdb_changes_since_last_save`、本地 tracking 失效
+> 与 maxmemory 准入；已有副本不会收到 local-only 数据，但后续 FULLRESYNC 以 master 快照为准
+> 会包含本地数据（与 Redis 一致）。local-only `FLUSHDB`/`FLUSHALL` 只清 master 用户数据并保留
+> 既有 REPLLOG（清库内部 commit 也写连续 NOOP 墓碑），已有副本保留原数据且不因 ts 空洞触发
+> 重连/FULLRESYNC；普通外部 FLUSHDB 既有清空/重建 REPLLOG 语义不变。
 >
 > Note (rdb-snapshot-tool, 2026-12-27): **R5c 快照运维工具**（报告
 > `docs/audits/rdb-snapshot-tool-2026-12-27.md`）：`scripts/rdb_snapshot.sh` / `cmd/rdbcheck`

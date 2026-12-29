@@ -121,8 +121,19 @@ func (s *BotreonStore) commitTS(fn func(*badger.Txn) error, logValue ...[]byte) 
 	// S2 D 定案（a4 §10 附6——kvrocks 式 log-in-commit）：传播日志键与数据变更
 	// 同事务写入——同 ts = 天然绑定（无分发侧打标/竞态）。fn 成功后写（失败回复
 	// 不入日志——防 slave apply 错误/FULLRESYNC thrash——handler_core 754 注释语义）。
-	if len(logValue) > 0 && len(logValue[0]) > 0 {
-		if err := txn.Set(replLogKey(ts), logValue[0]); err != nil {
+	// local-only 作用域（suppressReplLog）把非空帧替换为 NOOP 墓碑：ts 仍连续，
+	// 从侧仅推进水位不 apply。
+	var lv []byte // nil/空 = 本次提交不写 REPLLOG 帧
+	if s.suppressReplLog.Load() {
+		// local-only 作用域内所有 commit（包括空 log 的内部清库批次与
+		// waitForWritesReady）都必须占住 ts：否则下一帧与上一帧之间出现
+		// 无日志空洞，从侧会断连/FULLRESYNC（把本地数据同步过去）。
+		lv = noopLogValue()
+	} else if len(logValue) > 0 && len(logValue[0]) > 0 {
+		lv = logValue[0]
+	}
+	if len(lv) > 0 {
+		if err := txn.Set(replLogKey(ts), lv); err != nil {
 			s.writeNoopTombstone(ts)
 			return err
 		}
@@ -131,7 +142,7 @@ func (s *BotreonStore) commitTS(fn func(*badger.Txn) error, logValue ...[]byte) 
 		s.writeNoopTombstone(ts)
 		return err
 	}
-	if len(logValue) > 0 && len(logValue[0]) > 0 {
+	if len(lv) > 0 {
 		s.noteReplLogCommit(ts)
 	}
 	s.discardMu.Lock()
@@ -169,6 +180,9 @@ func (s *BotreonStore) commitTSLazy(fn func(*badger.Txn) error, logValue func() 
 		return err
 	}
 	lv := logValue()
+	if s.suppressReplLog.Load() {
+		lv = noopLogValue()
+	}
 	if len(lv) > 0 {
 		if err := txn.Set(replLogKey(ts), lv); err != nil {
 			s.writeNoopTombstone(ts)

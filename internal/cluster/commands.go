@@ -343,7 +343,9 @@ func (cc *ClusterCommands) handleMigrateSlot(args []string) (string, error) {
 	targetNodeID := args[1]
 	copyKeys := len(args) >= 3 && strings.EqualFold(args[2], "COPY")
 
-	if err := cc.cluster.MigrateSlotCrashSafe(uint32(slot), targetNodeID, copyKeys); err != nil {
+	// server CLUSTER/EXEC 已在外层持 repl 策略读锁；调用无门实现，
+	// 避免迁移过程在 writer 排队时嵌套 RLock 自死锁。
+	if err := cc.cluster.migrateSlotCrashSafe(uint32(slot), targetNodeID, copyKeys); err != nil {
 		return "", fmt.Errorf("ERR %v", err)
 	}
 

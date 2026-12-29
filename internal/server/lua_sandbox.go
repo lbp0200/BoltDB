@@ -45,7 +45,10 @@ type luaSandbox struct {
 	replModeSet bool
 	running     *runningScriptState
 	// C1：脚本内 redis.call 的写 key（脚本结束合并为一条失效）。
-	writeKeys   []string
+	writeKeys []string
+	// flushAll 标记脚本成功执行了 FLUSHDB/FLUSHALL：脚本结束需发一条全库失效，
+	// 包括 local-only FLUSHDB（外层 processRequest 已委托沙箱处理脚本失效）。
+	flushAll    bool
 	callerState *connState // 发起 EVAL/FCALL 的连接（NOLOOP origin）
 }
 
@@ -202,22 +205,28 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 		sb.running.dirty.Store(true) // SCRIPT KILL 据此拒绝 UNKILLABLE
 	}
 	state := sb.newScriptConnState()
-	resp := sb.handler.executeCommandWithAdmission(
-		state,
-		cmd,
-		args,
-		sb.remoteAddr,
-		sb.handler.nestedCommandAdmission(),
-	)
+	localOnlyWrite := sb.replicationLocalOnly() && isWriteCommand(cmd)
+	resp := sb.executeScriptCommand(state, cmd, args, localOnlyWrite)
 	if !isErrorResponse(resp) && isWriteCommand(cmd) {
 		sb.writeKeys = append(sb.writeKeys, writeKeysForTracking(cmd, args)...)
+		if cmd == "FLUSHDB" || cmd == "FLUSHALL" {
+			sb.flushAll = true
+		}
 	}
 	// effects replication：processRequest 在 executeCommand 外层做传播，redis.call 绕过
 	// processRequest，需自行对写命令传播（propagateCommandResult 内部过滤非 master/非写/失败）。
 	fullArgs := make([][]byte, 0, len(args)+1)
 	fullArgs = append(fullArgs, []byte(cmd))
 	fullArgs = append(fullArgs, args...)
-	if sb.replicationEffectsEnabled() {
+	switch {
+	case sb.replicationLocalOnly():
+		// local-only 写不传播命令本身；成功写仍唤醒 feed，让同事务写入的 NOOP 墓碑
+		// 及时送达副本并推进其水位。
+		if localOnlyWrite && !isErrorResponse(resp) &&
+			sb.handler.Replication != nil && sb.handler.Replication.IsMaster() {
+			sb.handler.Replication.PropagateCommand(nil)
+		}
+	case sb.replicationEffectsEnabled():
 		sb.handler.propagateCommandResult(cmd, fullArgs, resp)
 	}
 	if err, ok := resp.(*proto.Error); ok {
@@ -231,15 +240,79 @@ func (sb *luaSandbox) redisCallCommon(l *lua.LState, protected bool) int {
 	return 1
 }
 
-// replicationEffectsEnabled 返回脚本写命令是否进入副本传播流。
-// 未设置时默认 effects replication；当前仅 REPL_REPLICA/REPL_ALL 可由
-// redis.set_repl 选择。REPL_NONE/REPL_AOF 在 API 入口明确拒绝，避免把
-// commit-time REPLLOG 误当成可独立关闭的 AOF。
-func (sb *luaSandbox) replicationEffectsEnabled() bool {
-	if !sb.replModeSet {
-		return true
+// executeScriptCommand 执行脚本内的 redis.call/pcall 命令。local-only 写命令在
+// store 的 local-only 复制作用域内执行：持 replPolicyMu 写锁提交本地数据并把
+// REPLLOG 帧替换为 NOOP；EXEC 内脚本运行时外层 EXEC 栅栏已持读锁，需先释放
+// 外层栅栏再取写锁（避免同 goroutine 读锁升级与锁序反转死锁）。
+func (sb *luaSandbox) executeScriptCommand(
+	state *connState,
+	cmd string,
+	args [][]byte,
+	localOnlyWrite bool,
+) proto.RESP {
+	if !localOnlyWrite || sb.handler.Db == nil {
+		return sb.handler.executeCommandWithAdmission(
+			state,
+			cmd,
+			args,
+			sb.remoteAddr,
+			sb.handler.nestedCommandAdmission(),
+		)
 	}
-	return sb.replMode == luaReplReplica || sb.replMode == luaReplAll
+	var fence *requestSnapshotFence
+	if sb.callerState != nil {
+		fence = sb.callerState.snapshotFence
+	}
+	suspended := fence != nil && (fence.held || fence.replHeld)
+	if suspended {
+		// 外层 EXEC 栅栏同时持快照与 repl 读锁：先按相反锁序全部释放（不持
+		// 快照锁等待写锁），进入写锁后再以 replPolicyMu → snapshotMu 的固定
+		// 锁序重新取得快照读锁，命令结束后恢复外层栅栏。
+		fence.drop()
+		defer fence.hold()
+	}
+	var resp proto.RESP
+	sb.handler.Db.WithLocalOnlyReplication(func() {
+		// 所有顶层 local-only 命令（不只 EXEC 内）都必须持 snapshotMu 读锁：
+		// managed-mode Badger 的 RDB 快照一致性依赖 FULLRESYNC 写锁，缺锁会让
+		// 本地提交撕裂快照或破坏 snapshotTS 对齐。EXEC 暂放路径同理。
+		if suspended {
+			fence.holdSnapshot()
+			defer fence.dropSnapshot()
+		} else {
+			sb.handler.Db.SnapshotMuRLock()
+			defer sb.handler.Db.SnapshotMuRUnlock()
+		}
+		resp = sb.handler.executeCommandWithAdmission(
+			state,
+			cmd,
+			args,
+			sb.remoteAddr,
+			sb.handler.nestedCommandAdmission(),
+		)
+	})
+	return resp
+}
+
+// replicationMode 返回脚本生效的复制模式：未调用 set_repl 时默认 REPL_ALL。
+func (sb *luaSandbox) replicationMode() int {
+	if !sb.replModeSet {
+		return luaReplAll
+	}
+	return sb.replMode
+}
+
+// replicationEffectsEnabled 返回脚本写命令是否进入副本传播流（REPL_ALL/REPL_REPLICA）。
+func (sb *luaSandbox) replicationEffectsEnabled() bool {
+	mode := sb.replicationMode()
+	return mode == luaReplReplica || mode == luaReplAll
+}
+
+// replicationLocalOnly 返回脚本写命令是否为 local-only（REPL_NONE/REPL_AOF）：
+// 本地数据与 REPLLOG NOOP 墓碑仍提交，但不向副本传播数据命令。
+func (sb *luaSandbox) replicationLocalOnly() bool {
+	mode := sb.replicationMode()
+	return mode == luaReplNone || mode == luaReplAOF
 }
 
 // luaScriptCommandAllowed 对齐 Redis 脚本的命令边界：数据读写、FLUSHDB/
@@ -261,7 +334,14 @@ func luaScriptCommandAllowed(cmd string) bool {
 
 // flushTracking 在脚本结束时合并发出失效（对齐 Redis 实测：脚本内多个写合并一条 push）。
 func (sb *luaSandbox) flushTracking() {
-	if len(sb.writeKeys) == 0 || sb.handler == nil {
+	if sb.handler == nil {
+		return
+	}
+	if sb.flushAll {
+		sb.handler.trackingFlushAll()
+		sb.flushAll = false
+	}
+	if len(sb.writeKeys) == 0 {
 		return
 	}
 	sb.handler.trackingInvalidateWrite(sb.callerState, sb.writeKeys)
@@ -295,23 +375,21 @@ func (sb *luaSandbox) registerRedisAPI(l *lua.LState, keys []string, args [][]by
 	redis.RawSetString("REPL_REPLICA", lua.LNumber(luaReplReplica))
 	redis.RawSetString("REPL_ALL", lua.LNumber(luaReplAll))
 	// redis.set_repl(mode)：只影响当前脚本后续写命令，返回值 nil。
+	// REPL_NONE/REPL_AOF 均为 local-only（AOF 未实现）：本地生效、副本无数据变更。
 	redis.RawSetString("set_repl", l.NewFunction(func(l *lua.LState) int {
 		mode := l.CheckInt(1)
 		switch mode {
-		case luaReplReplica, luaReplAll:
+		case luaReplNone, luaReplAOF, luaReplReplica, luaReplAll:
 			sb.replMode = mode
 			sb.replModeSet = true
 			return 0
-		case luaReplNone, luaReplAOF:
-			return raiseLuaError(l, "ERR REPL_NONE and REPL_AOF are not supported by BoltDB")
 		default:
 			return raiseLuaError(l, "ERR Invalid replication flags. Use REPL_AOF, REPL_REPLICA, REPL_ALL or REPL_NONE.")
 		}
 	}))
-	// redis.replicate_commands()：恢复当前脚本的默认 effects replication，返回 1。
+	// redis.replicate_commands()：对齐 Redis 8.2.1 的 no-op，返回 1，不改变
+	// 当前 set_repl 模式（恢复复制需显式 set_repl(REPL_ALL/REPL_REPLICA)）。
 	redis.RawSetString("replicate_commands", l.NewFunction(func(l *lua.LState) int {
-		sb.replMode = luaReplAll
-		sb.replModeSet = true
 		l.Push(lua.LNumber(1))
 		return 1
 	}))

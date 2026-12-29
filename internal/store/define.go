@@ -99,6 +99,14 @@ type BotreonStore struct {
 	// tsSource 分配 managed-mode 提交的串行唯一 commit timestamp（A4 §10 附4）
 	tsSource *tsSource
 
+	// replPolicyMu 隔离外部写与脚本 local-only 作用域：外部写（processRequest
+	// 写命令/EXEC/CONFIG、EVAL/FCALL admission、复制 apply）持读锁；local-only
+	// 脚本写持写锁并置 suppressReplLog。锁序固定为 replPolicyMu → snapshotMu。
+	replPolicyMu sync.RWMutex
+	// suppressReplLog 仅在 local-only 脚本写作用域为 true：commitTS/commitTSLazy
+	// 把本应写入的非空 REPLLOG 帧替换为 NOOP 墓碑（保 ts 连续但不复制数据）。
+	suppressReplLog atomic.Bool
+
 	// replLogCurrentMu 保护复制日志水位的内存缓存。成功写入 REPLLOG 后
 	// 更新，清库时失效；ROLE/INFO 等高频读不再每次打开 Badger 反向迭代器。
 	replLogCurrentMu    sync.Mutex
@@ -649,6 +657,18 @@ func (s *BotreonStore) IterateRawKeys(fn func(rawKey string) bool) error {
 // FlushDB 删除数据库中的所有键
 // NOTE: 使用 ClearAllData 替代 DropAll 以避免在集成测试中遇到 DropAll 的阻塞问题
 func (s *BotreonStore) FlushDB() error {
+	// 普通外部 FLUSHDB 保持既有行为（含删除旧 REPLLOG 的恢复语义）。
+	// local-only 脚本作用域绝不能沿用 ClearAllData 清空 REPLLOG：从侧会因
+	// ts 空洞断连并 FULLRESYNC，从而把本应 local-only 的数据集同步到副本。
+	// 改为只清用户数据、保留全部 REPLLOG，并在连续 ts 上写 NOOP 墓碑。
+	if s.suppressReplLog.Load() {
+		if err := s.clearAllDataLocalOnly(); err != nil {
+			return err
+		}
+		s.ClearCaches()
+		return s.commitTS(func(txn *badger.Txn) error { return nil },
+			encodePropagateCommand([]byte("FLUSHDB")))
+	}
 	if err := s.ClearAllData(); err != nil {
 		return err
 	}
@@ -659,6 +679,34 @@ func (s *BotreonStore) FlushDB() error {
 	// 2026-09-08 删环引入）。帧值 = FLUSHDB 命令本身，从侧 apply 时执行 FlushDB
 	// 清库。清库后写：ClearAllData 会删掉旧 REPLLOG_ 键，新帧存活且 ts 单调递增。
 	return s.commitTS(func(txn *badger.Txn) error { return nil }, encodePropagateCommand([]byte("FLUSHDB")))
+}
+
+// clearAllDataLocalOnly 是 Lua REPL_NONE/REPL_AOF 的本地清库路径：
+// 只删除用户数据与集群拓扑，保留系统元数据和完整 REPLLOG，避免破坏从侧
+// ts 连续性。调用方在 repl 策略写锁 + snapshotMu 读锁内执行（FlushDB 入口）。
+func (s *BotreonStore) clearAllDataLocalOnly() error {
+	if err := s.waitForWritesReady(); err != nil {
+		return err
+	}
+	keys, err := s.collectAllKeys()
+	if err != nil {
+		return err
+	}
+	// 与 ClearAllData 不同：REPLLOG_ 是复制历史，不属于用户数据集，必须保留。
+	filtered := make([][]byte, 0, len(keys))
+	for _, key := range keys {
+		if !bytes.HasPrefix(key, replLogPrefix) {
+			filtered = append(filtered, key)
+		}
+	}
+	keys = filtered
+	for i := 0; i < len(keys); i += batchSize {
+		end := min(i+batchSize, len(keys))
+		if err := s.deleteBatchWithRetry(keys[i:end]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ClearAllData 安全地清空所有数据，用于测试隔离
@@ -871,6 +919,27 @@ func (s *BotreonStore) RunWriteLocked(fn func(txn *badger.Txn) error) error {
 	s.snapshotMu.RLock()
 	defer s.snapshotMu.RUnlock()
 	return s.commitTS(fn)
+}
+
+// BeginExternalReplWrite / EndExternalReplWrite 让普通外部写（含 EXEC/CONFIG、
+// EVAL/FCALL admission、复制 apply）持 replPolicyMu 读锁，避免并发 local-only
+// 脚本作用域把外部写的 REPLLOG 帧误抑制为 NOOP。必须成对调用；禁止在已持读锁
+// 时重复获取（写者排队时嵌套 RLock 会死锁）。
+func (s *BotreonStore) BeginExternalReplWrite() { s.replPolicyMu.RLock() }
+func (s *BotreonStore) EndExternalReplWrite()   { s.replPolicyMu.RUnlock() }
+
+// WithLocalOnlyReplication 在 local-only 复制作用域内执行 fn：持写锁并置
+// suppressReplLog，作用域内本 goroutine 的 store 写仍提交本地数据，但非空
+// REPLLOG 值被替换为 NOOP 墓碑。写锁排除并发外部写；fn 内不得调用
+// BeginExternalReplWrite，若需快照读锁必须保持 replPolicyMu → snapshotMu 锁序。
+func (s *BotreonStore) WithLocalOnlyReplication(fn func()) {
+	s.replPolicyMu.Lock()
+	s.suppressReplLog.Store(true)
+	defer func() {
+		s.suppressReplLog.Store(false)
+		s.replPolicyMu.Unlock()
+	}()
+	fn()
 }
 
 // SnapshotMuLock / SnapshotMuUnlock 暴露给需要跨多步原子绑定的
