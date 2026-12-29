@@ -28,8 +28,8 @@
 
 | 优先级 | 可选任务 | 内容 / 价值 | 成本与前置 |
 |---|---|---|---|
-| **P0（最推荐）** | **发布下一版本（预计 v8.66.0）** | 把未发版内容上线：TRACKING 混合模式唯一 reader、R3 Lua 阶段 4 支持子集、R5a/b/c RDB 保留/启动恢复/运维工具、RSS 真实观测、REPLLOG 水位缓存、maxmemory 测试确定性 | 需要用户确定发版时机；完整门禁 + static/govulncheck + feature soak/基础 soak + tag/GHA + 118/2.16 部署巡检 |
-| **P1** | **三语言客户端套件补新能力覆盖** | 当前 py/node/cli 套件覆盖到 R2；可增加 Lua 禁命令/NOPERM/`set_repl`、`max-rdb-snapshots`/`load-latest-rdb` 配置、INFO RSS 字段与 `used_memory_rss_source` 的端到端断言，避免“Go 单测过但真实客户端链路未覆盖” | 小到中，测试工程为主；可在发版前做 |
+| **P0（最推荐）** | **发布下一版本（预计 v8.66.0）** | 把未发版内容上线：TRACKING 混合模式唯一 reader、R3 Lua 阶段 4 支持子集、R5a/b/c RDB 保留/启动恢复/运维工具、RSS 真实观测、REPLLOG 水位缓存、maxmemory 测试确定性、10h feature soak 夹具、SampleKeys 长死键前缀加固 | 需要用户确定发版时机；完整门禁 + static/govulncheck + feature soak/基础 soak + tag/GHA + 118/2.16 部署巡检 |
+| **已完成** | **三语言客户端套件补新能力覆盖（2026-12-28）** | R3 Lua/R5 RDB/R4b RSS 断言已合入 main；本机 py 389/cli 188/node 256 全绿，118 Linux py/node PASS（`proc_statm`） | 报告 `docs/audits/p1-client-suite-new-features-2026-12-28.md` |
 | **P1** | **R4b RSS 硬上限** | 实现 `maxmemory-resident` / `maxmemory-strict` 等驻留内存口径及与淘汰交互 | 需要明确运维需求、采样成本、与 GC/淘汰策略的关系；当前只有 RSS 观测，没有硬上限 |
 | **P2** | **Lua `REPL_NONE` / `REPL_AOF` 真正支持** | 把脚本复制模式从“明确不支持”升级为可验证的 local-only/AOF 提交语义 | 中到大；需要独立按请求提交的 REPLLOG 上下文设计，不能复用现有 commit-time 全局日志伪造；若业务不依赖脚本 local-only 可暂不做 |
 | **P2** | **发版后稳定性与生产观察** | 针对新特性跑更长 feature soak，检查 Loki/journal、RSS、淘汰、BGSAVE、复制水位与追踪连接行为 | 发版后执行；118 只测试，2.16 只观察/部署 |
@@ -74,6 +74,9 @@
 > **maxmemory 淘汰测试确定性已修复（2026-12-27，未发版）**：GC 敏感内存阈值与 LRU 默认采样
 > 随机性分别定位；生产 Alloc 口径不变，淘汰测试 10 轮、server 全包 3 轮全绿。报告
 > `docs/audits/maxmemory-test-determinism-2026-12-27.md`。
+> **SampleKeys 长死键前缀加固已完成（2026-12-29，未发版）**：pre-fix 1200 连续死键返回
+> 0 候选红；空结果预算提升至 8192 + 淘汰路径 4 次有限重试；store/server 全包、相关集成与
+> 静态门禁全绿。报告 `docs/audits/samplekeys-dead-prefix-hardening-2026-12-29.md`。
 > **最终完整集成已闭环（2026-12-27）**：118 远端 detach、1800s 预算，`cmd/integration`
 > 1089.226s PASS、exit 0；日志仅一行 `ok`，无 FAIL/DATA RACE。早期 180/360/600s 仅为预算不足
 > 的诊断记录，不再作为未闭环项。

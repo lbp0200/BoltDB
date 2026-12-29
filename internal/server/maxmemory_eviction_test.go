@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lbp0200/BoltDB/internal/proto"
 	"github.com/zeebo/assert"
@@ -280,6 +281,32 @@ func TestMaxmemoryEvictionTrackingInvalidation(t *testing.T) {
 		"CONFIG", "SET", "maxmemory", strconv.FormatInt(used-int64(1024*1024), 10)))
 	pushes := drainPushes(reader.trackingOut)
 	assert.True(t, len(pushes) > 0)
+	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory", "0"))
+}
+
+// TestMaxmemoryEvictionSkipsLongDeadPrefix 验证连续过期死键超过 SampleKeys
+// 单次 8192 扫描上限时，淘汰路径通过有限重试仍能采到后续存活 key，不会在存在
+// 可淘汰 key 时误报 no_candidates/OOM。
+func TestMaxmemoryEvictionSkipsLongDeadPrefix(t *testing.T) {
+	h, state := setupTestHandler(t)
+	defer h.Db.Close()
+
+	const dead = 8300
+	for i := range dead {
+		assert.NoError(t, h.Db.SetWithTTL(fmt.Sprintf("a:dead:%05d", i), "v", time.Second))
+	}
+	time.Sleep(2200 * time.Millisecond)
+
+	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory-policy", "allkeys-random"))
+	fillEvictionKeys(t, h, state, "z:alive:", 6, 100*1024, 0)
+	useDeterministicMemory(t, h, 8<<20, 100<<10, nil)
+	used := infoSectionField(t, h, state, "memory", "used_memory")
+	assert.Equal(t, proto.OK, adminExec(t, h, state,
+		"CONFIG", "SET", "maxmemory", strconv.FormatInt(used-int64(300*1024), 10)))
+
+	assert.True(t, infoSectionField(t, h, state, "stats", "evicted_keys") > 0)
+	assert.True(t, dbsizeOf(t, h, state) < 6)
+	assert.Equal(t, proto.OK, adminExec(t, h, state, "SET", "z:new", "v"))
 	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory", "0"))
 }
 

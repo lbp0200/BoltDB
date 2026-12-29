@@ -108,6 +108,27 @@ func TestSampleKeysSkipsDeadPrefixRun(t *testing.T) {
 	}
 }
 
+// TestSampleKeysSkipsDeadPrefixBeyondBudget 验证连续过期死键超过单次扫描预算
+// （1024）时，单次 SampleKeys 仍能跳过死区返回后续存活 key；否则淘汰路径会在
+// 存在存活 key 时误报 no_candidates 并返回 OOM。
+func TestSampleKeysSkipsDeadPrefixBeyondBudget(t *testing.T) {
+	s := setupTestStore(t)
+	const dead = 1200
+	for i := range dead {
+		assert.NoError(t, s.SetWithTTL(fmt.Sprintf("budget:dead:%04d", i), "v", time.Second))
+	}
+	for i := range 5 {
+		mustSet(t, s, fmt.Sprintf("budget:zz:%d", i), "v")
+	}
+	time.Sleep(2200 * time.Millisecond)
+	got, err := s.SampleKeys(5, false)
+	assert.NoError(t, err)
+	assert.Equal(t, 5, len(got))
+	for _, k := range got {
+		assert.True(t, strings.HasPrefix(k, "budget:zz:"))
+	}
+}
+
 // TestSampleKeysVolatileOnly 覆盖 volatileOnly 过滤（仅返回带 TTL 的 key）。
 func TestSampleKeysVolatileOnly(t *testing.T) {
 	s := setupTestStore(t)

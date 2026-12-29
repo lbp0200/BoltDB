@@ -22,11 +22,12 @@ import (
 //     视为最冷（clock=0）；环满按任意条目淘汰（近似 CLOCK），属于声明偏差；
 //   - TTL 过滤/排序用 store.TTL（秒级，与过期存储一致）。
 const (
-	maxEvictionKeysPerCall = 4096
-	maxEvictionBatch       = 64
-	evictionLRUShards      = 16
-	evictionLRUShardCap    = 100_000 / evictionLRUShards
-	evictionDefaultSamples = 5
+	maxEvictionKeysPerCall           = 4096
+	maxEvictionBatch                 = 64
+	evictionLRUShards                = 16
+	evictionLRUShardCap              = 100_000 / evictionLRUShards
+	evictionDefaultSamples           = 5
+	evictionZeroCandidateSampleTries = 4
 )
 
 type evictionPolicy int32
@@ -311,8 +312,17 @@ func (h *Handler) evictForMemoryLocked() (underLimit bool) {
 			return true
 		}
 		need := max(samples, batch)
-		candidates, err := h.Db.SampleKeys(need, pol.volatileOnly())
-		lastCandidates = len(candidates)
+		var candidates []string
+		var err error
+		// SampleKeys 单次扫描有界；当游标落在超长连续死键区时，有限重试让游标
+		// 继续前进，避免在存在存活 key 时误报 no_candidates 并返回 OOM。
+		for range evictionZeroCandidateSampleTries {
+			candidates, err = h.Db.SampleKeys(need, pol.volatileOnly())
+			lastCandidates = len(candidates)
+			if err != nil || len(candidates) > 0 {
+				break
+			}
+		}
 		if err != nil {
 			reason = "sample_error"
 			lastErr = err

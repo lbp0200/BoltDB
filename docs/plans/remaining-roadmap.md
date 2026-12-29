@@ -217,6 +217,15 @@ Badger 持久化为主。
   口径不变。报告 `docs/audits/maxmemory-test-determinism-2026-12-27.md`。
 - **最终集成门禁**：118 远端 detach、1800s 预算，`cmd/integration` 1089.226s PASS、exit 0，
   无 FAIL/DATA RACE；早期短预算超时只保留为诊断历史。
+- **10h feature soak v6 PASS（2026-12-28）**：8h standalone + 1h short-strict + 1h replication
+  全绿；预热基线 + 64MiB headroom + 滑动窗口显式删除旧 key（含 TTL 死键）+ 严格对比前
+  PERSIST TTL 消歧。报告 `docs/audits/feature-soak-memory-baseline-2026-12-27.md`。
+- **P1 三语言客户端套件补新能力覆盖（2026-12-28，已合入 main）**：R3 Lua/R5 RDB/R4b RSS
+  端到端断言；本机 py/cli/node 与 118 Linux py/node 全绿。报告
+  `docs/audits/p1-client-suite-new-features-2026-12-28.md`。
+- **SampleKeys 长死键前缀加固（2026-12-29）**：空结果预算提升至 8192 + 淘汰路径 4 次
+  有限重试，消除存在存活 key 时的瞬时 `no_candidates` OOM。报告
+  `docs/audits/samplekeys-dead-prefix-hardening-2026-12-29.md`。
 - 上述变更不改变线上版本；当前部署仍为 v8.65.0，发版时机由用户决定。
 
 ## 12. 通用执行约束

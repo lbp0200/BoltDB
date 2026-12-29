@@ -3,10 +3,11 @@
 > 本目录记录已完成的命令族审计、功能验证与端到端回归；当前任务路线以
 > `docs/plans/remaining-roadmap.md` 为准，兼容性声明以 `docs/dev/compatibility.md` 为准。
 
-## 最新报告（2026-12-27 ～ 12-28）
+## 最新报告（2026-12-27 ～ 12-29）
 
 | 报告 | 主题 | 结果 |
 |---|---|---|
+| `samplekeys-dead-prefix-hardening-2026-12-29.md` | SampleKeys 长死键前缀加固 | pre-fix 1200 死键返回 0 候选红；空结果预算提升 8192 + 淘汰 4 次有限重试；store/server 全包、相关集成与静态门禁 PASS |
 | `p1-client-suite-new-features-2026-12-28.md` | P1 三语言客户端补新能力覆盖 | R3 Lua/R5 RDB/R4b RSS 断言；本机 py/cli/node 全绿，118 Linux py/node PASS（proc_statm） |
 | `feature-soak-memory-baseline-2026-12-27.md` | 10h feature soak 内存基线夹具修复 | 预热基线 + 64MiB + 滑动窗口清理所有旧 key（含 TTL 死键）+ 诊断降频；smoke PASS；v5 standalone 8h PASS、short-strict 因严格对比窗口 TTL 到期差 1 失败；已加严格对比前 PERSIST TTL 修复；10h v6 三阶段 PASS（8h+1h+1h） |
 | `documentation-sync-review-2026-12-27.md` | 近期改动文档同步评审 | 代码/CHANGELOG/兼容性/路线图/AGENTS 对照；过时状态与预算修正 |

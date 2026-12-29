@@ -15,10 +15,12 @@ const (
 //
 // 游标在 TYPE_ 键空间内跨调用轮转：每次从 sampleCursor 之后开始（到尾部回绕到
 // 前缀），在单次预算 max(n*8, 1024)（上限 8192）个原始键内收集存活候选并跳过
-// 过期/不存活 key；volatileOnly=true 仅返回带 TTL 的 key。预算有界、不做全库
-// 扫描；轮转保证任意 key 分布与长前缀死键区都不会把采样饿死（旧实现用随机
-// 8 字节起点 Seek，起点几乎总在真实 key 区间外，退化为总扫字典序最前一段；
-// 该段被过期 TYPE_ 死键占满后永久返回 0 候选，超限写命令持续 OOM）。
+// 过期/不存活 key；volatileOnly=true 仅返回带 TTL 的 key。若首段预算内未找到任何
+// 候选（例如连续过期死键超过初始 1024 预算），本轮会把预算提升到上限 8192 继续
+// 扫描，避免单次采样误报 no_candidates；仍保持单次扫描有界、不做全库扫描。
+// 轮转保证任意 key 分布与长前缀死键区都不会把采样饿死（旧实现用随机 8 字节起点
+// Seek，起点几乎总在真实 key 区间外，退化为总扫字典序最前一段；该段被过期
+// TYPE_ 死键占满后永久返回 0 候选，超限写命令持续 OOM）。
 func (s *BotreonStore) SampleKeys(n int, volatileOnly bool) ([]string, error) {
 	if n <= 0 {
 		return nil, nil
@@ -79,8 +81,15 @@ func (s *BotreonStore) SampleKeys(n int, volatileOnly bool) ([]string, error) {
 			iter.Next()
 		}
 		for iter.ValidForPrefix(prefixKeyTypeBytes) {
-			if scanErr != nil || len(out) >= n || checked >= budget {
+			if scanErr != nil || len(out) >= n {
 				break
+			}
+			if checked >= budget {
+				if len(out) == 0 && budget < sampleKeysMaxScanBudget {
+					budget = sampleKeysMaxScanBudget
+				} else {
+					break
+				}
 			}
 			raw := iter.Item().Key()
 			lastRaw = append(lastRaw[:0], raw...)
@@ -102,8 +111,15 @@ func (s *BotreonStore) SampleKeys(n int, volatileOnly bool) ([]string, error) {
 		iter.Seek(prefixKeyTypeBytes)
 		hitResume := false
 		for iter.ValidForPrefix(prefixKeyTypeBytes) {
-			if scanErr != nil || len(out) >= n || checked >= budget {
+			if scanErr != nil || len(out) >= n {
 				break
+			}
+			if checked >= budget {
+				if len(out) == 0 && budget < sampleKeysMaxScanBudget {
+					budget = sampleKeysMaxScanBudget
+				} else {
+					break
+				}
 			}
 			raw := iter.Item().Key()
 			cmp := bytes.Compare(raw, resume)
