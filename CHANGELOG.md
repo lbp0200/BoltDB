@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v8.67.0 (2026-12-29) — R4b RSS 硬上限
 
 ### 新增
 
