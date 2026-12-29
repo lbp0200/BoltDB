@@ -2,6 +2,15 @@
 
 ## v8.67.0 (2026-12-29) — R4b RSS 硬上限
 
+> **发版门禁（118）**：`go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...`
+> 15 包全绿（`internal/server` 41.203s、`cmd/integration` 1101.501s、
+> `cmd/integration/regressions` 1037.561s，无 FAIL/DATA RACE）；
+> gofmt/go fix/vet/生产 lint/测试 lint/govulncheck 全 exit 0。
+> 短 feature smoke（3m+1m+3m）PASS（`boltdb-8.67.0`）：standalone
+> `evicted_keys=13 evicted_clients=2 rdb_saves=91`、short-strict 全量一致、
+> replication `master_evicted=17 slave_evicted=0 lifecycle=1 rdb_saves=91`、全量一致；
+> Overall/Cleanup PASS。
+
 ### 新增
 
 - **R4b RSS 硬上限**：新增 BoltDB 扩展配置 `maxmemory-resident`（RSS 字节上限，默认 0 禁用）
