@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v8.68.0 (2026-12-29) — Lua REPL_NONE / REPL_AOF local-only
 
 ### 新增 / 变更
 
