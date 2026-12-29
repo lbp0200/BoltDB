@@ -2,6 +2,15 @@
 
 ## v8.66.0 (2026-12-29) — 跟踪读模型收口 + Lua 阶段 4 + RDB 运维/恢复 + RSS 观测 + SampleKeys 加固
 
+> **发版门禁（118）**：`go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...`
+> 15 包全绿（`cmd/integration` 1112.936s、`regressions` 1051.713s，无 FAIL/DATA RACE）；
+> gofmt/go fix/vet/生产 lint/测试 lint/govulncheck 全 exit 0。SampleKeys 修复后短 feature smoke
+> （3m+1m+3m）PASS：`boltdb-8.66.0`、standalone `evicted_keys=1 evicted_clients=2 rdb_saves=3`、
+> short-strict 严格对比前 `persisted 39 TTL keys` 后全量一致、replication
+> `master_evicted=9 slave_evicted=0 lifecycle=1 rdb_saves=4`、全量一致；Overall/Cleanup PASS。
+> 长时背书：10h feature soak v6（8h+1h+1h）PASS（2026-12-28，见
+> `docs/audits/feature-soak-memory-baseline-2026-12-27.md`）。
+
 ### 新增
 
 - **R4b RSS 观测口径**：`INFO memory.used_memory_rss` 改为 Linux `/proc/self/statm` 的真实

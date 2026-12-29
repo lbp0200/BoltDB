@@ -74,9 +74,12 @@
 > **maxmemory 淘汰测试确定性已修复（2026-12-27，未发版）**：GC 敏感内存阈值与 LRU 默认采样
 > 随机性分别定位；生产 Alloc 口径不变，淘汰测试 10 轮、server 全包 3 轮全绿。报告
 > `docs/audits/maxmemory-test-determinism-2026-12-27.md`。
-> **SampleKeys 长死键前缀加固已完成（2026-12-29，未发版）**：pre-fix 1200 连续死键返回
+> **SampleKeys 长死键前缀加固已完成（2026-12-29）**：pre-fix 1200 连续死键返回
 > 0 候选红；空结果预算提升至 8192 + 淘汰路径 4 次有限重试；store/server 全包、相关集成与
 > 静态门禁全绿。报告 `docs/audits/samplekeys-dead-prefix-hardening-2026-12-29.md`。
+> **v8.66.0 发版候选门禁已全绿（2026-12-29）**：118 全量 `-race -timeout 3600s -p=1`
+> 15 包 PASS（integration 1112.936s / regressions 1051.713s）；静态门禁/govulncheck 全 exit 0；
+> 短 feature smoke 三阶段 PASS（`boltdb-8.66.0`）。10h v6 PASS 作为长时背书。
 > **最终完整集成已闭环（2026-12-27）**：118 远端 detach、1800s 预算，`cmd/integration`
 > 1089.226s PASS、exit 0；日志仅一行 `ok`，无 FAIL/DATA RACE。早期 180/360/600s 仅为预算不足
 > 的诊断记录，不再作为未闭环项。

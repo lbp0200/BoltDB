@@ -226,6 +226,9 @@ Badger 持久化为主。
 - **SampleKeys 长死键前缀加固（2026-12-29）**：空结果预算提升至 8192 + 淘汰路径 4 次
   有限重试，消除存在存活 key 时的瞬时 `no_candidates` OOM。报告
   `docs/audits/samplekeys-dead-prefix-hardening-2026-12-29.md`。
+- **v8.66.0 发版候选门禁（2026-12-29）**：118 全量 `-race -timeout 3600s -p=1` 15 包全绿，
+  静态门禁/govulncheck 全 exit 0；SampleKeys 修复后短 feature smoke（3m+1m+3m）PASS；
+  10h v6 长时 feature soak PASS 作为背书。
 - 上述变更不改变线上版本；当前部署仍为 v8.65.0，发版时机由用户决定。
 
 ## 12. 通用执行约束
