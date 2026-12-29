@@ -207,7 +207,7 @@ Badger 持久化为主。
    架构工作包；RSS 硬上限仍需明确运维需求后启动。
 3. R4 硬上限/R6/R7/R8 仅在各自前置条件满足时启动；LFU 与 AOF 维持不做，避免扩架构。
 
-## 11. 后续质量与性能收口（2026-12-27，未发版）
+## 11. 后续质量与性能收口（2026-12-27 ～ 12-29）
 
 - **RSS 观测**：真实 Linux proc statm RSS 与来源标记，详见 R4b 与对应审计。
 - **REPLLOG 水位缓存**：`ReplLogCurrentTS` 只由实际 REPLLOG/NOOP 提交推进，清库失效、
@@ -226,10 +226,13 @@ Badger 持久化为主。
 - **SampleKeys 长死键前缀加固（2026-12-29）**：空结果预算提升至 8192 + 淘汰路径 4 次
   有限重试，消除存在存活 key 时的瞬时 `no_candidates` OOM。报告
   `docs/audits/samplekeys-dead-prefix-hardening-2026-12-29.md`。
-- **v8.66.0 发版候选门禁（2026-12-29）**：118 全量 `-race -timeout 3600s -p=1` 15 包全绿，
-  静态门禁/govulncheck 全 exit 0；SampleKeys 修复后短 feature smoke（3m+1m+3m）PASS；
-  10h v6 长时 feature soak PASS 作为背书。
-- 上述变更不改变线上版本；当前部署仍为 v8.65.0，发版时机由用户决定。
+- **v8.66.0 发版部署（2026-12-29）**：118 全量 `-race -timeout 3600s -p=1` 15 包全绿
+  （integration 1112.936s / regressions 1051.713s），静态门禁/govulncheck 全 exit 0；
+  SampleKeys 修复后短 feature smoke（3m+1m+3m）PASS，10h v6 长时 feature soak PASS 背书；
+  tag `v8.66.0`（`572a884`）GHA release run `52448898339` success；118/2.16 已部署
+  `boltdb-v8.66.0`（`.prev`=v8.65.0）并完成 PING/DBSIZE/烟弹/proc_statm/CONFIG/journal/
+  Vector/Loki 巡检。报告 `docs/audits/v8.66.0-release-2026-12-29.md`。
+- 当前部署版本为 **v8.66.0**；后续按需启动 RSS 硬上限、REPL_NONE/AOF 或暂缓项。
 
 ## 12. 通用执行约束
 

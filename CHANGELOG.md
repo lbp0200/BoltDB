@@ -10,6 +10,11 @@
 > `master_evicted=9 slave_evicted=0 lifecycle=1 rdb_saves=4`、全量一致；Overall/Cleanup PASS。
 > 长时背书：10h feature soak v6（8h+1h+1h）PASS（2026-12-28，见
 > `docs/audits/feature-soak-memory-baseline-2026-12-27.md`）。
+> **发版/部署（2026-12-29）**：tag `v8.66.0`（`572a884`）GHA release run `52448898339` success；
+> `boltDB-v8.66.0-linux-amd64` sha256 `b9857e9a...aa88f5` 校验一致；118 `/usr/local/bin/bolt` 与
+> 2.16 `/usr/local/bin/boltDB` 已部署（`.prev`=v8.65.0），均 `boltdb-v8.66.0`、PING/DBSIZE/
+> 烟弹/`proc_statm`/CONFIG/journal/Vector/Loki 巡检通过。详见
+> `docs/audits/v8.66.0-release-2026-12-29.md`。
 
 ### 新增
 
