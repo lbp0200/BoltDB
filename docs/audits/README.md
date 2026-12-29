@@ -7,6 +7,7 @@
 
 | 报告 | 主题 | 结果 |
 |---|---|---|
+| `v8.67.0-release-2026-12-29.md` | v8.67.0 发版与部署 | R4b RSS 硬上限上线；118 全量 15 包/静态门禁/短 feature smoke PASS，tag/GHA/checksum/双机部署巡检通过 |
 | `r4b-resident-hard-cap-2026-12-29.md` | R4b RSS 硬上限 | `maxmemory-resident`/`maxmemory-strict` + 淘汰/准入/INFO/TOML/CONFIG；118 全包/集成/静态与三语言套件全绿；reviewer 无阻塞 |
 | `v8.66.0-release-2026-12-29.md` | v8.66.0 发版与部署 | 全量 15 包/静态门禁/短 feature smoke PASS；tag `v8.66.0` GHA release 绿；118/2.16 部署巡检通过 |
 | `samplekeys-dead-prefix-hardening-2026-12-29.md` | SampleKeys 长死键前缀加固 | pre-fix 1200 死键返回 0 候选红；空结果预算提升 8192 + 淘汰 4 次有限重试；store/server 全包、相关集成与静态门禁 PASS |

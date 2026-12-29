@@ -10,6 +10,11 @@
 > `evicted_keys=13 evicted_clients=2 rdb_saves=91`、short-strict 全量一致、
 > replication `master_evicted=17 slave_evicted=0 lifecycle=1 rdb_saves=91`、全量一致；
 > Overall/Cleanup PASS。
+> **发版/部署（2026-12-29）**：tag `v8.67.0`（`9a78a3e`）GHA release run `52470046562` success；
+> `boltDB-v8.67.0-linux-amd64` sha256 `e329931c...82433d` 校验一致；118 `/usr/local/bin/bolt` 与
+> 2.16 `/usr/local/bin/boltDB` 已部署（`.prev`=v8.66.0），均 `boltdb-v8.67.0`、PING/DBSIZE/
+> 烟弹/`maxmemory_resident=0`/`maxmemory_strict=no`/`proc_statm`/journal/Vector/Loki 巡检通过。
+> 详见 `docs/audits/v8.67.0-release-2026-12-29.md`。
 
 ### 新增
 

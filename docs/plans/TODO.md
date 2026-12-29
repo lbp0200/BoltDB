@@ -13,6 +13,10 @@
 > 默认连接 2.16 的 `remote-test.sh` / `release-check.sh`。
 > Nightly Soak 的 GHA cron 已移除，固定在同一代码工作区手动运行 `scripts/run_nightly_soak.sh`
 > （不配 cron；`nightly-soak.yml` 仅保留手动 `workflow_dispatch`）。
+> **v8.67.0 已发版并部署 118/2.16（2026-12-29）**：R4b RSS 硬上限上线；GHA release run
+> `52470046562` 绿，资产 checksum 校验通过，两台均 `boltdb-v8.67.0`（118 `/usr/local/bin/bolt`、
+> 2.16 `/usr/local/bin/boltDB`，`.prev` 回滚点为 v8.66.0），DBSIZE 63/5549、PING/烟弹/新配置
+> 字段/journal/Vector/Loki 巡检 0 异常。详见 `docs/audits/v8.67.0-release-2026-12-29.md`。
 > **v8.66.0 已发版并部署 118/2.16（2026-12-29）**：GHA release 绿，资产 checksum 校验通过，
 > 两台均 `redis_version:boltdb-v8.66.0`（118 `/usr/local/bin/bolt`、2.16 `/usr/local/bin/boltDB`，
 > `.prev` 回滚点为 v8.65.0），DBSIZE 63/5549、PING/烟弹/CONFIG/journal/Vector/Loki 巡检 0 异常。
@@ -21,8 +25,8 @@
 > `docs/audits/soak-feature-profile-2026-12-26.md` §3.5）。
 > 2026-07-21 的「测试跳过根因与恢复计划」随之作废：跳过根因就是 GHA 资源不足；
 > `-short` 现在只用于本地/日常轻量检查。
-> **最近发版**：v8.66.0（2026-12-29，tag `572a884`）已部署 118/2.16——见 `CHANGELOG.md` 与
-> `docs/audits/v8.66.0-release-2026-12-29.md`。
+> **最近发版**：v8.67.0（2026-12-29，tag `9a78a3e`）已部署 118/2.16——见 `CHANGELOG.md` 与
+> `docs/audits/v8.67.0-release-2026-12-29.md`。
 
 ## 后续候选任务优先级（2026-12-27 备忘）
 
@@ -33,8 +37,8 @@
 |---|---|---|---|
 | **已完成** | **v8.66.0 发版部署（2026-12-29）** | TRACKING 唯一 reader、R3 Lua stage4、R5a/b/c RDB、R4b RSS、REPLLOG 缓存、maxmemory 确定性、10h feature soak 夹具、P1 套件、SampleKeys 加固全部上线 | 118/2.16 已部署并巡检；报告 `docs/audits/v8.66.0-release-2026-12-29.md` |
 | **已完成** | **三语言客户端套件补新能力覆盖（2026-12-28）** | R3 Lua/R5 RDB/R4b RSS 断言已合入 main；本机 py 389/cli 188/node 256 全绿，118 Linux py/node PASS（`proc_statm`） | 报告 `docs/audits/p1-client-suite-new-features-2026-12-28.md` |
-| **已完成（2026-12-29，未发版）** | **R4b RSS 硬上限** | `maxmemory-resident` / `maxmemory-strict` 与淘汰/准入交互已实现并验收：定向/全包/集成/三语言/静态门禁全绿 | 报告 `docs/audits/r4b-resident-hard-cap-2026-12-29.md`；发版时机由用户决定 |
-| **P2** | **Lua `REPL_NONE` / `REPL_AOF` 真正支持** | 把脚本复制模式从“明确不支持”升级为可验证的 local-only/AOF 提交语义 | 中到大；需要独立按请求提交的 REPLLOG 上下文设计，不能复用现有 commit-time 全局日志伪造；若业务不依赖脚本 local-only 可暂不做 |
+| **已完成（v8.67.0 已发版）** | **R4b RSS 硬上限** | `maxmemory-resident` / `maxmemory-strict` 与淘汰/准入交互已实现并验收：定向/全包/集成/三语言/静态门禁全绿 | 报告 `docs/audits/r4b-resident-hard-cap-2026-12-29.md`；发版时机由用户决定 |
+| **P2（方案已写，准备实施）** | **Lua `REPL_NONE` / `REPL_AOF` 真正支持** | 把脚本复制模式从“明确不支持”升级为可验证的 local-only/AOF 提交语义 | 中到大；需要独立按请求提交的 REPLLOG 上下文设计，不能复用现有 commit-time 全局日志伪造；若业务不依赖脚本 local-only 可暂不做 |
 | **P2** | **发版后稳定性与生产观察** | 针对新特性跑更长 feature soak，检查 Loki/journal、RSS、淘汰、BGSAVE、复制水位与追踪连接行为 | 发版后执行；118 只测试，2.16 只观察/部署 |
 | **暂缓** | **R6 Vector Set HNSW、R7 多 DB、R8 PGO** | 分别需要真实向量检索需求、真实多库隔离需求、生产代表性 profile | 都是大工程，不建议无明确需求主动开工 |
 | **不做** | **R4a LFU、R9 AOF** | 维持明确拒绝/报错边界 | 除非用户明确要求改变架构边界 |
@@ -70,7 +74,7 @@
 > `docs/audits/lua-stage4-security-replication-2026-12-27.md`。
 > **R4b RSS 观测已于 2026-12-27 完成；硬上限已于 2026-12-29 完成（均未发版）**：
 > `maxmemory-resident`/`maxmemory-strict` 实现 RSS 上限与淘汰/准入交互，CONFIG/REWRITE/TOML/
-> INFO 全链路；118 定向/全包/集成/静态与三语言套件全绿（报告
+> INFO 全链路；已随 v8.67.0 发版（报告 `docs/audits/v8.67.0-release-2026-12-29.md`；验收
 > `docs/audits/r4b-resident-hard-cap-2026-12-29.md`）。早期观测记录：INFO 改用 Linux proc statm
 > 真实 RSS 并标注来源，Alloc/maxmemory 判定不变。server、静态门禁与最终 integration
 > 全包通过；报告 `docs/audits/r4b-rss-observation-2026-12-27.md`。
