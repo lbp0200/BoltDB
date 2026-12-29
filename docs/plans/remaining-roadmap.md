@@ -13,7 +13,7 @@
 | R1 | 发版部署 C1–C3（v8.65.0） | **已完成（2026-12-27）** | 标准发版 | 已部署 118/2.16；报告 `docs/audits/soak-feature-profile-2026-12-26.md` |
 | R2 | 新能力端到端场景回归（tracking/maxmemory/save/Lua） | **已完成（2026-12-25）** | 测试工程 | 报告 `docs/audits/r2-client-end-to-end-regression-2026-12-25.md` |
 | R3 | C6 Lua 阶段 4：ACL / REPLICATE / 白名单 | **已完成支持子集（2026-12-27）** | 中等工程 | REPL_NONE/AOF 仍需独立提交上下文设计 |
-| R4 | C2 收尾：LFU、内存硬上限/RSS 口径 | 部分完成（RSS 观测 2026-12-27） | 中等工程 | LFU 不做；RSS 硬上限需明确需求 |
+| R4 | C2 收尾：LFU、内存硬上限/RSS 口径 | **已完成（RSS 观测 + 硬上限 2026-12-29）** | 中等工程 | LFU 不做；硬上限未发版 |
 | R5 | RDB 保留策略与启动恢复（save 后续） | **已完成（2026-12-27）** | 小-中工程 | R5a/R5b/R5c 均完成（未发版） |
 | R6 | C5 Vector Set 阶段 2：HNSW | 暂缓 | 大工程 | 真实向量检索需求 |
 | R7 | C4 多 DB / SELECT 真实语义 | 暂缓 | 大工程 | 真实多库隔离需求 |
@@ -97,16 +97,18 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
   REWRITE；`maxmemory-policy` 接受 LFU 后移除“LFU 未实现”报错。
 - **规模**：中；必须声明近似 LFU 而非 Redis Morris counter 精确语义。
 
-### R4b：内存硬上限 / RSS 口径（观测已完成，硬上限暂缓）
+### R4b：内存硬上限 / RSS 口径（观测 + 硬上限已完成，2026-12-29）
 - **背景**：C2 当前用 `MemStats.Alloc`（不含 Badger mmap/页缓存），C2 已明确不做逐 key 精确
   记账；淘汰路径主动 GC 后 Alloc 才能反映释放。
 - **已完成（2026-12-27）**：`INFO memory.used_memory_rss` 改用 Linux `/proc/self/statm` 的
   resident pages，新增 `used_memory_rss_source`；非 Linux/读取失败明确标记，不用 `MemStats.Sys`
   冒充 RSS。`mem_fragmentation_ratio` 在 RSS 可用时按 RSS/Alloc 计算。
-- **仍暂缓**：`maxmemory-resident` / `maxmemory-strict` 硬上限与周期采样；需要明确运维需求、
-  采样成本和 GC/淘汰压测后再启动，不能仅凭 INFO 有 RSS 就宣称有硬上限。
-- **边界**：不引入逐 key 精确记账；不承诺与 Redis `zmalloc` 数字逐字节一致。
-  验证报告：`docs/audits/r4b-rss-observation-2026-12-27.md`。
+- **已完成硬上限（2026-12-29，未发版）**：`maxmemory-resident`（默认 0）与
+  `maxmemory-strict`（默认 no）实现 RSS 上限与淘汰/准入交互；按需读 proc statm、无后台采样；
+  strict=yes 观测不可用 fail-closed 且不删除 key，strict=no 忽略驻留分量；CONFIG/REWRITE/
+  TOML/启动校验与 INFO 全链路；报告 `docs/audits/r4b-resident-hard-cap-2026-12-29.md`。
+- **边界**：不引入逐 key 精确记账；不承诺与 Redis `zmalloc` 数字逐字节一致；本功能为
+  BoltDB 扩展，非 Redis 既有配置语义。
 
 ## 6. R5：RDB 保留策略与启动恢复（save 后续）
 
@@ -203,9 +205,9 @@ Badger 持久化为主。
 ## 10. 建议执行顺序
 
 1. **R1/R2 与连接读模型收口已完成**；后续变更不自动发版。
-2. **R3 支持子集、R4b RSS 观测与 R5a/R5b/R5c 已完成（未发版）**。REPL_NONE/AOF 需独立
-   架构工作包；RSS 硬上限仍需明确运维需求后启动。
-3. R4 硬上限/R6/R7/R8 仅在各自前置条件满足时启动；LFU 与 AOF 维持不做，避免扩架构。
+2. **R3 支持子集、R4b RSS 观测与硬上限、R5a/R5b/R5c 已完成（未发版）**。REPL_NONE/AOF 需独立
+   架构工作包。
+3. R6/R7/R8 仅在各自前置条件满足时启动；LFU 与 AOF 维持不做，避免扩架构。
 
 ## 11. 后续质量与性能收口（2026-12-27 ～ 12-29）
 
@@ -226,13 +228,16 @@ Badger 持久化为主。
 - **SampleKeys 长死键前缀加固（2026-12-29）**：空结果预算提升至 8192 + 淘汰路径 4 次
   有限重试，消除存在存活 key 时的瞬时 `no_candidates` OOM。报告
   `docs/audits/samplekeys-dead-prefix-hardening-2026-12-29.md`。
+- **R4b RSS 硬上限（2026-12-29，未发版）**：`maxmemory-resident`/`maxmemory-strict` 实现
+  RSS 上限与淘汰/准入交互，CONFIG/REWRITE/TOML/INFO 全链路；118 全包/集成/静态与三语言
+  套件全绿。报告 `docs/audits/r4b-resident-hard-cap-2026-12-29.md`。
 - **v8.66.0 发版部署（2026-12-29）**：118 全量 `-race -timeout 3600s -p=1` 15 包全绿
   （integration 1112.936s / regressions 1051.713s），静态门禁/govulncheck 全 exit 0；
   SampleKeys 修复后短 feature smoke（3m+1m+3m）PASS，10h v6 长时 feature soak PASS 背书；
   tag `v8.66.0`（`572a884`）GHA release run `52448898339` success；118/2.16 已部署
   `boltdb-v8.66.0`（`.prev`=v8.65.0）并完成 PING/DBSIZE/烟弹/proc_statm/CONFIG/journal/
   Vector/Loki 巡检。报告 `docs/audits/v8.66.0-release-2026-12-29.md`。
-- 当前部署版本为 **v8.66.0**；后续按需启动 RSS 硬上限、REPL_NONE/AOF 或暂缓项。
+- 当前部署版本为 **v8.66.0**；R4b RSS 硬上限已实现未发版，后续按需启动 REPL_NONE/AOF 或暂缓项。
 
 ## 12. 通用执行约束
 

@@ -180,9 +180,9 @@ func TestAdminAudit_ConfigGetGlob(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *proto.Array for CONFIG GET, got %#v", resp)
 	}
-	// maxmemory / maxmemory-clients / maxmemory-policy / maxmemory-samples 均匹配
-	//（4 对 = 8 元素）。
-	assert.Equal(t, 8, len(arr.Args))
+	// maxmemory / maxmemory-resident / maxmemory-strict / maxmemory-clients /
+	// maxmemory-policy / maxmemory-samples 均匹配（6 对 = 12 元素）。
+	assert.Equal(t, 12, len(arr.Args))
 	// 无匹配 → 空数组。
 	resp = adminExec(t, h, state, "CONFIG", "GET", "nonexistent-param-xyz")
 	arr2, ok := resp.(*proto.Array)

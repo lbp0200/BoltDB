@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### 新增
+
+- **R4b RSS 硬上限**：新增 BoltDB 扩展配置 `maxmemory-resident`（RSS 字节上限，默认 0 禁用）
+  与 `maxmemory-strict`（yes/no，默认 no，控制 RSS 观测不可用时的 fail-closed 行为）。
+  两个上限任一超限即触发淘汰/拒绝非豁免写（沿用既有 OOM 文案）；resident 可用淘汰后尝试
+  `debug.FreeOSMemory()`；未启用 resident 时不额外读取 RSS，无后台采样。支持
+  `CONFIG GET/SET/REWRITE`、`[server]` TOML 与启动校验；INFO memory 新增
+  `maxmemory_resident`/`maxmemory_resident_human`/`maxmemory_strict`。方案
+  `docs/plans/rss-hard-cap.md`，报告 `docs/audits/r4b-resident-hard-cap-2026-12-29.md`。
+
 ## v8.66.0 (2026-12-29) — 跟踪读模型收口 + Lua 阶段 4 + RDB 运维/恢复 + RSS 观测 + SampleKeys 加固
 
 > **发版门禁（118）**：`go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...`

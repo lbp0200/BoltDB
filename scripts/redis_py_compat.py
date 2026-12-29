@@ -1658,6 +1658,39 @@ def test_p1_lua_rdb_rss(r):
     else:
         check("INFO memory RSS zero when unavailable", True, rss == 0)
 
+    # R4b：RSS 硬上限配置（maxmemory-resident / maxmemory-strict）
+    check("default maxmemory-resident", b"0",
+          r.execute_command("CONFIG", "GET", "maxmemory-resident")[1])
+    check("default maxmemory-strict", b"no",
+          r.execute_command("CONFIG", "GET", "maxmemory-strict")[1])
+    try:
+        check("CONFIG SET maxmemory-resident 1gb", b"OK",
+              r.execute_command("CONFIG", "SET", "maxmemory-resident", "1gb"))
+        check("CONFIG GET maxmemory-resident normalized", b"1073741824",
+              r.execute_command("CONFIG", "GET", "maxmemory-resident")[1])
+        check_err("CONFIG SET maxmemory-resident invalid",
+                  "memory value",
+                  lambda: r.execute_command("CONFIG", "SET", "maxmemory-resident", "bad"))
+        check("maxmemory-resident unchanged after invalid", b"1073741824",
+              r.execute_command("CONFIG", "GET", "maxmemory-resident")[1])
+
+        check("CONFIG SET maxmemory-strict YES", b"OK",
+              r.execute_command("CONFIG", "SET", "maxmemory-strict", "YES"))
+        check("CONFIG GET maxmemory-strict normalized", b"yes",
+              r.execute_command("CONFIG", "GET", "maxmemory-strict")[1])
+        check_err("CONFIG SET maxmemory-strict invalid",
+                  "no, yes",
+                  lambda: r.execute_command("CONFIG", "SET", "maxmemory-strict", "maybe"))
+        check("maxmemory-strict unchanged after invalid", b"yes",
+              r.execute_command("CONFIG", "GET", "maxmemory-strict")[1])
+
+        mem = r.info("memory")
+        for field in ("maxmemory_resident", "maxmemory_resident_human", "maxmemory_strict"):
+            check(f"INFO memory has {field}", True, field in mem)
+    finally:
+        r.execute_command("CONFIG", "SET", "maxmemory-resident", "0")
+        r.execute_command("CONFIG", "SET", "maxmemory-strict", "no")
+
 
 def main():
     parser = argparse.ArgumentParser(description="BoltDB redis-py Compatibility Test Suite")

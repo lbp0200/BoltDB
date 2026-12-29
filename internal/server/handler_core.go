@@ -207,9 +207,18 @@ type Handler struct {
 	// C2.1 maxmemory（noeviction）：生效上限字节数（0=不限），由 CONFIG SET /
 	// InitRuntimeConfig 更新；写命令经 checkOOMCommand 判 used_memory > 上限。
 	maxMemoryBytes atomic.Int64
+	// R4b maxmemory-resident：驻留内存（RSS）上限字节数（0=禁用）；
+	// maxmemory-strict 控制 RSS 观测不可用时是否 fail-closed。
+	maxMemoryResidentBytes atomic.Int64
+	maxMemoryStrict        atomic.Bool
+	// 观测不可用且 strict=no 时仅告警一次，避免每条命令重复刷日志。
+	residentMeasureWarned atomic.Bool
 	// memoryBytesFn 是测试/嵌入方的内存读数注入点；nil 时使用
 	// runtime.MemStats.Alloc，生产默认路径不变。
 	memoryBytesFn func() int64
+	// memoryRSSFn 是 RSS 读数注入点；nil 时使用 readProcessRSS。
+	// 仅在 maxmemory-resident 启用时调用。
+	memoryRSSFn func() (uint64, string)
 
 	// C2 P1 maxmemory-clients：驱逐器状态（evictorMu 保护启动/停止）、
 	// evicted_clients 计数、参数记账开关与超限告警去重。

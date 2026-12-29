@@ -850,6 +850,39 @@ async function test_p1_lua_rdb_rss(r, port) {
   } else {
     check("INFO memory RSS zero when unavailable", true, rss === 0);
   }
+
+  // R4b：RSS 硬上限配置（maxmemory-resident / maxmemory-strict）
+  cfg = await r.sendCommand(["CONFIG", "GET", "maxmemory-resident"]);
+  check("default maxmemory-resident", "0", cfg[1]);
+  cfg = await r.sendCommand(["CONFIG", "GET", "maxmemory-strict"]);
+  check("default maxmemory-strict", "no", cfg[1]);
+  try {
+    check("CONFIG SET maxmemory-resident 1gb", "OK",
+      await r.sendCommand(["CONFIG", "SET", "maxmemory-resident", "1gb"]));
+    cfg = await r.sendCommand(["CONFIG", "GET", "maxmemory-resident"]);
+    check("CONFIG GET maxmemory-resident normalized", "1073741824", cfg[1]);
+    await expectNodeReject("CONFIG SET maxmemory-resident invalid", "memory value",
+      () => r.sendCommand(["CONFIG", "SET", "maxmemory-resident", "bad"]));
+    cfg = await r.sendCommand(["CONFIG", "GET", "maxmemory-resident"]);
+    check("maxmemory-resident unchanged after invalid", "1073741824", cfg[1]);
+
+    check("CONFIG SET maxmemory-strict YES", "OK",
+      await r.sendCommand(["CONFIG", "SET", "maxmemory-strict", "YES"]));
+    cfg = await r.sendCommand(["CONFIG", "GET", "maxmemory-strict"]);
+    check("CONFIG GET maxmemory-strict normalized", "yes", cfg[1]);
+    await expectNodeReject("CONFIG SET maxmemory-strict invalid", "no, yes",
+      () => r.sendCommand(["CONFIG", "SET", "maxmemory-strict", "maybe"]));
+    cfg = await r.sendCommand(["CONFIG", "GET", "maxmemory-strict"]);
+    check("maxmemory-strict unchanged after invalid", "yes", cfg[1]);
+
+    const memCap = await r.info("memory");
+    for (const field of ["maxmemory_resident", "maxmemory_resident_human", "maxmemory_strict"]) {
+      check(`INFO memory has ${field}`, true, nodeInfoField(memCap, field) !== null);
+    }
+  } finally {
+    await r.sendCommand(["CONFIG", "SET", "maxmemory-resident", "0"]);
+    await r.sendCommand(["CONFIG", "SET", "maxmemory-strict", "no"]);
+  }
 }
 
 async function run_all(port) {

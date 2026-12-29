@@ -3,6 +3,7 @@ package server
 import (
 	"math/rand/v2"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"sync"
@@ -184,7 +185,7 @@ func (h *Handler) applyMaxMemoryPolicyConfig() {
 	}
 	h.evictionPolicy.Store(int32(pol))
 	h.evictionSamples.Store(int64(h.maxMemorySamplesFromConfig()))
-	if pol != policyNoEviction && h.maxMemoryBytes.Load() > 0 {
+	if pol != policyNoEviction && h.memoryLimitsEnabled() {
 		h.maybeEvictForMemory()
 	}
 }
@@ -234,7 +235,7 @@ func (h *Handler) admitCommandMemory(cmd string) memoryAdmission {
 		return memoryAdmission{}
 	}
 	admission := memoryAdmission{decided: true}
-	if h.Db == nil || h.maxMemoryBytes.Load() <= 0 || !commandTriggersEviction(cmd) {
+	if h.Db == nil || !h.memoryLimitsEnabled() || !commandTriggersEviction(cmd) {
 		return admission
 	}
 	h.keyEvictMu.Lock()
@@ -262,7 +263,7 @@ func (h *Handler) nestedCommandAdmission() memoryAdmission {
 // （与写命令同级的 RDB/FULLRESYNC 快照屏障）。
 func (h *Handler) maybeEvictForMemory() {
 	pol := evictionPolicy(h.evictionPolicy.Load())
-	if pol == policyNoEviction || h.maxMemoryBytes.Load() <= 0 || h.Db == nil {
+	if pol == policyNoEviction || !h.memoryLimitsEnabled() || h.Db == nil {
 		return
 	}
 	if !h.memoryOverLimit() {
@@ -273,11 +274,23 @@ func (h *Handler) maybeEvictForMemory() {
 	h.evictForMemoryLocked()
 }
 
+// reclaimAfterEviction 在删除淘汰批次后尝试回收内存：resident 上限启用且观测
+// 可用时用 debug.FreeOSMemory 把堆页归还 OS（RSS 才会下降）；否则保持原 GC 语义。
+func (h *Handler) reclaimAfterEviction(st memoryLimitState) {
+	if st.residentLimit > 0 && st.residentAvailable {
+		debug.FreeOSMemory()
+		return
+	}
+	runtime.GC()
+}
+
 // evictForMemoryLocked 调用方必须持有 keyEvictMu。
 // 返回退出时是否已回到限额以下（供准入决定使用，避免再读一次 MemStats
 // 而把并发写者刚抬高的 Alloc 误判为淘汰失败）。
+// resident 观测不可用且 strict=yes 时：仅 resident 不可判定不删除 key，直接以
+// resident_measure_unavailable 结束；Alloc 也超限则先按 Alloc 淘汰，Alloc 满足后停止。
 func (h *Handler) evictForMemoryLocked() (underLimit bool) {
-	if h.maxMemoryBytes.Load() <= 0 {
+	if !h.memoryLimitsEnabled() {
 		return true
 	}
 	pol := evictionPolicy(h.evictionPolicy.Load())
@@ -293,6 +306,7 @@ func (h *Handler) evictForMemoryLocked() (underLimit bool) {
 	reason := "limit_reached"
 	lastCandidates := 0
 	var lastErr error
+	var lastState memoryLimitState
 	defer func() {
 		if underLimit {
 			return
@@ -304,12 +318,20 @@ func (h *Handler) evictForMemoryLocked() (underLimit bool) {
 			Int("candidates", lastCandidates).
 			Int64("used_memory", h.usedMemoryBytes()).
 			Int64("maxmemory", h.maxMemoryBytes.Load()).
+			Uint64("used_memory_rss", lastState.residentRSS).
+			Int64("maxmemory_resident", h.maxMemoryResidentBytes.Load()).
+			Str("maxmemory_strict", h.maxMemoryStrictString()).
 			Err(lastErr).
 			Msg("maxmemory eviction finished above limit")
 	}()
 	for evicted < maxEvictionKeysPerCall {
-		if !h.memoryOverLimit() {
+		lastState = h.evaluateMemoryLimits()
+		if !lastState.over() {
 			return true
+		}
+		if lastState.residentUnmeasured && !lastState.allocOver {
+			reason = "resident_measure_unavailable"
+			return false
 		}
 		need := max(samples, batch)
 		var candidates []string
@@ -350,8 +372,8 @@ func (h *Handler) evictForMemoryLocked() (underLimit bool) {
 		}
 		evicted += n
 		// C2.1 口径边界：MemStats.Alloc 在 Go GC 前不会因删除 key 下降；
-		// 仅在内存超限的淘汰路径中主动 GC，使下一轮判断反映真实释放量。
-		runtime.GC()
+		// 仅在内存超限的淘汰路径中主动回收，使下一轮判断反映真实释放量。
+		h.reclaimAfterEviction(lastState)
 		if batch < maxEvictionBatch {
 			batch *= 2
 		}

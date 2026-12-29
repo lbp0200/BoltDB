@@ -177,6 +177,18 @@ This document tracks known behavioral deviations between BoltDB and Redis.
 > 非 Linux 不用 `MemStats.Sys` 代替 RSS；`used_memory` 与 maxmemory 仍为 Go `MemStats.Alloc`，
 > 没有新增 RSS 硬上限或淘汰触发。报告 `docs/audits/r4b-rss-observation-2026-12-27.md`。
 >
+> Note (r4b-resident-cap, 2026-12-29): **RSS 硬上限（BoltDB 扩展，非 Redis 既有配置）**：
+> `CONFIG SET maxmemory-resident <n>`（k/m/g/t 可带 b，规范化字节数，默认 0=禁用）启用
+> `used_memory_rss` 上限；`maxmemory-strict`（yes/no，默认 no）控制观测源不可用时的策略：
+> no 忽略驻留分量（仅 Alloc 上限生效）并告警，yes fail-closed 按超限处理。
+> 两个上限任一超限即触发淘汰/拒绝非豁免写（OOM 文案与既有 maxmemory 一致）；
+> 淘汰路径在 resident 可用时用 `debug.FreeOSMemory()` 尝试归还堆页。
+> resident-only（maxmemory=0）也生效；resident 源不可用 + strict=yes 时不因该分量删除 key，
+> Alloc 同时超限则仍先按 Alloc 淘汰。未启用 resident 时不读取 RSS（无后台采样）。
+> `INFO memory` 新增 `maxmemory_resident` / `maxmemory_resident_human` / `maxmemory_strict`；
+> CONFIG GET/SET/REWRITE 与 `[server]` TOML 全链路；启动非法值告警回退 0/no。
+> 报告 `docs/audits/r4b-resident-hard-cap-2026-12-29.md`，方案 `docs/plans/rss-hard-cap.md`。
+>
 > Note (lua-stage4, 2026-12-27): **R3 Lua 阶段 4 支持子集**（报告
 > `docs/audits/lua-stage4-security-replication-2026-12-27.md`）：脚本内管理/复制拓扑/连接/
 > 事务/嵌套脚本命令统一拒绝；脚本 ACL 使用 `ERR ACL failure in script` 文案。

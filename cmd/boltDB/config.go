@@ -38,6 +38,8 @@ type ServerConfig struct {
 	SlowlogLogSlowerThan *int64  `toml:"slowlog-log-slower-than"`
 	SlowlogMaxLen        *int64  `toml:"slowlog-max-len"`
 	MaxMemory            string  `toml:"maxmemory"`
+	MaxMemoryResident    string  `toml:"maxmemory-resident"`
+	MaxMemoryStrict      string  `toml:"maxmemory-strict"`
 	MaxMemoryClients     string  `toml:"maxmemory-clients"`
 	MaxMemoryPolicy      string  `toml:"maxmemory-policy"`
 	MaxMemorySamples     string  `toml:"maxmemory-samples"`
@@ -298,6 +300,14 @@ func dumpConfigTemplateTo(w io.Writer) {
 	out("\n")
 	out("  # 启动时空库加载最新 RDB：off（默认）或 on-startup；已有数据绝不覆盖\n")
 	out("  # load-latest-rdb = \"off\"\n")
+	out("\n")
+	out("  # 驻留内存（RSS）硬上限，内存值格式如 \"2GB\"、\"512MB\"，0 表示禁用（默认）\n")
+	out("  # 仅在 Linux /proc/self/statm RSS 观测可用时生效；未启用时不读取 RSS\n")
+	out("  # maxmemory-resident = \"0\"\n")
+	out("\n")
+	out("  # maxmemory-resident 启用但 RSS 观测不可用时的策略:\n")
+	out("  #   no（默认，忽略驻留分量）或 yes（fail-closed，按超限处理）\n")
+	out("  # maxmemory-strict = \"no\"\n")
 	out("\n")
 	out("[memory]\n")
 	out("  # Go 堆内存软限制，格式如 \"6GB\"、\"4GB\"\n")

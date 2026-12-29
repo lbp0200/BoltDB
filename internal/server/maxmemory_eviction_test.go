@@ -4,9 +4,9 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -337,19 +337,19 @@ func TestMaxmemoryEvictionAdmissionIgnoresConcurrentAlloc(t *testing.T) {
 
 	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory-policy", "allkeys-random"))
 	fillEvictionKeys(t, h, state, "admit:", 4, 32*1024, 0)
-	used := infoSectionField(t, h, state, "memory", "used_memory")
+	// 用确定性内存曲线模拟“准入门槛下未超限、随后并发写者瞬时分配抬高内存”，
+	// 避免真实 MemStats/GC 时机让阈值随全包测试分配漂移。
+	const base int64 = 8 << 20
+	var current atomic.Int64
+	current.Store(base)
+	h.memoryBytesFn = func() int64 { return current.Load() }
 	assert.Equal(t, proto.OK, adminExec(t, h, state,
-		"CONFIG", "SET", "maxmemory", strconv.FormatInt(used+16*1024*1024, 10)))
+		"CONFIG", "SET", "maxmemory", strconv.FormatInt(base+16*1024*1024, 10)))
 
 	admission := h.admitCommandMemory("SET")
 	assert.True(t, admission.decided)
 	assert.True(t, !admission.reject)
-	// 模拟并发写者的瞬时分配（保持存活直到命令返回）。
-	ballast := make([]byte, 32*1024*1024)
-	for i := 0; i < len(ballast); i += 4096 {
-		ballast[i] = 1
-	}
-	runtime.KeepAlive(ballast)
+	current.Store(base + 32*1024*1024)
 	assert.True(t, h.memoryOverLimit())
 
 	resp := h.executeCommandWithAdmission(
@@ -359,7 +359,7 @@ func TestMaxmemoryEvictionAdmissionIgnoresConcurrentAlloc(t *testing.T) {
 		"127.0.0.1:1",
 		admission,
 	)
-	runtime.KeepAlive(ballast)
 	assert.Equal(t, proto.OK, resp)
+	current.Store(base)
 	assert.Equal(t, proto.OK, adminExec(t, h, state, "CONFIG", "SET", "maxmemory", "0"))
 }

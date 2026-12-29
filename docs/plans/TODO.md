@@ -33,7 +33,7 @@
 |---|---|---|---|
 | **已完成** | **v8.66.0 发版部署（2026-12-29）** | TRACKING 唯一 reader、R3 Lua stage4、R5a/b/c RDB、R4b RSS、REPLLOG 缓存、maxmemory 确定性、10h feature soak 夹具、P1 套件、SampleKeys 加固全部上线 | 118/2.16 已部署并巡检；报告 `docs/audits/v8.66.0-release-2026-12-29.md` |
 | **已完成** | **三语言客户端套件补新能力覆盖（2026-12-28）** | R3 Lua/R5 RDB/R4b RSS 断言已合入 main；本机 py 389/cli 188/node 256 全绿，118 Linux py/node PASS（`proc_statm`） | 报告 `docs/audits/p1-client-suite-new-features-2026-12-28.md` |
-| **P1** | **R4b RSS 硬上限** | 实现 `maxmemory-resident` / `maxmemory-strict` 等驻留内存口径及与淘汰交互 | 需要明确运维需求、采样成本、与 GC/淘汰策略的关系；当前只有 RSS 观测，没有硬上限 |
+| **已完成（2026-12-29，未发版）** | **R4b RSS 硬上限** | `maxmemory-resident` / `maxmemory-strict` 与淘汰/准入交互已实现并验收：定向/全包/集成/三语言/静态门禁全绿 | 报告 `docs/audits/r4b-resident-hard-cap-2026-12-29.md`；发版时机由用户决定 |
 | **P2** | **Lua `REPL_NONE` / `REPL_AOF` 真正支持** | 把脚本复制模式从“明确不支持”升级为可验证的 local-only/AOF 提交语义 | 中到大；需要独立按请求提交的 REPLLOG 上下文设计，不能复用现有 commit-time 全局日志伪造；若业务不依赖脚本 local-only 可暂不做 |
 | **P2** | **发版后稳定性与生产观察** | 针对新特性跑更长 feature soak，检查 Loki/journal、RSS、淘汰、BGSAVE、复制水位与追踪连接行为 | 发版后执行；118 只测试，2.16 只观察/部署 |
 | **暂缓** | **R6 Vector Set HNSW、R7 多 DB、R8 PGO** | 分别需要真实向量检索需求、真实多库隔离需求、生产代表性 profile | 都是大工程，不建议无明确需求主动开工 |
@@ -68,8 +68,11 @@
 > `REPL_ALL`/`REPL_REPLICA` 与 `replicate_commands`；`REPL_NONE`/`REPL_AOF` 明确不支持，未用全局
 > 开关伪装 local-only。定向、server/store/replication 全包及静态门禁全绿；报告
 > `docs/audits/lua-stage4-security-replication-2026-12-27.md`。
-> **R4b RSS 观测已于 2026-12-27 完成（未发版）**：INFO 改用 Linux proc statm 真实 RSS 并标注
-> 来源，Alloc/maxmemory 判定不变；RSS 硬上限仍暂缓。server、静态门禁与最终 integration
+> **R4b RSS 观测已于 2026-12-27 完成；硬上限已于 2026-12-29 完成（均未发版）**：
+> `maxmemory-resident`/`maxmemory-strict` 实现 RSS 上限与淘汰/准入交互，CONFIG/REWRITE/TOML/
+> INFO 全链路；118 定向/全包/集成/静态与三语言套件全绿（报告
+> `docs/audits/r4b-resident-hard-cap-2026-12-29.md`）。早期观测记录：INFO 改用 Linux proc statm
+> 真实 RSS 并标注来源，Alloc/maxmemory 判定不变。server、静态门禁与最终 integration
 > 全包通过；报告 `docs/audits/r4b-rss-observation-2026-12-27.md`。
 > **REPLLOG 水位缓存修复已于 2026-12-27 完成（未发版）**：ROLE/INFO 不再反复反向扫描已删除
 > 日志，pre-fix 全包栈定位到 `ReplLogCurrentTS`，post-fix ROLE/Sentinel 均 0.49s；缓存、清库、
@@ -90,7 +93,7 @@
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
 > BGSAVE** 均已完成；剩余任务见 `docs/plans/remaining-roadmap.md`；
-> 后续仅 REPL_NONE/AOF 提交上下文、RSS 硬上限、C5 HNSW、C4 多 DB 与 B7 PGO 按需/待前置条件；
+> 后续仅 REPL_NONE/AOF 提交上下文、C5 HNSW、C4 多 DB 与 B7 PGO 按需/待前置条件；RSS 硬上限已完成未发版；
 > LFU 与 AOF 明确不做。R1 已完成：v8.65.0 已发布并部署 118/2.16（feature 1h+15m+30m soak、
 > B=5h 基础 soak、C=8h 基础 soak（窗口缩减）、最终全量门禁及静态/govulncheck 均 PASS；D 按窗口省略）。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行

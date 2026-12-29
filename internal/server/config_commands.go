@@ -19,6 +19,8 @@ const sanitizeDumpPayloadDefault = "yes"
 // runtimeConfigDefaults 是无活态存储的 CONFIG 参数出厂默认值（与 Redis 对齐）。
 var runtimeConfigDefaults = map[string]string{
 	"maxmemory":               "0",
+	"maxmemory-resident":      "0",
+	"maxmemory-strict":        "no",
 	"maxmemory-clients":       "0",
 	"maxmemory-samples":       "5",
 	"max-rdb-snapshots":       "0",
@@ -58,6 +60,26 @@ func (h *Handler) InitRuntimeConfig(vals map[string]string) {
 	if bytes, ok := parseMemoryBytes(rc["maxmemory"]); ok {
 		rc["maxmemory"] = strconv.FormatInt(bytes, 10)
 		h.maxMemoryBytes.Store(bytes)
+	}
+	if residentBytes, ok := parseMemoryBytes(rc["maxmemory-resident"]); ok {
+		rc["maxmemory-resident"] = strconv.FormatInt(residentBytes, 10)
+		h.maxMemoryResidentBytes.Store(residentBytes)
+	} else {
+		// R4b：启动配置里的非法 resident 限额——告警并回退 0（禁用）。
+		logger.Logger.Warn().Str("maxmemory_resident", rc["maxmemory-resident"]).
+			Msg("maxmemory-resident 非法（需内存值），已回退 0（禁用）")
+		rc["maxmemory-resident"] = "0"
+		h.maxMemoryResidentBytes.Store(0)
+	}
+	if strict, ok := canonicalYesNoConfig(rc["maxmemory-strict"]); ok {
+		rc["maxmemory-strict"] = strict
+		h.maxMemoryStrict.Store(strict == "yes")
+	} else {
+		// R4b：启动配置里的非法 strict 模式——告警并回退 no。
+		logger.Logger.Warn().Str("maxmemory_strict", rc["maxmemory-strict"]).
+			Msg("maxmemory-strict 非法（需 yes/no），已回退 no")
+		rc["maxmemory-strict"] = "no"
+		h.maxMemoryStrict.Store(false)
 	}
 	if pol, ok := parseEvictionPolicy(strings.ToLower(rc["maxmemory-policy"])); ok {
 		rc["maxmemory-policy"] = pol.name()
@@ -119,6 +141,19 @@ func parseMaxRDBSnapshots(value string) (int64, bool) {
 	return n, err == nil && n >= 0
 }
 
+// canonicalYesNoConfig 规范化 yes/no 配置值（大小写不敏感，忽略首尾空白）；
+// 非法值返回 false。
+func canonicalYesNoConfig(value string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "yes":
+		return "yes", true
+	case "no":
+		return "no", true
+	default:
+		return "", false
+	}
+}
+
 // configGetAll 返回 BoltDB 支持的可查询配置项（name, value 对）。
 // Redis 有数百项，BoltDB 仅暴露这些；CONFIG GET <pattern> 用 glob 匹配此集合。
 // slowlog-*/masteruser/masterauth 读活态存储；其余读 runtimeConfig（CONFIG SET 生效值）。
@@ -129,6 +164,8 @@ func (h *Handler) configGetAll() [][2]string {
 		{"save", h.runtimeConfigValue("save")},
 		{"appendonly", h.runtimeConfigValue("appendonly")},
 		{"maxmemory", h.runtimeConfigValue("maxmemory")},
+		{"maxmemory-resident", h.runtimeConfigValue("maxmemory-resident")},
+		{"maxmemory-strict", h.runtimeConfigValue("maxmemory-strict")},
 		{"maxmemory-clients", h.runtimeConfigValue("maxmemory-clients")},
 		{"maxmemory-policy", h.runtimeConfigValue("maxmemory-policy")},
 		{"maxmemory-samples", h.runtimeConfigValue("maxmemory-samples")},
@@ -221,6 +258,24 @@ func (h *Handler) handleCONFIG(state *connState, args [][]byte, remoteAddr strin
 			h.clientMemoryConfigChanged()
 			// C2 P2：淘汰策略下限额下调立即淘汰（对齐 Redis CONFIG SET maxmemory）。
 			h.maybeEvictForMemory()
+		case "maxmemory-resident":
+			bytes, ok := parseMemoryBytes(val)
+			if !ok {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'maxmemory-resident') - " +
+					"argument must be a memory value")
+			}
+			h.setRuntimeConfigValue("maxmemory-resident", strconv.FormatInt(bytes, 10))
+			h.maxMemoryResidentBytes.Store(bytes)
+			// 与 maxmemory 一致：淘汰策略下限额下调立即同步淘汰。
+			h.maybeEvictForMemory()
+		case "maxmemory-strict":
+			canon, ok := canonicalYesNoConfig(val)
+			if !ok {
+				return proto.NewError("ERR CONFIG SET failed (possibly related to argument 'maxmemory-strict') - " +
+					"argument(s) must be one of the following: no, yes")
+			}
+			h.setRuntimeConfigValue("maxmemory-strict", canon)
+			h.maxMemoryStrict.Store(canon == "yes")
 		case "maxmemory-clients":
 			canon, pctErr, ok := canonicalMaxMemoryClientsValue(val)
 			if !ok {

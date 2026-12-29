@@ -275,6 +275,8 @@ func main() {
 		)
 		runtimeVals = map[string]string{
 			"maxmemory":             loadedConfig.Server.MaxMemory,
+			"maxmemory-resident":    loadedConfig.Server.MaxMemoryResident,
+			"maxmemory-strict":      loadedConfig.Server.MaxMemoryStrict,
 			"maxmemory-clients":     loadedConfig.Server.MaxMemoryClients,
 			"maxmemory-policy":      loadedConfig.Server.MaxMemoryPolicy,
 			"maxmemory-samples":     loadedConfig.Server.MaxMemorySamples,

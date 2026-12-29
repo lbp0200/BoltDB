@@ -793,6 +793,34 @@ else
   check "INFO memory RSS zero when unavailable" "0" "${rss:-0}"
 fi
 
+# R4b: RSS 硬上限配置（maxmemory-resident / maxmemory-strict）
+resident=$($RCLI CONFIG GET maxmemory-resident | tr -d '\r' | tail -n1)
+check "default maxmemory-resident" "0" "$resident"
+strict=$($RCLI CONFIG GET maxmemory-strict | tr -d '\r' | tail -n1)
+check "default maxmemory-strict" "no" "$strict"
+result=$($RCLI CONFIG SET maxmemory-resident 1gb)
+check "CONFIG SET maxmemory-resident 1gb" "OK" "$result"
+resident=$($RCLI CONFIG GET maxmemory-resident | tr -d '\r' | tail -n1)
+check "CONFIG GET maxmemory-resident normalized" "1073741824" "$resident"
+result=$($RCLI CONFIG SET maxmemory-resident bad 2>&1 || true)
+check_contains "CONFIG SET maxmemory-resident invalid" "memory value" "$result"
+resident=$($RCLI CONFIG GET maxmemory-resident | tr -d '\r' | tail -n1)
+check "maxmemory-resident unchanged after invalid" "1073741824" "$resident"
+result=$($RCLI CONFIG SET maxmemory-strict YES)
+check "CONFIG SET maxmemory-strict YES" "OK" "$result"
+strict=$($RCLI CONFIG GET maxmemory-strict | tr -d '\r' | tail -n1)
+check "CONFIG GET maxmemory-strict normalized" "yes" "$strict"
+result=$($RCLI CONFIG SET maxmemory-strict maybe 2>&1 || true)
+check_contains "CONFIG SET maxmemory-strict invalid" "no, yes" "$result"
+strict=$($RCLI CONFIG GET maxmemory-strict | tr -d '\r' | tail -n1)
+check "maxmemory-strict unchanged after invalid" "yes" "$strict"
+result=$($RCLI INFO memory)
+for field in maxmemory_resident maxmemory_resident_human maxmemory_strict; do
+  check_contains "INFO memory has $field" "${field}:" "$result"
+done
+$RCLI CONFIG SET maxmemory-resident 0 >/dev/null
+$RCLI CONFIG SET maxmemory-strict no >/dev/null
+
 # ===================== SUMMARY =====================
 section "SUMMARY"
 

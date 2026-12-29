@@ -64,6 +64,8 @@ max-clients = 200
 timeout = 30
 max-rdb-snapshots = "6"
 load-latest-rdb = "on-startup"
+maxmemory-resident = "2gb"
+maxmemory-strict = "yes"
 
 [memory]
 max-input-bytes = "2GB"
@@ -84,6 +86,8 @@ require = true
 	assert.Equal(t, 200, cfg.Server.MaxClients)
 	assert.Equal(t, "6", cfg.Server.MaxRDBSnapshots)
 	assert.Equal(t, "on-startup", cfg.Server.LoadLatestRDB)
+	assert.Equal(t, "2gb", cfg.Server.MaxMemoryResident)
+	assert.Equal(t, "yes", cfg.Server.MaxMemoryStrict)
 	assert.Equal(t, "2GB", cfg.Memory.MaxInputBytes)
 	assert.Equal(t, "127.0.0.1:6337", cfg.Replication.ReplicaOf)
 	assert.True(t, cfg.TLS.Require)
@@ -163,6 +167,33 @@ func TestApplyConfigOverlay(t *testing.T) {
 	assert.True(t, set["dir"])
 }
 
+// TestLoadConfigFile_MaxMemoryResidentFields 覆盖新字段的 TOML 加载：合法值原样
+// 传递（规范化与非法回退由 server.InitRuntimeConfig 启动校验负责）。
+func TestLoadConfigFile_MaxMemoryResidentFields(t *testing.T) {
+	t.Parallel()
+	validPath := filepath.Join(t.TempDir(), "valid.toml")
+	validContent := `[server]
+maxmemory-resident = "512mb"
+maxmemory-strict = "YES"
+`
+	assert.NoError(t, os.WriteFile(validPath, []byte(validContent), 0o600))
+	cfg, err := loadConfigFile(validPath)
+	assert.NoError(t, err)
+	assert.Equal(t, "512mb", cfg.Server.MaxMemoryResident)
+	assert.Equal(t, "YES", cfg.Server.MaxMemoryStrict)
+
+	invalidPath := filepath.Join(t.TempDir(), "invalid.toml")
+	invalidContent := `[server]
+maxmemory-resident = "bogus"
+maxmemory-strict = "maybe"
+`
+	assert.NoError(t, os.WriteFile(invalidPath, []byte(invalidContent), 0o600))
+	cfg, err = loadConfigFile(invalidPath)
+	assert.NoError(t, err)
+	assert.Equal(t, "bogus", cfg.Server.MaxMemoryResident)
+	assert.Equal(t, "maybe", cfg.Server.MaxMemoryStrict)
+}
+
 func TestDumpConfigTemplateTo(t *testing.T) {
 	t.Parallel()
 	var buf strings.Builder
@@ -173,6 +204,8 @@ func TestDumpConfigTemplateTo(t *testing.T) {
 	assert.True(t, strings.Contains(out, "[replication]"))
 	assert.True(t, strings.Contains(out, "[tls]"))
 	assert.True(t, strings.Contains(out, "boltDB --dump-config > boltdb.toml"))
+	assert.True(t, strings.Contains(out, "maxmemory-resident = \"0\""))
+	assert.True(t, strings.Contains(out, "maxmemory-strict = \"no\""))
 	assert.False(t, strings.Contains(out, "backlog-size"))
 
 	// The dumped template must load cleanly (no unknown keys, no syntax error).
@@ -182,6 +215,8 @@ func TestDumpConfigTemplateTo(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Equal(t, ":6337", cfg.Server.Addr)
 	assert.Equal(t, "1GB", cfg.Memory.MaxInputBytes)
+	assert.Equal(t, "", cfg.Server.MaxMemoryResident)
+	assert.Equal(t, "", cfg.Server.MaxMemoryStrict)
 }
 
 func TestCheckNoPositionalArgs(t *testing.T) {
