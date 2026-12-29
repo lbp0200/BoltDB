@@ -1131,6 +1131,7 @@ def run_all(host="127.0.0.1", port=6379):
     test_acl(r)
     test_r2a_maxmemory_save_lua(r)
     test_r2b_tracking_resp3(r)
+    test_p1_lua_rdb_rss(r)
 
     print()
     print("=" * 60)
@@ -1543,6 +1544,119 @@ def test_r2b_tracking_resp3(r):
             target.disconnect()
         r.delete("py:r2:tr:key", "py:r2:tr:ttl", "py:r2:tr:self",
                  "py:r2:tr:opt:no", "py:r2:tr:opt:yes", "py:r2:tr:redir")
+
+
+def test_p1_lua_rdb_rss(r):
+    """P1：R3 Lua 阶段 4、R5 RDB 配置/保留计数、R4b RSS INFO 字段端到端覆盖。"""
+    section("P1 LUA STAGE4 / RDB CONFIG / RSS INFO")
+
+    # R3：管理命令/嵌套脚本拒绝；允许命令仍可用
+    check_b("Lua pcall CONFIG rejected",
+            "ERR This Redis command is not allowed from script",
+            r.eval("local rr = redis.pcall('CONFIG','GET','maxmemory'); return rr.err", 0))
+    check_b("Lua nested EVAL rejected",
+            "ERR This Redis command is not allowed from script",
+            r.eval("local rr = redis.pcall('EVAL','return 1','0'); return rr.err", 0))
+    check("Lua PUBLISH allowed", 0,
+          r.eval("return redis.call('PUBLISH','py:p1:ch','x')", 0))
+
+    # R3：复制 API 常量/返回值/明确不支持边界
+    check("Lua REPL constants", [3, 1, 2, 0],
+          r.eval("return {redis.REPL_ALL,redis.REPL_AOF,redis.REPL_REPLICA,redis.REPL_NONE}", 0))
+    check_nil("Lua set_repl REPL_ALL nil",
+              r.eval("return redis.set_repl(redis.REPL_ALL)", 0))
+    check("Lua replicate_commands", 1,
+          r.eval("return redis.replicate_commands()", 0))
+    check_err("Lua set_repl REPL_NONE unsupported",
+              "REPL_NONE and REPL_AOF are not supported by BoltDB",
+              lambda: r.eval("return redis.set_repl(redis.REPL_NONE)", 0))
+    check_err("Lua set_repl REPL_AOF unsupported",
+              "REPL_NONE and REPL_AOF are not supported by BoltDB",
+              lambda: r.eval("return redis.set_repl(redis.REPL_AOF)", 0))
+    check_err("Lua set_repl invalid flags",
+              "Invalid replication flags",
+              lambda: r.eval("return redis.set_repl(99)", 0))
+
+    # R3：脚本内 ACL 继承 principal，拒绝文案为脚本专用
+    kw = r.connection_pool.connection_kwargs
+    host, port = kw.get("host"), kw.get("port")
+    r.execute_command("ACL", "SETUSER", "py_p1_lua", "on", ">pw",
+                      "~allowed:*", "&allowed:*", "+eval", "+get", "+set", "+publish")
+    r.execute_command("ACL", "SETUSER", "py_p1_cmd", "on", ">pw",
+                      "~*", "&*", "+eval")
+    lu = redis.Redis(host=host, port=port, username="py_p1_lua", password="pw",
+                     socket_timeout=5)
+    cmd_user = redis.Redis(host=host, port=port, username="py_p1_cmd", password="pw",
+                           socket_timeout=5)
+    try:
+        check("Lua ACL allowed key", b"OK",
+              lu.eval("return redis.call('SET','allowed:p1','yes')", 0))
+        check_b("Lua ACL key denied",
+                "ERR ACL failure in script: No permissions to access a key",
+                lu.eval("local rr = redis.pcall('GET','denied:p1'); return rr.err", 0))
+        check_b("Lua ACL channel denied",
+                "ERR ACL failure in script: No permissions to access a channel",
+                lu.eval("local rr = redis.pcall('PUBLISH','denied:p1','x'); return rr.err", 0))
+        check_b("Lua ACL command denied",
+                "ERR ACL failure in script: User py_p1_cmd has no permissions to run the 'set' command",
+                cmd_user.eval("local rr = redis.pcall('SET','x','y'); return rr.err", 0))
+    finally:
+        lu.close()
+        cmd_user.close()
+        r.delete("allowed:p1")
+        r.execute_command("ACL", "DELUSER", "py_p1_lua", "py_p1_cmd")
+
+    # R5a/b：RDB 保留与启动恢复配置、INFO persistence 扩展计数
+    check("default max-rdb-snapshots", b"0",
+          r.execute_command("CONFIG", "GET", "max-rdb-snapshots")[1])
+    check("CONFIG SET max-rdb-snapshots", b"OK",
+          r.execute_command("CONFIG", "SET", "max-rdb-snapshots", "2"))
+    check("CONFIG GET max-rdb-snapshots", b"2",
+          r.execute_command("CONFIG", "GET", "max-rdb-snapshots")[1])
+    for bad in ("-1", "not-a-number"):
+        check_err(f"CONFIG SET max-rdb-snapshots invalid {bad}",
+                  "non-negative integer",
+                  lambda v=bad: r.execute_command("CONFIG", "SET", "max-rdb-snapshots", v))
+    check("max-rdb-snapshots unchanged after invalid", b"2",
+          r.execute_command("CONFIG", "GET", "max-rdb-snapshots")[1])
+
+    check("default load-latest-rdb", b"off",
+          r.execute_command("CONFIG", "GET", "load-latest-rdb")[1])
+    check("CONFIG SET load-latest-rdb canonical", b"OK",
+          r.execute_command("CONFIG", "SET", "load-latest-rdb", "ON-STARTUP"))
+    check("CONFIG GET load-latest-rdb canonical", b"on-startup",
+          r.execute_command("CONFIG", "GET", "load-latest-rdb")[1])
+    check_err("CONFIG SET load-latest-rdb invalid",
+              "off, on-startup",
+              lambda: r.execute_command("CONFIG", "SET", "load-latest-rdb", "bad"))
+    check("load-latest-rdb unchanged after invalid", b"on-startup",
+          r.execute_command("CONFIG", "GET", "load-latest-rdb")[1])
+
+    persist = r.info("persistence")
+    for field in ("rdb_snapshots_pruned", "rdb_snapshot_prune_errors"):
+        check(f"INFO persistence has {field}", True, field in persist)
+    before_pruned = int(persist.get("rdb_snapshots_pruned", 0))
+    r.execute_command("CONFIG", "SET", "max-rdb-snapshots", "1")
+    check("SAVE #1 for retention", True, r.save())
+    check("SAVE #2 for retention", True, r.save())
+    after_pruned = int(r.info("persistence").get("rdb_snapshots_pruned", 0))
+    check("RDB retention prunes previous snapshot", True, after_pruned >= before_pruned + 1)
+    r.execute_command("CONFIG", "SET", "max-rdb-snapshots", "0")
+    r.execute_command("CONFIG", "SET", "load-latest-rdb", "off")
+
+    # R4b：RSS 真实观测字段及来源标记（非 Linux 允许明确 unsupported）
+    mem = r.info("memory")
+    check("INFO memory used_memory_rss", True, "used_memory_rss" in mem)
+    check("INFO memory used_memory_rss_human", True, "used_memory_rss_human" in mem)
+    check("INFO memory mem_fragmentation_ratio", True, "mem_fragmentation_ratio" in mem)
+    rss_source = mem.get("used_memory_rss_source")
+    check("INFO memory used_memory_rss_source valid",
+          True, rss_source in ("proc_statm", "unsupported", "error"))
+    rss = int(mem.get("used_memory_rss", 0))
+    if rss_source == "proc_statm":
+        check("INFO memory real RSS positive", True, rss > 0)
+    else:
+        check("INFO memory RSS zero when unavailable", True, rss == 0)
 
 
 def main():

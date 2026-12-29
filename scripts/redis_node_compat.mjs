@@ -740,6 +740,118 @@ async function test_r2b_tracking_resp3(r, port) {
   }
 }
 
+async function test_p1_lua_rdb_rss(r, port) {
+  section("P1 LUA STAGE4 / RDB CONFIG / RSS INFO");
+
+  // R3：管理命令/嵌套脚本拒绝；允许命令仍可用
+  checkBulk("Lua pcall CONFIG rejected",
+    "ERR This Redis command is not allowed from script",
+    await r.sendCommand(["EVAL", "local rr = redis.pcall('CONFIG','GET','maxmemory'); return rr.err", "0"]));
+  checkBulk("Lua nested EVAL rejected",
+    "ERR This Redis command is not allowed from script",
+    await r.sendCommand(["EVAL", "local rr = redis.pcall('EVAL','return 1','0'); return rr.err", "0"]));
+  check("Lua PUBLISH allowed", 0,
+    await r.sendCommand(["EVAL", "return redis.call('PUBLISH','nd:p1:ch','x')", "0"]));
+
+  // R3：复制 API 常量/返回值/明确不支持边界
+  check("Lua REPL constants", [3, 1, 2, 0],
+    await r.sendCommand(["EVAL", "return {redis.REPL_ALL,redis.REPL_AOF,redis.REPL_REPLICA,redis.REPL_NONE}", "0"]));
+  checkNil("Lua set_repl REPL_ALL nil",
+    await r.sendCommand(["EVAL", "return redis.set_repl(redis.REPL_ALL)", "0"]));
+  check("Lua replicate_commands", 1,
+    await r.sendCommand(["EVAL", "return redis.replicate_commands()", "0"]));
+  await expectNodeReject("Lua set_repl REPL_NONE unsupported",
+    "REPL_NONE and REPL_AOF are not supported by BoltDB",
+    () => r.sendCommand(["EVAL", "return redis.set_repl(redis.REPL_NONE)", "0"]));
+  await expectNodeReject("Lua set_repl REPL_AOF unsupported",
+    "REPL_NONE and REPL_AOF are not supported by BoltDB",
+    () => r.sendCommand(["EVAL", "return redis.set_repl(redis.REPL_AOF)", "0"]));
+  await expectNodeReject("Lua set_repl invalid flags",
+    "Invalid replication flags",
+    () => r.sendCommand(["EVAL", "return redis.set_repl(99)", "0"]));
+
+  // R3：脚本内 ACL 继承 principal，拒绝文案为脚本专用
+  await r.sendCommand(["ACL", "SETUSER", "nd_p1_lua", "on", ">pw",
+    "~allowed:*", "&allowed:*", "+eval", "+get", "+set", "+publish"]);
+  await r.sendCommand(["ACL", "SETUSER", "nd_p1_cmd", "on", ">pw", "~*", "&*", "+eval"]);
+  const lu = createClient({ url: `redis://127.0.0.1:${port}`, username: "nd_p1_lua", password: "pw" });
+  const cmdUser = createClient({ url: `redis://127.0.0.1:${port}`, username: "nd_p1_cmd", password: "pw" });
+  await lu.connect();
+  await cmdUser.connect();
+  try {
+    checkBulk("Lua ACL allowed key", "OK",
+      await lu.sendCommand(["EVAL", "return redis.call('SET','allowed:p1','yes')", "0"]));
+    checkBulk("Lua ACL key denied",
+      "ERR ACL failure in script: No permissions to access a key",
+      await lu.sendCommand(["EVAL", "local rr = redis.pcall('GET','denied:p1'); return rr.err", "0"]));
+    checkBulk("Lua ACL channel denied",
+      "ERR ACL failure in script: No permissions to access a channel",
+      await lu.sendCommand(["EVAL", "local rr = redis.pcall('PUBLISH','denied:p1','x'); return rr.err", "0"]));
+    checkBulk("Lua ACL command denied",
+      "ERR ACL failure in script: User nd_p1_cmd has no permissions to run the 'set' command",
+      await cmdUser.sendCommand(["EVAL", "local rr = redis.pcall('SET','x','y'); return rr.err", "0"]));
+  } finally {
+    try { await lu.quit(); } catch {}
+    try { await cmdUser.quit(); } catch {}
+    await r.del("allowed:p1");
+    await r.sendCommand(["ACL", "DELUSER", "nd_p1_lua", "nd_p1_cmd"]);
+  }
+
+  // R5a/b：RDB 保留与启动恢复配置、INFO persistence 扩展计数
+  let cfg = await r.sendCommand(["CONFIG", "GET", "max-rdb-snapshots"]);
+  check("default max-rdb-snapshots", "0", cfg[1]);
+  check("CONFIG SET max-rdb-snapshots", "OK",
+    await r.sendCommand(["CONFIG", "SET", "max-rdb-snapshots", "2"]));
+  cfg = await r.sendCommand(["CONFIG", "GET", "max-rdb-snapshots"]);
+  check("CONFIG GET max-rdb-snapshots", "2", cfg[1]);
+  for (const bad of ["-1", "not-a-number"]) {
+    await expectNodeReject(`CONFIG SET max-rdb-snapshots invalid ${bad}`,
+      "non-negative integer",
+      () => r.sendCommand(["CONFIG", "SET", "max-rdb-snapshots", bad]));
+  }
+  cfg = await r.sendCommand(["CONFIG", "GET", "max-rdb-snapshots"]);
+  check("max-rdb-snapshots unchanged after invalid", "2", cfg[1]);
+
+  cfg = await r.sendCommand(["CONFIG", "GET", "load-latest-rdb"]);
+  check("default load-latest-rdb", "off", cfg[1]);
+  check("CONFIG SET load-latest-rdb canonical", "OK",
+    await r.sendCommand(["CONFIG", "SET", "load-latest-rdb", "ON-STARTUP"]));
+  cfg = await r.sendCommand(["CONFIG", "GET", "load-latest-rdb"]);
+  check("CONFIG GET load-latest-rdb canonical", "on-startup", cfg[1]);
+  await expectNodeReject("CONFIG SET load-latest-rdb invalid", "off, on-startup",
+    () => r.sendCommand(["CONFIG", "SET", "load-latest-rdb", "bad"]));
+  cfg = await r.sendCommand(["CONFIG", "GET", "load-latest-rdb"]);
+  check("load-latest-rdb unchanged after invalid", "on-startup", cfg[1]);
+
+  const persist = await r.info("persistence");
+  for (const field of ["rdb_snapshots_pruned", "rdb_snapshot_prune_errors"]) {
+    check(`INFO persistence has ${field}`, true, nodeInfoField(persist, field) !== null);
+  }
+  const beforePruned = Number(nodeInfoField(persist, "rdb_snapshots_pruned"));
+  await r.sendCommand(["CONFIG", "SET", "max-rdb-snapshots", "1"]);
+  check("SAVE #1 for retention", "OK", await r.sendCommand(["SAVE"]));
+  check("SAVE #2 for retention", "OK", await r.sendCommand(["SAVE"]));
+  const afterPruned = Number(nodeInfoField(await r.info("persistence"), "rdb_snapshots_pruned"));
+  check("RDB retention prunes previous snapshot", true, afterPruned >= beforePruned + 1);
+  await r.sendCommand(["CONFIG", "SET", "max-rdb-snapshots", "0"]);
+  await r.sendCommand(["CONFIG", "SET", "load-latest-rdb", "off"]);
+
+  // R4b：RSS 真实观测字段及来源标记（非 Linux 允许明确 unsupported）
+  const mem = await r.info("memory");
+  check("INFO memory used_memory_rss", true, nodeInfoField(mem, "used_memory_rss") !== null);
+  check("INFO memory used_memory_rss_human", true, nodeInfoField(mem, "used_memory_rss_human") !== null);
+  check("INFO memory mem_fragmentation_ratio", true, nodeInfoField(mem, "mem_fragmentation_ratio") !== null);
+  const rssSource = nodeInfoField(mem, "used_memory_rss_source");
+  check("INFO memory used_memory_rss_source valid", true,
+    ["proc_statm", "unsupported", "error"].includes(rssSource));
+  const rss = Number(nodeInfoField(mem, "used_memory_rss"));
+  if (rssSource === "proc_statm") {
+    check("INFO memory real RSS positive", true, rss > 0);
+  } else {
+    check("INFO memory RSS zero when unavailable", true, rss === 0);
+  }
+}
+
 async function run_all(port) {
   const r = createClient({ url: `redis://127.0.0.1:${port}` });
   await r.connect();
@@ -763,6 +875,7 @@ async function run_all(port) {
     await test_acl(r, port);
     await test_r2a_maxmemory_save_lua(r);
     await test_r2b_tracking_resp3(r, port);
+    await test_p1_lua_rdb_rss(r, port);
   } finally {
     try { await r.quit(); } catch (e) { /* ignore quit errors */ }
   }

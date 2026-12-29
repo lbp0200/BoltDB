@@ -7,6 +7,7 @@
 
 | 报告 | 主题 | 结果 |
 |---|---|---|
+| `p1-client-suite-new-features-2026-12-28.md` | P1 三语言客户端补新能力覆盖 | R3 Lua/R5 RDB/R4b RSS 断言；本机 py/cli/node 全绿，118 Linux py/node PASS（proc_statm） |
 | `documentation-sync-review-2026-12-27.md` | 近期改动文档同步评审 | 代码/CHANGELOG/兼容性/路线图/AGENTS 对照；过时状态与预算修正 |
 | `maxmemory-test-determinism-2026-12-27.md` | maxmemory 淘汰测试确定性 | GC 与 LRU 采样双根因；淘汰测试 10 轮、server 3 轮、integration 全包 PASS |
 | `repl-current-ts-cache-2026-12-27.md` | REPLLOG 水位缓存与 ROLE 退化 | ROLE/Sentinel 0.49s；store/replication/复制回归及 integration 全包 PASS |
