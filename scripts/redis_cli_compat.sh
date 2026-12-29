@@ -689,6 +689,110 @@ result=$($RCLI FUNCTION LIST)
 check_contains "FUNCTION LIST" "cli_r2_echo" "$result"
 $RCLI DEL cli:r2:lua >/dev/null
 
+# ===================== 20. P1 LUA STAGE4 / RDB CONFIG / RSS INFO =====================
+section "20. P1 LUA STAGE4 / RDB CONFIG / RSS INFO"
+
+# R3: 管理命令/嵌套脚本拒绝；允许命令仍可用
+result=$($RCLI EVAL "local rr = redis.pcall('CONFIG','GET','maxmemory'); return rr.err" 0)
+check_contains "Lua pcall CONFIG rejected" "This Redis command is not allowed from script" "$result"
+result=$($RCLI EVAL "local rr = redis.pcall('EVAL','return 1','0'); return rr.err" 0)
+check_contains "Lua nested EVAL rejected" "This Redis command is not allowed from script" "$result"
+result=$($RCLI EVAL "return redis.call('PUBLISH','cli:p1:ch','x')" 0)
+check_int "Lua PUBLISH allowed" "0" "$result"
+
+# R3: 复制 API 常量/返回值/明确不支持边界
+result=$($RCLI EVAL "return {redis.REPL_ALL,redis.REPL_AOF,redis.REPL_REPLICA,redis.REPL_NONE}" 0)
+check_contains "Lua REPL constants" "3" "$result"
+check_contains "Lua REPL constants AOF" "1" "$result"
+check_contains "Lua REPL constants REPLICA" "2" "$result"
+check_contains "Lua REPL constants NONE" "0" "$result"
+result=$($RCLI EVAL "return redis.set_repl(redis.REPL_ALL)" 0)
+check "Lua set_repl REPL_ALL nil" "(nil)" "$result"
+result=$($RCLI EVAL "return redis.replicate_commands()" 0)
+check_int "Lua replicate_commands" "1" "$result"
+result=$($RCLI EVAL "return redis.set_repl(redis.REPL_NONE)" 0 2>&1 || true)
+check_contains "Lua set_repl REPL_NONE unsupported" "REPL_NONE and REPL_AOF are not supported by BoltDB" "$result"
+result=$($RCLI EVAL "return redis.set_repl(redis.REPL_AOF)" 0 2>&1 || true)
+check_contains "Lua set_repl REPL_AOF unsupported" "REPL_NONE and REPL_AOF are not supported by BoltDB" "$result"
+result=$($RCLI EVAL "return redis.set_repl(99)" 0 2>&1 || true)
+check_contains "Lua set_repl invalid flags" "Invalid replication flags" "$result"
+
+# R3: 脚本内 ACL 继承 principal，拒绝文案为脚本专用
+$RCLI ACL SETUSER cli_p1_lua on '>pw' '~allowed:*' '&allowed:*' '+eval' '+get' '+set' '+publish' >/dev/null
+$RCLI ACL SETUSER cli_p1_cmd on '>pw' '~*' '&*' '+eval' >/dev/null
+result=$(redis-cli -p $BOLTDB_PORT --user cli_p1_lua --pass pw --no-auth-warning EVAL "return redis.call('SET','allowed:p1','yes')" 0 2>&1 || true)
+check "Lua ACL allowed key" "OK" "$result"
+result=$(redis-cli -p $BOLTDB_PORT --user cli_p1_lua --pass pw --no-auth-warning EVAL "local rr = redis.pcall('GET','denied:p1'); return rr.err" 0 2>&1 || true)
+check_contains "Lua ACL key denied" "ACL failure in script: No permissions to access a key" "$result"
+result=$(redis-cli -p $BOLTDB_PORT --user cli_p1_lua --pass pw --no-auth-warning EVAL "local rr = redis.pcall('PUBLISH','denied:p1','x'); return rr.err" 0 2>&1 || true)
+check_contains "Lua ACL channel denied" "ACL failure in script: No permissions to access a channel" "$result"
+result=$(redis-cli -p $BOLTDB_PORT --user cli_p1_cmd --pass pw --no-auth-warning EVAL "local rr = redis.pcall('SET','x','y'); return rr.err" 0 2>&1 || true)
+check_contains "Lua ACL command denied" "ACL failure in script: User cli_p1_cmd has no permissions to run the 'set' command" "$result"
+$RCLI DEL allowed:p1 >/dev/null
+$RCLI ACL DELUSER cli_p1_lua cli_p1_cmd >/dev/null
+
+# R5a/b: RDB 保留与启动恢复配置、INFO persistence 扩展计数
+result=$($RCLI CONFIG GET max-rdb-snapshots)
+check_contains "default max-rdb-snapshots" "0" "$result"
+result=$($RCLI CONFIG SET max-rdb-snapshots 2)
+check "CONFIG SET max-rdb-snapshots" "OK" "$result"
+result=$($RCLI CONFIG GET max-rdb-snapshots)
+check_contains "CONFIG GET max-rdb-snapshots" "2" "$result"
+result=$($RCLI CONFIG SET max-rdb-snapshots -1 2>&1 || true)
+check_contains "CONFIG SET max-rdb-snapshots invalid negative" "non-negative integer" "$result"
+result=$($RCLI CONFIG SET max-rdb-snapshots bad 2>&1 || true)
+check_contains "CONFIG SET max-rdb-snapshots invalid text" "non-negative integer" "$result"
+result=$($RCLI CONFIG GET max-rdb-snapshots)
+check_contains "max-rdb-snapshots unchanged after invalid" "2" "$result"
+
+result=$($RCLI CONFIG GET load-latest-rdb)
+check_contains "default load-latest-rdb" "off" "$result"
+result=$($RCLI CONFIG SET load-latest-rdb ON-STARTUP)
+check "CONFIG SET load-latest-rdb canonical" "OK" "$result"
+result=$($RCLI CONFIG GET load-latest-rdb)
+check_contains "CONFIG GET load-latest-rdb canonical" "on-startup" "$result"
+result=$($RCLI CONFIG SET load-latest-rdb bad 2>&1 || true)
+check_contains "CONFIG SET load-latest-rdb invalid" "off, on-startup" "$result"
+result=$($RCLI CONFIG GET load-latest-rdb)
+check_contains "load-latest-rdb unchanged after invalid" "on-startup" "$result"
+
+result=$($RCLI INFO persistence)
+for field in rdb_snapshots_pruned rdb_snapshot_prune_errors; do
+  check_contains "INFO persistence has $field" "${field}:" "$result"
+done
+before_pruned=$(printf "%s
+" "$result" | tr -d '\r' | awk -F: '$1=="rdb_snapshots_pruned"{print $2; exit}')
+$RCLI CONFIG SET max-rdb-snapshots 1 >/dev/null
+result=$($RCLI SAVE)
+check "SAVE #1 for retention" "OK" "$result"
+result=$($RCLI SAVE)
+check "SAVE #2 for retention" "OK" "$result"
+result=$($RCLI INFO persistence)
+after_pruned=$(printf "%s
+" "$result" | tr -d '\r' | awk -F: '$1=="rdb_snapshots_pruned"{print $2; exit}')
+check "RDB retention prunes previous snapshot" "1" "$([ "${after_pruned:-0}" -ge $(( ${before_pruned:-0} + 1 )) ] 2>/dev/null && echo 1 || echo 0)"
+$RCLI CONFIG SET max-rdb-snapshots 0 >/dev/null
+$RCLI CONFIG SET load-latest-rdb off >/dev/null
+
+# R4b: RSS 真实观测字段及来源标记（非 Linux 允许明确 unsupported）
+result=$($RCLI INFO memory)
+for field in used_memory_rss used_memory_rss_human used_memory_rss_source mem_fragmentation_ratio; do
+  check_contains "INFO memory has $field" "${field}:" "$result"
+done
+rss_source=$(printf "%s
+" "$result" | tr -d '\r' | awk -F: '$1=="used_memory_rss_source"{print $2; exit}')
+case "$rss_source" in
+  proc_statm|unsupported|error) check "INFO memory used_memory_rss_source valid" "1" "1" ;;
+  *) check "INFO memory used_memory_rss_source valid" "1" "0" ;;
+esac
+rss=$(printf "%s
+" "$result" | tr -d '\r' | awk -F: '$1=="used_memory_rss"{print $2; exit}')
+if [ "$rss_source" = "proc_statm" ]; then
+  check "INFO memory real RSS positive" "1" "$([ "${rss:-0}" -gt 0 ] 2>/dev/null && echo 1 || echo 0)"
+else
+  check "INFO memory RSS zero when unavailable" "0" "${rss:-0}"
+fi
+
 # ===================== SUMMARY =====================
 section "SUMMARY"
 
