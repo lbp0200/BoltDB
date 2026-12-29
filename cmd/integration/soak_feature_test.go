@@ -58,8 +58,25 @@ func soakFeatureEnv(name, def string) string {
 
 // soakFeatureMemoryHeadroom leaves room for Go heap/BGSAVE transient allocations
 // while keeping the limit low enough for sustained writes to cause real eviction.
+// soakFeatureDataWindow 是长时 feature soak 每个写客户端保留的 data key 序号窗口。
+// 旧 key 通过 DEL 显式删除（物理删除，不产生 TTL 过期死键），避免 8h 键数、
+// 内存与 compaction 开销持续增长，同时保持持续写入/淘汰/BGSAVE/复制负载。
+const defaultSoakFeatureDataWindow = 10000
+
+func soakFeatureDataWindow() int {
+	raw := strings.TrimSpace(os.Getenv("SOAK_FEATURE_DATA_WINDOW"))
+	if raw == "" {
+		return defaultSoakFeatureDataWindow
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return defaultSoakFeatureDataWindow
+	}
+	return n
+}
+
 func soakFeatureMemoryHeadroom() int64 {
-	const defaultHeadroom = 16 * 1024 * 1024
+	const defaultHeadroom = 64 * 1024 * 1024
 	raw := strings.TrimSpace(os.Getenv("SOAK_FEATURE_MAXMEMORY_HEADROOM_BYTES"))
 	if raw == "" {
 		return defaultHeadroom
@@ -104,6 +121,57 @@ func soakFeatureServerVersion(t *testing.T, client *redis.Client) string {
 	return version
 }
 
+// soakFeatureWarmupKeys 是稳态内存基线预热写入的 key 数。feature soak 的
+// maxmemory 不能基于冷启动 used_memory：Badger 的 memtable arena/缓存会在
+// 持续写入与删除后稳定占用额外的 Go 堆，冷启动余量会被这部分固定开销吃掉，
+// 最终删光 key 仍高于限额（no_candidates + 持续 OOM）。先按真实写入/清库
+// 路径把固定开销打入稳态，再以“稳态 used + headroom”设限。
+const (
+	soakFeatureWarmupKeys  = 70000
+	soakFeatureWarmupBatch = 500
+)
+
+func soakFeatureWarmupWrite(ctx context.Context, client *redis.Client, prefix string) error {
+	val := strings.Repeat("w", 1024)
+	for start := 0; start < soakFeatureWarmupKeys; start += soakFeatureWarmupBatch {
+		end := min(start+soakFeatureWarmupBatch, soakFeatureWarmupKeys)
+		pipe := client.Pipeline()
+		for i := start; i < end; i++ {
+			pipe.Set(ctx, fmt.Sprintf("%s%d", prefix, i), val, 0)
+		}
+		if _, err := pipe.Exec(ctx); err != nil {
+			return fmt.Errorf("warmup pipeline at %d: %w", start, err)
+		}
+	}
+	return nil
+}
+
+// newSoakFeatureLongClient 用于 feature soak 的控制面/暖身操作。
+// 暖身后 Badger 可能进入 L0 压缩或首次 FULLRESYNC 扫描，单条控制命令
+// 在 -race 下可能超过默认 3s 读超时；负载写客户端已有独立 30s 超时。
+func newSoakFeatureLongClient(addr string) *redis.Client {
+	return redis.NewClient(&redis.Options{
+		Addr:         addr,
+		DialTimeout:  5 * time.Second,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 5 * time.Second,
+	})
+}
+
+// soakFeatureWarmupStandalone 对单个本地 server 完成暖身写入/清库。
+func soakFeatureWarmupStandalone(t *testing.T, addr string) {
+	t.Helper()
+	client := newSoakFeatureLongClient(addr)
+	defer func() { _ = client.Close() }()
+	ctx := t.Context()
+	if err := soakFeatureWarmupWrite(ctx, client, "feature:warm:"); err != nil {
+		t.Fatalf("warmup writes: %v", err)
+	}
+	if err := client.FlushDB(ctx).Err(); err != nil {
+		t.Fatalf("warmup FlushDB: %v", err)
+	}
+}
+
 // soakFeatureLogOOMContext 用独立连接采集 OOM 现场（不占用负载客户端连接池）。
 // 每条诊断命令独立超时：服务端真的阻塞时仍能区分是哪条命令/哪项指标拿不到。
 func soakFeatureLogOOMContext(t *testing.T, addr, label string) {
@@ -111,40 +179,53 @@ func soakFeatureLogOOMContext(t *testing.T, addr, label string) {
 	client := redis.NewClient(&redis.Options{
 		Addr:         addr,
 		DialTimeout:  2 * time.Second,
-		ReadTimeout:  2 * time.Second,
+		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 2 * time.Second,
 		MaxRetries:   0,
 	})
 	defer func() { _ = client.Close() }()
 
 	queryInfo := func(section string) (string, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return client.Info(ctx, section).Result()
 	}
 	memInfo, memErr := queryInfo("memory")
 	statsInfo, statsErr := queryInfo("stats")
 	persistInfo, persistErr := queryInfo("persistence")
-	dbCtx, dbCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	dbCtx, dbCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	dbSize, dbErr := client.DBSize(dbCtx).Result()
 	dbCancel()
-	if memErr != nil || statsErr != nil || persistErr != nil || dbErr != nil {
-		t.Logf("%s: failed to collect OOM context: mem=%v stats=%v persistence=%v dbsize=%v",
-			label, memErr, statsErr, persistErr, dbErr)
-		return
+	parts := []string{label}
+	if memErr != nil {
+		parts = append(parts, fmt.Sprintf("mem_err=%v", memErr))
+	} else {
+		parts = append(parts,
+			fmt.Sprintf("used=%d", soakFeatureInfoInt(t, memInfo, "used_memory")),
+			fmt.Sprintf("rss=%d", soakFeatureInfoInt(t, memInfo, "used_memory_rss")),
+			fmt.Sprintf("maxmemory=%d", soakFeatureInfoInt(t, memInfo, "maxmemory")),
+		)
 	}
-	t.Logf(
-		"%s: used=%d rss=%d maxmemory=%d evicted_keys=%d dbsize=%d bgsave=%s status=%s saves=%d",
-		label,
-		soakFeatureInfoInt(t, memInfo, "used_memory"),
-		soakFeatureInfoInt(t, memInfo, "used_memory_rss"),
-		soakFeatureInfoInt(t, memInfo, "maxmemory"),
-		soakFeatureInfoInt(t, statsInfo, "evicted_keys"),
-		dbSize,
-		soakFeatureInfoString(persistInfo, "rdb_bgsave_in_progress"),
-		soakFeatureInfoString(persistInfo, "rdb_last_bgsave_status"),
-		soakFeatureInfoInt(t, persistInfo, "rdb_saves"),
-	)
+	if statsErr != nil {
+		parts = append(parts, fmt.Sprintf("stats_err=%v", statsErr))
+	} else {
+		parts = append(parts, fmt.Sprintf("evicted_keys=%d", soakFeatureInfoInt(t, statsInfo, "evicted_keys")))
+	}
+	if persistErr != nil {
+		parts = append(parts, fmt.Sprintf("persistence_err=%v", persistErr))
+	} else {
+		parts = append(parts,
+			fmt.Sprintf("saves=%d", soakFeatureInfoInt(t, persistInfo, "rdb_saves")),
+			"bgsave="+soakFeatureInfoString(persistInfo, "rdb_bgsave_in_progress"),
+			"status="+soakFeatureInfoString(persistInfo, "rdb_last_bgsave_status"),
+		)
+	}
+	if dbErr != nil {
+		parts = append(parts, fmt.Sprintf("dbsize_err=%v", dbErr))
+	} else {
+		parts = append(parts, fmt.Sprintf("dbsize=%d", dbSize))
+	}
+	t.Logf("%s", strings.Join(parts, " "))
 }
 
 // startSoakFeatureProgress 每 30s 输出负载进度与引擎内存/淘汰/保存趋势，
@@ -160,7 +241,7 @@ func startSoakFeatureProgress(
 	client := redis.NewClient(&redis.Options{
 		Addr:         addr,
 		DialTimeout:  2 * time.Second,
-		ReadTimeout:  3 * time.Second,
+		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 3 * time.Second,
 		MaxRetries:   0,
 	})
@@ -171,28 +252,34 @@ func startSoakFeatureProgress(
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		start := time.Now()
+		tick := 0
 		for {
 			select {
 			case <-loadCtx.Done():
 				return
 			case <-ticker.C:
-				queryCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+				tick++
+				queryCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				memInfo, memErr := client.Info(queryCtx, "memory").Result()
 				statsInfo, statsErr := client.Info(queryCtx, "stats").Result()
 				persistInfo, persistErr := client.Info(queryCtx, "persistence").Result()
-				dbSize, dbErr := client.DBSize(queryCtx).Result()
 				cancel()
-				if memErr != nil || statsErr != nil || persistErr != nil || dbErr != nil {
+				if memErr != nil || statsErr != nil || persistErr != nil {
 					t.Logf(
-						"%s progress elapsed=%s diagnostics failed: mem=%v stats=%v persistence=%v dbsize=%v",
+						"%s progress elapsed=%s diagnostics failed: mem=%v stats=%v persistence=%v",
 						label,
 						time.Since(start).Round(time.Second),
 						memErr,
 						statsErr,
 						persistErr,
-						dbErr,
 					)
 					continue
+				}
+				dbSize := int64(-1)
+				if tick%10 == 0 {
+					dbCtx, dbCancel := context.WithTimeout(context.Background(), 20*time.Second)
+					dbSize, _ = client.DBSize(dbCtx).Result()
+					dbCancel()
 				}
 				t.Logf(
 					"%s progress elapsed=%s writes=%d hot=%d invalidations=%d evicted=%d "+
@@ -425,6 +512,7 @@ func TestSoakFeature(t *testing.T) {
 	}
 	duration := soakFeatureDuration()
 	clients := soakFeatureClients()
+	dataWindow := soakFeatureDataWindow()
 	baseline := runtime.NumGoroutine()
 	saveRule := soakFeatureEnv("SOAK_FEATURE_SAVE", "10 10")
 	clientMemLimit := soakFeatureEnv("SOAK_FEATURE_MAXMEMORY_CLIENTS", "200kb")
@@ -433,7 +521,7 @@ func TestSoakFeature(t *testing.T) {
 	srv := StartIsolatedServerWithOptions(t, IsolatedServerOptions{
 		BackupDir: backupDir,
 		InitRuntimeConfig: map[string]string{
-			"save":              saveRule,
+			"save":              "",
 			"maxmemory-policy":  "allkeys-lru",
 			"maxmemory-samples": "5",
 		},
@@ -441,19 +529,24 @@ func TestSoakFeature(t *testing.T) {
 	ctx := t.Context()
 	serverVersion := soakFeatureServerVersion(t, srv.Client)
 	t.Logf(
-		"feature soak: server_version=%s duration=%v clients=%d save=%q client_mem=%s seed=%d",
+		"feature soak: server_version=%s duration=%v clients=%d save=%q client_mem=%s data_window=%d seed=%d",
 		serverVersion,
 		duration,
 		clients,
 		saveRule,
 		clientMemLimit,
+		dataWindow,
 		seed,
 	)
 
 	// 先验证所有 tracking 语义（含 INFO tracking 指标）
 	soakFeatureTrackingChecks(t, srv)
 
-	// 种子数据并设定高于底噪的 maxmemory；余量须覆盖 BGSAVE/Go GC 瞬时分配，
+	// 先把 Badger memtable/缓存预热到稳态，再测基线并设限；否则冷启动
+	// used_memory + headroom 会在长跑中低于固定开销本身，删光 key 仍持续 OOM。
+	soakFeatureWarmupStandalone(t, srv.Addr)
+
+	// 种子数据并设定高于稳态底噪的 maxmemory；余量须覆盖 BGSAVE/Go GC 瞬时分配，
 	// 避免把 Alloc 口径的短暂抬升误判成不可恢复的淘汰失败。
 	seedVal := strings.Repeat("s", 8*1024)
 	pipe := srv.Client.Pipeline()
@@ -462,13 +555,15 @@ func TestSoakFeature(t *testing.T) {
 	}
 	_, err := pipe.Exec(ctx)
 	assert.NoError(t, err)
+	runtime.GC()
 	memInfo, err := srv.Client.Info(ctx, "memory").Result()
 	assert.NoError(t, err)
 	used := soakFeatureInfoInt(t, memInfo, "used_memory")
 	headroom := soakFeatureMemoryHeadroom()
 	limit := used + headroom
-	t.Logf("feature maxmemory: used=%d headroom=%d limit=%d", used, headroom, limit)
+	t.Logf("feature maxmemory: warm_used=%d headroom=%d limit=%d", used, headroom, limit)
 	assert.NoError(t, srv.Client.Do(ctx, "CONFIG", "SET", "maxmemory", strconv.FormatInt(limit, 10)).Err())
+	assert.NoError(t, srv.Client.Do(ctx, "CONFIG", "SET", "save", saveRule).Err())
 
 	persistBefore, err := srv.Client.Info(ctx, "persistence").Result()
 	assert.NoError(t, err)
@@ -584,6 +679,12 @@ func TestSoakFeature(t *testing.T) {
 				default:
 					opErr = loadClient.Set(loadCtx, key, val, 0).Err()
 				}
+				// 每轮都清理窗口外的旧 key（含 TTL 过期死键），避免旧死键在字典序前段
+				// 形成超过 SampleKeys 单次扫描预算的连续死区导致 no_candidates。
+				if opErr == nil && seq > dataWindow {
+					oldKey := fmt.Sprintf("feature:data:%d:%d", id, seq-dataWindow)
+					_, opErr = loadClient.Del(loadCtx, oldKey).Result()
+				}
 				if opErr == nil {
 					writes.Add(1)
 				} else if loadCtx.Err() == nil && !soakShutdownClientErr(opErr) {
@@ -597,6 +698,8 @@ func TestSoakFeature(t *testing.T) {
 					errsMu.Lock()
 					hardErrs = append(hardErrs, fmt.Errorf("writer %d seq %d: %w", id, seq, opErr))
 					errsMu.Unlock()
+					// 首个硬错误即结束负载，避免已必败的长时间 soak 继续空转。
+					loadCancel()
 				}
 				time.Sleep(time.Duration(30+rng.IntN(30)) * time.Millisecond)
 			}

@@ -6,13 +6,15 @@
 #   2. TestSoakReplicationShortStrict (lifecycle chaos + strict full dataset comparison)
 #   3. TestSoakFeatureReplication   (replica apply tracking + propagated eviction DEL + BGSAVE)
 #
-# Default is the release profile (1h + 15m + 30m, 2 clients, 128MiB Alloc headroom).
-# The headroom covers Badger fixed caches/memtables in the MemStats.Alloc metric;
-# BGSAVE/GC transients still cross the limit and trigger real evictions, with any load
-# OOM remaining a hard failure. Smoke example (10 clients / 16MiB headroom):
+# Default is the release profile (1h + 15m + 30m, 2 clients, 64MiB headroom above the
+# warmed steady-state baseline). Feature tests warm Badger memtable/cache overhead
+# before setting maxmemory; cold-start used + headroom is below the steady baseline
+# and leads to evicting every key then OOM. BGSAVE/GC transients still cross the
+# limit and trigger real evictions, with any load OOM remaining a hard failure.
+# Smoke example (10 clients / 64MiB headroom above warmed baseline):
 #   FEATURE_STANDALONE_DURATION=3m FEATURE_REPLICATION_DURATION=2m \
 #   SOAK_REPL_SHORT_DURATION=1m FEATURE_SOAK_SAVE='1 1' \
-#   FEATURE_SOAK_MEMORY_HEADROOM_BYTES=16777216 \
+#   FEATURE_SOAK_MEMORY_HEADROOM_BYTES=67108864 \
 #   FEATURE_SOAK_ROOT=/tmp/bolt-feature-smoke ./scripts/run_feature_soak.sh
 #
 # Run long jobs detached (on the 118 build container):
@@ -38,7 +40,7 @@ REPLICATION_TIMEOUT="${FEATURE_REPLICATION_TIMEOUT:-2h}"
 CLIENTS="${FEATURE_SOAK_CLIENTS:-2}"
 SAVE_RULE="${FEATURE_SOAK_SAVE:-1 1}"
 CLIENT_MEM="${FEATURE_SOAK_CLIENT_MEM:-200kb}"
-MEMORY_HEADROOM_BYTES="${FEATURE_SOAK_MEMORY_HEADROOM_BYTES:-134217728}"
+MEMORY_HEADROOM_BYTES="${FEATURE_SOAK_MEMORY_HEADROOM_BYTES:-67108864}"
 SEED="${SOAK_REPL_SEED:-$(date '+%s')}"
 
 export GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.5}"
@@ -123,7 +125,7 @@ log "BoltDB feature soak (profile=feature)"
 log "Root: $OUT_ROOT"
 log "Durations: standalone=$STANDALONE_DURATION short_strict=$SHORT_STRICT_DURATION replication=$REPLICATION_DURATION"
 log "Features: RESP3 tracking + maxmemory allkeys-lru + maxmemory-clients + auto BGSAVE + replication"
-log "Memory headroom: $MEMORY_HEADROOM_BYTES bytes (OOM remains a hard failure)"
+log "Memory headroom: $MEMORY_HEADROOM_BYTES bytes above warmed baseline (OOM remains a hard failure)"
 log "Strict: full key/type/value comparison; convergence/lifecycle failures are fatal"
 log "========================================"
 
@@ -186,7 +188,7 @@ fi
     echo "- **Features**: RESP3 tracking (ON/OPTIN/BCAST/REDIRECT/TTL/FLUSH), allkeys-lru, maxmemory-clients/NO-EVICT, auto BGSAVE, replica apply invalidation"
     echo "- **Save Rule**: \`$SAVE_RULE\`"
     echo "- **Maxmemory Clients**: $CLIENT_MEM"
-    echo "- **Maxmemory Headroom**: $MEMORY_HEADROOM_BYTES bytes (automatic used-memory baseline + headroom)"
+    echo "- **Maxmemory Headroom**: $MEMORY_HEADROOM_BYTES bytes above warmed steady-state baseline"
     echo "- **OOM Policy**: any load OOM is a hard failure"
     echo "- **Strict Dataset Comparison**: full key set + type + value (no 2000-key cap)"
     echo "- **Strict Convergence/Lifecycle**: on"

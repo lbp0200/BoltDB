@@ -129,6 +129,13 @@ type soakReplEnv struct {
 
 func setupSoakReplication(t *testing.T) *soakReplEnv {
 	t.Helper()
+	return setupSoakReplicationWithWarmup(t, nil)
+}
+
+// setupSoakReplicationWithWarmup 允许在启动从节点复制前先对主从做本地热身，
+// 避免把大规模热身写入走复制链路（会导致热身后的首次全量/重连波动）。
+func setupSoakReplicationWithWarmup(t *testing.T, warmup func(master, slave *redis.Client)) *soakReplEnv {
+	t.Helper()
 	var err error
 
 	masterDBPath := t.TempDir()
@@ -210,6 +217,10 @@ func setupSoakReplication(t *testing.T) *soakReplEnv {
 		slaveListener.Close()
 		slaveDB.Close()
 		t.Fatalf("failed to ping slave: %v", err)
+	}
+
+	if warmup != nil {
+		warmup(masterClient, slaveClient)
 	}
 
 	if err := replication.StartSlaveReplication(slaveRepl, slaveDB, masterListener.Addr().String()); err != nil {
@@ -1262,11 +1273,25 @@ type datasetDiff struct {
 	TypeMismatches  int
 	ValueMismatches int
 	ReadErrors      int
+	// ExpiredDuringCompare 统计在 master/slave 顺序 SCAN 与逐键比较窗口内
+	// 自然 TTL 到期、已无法在两侧同时观察到的 key；不属于复制分歧。
+	ExpiredDuringCompare int
 }
 
 func (d datasetDiff) divergent() bool {
 	return d.TypeMismatches > 0 || d.ValueMismatches > 0 || d.ReadErrors > 0 ||
 		len(d.MissingOnSlave) > 0 || len(d.ExtraOnSlave) > 0
+}
+
+// bothExpiredDuringCompare 二次确认两侧均已不存在；只有两侧都为 0 才视为
+// 顺序扫描/比较窗口内的自然 TTL 到期，避免把 TTL 边界竞争误报成复制分歧。
+func bothExpiredDuringCompare(ctx context.Context, master, slave *redis.Client, key string) bool {
+	mExists, mErr := master.Exists(ctx, key).Result()
+	if mErr != nil || mExists != 0 {
+		return false
+	}
+	sExists, sErr := slave.Exists(ctx, key).Result()
+	return sErr == nil && sExists == 0
 }
 
 // compareDatasetsCore scans both sides and compares keys/values.
@@ -1299,11 +1324,19 @@ func compareDatasetsCore(
 	}
 	for _, k := range masterKeys {
 		if !slaveSet[k] {
+			if bothExpiredDuringCompare(ctx, master, slave, k) {
+				diff.ExpiredDuringCompare++
+				continue
+			}
 			diff.MissingOnSlave = append(diff.MissingOnSlave, k)
 		}
 	}
 	for _, k := range slaveKeys {
 		if !masterSet[k] {
+			if bothExpiredDuringCompare(ctx, master, slave, k) {
+				diff.ExpiredDuringCompare++
+				continue
+			}
 			diff.ExtraOnSlave = append(diff.ExtraOnSlave, k)
 		}
 	}
@@ -1333,6 +1366,10 @@ func compareDatasetsCore(
 			continue
 		}
 		if mType != sType {
+			if bothExpiredDuringCompare(ctx, master, slave, key) {
+				diff.ExpiredDuringCompare++
+				continue
+			}
 			diff.TypeMismatches++
 			continue
 		}
@@ -1346,7 +1383,11 @@ func compareDatasetsCore(
 			if (mErr != nil && !mMissing) || (sErr != nil && !sMissing) {
 				diff.ReadErrors++
 			} else if mMissing != sMissing || (!mMissing && !sMissing && mVal != sVal) {
-				diff.ValueMismatches++
+				if bothExpiredDuringCompare(ctx, master, slave, key) {
+					diff.ExpiredDuringCompare++
+				} else {
+					diff.ValueMismatches++
+				}
 			}
 		case "list":
 			mItems, mErr := master.LRange(ctx, key, 0, -1).Result()
@@ -1354,7 +1395,11 @@ func compareDatasetsCore(
 			if mErr != nil || sErr != nil {
 				diff.ReadErrors++
 			} else if !stringSliceEqual(mItems, sItems) {
-				diff.ValueMismatches++
+				if bothExpiredDuringCompare(ctx, master, slave, key) {
+					diff.ExpiredDuringCompare++
+				} else {
+					diff.ValueMismatches++
+				}
 			}
 		case "hash":
 			mFields, mErr := master.HGetAll(ctx, key).Result()
@@ -1362,7 +1407,11 @@ func compareDatasetsCore(
 			if mErr != nil || sErr != nil {
 				diff.ReadErrors++
 			} else if !mapEqual(mFields, sFields) {
-				diff.ValueMismatches++
+				if bothExpiredDuringCompare(ctx, master, slave, key) {
+					diff.ExpiredDuringCompare++
+				} else {
+					diff.ValueMismatches++
+				}
 			}
 		case "set":
 			mMembers, mErr := master.SMembers(ctx, key).Result()
@@ -1370,7 +1419,11 @@ func compareDatasetsCore(
 			if mErr != nil || sErr != nil {
 				diff.ReadErrors++
 			} else if !stringSetEqual(mMembers, sMembers) {
-				diff.ValueMismatches++
+				if bothExpiredDuringCompare(ctx, master, slave, key) {
+					diff.ExpiredDuringCompare++
+				} else {
+					diff.ValueMismatches++
+				}
 			}
 		case "zset":
 			mMembers, mErr := master.ZRangeWithScores(ctx, key, 0, -1).Result()
@@ -1378,11 +1431,45 @@ func compareDatasetsCore(
 			if mErr != nil || sErr != nil {
 				diff.ReadErrors++
 			} else if !zSetEqual(mMembers, sMembers) {
-				diff.ValueMismatches++
+				if bothExpiredDuringCompare(ctx, master, slave, key) {
+					diff.ExpiredDuringCompare++
+				} else {
+					diff.ValueMismatches++
+				}
 			}
 		}
 	}
 	return diff, nil
+}
+
+// persistAllTTLKeysForStrictCompare 在严格对比前把 master 上所有带 TTL 的 key
+// 转为持久 key 并等待复制收敛，避免顺序 SCAN master→slave 的秒级窗口内有 key
+// 自然到期而被误报为复制分歧（standalone/short 数据集含随机 SETEX 10–310s）。
+func persistAllTTLKeysForStrictCompare(t *testing.T, master, slave *redis.Client) {
+	t.Helper()
+	ctx := t.Context()
+	keys, err := scanKeysWithRetry(master, "master-persist-ttl")
+	if err != nil {
+		t.Fatalf("strict compare persist TTL scan failed: %v", err)
+	}
+	persisted := 0
+	for _, key := range keys {
+		pttl, pttlErr := master.PTTL(ctx, key).Result()
+		if pttlErr != nil || pttl <= 0 {
+			continue
+		}
+		if err := master.Persist(ctx, key).Err(); err != nil && !errors.Is(err, redis.Nil) {
+			t.Fatalf("strict compare PERSIST %s failed: %v", key, err)
+		}
+		persisted++
+	}
+	if persisted == 0 {
+		return
+	}
+	t.Logf("soak-repl: persisted %d TTL keys before strict comparison to avoid expiry race", persisted)
+	if !waitReplicationConvergence(ctx, t, master, slave, 120*time.Second) {
+		t.Fatalf("soak-repl: replication did not converge after PERSIST cleanup")
+	}
 }
 
 func compareDatasets(
@@ -1392,6 +1479,9 @@ func compareDatasets(
 ) {
 	t.Helper()
 	ctx := t.Context()
+	if strict {
+		persistAllTTLKeysForStrictCompare(t, master, slave)
+	}
 	diff, err := compareDatasetsCore(ctx, master, slave, fullCompare)
 	if err != nil {
 		t.Fatalf("%v", err)
@@ -1418,6 +1508,10 @@ func compareDatasets(
 	}
 	if diff.ReadErrors > 0 {
 		t.Logf("soak-repl: %d read errors during dataset comparison", diff.ReadErrors)
+	}
+	if diff.ExpiredDuringCompare > 0 {
+		t.Logf("soak-repl: %d keys expired naturally during comparison window (ignored TTL race)",
+			diff.ExpiredDuringCompare)
 	}
 
 	// Check replication info

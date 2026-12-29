@@ -21,6 +21,21 @@
 > **最近发版**：v8.65.0（2026-12-27，tag `152131f`）已部署 118/2.16——见 `CHANGELOG.md` 与
 > `docs/audits/soak-feature-profile-2026-12-26.md` §3.5。
 
+## 后续候选任务优先级（2026-12-27 备忘）
+
+> 以下是候选建议，不是既定排期；任一工作包需用户明确指派/确定时机。
+> 详细方案与边界以 `docs/plans/remaining-roadmap.md` 为准。
+
+| 优先级 | 可选任务 | 内容 / 价值 | 成本与前置 |
+|---|---|---|---|
+| **P0（最推荐）** | **发布下一版本（预计 v8.66.0）** | 把未发版内容上线：TRACKING 混合模式唯一 reader、R3 Lua 阶段 4 支持子集、R5a/b/c RDB 保留/启动恢复/运维工具、RSS 真实观测、REPLLOG 水位缓存、maxmemory 测试确定性 | 需要用户确定发版时机；完整门禁 + static/govulncheck + feature soak/基础 soak + tag/GHA + 118/2.16 部署巡检 |
+| **P1** | **三语言客户端套件补新能力覆盖** | 当前 py/node/cli 套件覆盖到 R2；可增加 Lua 禁命令/NOPERM/`set_repl`、`max-rdb-snapshots`/`load-latest-rdb` 配置、INFO RSS 字段与 `used_memory_rss_source` 的端到端断言，避免“Go 单测过但真实客户端链路未覆盖” | 小到中，测试工程为主；可在发版前做 |
+| **P1** | **R4b RSS 硬上限** | 实现 `maxmemory-resident` / `maxmemory-strict` 等驻留内存口径及与淘汰交互 | 需要明确运维需求、采样成本、与 GC/淘汰策略的关系；当前只有 RSS 观测，没有硬上限 |
+| **P2** | **Lua `REPL_NONE` / `REPL_AOF` 真正支持** | 把脚本复制模式从“明确不支持”升级为可验证的 local-only/AOF 提交语义 | 中到大；需要独立按请求提交的 REPLLOG 上下文设计，不能复用现有 commit-time 全局日志伪造；若业务不依赖脚本 local-only 可暂不做 |
+| **P2** | **发版后稳定性与生产观察** | 针对新特性跑更长 feature soak，检查 Loki/journal、RSS、淘汰、BGSAVE、复制水位与追踪连接行为 | 发版后执行；118 只测试，2.16 只观察/部署 |
+| **暂缓** | **R6 Vector Set HNSW、R7 多 DB、R8 PGO** | 分别需要真实向量检索需求、真实多库隔离需求、生产代表性 profile | 都是大工程，不建议无明确需求主动开工 |
+| **不做** | **R4a LFU、R9 AOF** | 维持明确拒绝/报错边界 | 除非用户明确要求改变架构边界 |
+
 ## 待办
 
 > **待办现状（2026-12-22；HEAD `bc7535a`）**：15 个核心命令/协议族及 JSON、TimeSeries 扩展族均已审核收口。

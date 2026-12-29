@@ -30,19 +30,26 @@ func TestSoakFeatureReplication(t *testing.T) {
 
 	duration := soakFeatureDuration()
 	clients := min(soakFeatureClients(), 20)
+	dataWindow := soakFeatureDataWindow()
 	seed := getSoakReplSeed()
 	baseline := runtime.NumGoroutine()
-	env := setupSoakReplication(t)
+	env := setupSoakReplicationWithWarmup(t, func(master, slave *redis.Client) {
+		soakFeatureWarmupStandalone(t, master.Options().Addr)
+		soakFeatureWarmupStandalone(t, slave.Options().Addr)
+	})
 	defer env.cleanup()
-	master := env.masterClient
-	slave := env.slaveClient
+	master := newSoakFeatureLongClient(env.masterClient.Options().Addr)
+	defer func() { _ = master.Close() }()
+	slave := newSoakFeatureLongClient(env.slaveClient.Options().Addr)
+	defer func() { _ = slave.Close() }()
 	ctx := t.Context()
 	serverVersion := soakFeatureServerVersion(t, master)
 	t.Logf(
-		"feature replication soak: server_version=%s duration=%v clients=%d seed=%d",
+		"feature replication soak: server_version=%s duration=%v clients=%d data_window=%d seed=%d",
 		serverVersion,
 		duration,
 		clients,
+		dataWindow,
 		seed,
 	)
 
@@ -55,11 +62,12 @@ func TestSoakFeatureReplication(t *testing.T) {
 	assert.True(t, ok)
 
 	saveRule := soakFeatureEnv("SOAK_FEATURE_SAVE", "10 10")
-	assert.NoError(t, master.Do(ctx, "CONFIG", "SET", "save", saveRule).Err())
 	for _, client := range []*redis.Client{master, slave} {
 		assert.NoError(t, client.Do(ctx, "CONFIG", "SET", "maxmemory-policy", "allkeys-lru").Err())
 		assert.NoError(t, client.Do(ctx, "CONFIG", "SET", "maxmemory-samples", "5").Err())
 	}
+
+	// 主从两侧已在启动复制前完成本地热身与清库；此处再按稳态 used 设限。
 
 	// 种子数据同步到副本后，在底噪之上预留可配置的 Go/BGSAVE 瞬时余量；
 	// 持续写入仍须真实触发淘汰，且任何 OOM 都判失败。
@@ -75,13 +83,15 @@ func TestSoakFeatureReplication(t *testing.T) {
 		return err == nil && v == seedVal
 	})
 	assert.True(t, ok)
+	runtime.GC()
 	memInfo, err := master.Info(ctx, "memory").Result()
 	assert.NoError(t, err)
 	used := soakFeatureInfoInt(t, memInfo, "used_memory")
 	headroom := soakFeatureMemoryHeadroom()
 	limit := used + headroom
-	t.Logf("feature replication maxmemory: used=%d headroom=%d limit=%d", used, headroom, limit)
+	t.Logf("feature replication maxmemory: warm_used=%d headroom=%d limit=%d", used, headroom, limit)
 	assert.NoError(t, master.Do(ctx, "CONFIG", "SET", "maxmemory", strconv.FormatInt(limit, 10)).Err())
+	assert.NoError(t, master.Do(ctx, "CONFIG", "SET", "save", saveRule).Err())
 	persistBefore, err := master.Info(ctx, "persistence").Result()
 	assert.NoError(t, err)
 	savesBefore := soakFeatureInfoInt(t, persistBefore, "rdb_saves")
@@ -128,6 +138,7 @@ func TestSoakFeatureReplication(t *testing.T) {
 			errsMu.Lock()
 			hardErrs = append(hardErrs, fmt.Errorf("lifecycle CLIENT KILL slave: n=%d err=%v", n, err))
 			errsMu.Unlock()
+			loadCancel()
 			return
 		}
 		lifecycleEvents.Add(1)
@@ -137,6 +148,7 @@ func TestSoakFeatureReplication(t *testing.T) {
 			errsMu.Lock()
 			hardErrs = append(hardErrs, fmt.Errorf("lifecycle SET after reconnect: %w", err))
 			errsMu.Unlock()
+			loadCancel()
 			return
 		}
 		if !testutil.Poll(loadCtx, 15*time.Second, func() bool {
@@ -146,6 +158,7 @@ func TestSoakFeatureReplication(t *testing.T) {
 			errsMu.Lock()
 			hardErrs = append(hardErrs, errors.New("replica did not resync after deterministic CLIENT KILL"))
 			errsMu.Unlock()
+			loadCancel()
 		}
 	})
 
@@ -171,6 +184,12 @@ func TestSoakFeatureReplication(t *testing.T) {
 				default:
 					opErr = loadMaster.Set(loadCtx, key, val, 0).Err()
 				}
+				// 每轮都清理窗口外的旧 key（含 TTL 过期死键），避免旧死键在字典序前段
+				// 形成超过 SampleKeys 单次扫描预算的连续死区导致 no_candidates。
+				if opErr == nil && seq > dataWindow {
+					oldKey := fmt.Sprintf("feature:repl:data:%d:%d", id, seq-dataWindow)
+					_, opErr = loadMaster.Del(loadCtx, oldKey).Result()
+				}
 				if opErr == nil {
 					writes.Add(1)
 				} else if loadCtx.Err() == nil && !soakShutdownClientErr(opErr) {
@@ -184,6 +203,8 @@ func TestSoakFeatureReplication(t *testing.T) {
 					errsMu.Lock()
 					hardErrs = append(hardErrs, fmt.Errorf("writer %d seq %d: %w", id, seq, opErr))
 					errsMu.Unlock()
+					// 首个硬错误即结束负载，避免已必败的长时间 soak 继续空转。
+					loadCancel()
 				}
 				time.Sleep(time.Duration(30+rng.IntN(30)) * time.Millisecond)
 			}

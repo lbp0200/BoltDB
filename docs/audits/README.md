@@ -7,6 +7,7 @@
 
 | 报告 | 主题 | 结果 |
 |---|---|---|
+| `feature-soak-memory-baseline-2026-12-27.md` | 10h feature soak 内存基线夹具修复 | 预热基线 + 64MiB + 滑动窗口清理所有旧 key（含 TTL 死键）+ 诊断降频；smoke PASS；v5 standalone 8h PASS、short-strict 因严格对比窗口 TTL 到期差 1 失败；已加严格对比前 PERSIST TTL 修复；10h v6 三阶段 PASS（8h+1h+1h） |
 | `documentation-sync-review-2026-12-27.md` | 近期改动文档同步评审 | 代码/CHANGELOG/兼容性/路线图/AGENTS 对照；过时状态与预算修正 |
 | `maxmemory-test-determinism-2026-12-27.md` | maxmemory 淘汰测试确定性 | GC 与 LRU 采样双根因；淘汰测试 10 轮、server 3 轮、integration 全包 PASS |
 | `repl-current-ts-cache-2026-12-27.md` | REPLLOG 水位缓存与 ROLE 退化 | ROLE/Sentinel 0.49s；store/replication/复制回归及 integration 全包 PASS |
