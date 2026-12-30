@@ -1,6 +1,15 @@
 # Changelog
 
-## v8.68.0 (2026-12-29) — Lua REPL_NONE / REPL_AOF local-only
+## v8.68.0 (2026-12-30) — Lua REPL_NONE / REPL_AOF local-only
+
+> **发版门禁（118）**：`go test -race -timeout 3600s -p=1 ./internal/... ./cmd/integration/...`
+> 15 包全绿（`internal/*` 与 `cmd/integration` 命中缓存；`cmd/integration/regressions` 实跑
+> 1007.093s，无 FAIL/DATA RACE）；gofmt/go fix/vet/生产 lint/测试 lint/govulncheck 全 exit 0。
+> 三语言套件 redis-py 410 / node-redis 277 / redis-cli 209 全 PASS。
+> 短 feature smoke（3m+1m+3m）PASS（`boltdb-8.68.0`）：standalone
+> `evicted_keys=28 evicted_clients=2 rdb_saves=71 rdb_files=71`、short-strict 全量一致、
+> replication `master_evicted=48 slave_evicted=0 lifecycle=1 rdb_saves=71`、全量一致；
+> Overall/Cleanup PASS。
 
 ### 新增 / 变更
 

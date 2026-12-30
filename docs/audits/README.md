@@ -7,6 +7,7 @@
 
 | 报告 | 主题 | 结果 |
 |---|---|---|
+| `v8.68.0-release-2026-12-30.md` | v8.68.0 发版与部署 | Lua REPL_NONE/AOF local-only 上线；118 全量 15 包/静态门禁/三语言/短 feature smoke PASS |
 | `lua-repl-none-aof-2026-12-29.md` | Lua REPL_NONE/AOF local-only | 同事务 NOOP 墓碑 + repl 策略门 + 快照/tracking/CLUSTER 边界；118 定向/全包/集成/静态与三语言全绿；reviewer P1 全部关闭 |
 | `v8.67.0-release-2026-12-29.md` | v8.67.0 发版与部署 | R4b RSS 硬上限上线；118 全量 15 包/静态门禁/短 feature smoke PASS，tag/GHA/checksum/双机部署巡检通过 |
 | `r4b-resident-hard-cap-2026-12-29.md` | R4b RSS 硬上限 | `maxmemory-resident`/`maxmemory-strict` + 淘汰/准入/INFO/TOML/CONFIG；118 全包/集成/静态与三语言套件全绿；reviewer 无阻塞 |
