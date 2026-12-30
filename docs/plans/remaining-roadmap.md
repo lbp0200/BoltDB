@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | R1 | 发版部署 C1–C3（v8.65.0） | **已完成（2026-12-27）** | 标准发版 | 已部署 118/2.16；报告 `docs/audits/soak-feature-profile-2026-12-26.md` |
 | R2 | 新能力端到端场景回归（tracking/maxmemory/save/Lua） | **已完成（2026-12-25）** | 测试工程 | 报告 `docs/audits/r2-client-end-to-end-regression-2026-12-25.md` |
-| R3 | C6 Lua 阶段 4：ACL / REPLICATE / 白名单 | **已完成（含 REPL_NONE/AOF local-only，2026-12-29，未发版）** | 中等工程 | 无 |
+| R3 | C6 Lua 阶段 4：ACL / REPLICATE / 白名单 | **已完成（含 REPL_NONE/AOF local-only，v8.68.0 已发版）** | 中等工程 | 无 |
 | R4 | C2 收尾：LFU、内存硬上限/RSS 口径 | **已完成（RSS 观测 + 硬上限，v8.67.0 已发版）** | 中等工程 | LFU 不做 |
 | R5 | RDB 保留策略与启动恢复（save 后续） | **已完成（2026-12-27）** | 小-中工程 | R5a/R5b/R5c 均完成（未发版） |
 | R6 | C5 Vector Set 阶段 2：HNSW | 暂缓 | 大工程 | 真实向量检索需求 |
@@ -81,7 +81,7 @@ B6 Lua 阶段 1–3、B1 发版 v8.64.0、B2 5h soak）不再作为剩余任务�
   拒绝映射为 Redis 的 `ERR ACL failure in script` 文案；pre-fix 普通 NOPERM → post-fix 全绿。
 - **复制 API 已完成**：常量、`set_repl` nil 返回、非法 flags 校验、
   `replicate_commands()` 返回 1；`REPL_ALL`/`REPL_REPLICA` 保持默认 effects。
-- **REPL_NONE/AOF local-only 已完成（2026-12-29，未发版）**：`set_repl(REPL_NONE/REPL_AOF)`
+- **REPL_NONE/AOF local-only 已完成（2026-12-29，v8.68.0 已发版）**：`set_repl(REPL_NONE/REPL_AOF)`
   本地写生效但 REPLLOG 同事务写 NOOP 墓碑保 ts 连续，副本只推进水位不 apply；AOF 未实现，
   `REPL_AOF` 与 `REPL_NONE` 同为 local-only。`replicate_commands()` 对齐 Redis 8.2.1 改为
   no-op（返回 1、不重置 `set_repl`）。Store repl 策略门（外部写 RLock / local-only 脚本写
@@ -211,7 +211,7 @@ Badger 持久化为主。
 
 1. **R1/R2 与连接读模型收口已完成**；后续变更不自动发版。
 2. **R3 支持子集（含 REPL_NONE/AOF local-only）、R4b RSS 观测与硬上限、R5a/R5b/R5c 已完成**；
-   R4b/R5 已随 v8.66.0/v8.67.0 发版，Lua REPL_NONE/AOF 已完成未发版。
+   R4b/R5 已随 v8.66.0/v8.67.0 发版，Lua REPL_NONE/AOF 已随 v8.68.0 发版。
 3. R6/R7/R8 仅在各自前置条件满足时启动；LFU 与 AOF 维持不做，避免扩架构。
 
 ## 11. 后续质量与性能收口（2026-12-27 ～ 12-29）
@@ -236,10 +236,16 @@ Badger 持久化为主。
 - **R4b RSS 硬上限（2026-12-29，v8.67.0 已发版）**：`maxmemory-resident`/`maxmemory-strict` 实现
   RSS 上限与淘汰/准入交互，CONFIG/REWRITE/TOML/INFO 全链路；118 全包/集成/静态与三语言
   套件全绿。报告 `docs/audits/r4b-resident-hard-cap-2026-12-29.md`。
-- **Lua REPL_NONE/REPL_AOF local-only（2026-12-29，未发版）**：同事务 NOOP 墓碑保 ts 连续、
+- **Lua REPL_NONE/REPL_AOF local-only（2026-12-29，v8.68.0 已发版）**：同事务 NOOP 墓碑保 ts 连续、
   repl 策略门隔离并发外部写；`replicate_commands()` 对齐 Redis 8.2.1 为 no-op。118 定向/
   server+store+replication 全包/Lua 集成+复制回归/静态门禁与三语言套件全绿。方案
   `docs/plans/lua-repl-none-aof.md`，报告 `docs/audits/lua-repl-none-aof-2026-12-29.md`。
+- **v8.68.0 发版部署（2026-12-30）**：Lua REPL_NONE/AOF local-only 上线；118 全量 15 包/
+  静态门禁/三语言套件/短 feature smoke PASS；tag `v8.68.0`（`f79f6c5`）GHA release run
+  `52662272682` success；`boltDB-v8.68.0-linux-amd64` sha256 `cd6ea102...dcbe45` 校验一致；
+  118/2.16 已部署 `boltdb-v8.68.0`（`.prev`=v8.67.0），DBSIZE 63/6092、烟弹/配置字段/
+  journal/Vector/Loki 巡检通过；24h feature soak（18h+2h+4h）运行中。报告
+  `docs/audits/v8.68.0-release-2026-12-30.md`。
 - **v8.67.0 发版部署（2026-12-29）**：R4b RSS 硬上限上线；118 全量 15 包/静态门禁/短 feature
   smoke PASS；tag `v8.67.0`（`9a78a3e`）GHA release run `52470046562` success；
   `boltDB-v8.67.0-linux-amd64` sha256 `e329931c...82433d` 校验一致；118/2.16 已部署
@@ -251,7 +257,7 @@ Badger 持久化为主。
   tag `v8.66.0`（`572a884`）GHA release run `52448898339` success；118/2.16 已部署
   `boltdb-v8.66.0`（`.prev`=v8.65.0）并完成 PING/DBSIZE/烟弹/proc_statm/CONFIG/journal/
   Vector/Loki 巡检。报告 `docs/audits/v8.66.0-release-2026-12-29.md`。
-- 当前部署版本为 **v8.67.0**；Lua REPL_NONE/AOF 已完成未发版，后续按需启动暂缓项。
+- 当前部署版本为 **v8.68.0**；24h feature soak 观察中，后续按需启动暂缓项。
 
 ## 12. 通用执行约束
 

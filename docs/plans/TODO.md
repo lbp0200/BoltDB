@@ -13,6 +13,11 @@
 > 默认连接 2.16 的 `remote-test.sh` / `release-check.sh`。
 > Nightly Soak 的 GHA cron 已移除，固定在同一代码工作区手动运行 `scripts/run_nightly_soak.sh`
 > （不配 cron；`nightly-soak.yml` 仅保留手动 `workflow_dispatch`）。
+> **v8.68.0 已发版并部署 118/2.16（2026-12-30）**：Lua `REPL_NONE`/`REPL_AOF`
+> local-only 上线；GHA release run `52662272682` 绿，资产 checksum 校验通过，两台均
+> `boltdb-v8.68.0`（`.prev` 回滚点为 v8.67.0），DBSIZE 63/6092、PING/烟弹/新配置字段/
+> journal/Vector/Loki 巡检 0 异常；24h feature soak（18h+2h+4h）已启动。详见
+> `docs/audits/v8.68.0-release-2026-12-30.md`。
 > **v8.67.0 已发版并部署 118/2.16（2026-12-29）**：R4b RSS 硬上限上线；GHA release run
 > `52470046562` 绿，资产 checksum 校验通过，两台均 `boltdb-v8.67.0`（118 `/usr/local/bin/bolt`、
 > 2.16 `/usr/local/bin/boltDB`，`.prev` 回滚点为 v8.66.0），DBSIZE 63/5549、PING/烟弹/新配置
@@ -25,8 +30,8 @@
 > `docs/audits/soak-feature-profile-2026-12-26.md` §3.5）。
 > 2026-07-21 的「测试跳过根因与恢复计划」随之作废：跳过根因就是 GHA 资源不足；
 > `-short` 现在只用于本地/日常轻量检查。
-> **最近发版**：v8.67.0（2026-12-29，tag `9a78a3e`）已部署 118/2.16——见 `CHANGELOG.md` 与
-> `docs/audits/v8.67.0-release-2026-12-29.md`。
+> **最近发版**：v8.68.0（2026-12-30，tag `f79f6c5`）已部署 118/2.16——见 `CHANGELOG.md` 与
+> `docs/audits/v8.68.0-release-2026-12-30.md`。
 
 ## 后续候选任务优先级（2026-12-27 备忘）
 
@@ -38,7 +43,7 @@
 | **已完成** | **v8.66.0 发版部署（2026-12-29）** | TRACKING 唯一 reader、R3 Lua stage4、R5a/b/c RDB、R4b RSS、REPLLOG 缓存、maxmemory 确定性、10h feature soak 夹具、P1 套件、SampleKeys 加固全部上线 | 118/2.16 已部署并巡检；报告 `docs/audits/v8.66.0-release-2026-12-29.md` |
 | **已完成** | **三语言客户端套件补新能力覆盖（2026-12-28）** | R3 Lua/R5 RDB/R4b RSS 断言已合入 main；本机 py 389/cli 188/node 256 全绿，118 Linux py/node PASS（`proc_statm`） | 报告 `docs/audits/p1-client-suite-new-features-2026-12-28.md` |
 | **已完成（v8.67.0 已发版）** | **R4b RSS 硬上限** | `maxmemory-resident` / `maxmemory-strict` 与淘汰/准入交互已实现并验收：定向/全包/集成/三语言/静态门禁全绿 | 报告 `docs/audits/r4b-resident-hard-cap-2026-12-29.md`；发版时机由用户决定 |
-| **已完成（2026-12-29，未发版）** | **Lua `REPL_NONE` / `REPL_AOF` 真正支持** | 升级为可验证的 local-only 语义（NOOP 墓碑保 ts 连续）+ `replicate_commands()` no-op；118 全包/集成/静态与三语言套件全绿 | 报告 `docs/audits/lua-repl-none-aof-2026-12-29.md`；发版时机由用户决定 |
+| **已完成（v8.68.0 已发版）** | **Lua `REPL_NONE` / `REPL_AOF` 真正支持** | 升级为可验证的 local-only 语义（NOOP 墓碑保 ts 连续）+ `replicate_commands()` no-op；118 全包/集成/静态与三语言套件全绿 | 报告 `docs/audits/lua-repl-none-aof-2026-12-29.md`；已随 v8.68.0 发版 |
 | **P2** | **发版后稳定性与生产观察** | 针对新特性跑更长 feature soak，检查 Loki/journal、RSS、淘汰、BGSAVE、复制水位与追踪连接行为 | 发版后执行；118 只测试，2.16 只观察/部署 |
 | **暂缓** | **R6 Vector Set HNSW、R7 多 DB、R8 PGO** | 分别需要真实向量检索需求、真实多库隔离需求、生产代表性 profile | 都是大工程，不建议无明确需求主动开工 |
 | **不做** | **R4a LFU、R9 AOF** | 维持明确拒绝/报错边界 | 除非用户明确要求改变架构边界 |
@@ -68,8 +73,8 @@
 > `docs/audits/rdb-startup-restore-2026-12-27.md`。**R5c 快照工具已于 2026-12-27 完成（未发版）**：
 > `scripts/rdb_snapshot.sh` + `cmd/rdbcheck` list/latest/validate，API/CLI/脚本/相关包 `-race`、
 > 静态门禁与仓库外只读校验全绿。报告 `docs/audits/rdb-snapshot-tool-2026-12-27.md`。
-> **R3 Lua 阶段 4 支持子集已于 2026-12-27 完成；REPL_NONE/REPL_AOF 已于 2026-12-29 完成
-> （均未发版）**：管理命令/嵌套拒绝、脚本 ACL、`REPL_ALL`/`REPL_REPLICA`；`REPL_NONE`/`REPL_AOF`
+> **R3 Lua 阶段 4 支持子集已于 2026-12-27 完成（v8.66.0 发版）；REPL_NONE/REPL_AOF 已于
+> 2026-12-29 完成（v8.68.0 发版）**：管理命令/嵌套拒绝、脚本 ACL、`REPL_ALL`/`REPL_REPLICA`；`REPL_NONE`/`REPL_AOF`
 > 现为 local-only（同事务 NOOP 墓碑保 ts 连续、副本不 apply），`replicate_commands()` 对齐
 > Redis 8.2.1 为 no-op；118 全包/集成/静态与三语言套件全绿。报告
 > `docs/audits/lua-repl-none-aof-2026-12-29.md` 与
@@ -99,7 +104,7 @@
 > C1 CLIENT TRACKING 核心链路、资源上限行为与 C1b 正确性收口（`ac40650`、`602aee6`、`41f8a1d`）、
 > C2.1 maxmemory/noeviction、C2 阶段 2（P1 maxmemory-clients、P2 淘汰策略）与 **C3 save 自动
 > BGSAVE** 均已完成；剩余任务见 `docs/plans/remaining-roadmap.md`；
-> 后续仅 C5 HNSW、C4 多 DB 与 B7 PGO 按需/待前置条件；RSS 硬上限已随 v8.67.0 发版，Lua REPL_NONE/AOF 已完成未发版；
+> 后续仅 C5 HNSW、C4 多 DB 与 B7 PGO 按需/待前置条件；RSS 硬上限已随 v8.67.0 发版，Lua REPL_NONE/AOF 已随 v8.68.0 发版；
 > LFU 与 AOF 明确不做。R1 已完成：v8.65.0 已发布并部署 118/2.16（feature 1h+15m+30m soak、
 > B=5h 基础 soak、C=8h 基础 soak（窗口缩减）、最终全量门禁及静态/govulncheck 均 PASS；D 按窗口省略）。
 > **B2 第 1 次 soak 失败根因已修复（`ae6e615`）**：非 BoltDB 泄漏——soak 期间 727 万行

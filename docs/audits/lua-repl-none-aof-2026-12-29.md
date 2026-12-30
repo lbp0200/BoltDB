@@ -3,7 +3,7 @@
 ## 1. 范围与契约
 
 按 `docs/plans/lua-repl-none-aof.md` 把 R3 阶段 4 的 `REPL_NONE`/`REPL_AOF`
-“明确不支持”升级为可验证 local-only 语义（未发版，线上仍为 v8.67.0）：
+“明确不支持”升级为可验证 local-only 语义（已随 **v8.68.0** 发版并部署 118/2.16）：
 
 - `redis.set_repl(REPL_NONE/REPL_AOF)` 返回 nil；脚本写命令本地生效，但 REPLLOG
   同一 commit 写 `NOOP` 墓碑保持 ts 连续，副本只推进水位不 apply 数据。
